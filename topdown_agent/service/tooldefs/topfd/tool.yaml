@@ -1,0 +1,192 @@
+schema_version: 2
+name: topfd
+version: 1.8.1
+label: TopFD
+summary: Top-down spectral deconvolution; writes msalign and feature files
+family: [top-down, deconvolution]
+capabilities: [deconvolution]
+binary:
+  program: topfd
+supported_input_extensions: [.mzML, .mzXML]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: spectra, extensions: [.mzML], required: false, type: mzml, checks: [mzml.integrity], derive: {name: input_0, match: [[.mzml, .mzxml]], missing: feature}}
+  - {role: spectra_mzxml, extensions: [.mzXML], required: false, type: mzxml}
+# Slot groups validate_inputs refuses to run without (binding: an unresolved group fails).
+required_groups: [spectra]
+positional_roles: [spectra]
+outputs:
+  - {pattern: '*_ms1.msalign', type: msalign.ms1}
+  - {pattern: '*_file/*_ms1.msalign', type: msalign.ms1}
+  - {pattern: '*_ms2.msalign', type: msalign.ms2, required: true}
+  - {pattern: '*_ms1.feature', type: feature.ms1, required: true}
+  - {pattern: '*_ms2.feature', type: feature.ms2, required: true}
+  - {pattern: '*_feature.xml'}
+  - {pattern: '*_html'}
+# ── top-down chain (unchanged from their original primary sets) ─────
+params:
+  - name: activation
+    type: enum
+    default: FILE
+    core: true
+    enum_values: [FILE, CID, ETD, HCD, MPD, UVPD]
+    description: MS/MS activation
+  - name: max_charge
+    type: int
+    default: 30
+    core: true
+    description: Maximum charge
+  - name: max_mass
+    type: float
+    default: 70000.0
+    core: true
+    description: Maximum mass
+  - name: mz_error
+    type: float
+    default: 0.02
+    core: true
+    description: m/z tolerance (Da)
+  - name: ms_one_sn_ratio
+    type: float
+    default: 3.0
+    core: true
+    description: MS1 S/N ratio
+  - name: ms_two_sn_ratio
+    type: float
+    default: 1.0
+    core: true
+    description: MS2 S/N ratio
+  - name: precursor_window
+    type: float
+    default: 3.0
+    description: Precursor window (m/z)
+  - name: threads
+    type: int
+    default: null
+    core: true
+    effect: resource
+    min: 1
+    description: Thread count
+  # 1.8.1 ranks isotopic envelopes with EnvCNN by default. `-n`/`--msdeconv`
+  # toggles MS-Deconv scoring instead, so the boolean *enables* MS-Deconv.
+  - name: use_msdeconv
+    type: bool
+    default: false
+    description: Use MS-Deconv score instead of the default EnvCNN scorer
+  # New in 1.8.1 — EnvCNN score floor for MS/MS isotopic envelopes (0..1).
+  - name: env_cnn_cutoff
+    type: float
+    default: 0.0
+    min: 0.0
+    max: 1.0
+    description: EnvCNN score cutoff for MS/MS envelopes [0,1]
+  # New in 1.8.1 — ECScore floor for proteoform features (0..1).
+  - name: ecscore_cutoff
+    type: float
+    default: 0.1
+    core: true
+    min: 0.0
+    max: 1.0
+    description: ECScore cutoff for proteoform features [0,1]
+  # New in 1.8.1 — minimum MS1 scans a feature must span (1|2|3).
+  - name: min_scan_number
+    type: int
+    default: 1
+    enum_values: [1, 2, 3]
+    description: Minimum MS1 scans for a proteoform feature (1|2|3)
+  # New in 1.8.1 — intensity ratio used when splitting overlapping features.
+  - name: split_intensity_ratio
+    type: float
+    default: 2.5
+    min: 0.0
+    exclusive_min: true
+    description: Intensity ratio required to split a feature
+  - name: missing_level_one
+    type: bool
+    default: false
+    description: Missing MS1 spectra
+  # New in 1.8.1 — use per-scan noise levels for feature-detection peak filtering.
+  - name: single_scan_noise
+    type: bool
+    default: false
+    description: Use per-MS1-scan noise instead of LC-MS-wide noise
+  # New in 1.8.1 — turn off the additional feature search for MS/MS scans.
+  - name: disable_additional_feature_search
+    type: bool
+    default: false
+    description: Disable the additional proteoform feature search
+  # `-d` was historically called `disable_final_filtering` here; 1.8.1 names
+  # it `--disable-frag-num-filtering`. Same flag, accurate name now.
+  - name: disable_frag_num_filtering
+    type: bool
+    default: false
+    description: Skip MS/MS fragment-number-based envelope filtering
+  - name: skip_html_folder
+    type: bool
+    default: false
+    description: Skip HTML folder
+  # TopFD 1.8.1 has no options beyond the ones above, but a version bump can
+  # add some before this spec catches up — the hatch keeps them reachable.
+  - name: extra_cmdline
+    type: str
+    default: ''
+    description: 'Escape hatch: extra topfd arguments inserted before the spectrum file (shell-quoted)'
+run:
+  kind: steps
+  steps:
+    inputs:
+      spectra:
+        suffixes: [.mzml, .mzxml]
+        required: true
+    # Flag bindings tracked against TopFD 1.8.1 `topfd --help`. Re-verify on any
+    # version bump; e.g. 1.8.1 swapped `-t` from "mz-error" to "ecscore-cutoff" and
+    # bound the old behaviour to `-e`. Valued flags pass the value as given
+    # (str: 70000.0 stays 70000.0). The escape hatch goes before the spectrum file:
+    # topfd's boost program_options takes exactly one positional argument. The
+    # official Windows TopFD 1.8.1 decodes argv paths as UTF-8 but receives ANSI
+    # (GBK) bytes, so any non-ASCII path makes it exit at once; the staged input
+    # sits in the node directory, the process cwd, so its bare name is passed.
+    steps:
+    - args: [binary, 'present:-a=str:activation', 'present:-c=str:max_charge', 'present:-m=str:max_mass', 'present:-e=str:mz_error', 'present:-r=str:ms_one_sn_ratio', 'present:-s=str:ms_two_sn_ratio', 'present:-w=str:precursor_window', 'present:-v=str:env_cnn_cutoff', 'present:-t=str:ecscore_cutoff', 'present:-b=str:min_scan_number', 'present:-l=str:split_intensity_ratio', 'present:-u=str:threads', 'switch:-n=use_msdeconv', 'switch:-o=missing_level_one', 'switch:-d=disable_frag_num_filtering', 'switch:-i=single_scan_noise', 'switch:-f=disable_additional_feature_search', 'switch:-g=skip_html_folder', 'extra:extra_cmdline', 'input_rel:spectra']
+    chain: none
+staging:
+  copy_reason: writes_beside_inputs
+  staged_input_indexes: [0]
+fanout:
+  auto_inputs: true
+  with_upstream: true
+reuse:
+  completed_runs: true
+  blocked_by_params: [extra_cmdline]
+# TopPIC-suite native C++ tool: std::cout block-buffers when stdout isn't a
+# TTY, so progress lines only reach the pipe at exit → the Logs panel stays
+# blank during the run and dumps everything at finalize. Capture via PTY so
+# it line-flushes live (same fix as flashdeconv).
+progress:
+  tty: true
+  patterns:
+  - regex: '(?i)Processing spectrum scan\s+\d+\s*\.\.\.\s+(?P<percent>[\d.]+)%'
+# `source_spectra` (not `input_spectra`, which is a search's identification-rate
+# denominator) is the MS2 count the deconvolution was handed: facts sets it beside the
+# spectra it wrote, so a step that wrote fewer says how many.
+facts:
+  spectra:
+    output_type: msalign.ms2
+  features:
+    output_type: feature.ms1
+  source_spectra:
+    kind: input_spectra
+hooks: [preflight, validate_inputs]
+# What a completed run's products are analysed with (runner); the results are merged.
+analysis:
+  analyzers:
+    - {analyzer: feature_quality, file: _ms2.feature, pass: {reference_ms2_count: facts.spectra.count}}
+    - {analyzer: msalign_quality, file: _ms2.msalign, pass: {mzml_ms2_count: facts.spectra.count}}
+# How the external viewer shows this tool's products (service/viewer_client.py).
+viewer:
+  no_view_hint: '反卷积结果（msalign / feature）没有交互视图；等这条链的鉴定步骤跑完再看，或者直接看转换后的 mzML 谱图。'
+  adaptable: false
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_cmdline
+  style: argv

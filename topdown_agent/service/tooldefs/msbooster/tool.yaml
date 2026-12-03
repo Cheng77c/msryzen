@@ -1,0 +1,159 @@
+# ============================================================================
+# MSBooster — deep-learning rescoring features for MSFragger .pin files
+# Binary: FragPipe-bundled MSBooster jar + batmass-io (mzML reader).
+#
+# Inputs : <stem>.pin (MSFragger), mzML/mzXML spectra, fragger.params.
+# Outputs: <stem>_edited.pin — original pin + DL feature columns. Percolator
+#          trained on the edited pin matches the FragPipe baseline 1% FDR set.
+#
+# MSBooster shells out to a *local* DIA-NN binary to predict RT/spectra for
+# every PSM (no remote Koina inference — KoinaURL left empty, matching the
+# baseline msbooster_params.txt). The pin is staged into output_dir
+# (staged_input_indexes=(0,)) so the edited pin lands in this step's dir.
+# ============================================================================
+schema_version: 2
+name: msbooster
+version: 1.4.14
+label: MSBooster
+summary: Add deep-learning predicted features to pin files
+family: [bottom-up, rescoring]
+binary:
+  under: {root: fragpipe, path: fragpipe-24.0/tools/MSBooster-1.4.14.jar}
+supported_input_extensions: [.pin, .mzML, .mzXML, .params]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: pin, extensions: [.pin], type: pin}
+  - {role: spectra, extensions: [.mzML], required: false, type: mzml}
+  - {role: spectra_mzxml, extensions: [.mzXML], required: false, type: mzxml}
+  - {role: fragger_params, extensions: [.params], type: fragger_params}
+# Slot groups validate_inputs refuses to run without (binding: an unresolved group fails).
+required_groups: [spectra]
+outputs:
+  - {pattern: '*_edited.pin', type: pin, required: true}
+params:
+  - name: ram_gb
+    type: int
+    core: true
+    description: Java heap (-XmxN G)
+  - name: threads
+    type: int
+    default: null
+    core: true
+    effect: resource
+    min: 1
+    description: Worker threads
+  - name: diann_path
+    type: file
+    default: {root: fragpipe, path: fragpipe-24.0/tools/diann/1.8.2_beta_8/linux/diann-1.8.1.8}
+    description: Path to local DIA-NN binary
+  - name: use_rt
+    type: bool
+    default: true
+    core: true
+    description: Predict RT (useRT)
+  - name: use_spectra
+    type: bool
+    default: true
+    core: true
+    description: Predict spectra (useSpectra)
+  - name: use_im
+    type: bool
+    default: false
+    core: true
+    description: Predict ion mobility (useIM)
+  - name: rt_model
+    type: str
+    default: DIA-NN
+    core: true
+    description: RT prediction model (rtModel)
+  - name: spectra_model
+    type: str
+    default: DIA-NN
+    core: true
+    description: Spectra prediction model (spectraModel)
+  - name: unimod_obo
+    type: file
+    default: {root: fragpipe, path: fragpipe-24.0/tools/unimod.obo}
+    description: Path to unimod.obo for modification lookup
+  - name: msbooster_jar
+    type: file
+    default: {root: fragpipe, path: fragpipe-24.0/tools/MSBooster-1.4.14.jar}
+    description: Path to MSBooster jar
+  - name: batmass_io_jar
+    type: file
+    default: {root: fragpipe, path: fragpipe-24.0/tools/batmass-io-1.36.5.jar}
+    description: Path to batmass-io jar (required for mzML reading)
+  # ── Prediction backend ──────────────────────────────────────────────
+  - name: im_model
+    type: str
+    default: DIA-NN
+    description: Ion-mobility prediction model (imModel)
+  - name: use_koina
+    type: bool
+    default: false
+    description: Use a remote Koina server for predictions instead of the local DIA-NN (useKoina). Requires koina_url and network access from the sandbox
+  - name: koina_url
+    type: str
+    default: ''
+    description: Koina server URL (KoinaURL); only used when use_koina is on
+  - name: find_best_rt_model
+    type: bool
+    default: false
+    description: Benchmark the available RT models and keep the best (findBestRtModel)
+  - name: find_best_spectra_model
+    type: bool
+    default: false
+    description: Benchmark the available spectra models and keep the best (findBestSpectraModel)
+  - name: find_best_im_model
+    type: bool
+    default: false
+    description: Benchmark the available IM models and keep the best (findBestImModel)
+  - name: fragmentation_type
+    type: str
+    default: auto
+    description: 'Fragmentation type passed to the predictor (FragmentationType): auto, HCD, CID, ETD, ETHCD, …'
+  - name: instrument
+    type: str
+    default: ''
+    description: Instrument type hint for the predictor (instrument), e.g. `QE`, `LUMOS`, `TIMSTOF`
+  # ── Feature calculation ─────────────────────────────────────────────
+  - name: ppm_tolerance
+    type: float
+    min: 0
+    description: Fragment matching tolerance in ppm (ppmTolerance); unset = MSBooster default 20
+  - name: use_detect
+    type: bool
+    default: false
+    description: Add detectability features (useDetect)
+  - name: features
+    type: str
+    default: ''
+    description: Explicit feature list written into the pin (features), comma-separated. Empty = MSBooster's default feature set
+  - name: delete_predictions
+    type: bool
+    default: false
+    description: Delete prediction files after the run (deletePreds)
+  - name: extra_params
+    type: str
+    default: ''
+    description: 'Escape hatch: extra `key = value` lines appended to msbooster_params.txt (newline or '';'' separated). Covers the remaining ~100 MSBooster keys'
+run:
+  kind: hooks
+staging:
+  staged_input_indexes: [0]
+# Equivalent to row_count: data rows of *_edited.pin (one row per rescored PSM).
+facts:
+  psm:
+    kind: table_rows
+    output_type: pin
+hooks: [build_command, parse_progress, validate_inputs]
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_params
+  style: key_value
+  aliases: {'numThreads': 'threads', 'DiaNN': 'diann_path', 'useRT': 'use_rt', 'useSpectra': 'use_spectra', 'useIM': 'use_im', 'rtModel': 'rt_model', 'spectraModel': 'spectra_model', 'unimodObo': 'unimod_obo', 'imModel': 'im_model', 'useKoina': 'use_koina', 'KoinaURL': 'koina_url', 'findBestRtModel': 'find_best_rt_model', 'findBestSpectraModel': 'find_best_spectra_model', 'findBestImModel': 'find_best_im_model', 'FragmentationType': 'fragmentation_type', 'useDetect': 'use_detect', 'deletePreds': 'delete_predictions', 'ppmTolerance': 'ppm_tolerance'}
+# The modification settings recorded for a run, and the consistency hints (service/modification_contract.py).
+modifications:
+  params: [unimod_obo]
+  # Workspace files checked before the run.
+  files: [unimod_obo]

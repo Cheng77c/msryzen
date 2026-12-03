@@ -1,0 +1,5 @@
+name: msryzen-dotnet8
+channels:
+  - conda-forge
+dependencies:
+  - dotnet-runtime=8.0.34

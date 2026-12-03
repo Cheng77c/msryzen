@@ -1,0 +1,32 @@
+{
+  "interface": "log-content",
+  "request": {
+    "method": "GET",
+    "path": "/log-content",
+    "query": {
+      "file_token": "stale-generation",
+      "offset": "9",
+      "output_dir": "<TMP>/run"
+    }
+  },
+  "response": {
+    "busy": false,
+    "done": true,
+    "encoding": "utf-8",
+    "file_token": "<DEV>:<INO>:18:e9024f1a07d29d52ad3aa5e1a18e94db1f3a9fd32b89e39d47c472cd99071e13:18:e9024f1a07d29d52ad3aa5e1a18e94db1f3a9fd32b89e39d47c472cd99071e13",
+    "has_more_before": false,
+    "lines": [
+      "line one",
+      "line two"
+    ],
+    "offset": 18,
+    "partial_tail": false,
+    "reset": true,
+    "size": 18,
+    "start": 0,
+    "status": null,
+    "tool": "msconvert"
+  },
+  "schema": "log-content.json",
+  "status": 200
+}

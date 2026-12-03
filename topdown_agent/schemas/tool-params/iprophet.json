@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/iprophet.json",
+  "title": "iprophet parameters",
+  "description": "Parameter schema for the 'iprophet' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "decoy_prefix": {
+      "description": "Decoy sequence tag (--decoy)",
+      "type": "string",
+      "default": "rev_",
+      "primary": true
+    },
+    "min_prob": {
+      "description": "Minimum probability of results to report (--minProb)",
+      "type": "number",
+      "default": 0.0,
+      "primary": true
+    },
+    "threads": {
+      "description": "Worker threads (--threads)",
+      "type": "integer",
+      "primary": true
+    },
+    "output_prefix": {
+      "description": "Output name prefix (--output); produces <prefix>.pep.xml",
+      "type": "string",
+      "default": "interact.iproph"
+    },
+    "length": {
+      "description": "Use Peptide Length model (--length)",
+      "type": "boolean",
+      "default": false
+    },
+    "sharpnse": {
+      "description": "Use more discriminating NSE model for SWATH (--sharpnse)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_fpkm": {
+      "description": "Disable FPKM model (--nofpkm)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_nrs": {
+      "description": "Disable NRS model (--nonrs)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_nse": {
+      "description": "Disable NSE model (--nonse)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_nsi": {
+      "description": "Disable NSI model (--nonsi)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_nsm": {
+      "description": "Disable NSM model (--nonsm)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_nsp": {
+      "description": "Disable NSP model (--nonsp)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_nss": {
+      "description": "Disable NSS model (--nonss)",
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "additionalProperties": false
+}

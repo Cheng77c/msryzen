@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/diatracer.json",
+  "title": "diatracer parameters",
+  "description": "Parameter schema for the 'diatracer' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "ram_gb": {
+      "description": "JVM heap (-Xmx<N>G)",
+      "type": "integer",
+      "primary": true
+    },
+    "threads": {
+      "description": "Worker threads (--threadNum)",
+      "type": "integer",
+      "primary": true
+    },
+    "deltaApexIM": {
+      "description": "Ion-mobility Δ for MS1/MS2 apex match (--deltaApexIM)",
+      "type": "number",
+      "default": 0.01,
+      "primary": true
+    },
+    "deltaApexRT": {
+      "description": "Apex-scan Δ range for MS1/MS2 match (--deltaApexRT, integer scans)",
+      "type": "integer",
+      "default": 3,
+      "primary": true
+    },
+    "ms1MS2Corr": {
+      "description": "MS1/MS2 correlation threshold (--ms1MS2Corr)",
+      "type": "number",
+      "default": 0.3,
+      "primary": true
+    },
+    "massDefectFilter": {
+      "description": "Apply mass-defect filter (--massDefectFilter)",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "massDefectOffset": {
+      "description": "Mass-defect offset (--massDefectOffset)",
+      "type": "number",
+      "default": 0.1
+    },
+    "RFMax": {
+      "description": "Top-N peaks per spectrum (--RFMax)",
+      "type": "integer",
+      "default": 500,
+      "primary": true
+    },
+    "writeInter": {
+      "description": "Write intermediate files (--writeInter)",
+      "type": "boolean",
+      "default": false
+    },
+    "bruker_lib_dir": {
+      "description": "Path to ext/bruker dir containing libtimsdata-*.so (JVM -Dlibs.bruker.dir)",
+      "type": "string",
+      "default": "/opt/fragpipe-tools/diatracer/ext/bruker"
+    }
+  },
+  "additionalProperties": false
+}

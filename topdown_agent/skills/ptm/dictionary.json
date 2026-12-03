@@ -1,0 +1,332 @@
+{
+  "version": "1.0",
+  "last_updated": "2026-05-12",
+  "notes": "Top-down core PTM dictionary. 17 entries (≈15 target + ambiguity pairs methyl/dimethyl/trimethyl, pyroGlu Q/E). Coverage target: ~90% of routine top-down use cases (standard proteome / histone / phospho / antibody / disease state). Composed modifications (e.g. Met-loss + acetyl, net Δ = -89.03) are not separately listed — agent should compose from atomic entries. Emerging PTMs (lactyl, succinyl, malonyl, crotonyl, SUMO, citrullination) are deliberately out of scope for v1.",
+  "ptms": [
+    {
+      "id": "acetyl_nterm",
+      "name_en": "N-terminal acetylation",
+      "name_cn": "N 端乙酰化",
+      "delta_mass": 42.0106,
+      "residue_specificity": ["N-term-any"],
+      "n_term_only": true,
+      "common_in": ["eukaryote_standard", "histone"],
+      "ambiguity_with": ["trimethyl_K", "acetyl_K"],
+      "ambiguity_note": "+42 同质量但 K-trimethyl 在赖氨酸侧链、acetyl_nterm 在蛋白 N 端；mass 差 0.036 Da，质量精度 < 10 ppm 才能区分",
+      "ms_role": "expected_for_eukaryote",
+      "description_cn": "真核蛋白 60–80% N 端有 acetyl；不开 variable_ptm 时会被算作 unexpected shift，吃掉 num_shift 配额"
+    },
+    {
+      "id": "acetyl_K",
+      "name_en": "Lysine acetylation",
+      "name_cn": "赖氨酸乙酰化",
+      "delta_mass": 42.0106,
+      "residue_specificity": ["K"],
+      "n_term_only": false,
+      "common_in": ["histone", "disease_state"],
+      "ambiguity_with": ["trimethyl_K", "acetyl_nterm"],
+      "ambiguity_note": "+42 与 K-trimethyl 同质量，mass 差 0.036 Da；与 N 端 acetyl 同质量但位点不同",
+      "ms_role": "biology_signal",
+      "description_cn": "histone H3/H4 关键 PTM；非 histone 蛋白上多见于代谢/信号调控"
+    },
+    {
+      "id": "methyl_K",
+      "name_en": "Lysine monomethylation",
+      "name_cn": "赖氨酸单甲基化",
+      "delta_mass": 14.0157,
+      "residue_specificity": ["K"],
+      "n_term_only": false,
+      "common_in": ["histone"],
+      "ambiguity_with": ["methyl_R"],
+      "ambiguity_note": "+14 也可能是 R 甲基化或多种污染（甲基化与亚硝化氧化产物质量相近），残基定位是关键",
+      "ms_role": "biology_signal",
+      "description_cn": "histone H3K4/K9/K27/K36 等单甲基化"
+    },
+    {
+      "id": "dimethyl_K",
+      "name_en": "Lysine dimethylation",
+      "name_cn": "赖氨酸二甲基化",
+      "delta_mass": 28.0314,
+      "residue_specificity": ["K"],
+      "n_term_only": false,
+      "common_in": ["histone"],
+      "ambiguity_with": ["dimethyl_R"],
+      "ambiguity_note": "+28 与 R 二甲基化同质量；与 formyl (+27.9949) 差 0.036 Da，<10 ppm 才能区分",
+      "ms_role": "biology_signal",
+      "description_cn": "histone K 二甲基化；与三甲基/乙酰化构成 K 修饰谱"
+    },
+    {
+      "id": "trimethyl_K",
+      "name_en": "Lysine trimethylation",
+      "name_cn": "赖氨酸三甲基化",
+      "delta_mass": 42.0470,
+      "residue_specificity": ["K"],
+      "n_term_only": false,
+      "common_in": ["histone"],
+      "ambiguity_with": ["acetyl_K", "acetyl_nterm"],
+      "ambiguity_note": "+42 与 K-acetyl 同质量，差 0.036 Da；质量精度 < 10 ppm 才能区分。H3K4me3/K9me3/K27me3/K36me3 等",
+      "ms_role": "biology_signal",
+      "description_cn": "histone 三甲基化；常与乙酰化在同位点动态切换"
+    },
+    {
+      "id": "methyl_R",
+      "name_en": "Arginine monomethylation",
+      "name_cn": "精氨酸单甲基化",
+      "delta_mass": 14.0157,
+      "residue_specificity": ["R"],
+      "n_term_only": false,
+      "common_in": ["histone"],
+      "ambiguity_with": ["methyl_K"],
+      "ambiguity_note": "+14 与 K 单甲基化同质量；残基定位是唯一区分手段",
+      "ms_role": "biology_signal",
+      "description_cn": "histone R 单甲基化；H3R2/R8/R17/R26 等"
+    },
+    {
+      "id": "dimethyl_R",
+      "name_en": "Arginine dimethylation",
+      "name_cn": "精氨酸二甲基化",
+      "delta_mass": 28.0314,
+      "residue_specificity": ["R"],
+      "n_term_only": false,
+      "common_in": ["histone"],
+      "ambiguity_with": ["dimethyl_K"],
+      "ambiguity_note": "+28 与 K 二甲基化同质量；symmetric / asymmetric 两种形式 mass 不可分",
+      "ms_role": "biology_signal",
+      "description_cn": "histone R 二甲基化；H3R2/R17/R26 等"
+    },
+    {
+      "id": "phospho_STY",
+      "name_en": "Phosphorylation",
+      "name_cn": "磷酸化",
+      "delta_mass": 79.9663,
+      "residue_specificity": ["S", "T", "Y"],
+      "n_term_only": false,
+      "common_in": ["phospho", "disease_state"],
+      "ambiguity_with": ["sulfation_Y"],
+      "ambiguity_note": "+80 在 mass 上不能区分 phospho 与 sulfo (Y)，必须用 biology 上下文（信号通路 vs 翻译后修饰）剪枝",
+      "ms_role": "biology_signal",
+      "description_cn": "信号通路关键 PTM；STY 三残基均可；蛋白上多位点磷酸化常见"
+    },
+    {
+      "id": "oxidation_M",
+      "name_en": "Methionine oxidation",
+      "name_cn": "甲硫氨酸氧化",
+      "delta_mass": 15.9949,
+      "residue_specificity": ["M"],
+      "n_term_only": false,
+      "common_in": ["bacteria_archaea_standard", "eukaryote_standard", "histone", "phospho", "antibody_biopharma", "disease_state"],
+      "ambiguity_with": [],
+      "ambiguity_note": "W 氧化（同 +16）少见但存在；优先 M",
+      "ms_role": "artifact",
+      "description_cn": "几乎所有样本都有；样本制备/储存引入；不开 var_ptm 会被算 unexpected"
+    },
+    {
+      "id": "carbamidomethyl_C",
+      "name_en": "Carbamidomethylation",
+      "name_cn": "半胱氨酸碳酰胺甲基化",
+      "delta_mass": 57.0215,
+      "residue_specificity": ["C"],
+      "n_term_only": false,
+      "common_in": ["eukaryote_standard", "phospho", "disease_state"],
+      "ambiguity_with": [],
+      "ambiguity_note": "标准还原烷基化 sample prep 引入；通常作为 fixed_mod（C57）而非 var_ptm",
+      "ms_role": "sample_prep_induced",
+      "description_cn": "样本还原烷基化的标志修饰；不还原的样本（histone / native MS）不应叠加"
+    },
+    {
+      "id": "disulfide",
+      "name_en": "Disulfide bond",
+      "name_cn": "二硫键",
+      "delta_mass": -2.0157,
+      "residue_specificity": ["C-C"],
+      "n_term_only": false,
+      "common_in": ["antibody_biopharma"],
+      "ambiguity_with": [],
+      "ambiguity_note": "与 carbamidomethyl 互斥：还原烷基化样本 disulfide 已被打开，不应同时出现",
+      "ms_role": "biology_signal",
+      "description_cn": "抗体 / 分泌蛋白结构关键；native MS 或抗体药物分析必须考虑"
+    },
+    {
+      "id": "pyroGlu_Q",
+      "name_en": "Pyroglutamate from Gln",
+      "name_cn": "焦谷氨酸 (Q→pyroE)",
+      "delta_mass": -17.0265,
+      "residue_specificity": ["Q"],
+      "n_term_only": true,
+      "common_in": ["antibody_biopharma", "eukaryote_standard"],
+      "ambiguity_with": ["pyroGlu_E"],
+      "ambiguity_note": "-17 (Q→pyroE 失 NH3) 与 -18 (E→pyroE 失 H2O) 易混；N 端残基决定走哪一支",
+      "ms_role": "biology_signal",
+      "description_cn": "抗体重链 N 端常见；真核蛋白 N 端 Q 也常见"
+    },
+    {
+      "id": "pyroGlu_E",
+      "name_en": "Pyroglutamate from Glu",
+      "name_cn": "焦谷氨酸 (E→pyroE)",
+      "delta_mass": -18.0106,
+      "residue_specificity": ["E"],
+      "n_term_only": true,
+      "common_in": ["antibody_biopharma"],
+      "ambiguity_with": ["pyroGlu_Q"],
+      "ambiguity_note": "-18 也可能是水解 / 脱水，需结合 N 端残基判断",
+      "ms_role": "biology_signal",
+      "description_cn": "抗体重链 N 端 E 起始的样本常见"
+    },
+    {
+      "id": "met_loss",
+      "name_en": "N-terminal methionine loss",
+      "name_cn": "N 端 Met 切除",
+      "delta_mass": -131.0405,
+      "residue_specificity": ["M"],
+      "n_term_only": true,
+      "common_in": ["eukaryote_standard"],
+      "ambiguity_with": [],
+      "ambiguity_note": "结构性 N 端处理而非生物学 PTM；agent 解读时不要说 'biology signal'",
+      "ms_role": "expected_for_eukaryote",
+      "description_cn": "真核蛋白 N 端处理：首位 Met 被 MAP 酶切除，常见于第二位是 A/C/G/P/S/T/V 的蛋白"
+    },
+    {
+      "id": "ubiquitin_GG",
+      "name_en": "Ubiquitin remnant (GlyGly tag)",
+      "name_cn": "泛素化遗留 (GG tag)",
+      "delta_mass": 114.0429,
+      "residue_specificity": ["K"],
+      "n_term_only": false,
+      "common_in": ["disease_state"],
+      "ambiguity_with": [],
+      "ambiguity_note": "+114 也可能是其他 K 修饰（如 NEDD8 GG 同质量）；通常配合 trypsin 酶切产物解读，top-down intact 蛋白中 GG tag 较少见但可能",
+      "ms_role": "biology_signal",
+      "description_cn": "蛋白降解信号；K 残基上的 GG 二肽遗留"
+    },
+    {
+      "id": "deamidation",
+      "name_en": "Deamidation",
+      "name_cn": "脱氨",
+      "delta_mass": 0.984,
+      "residue_specificity": ["N", "Q"],
+      "n_term_only": false,
+      "common_in": ["antibody_biopharma"],
+      "ambiguity_with": [],
+      "ambiguity_note": "+0.984 与 citrullination (R) 同质量但残基不同；脱氨后 N→D / Q→E；常见于长期保存或高温样本",
+      "ms_role": "artifact",
+      "description_cn": "抗体稳定性关键指标；衰老 / 储存条件相关；mass 差极小，质量精度 < 5 ppm 才能可靠检测"
+    },
+    {
+      "id": "glycation_hex",
+      "name_en": "Glycation (hexose)",
+      "name_cn": "糖化修饰 (己糖)",
+      "delta_mass": 162.0528,
+      "residue_specificity": ["K", "N-term-any"],
+      "n_term_only": false,
+      "common_in": ["disease_state"],
+      "ambiguity_with": [],
+      "ambiguity_note": "+162 与 hexose-type glycosylation 同质量，但 glycation 走 K/N端 Amadori 通路、glycosylation 走 N/O-link enzymatic 通路；需用残基与上下文区分",
+      "ms_role": "biology_signal",
+      "description_cn": "糖尿病 / 长保存样本的 K Amadori product；HbA1c 经典案例"
+    }
+  ],
+  "scenarios": {
+    "bacteria_archaea_standard": {
+      "name_cn": "细菌/古菌标准 proteome",
+      "num_shift": 1,
+      "fixed_mod": "C57",
+      "variable_ptm_num": 1,
+      "variable_ptm_ids": ["oxidation_M"],
+      "narrow_ptm_ids": ["oxidation_M"],
+      "narrow_variable_ptm_num": 1,
+      "narrow_num_shift": 1,
+      "narrow_rationale_cn": "该场景全档已是最小配置（仅 Met 氧化，上限 1，偏移 1），窄档与全档相同。",
+      "rationale_cn": "细菌/古菌 proteome 主体是小蛋白；PTM 复杂度低；N 端 fMet 切割形式多由 TopPIC 内部 unexpected shift 配额吸收，不需要 var_ptm 显式列。",
+      "caveats": [
+        "不需要 N 端 acetyl（细菌主要走 N-formyl-Met 通路，处理后无显著 acetyl）",
+        "若是细菌 secreted protein 或 lipoprotein 可能需调整，但属于例外，确认样本后再加",
+        "保留 fixed_mod=C57（假设标准还原烷基化样本制备）"
+      ]
+    },
+    "eukaryote_standard": {
+      "name_cn": "真核标准 proteome",
+      "num_shift": 1,
+      "fixed_mod": "C57",
+      "variable_ptm_num": 3,
+      "variable_ptm_ids": ["acetyl_nterm", "oxidation_M", "pyroGlu_Q", "met_loss"],
+      "narrow_ptm_ids": ["acetyl_nterm", "oxidation_M", "pyroGlu_Q"],
+      "narrow_variable_ptm_num": 2,
+      "narrow_num_shift": 1,
+      "narrow_rationale_cn": "依据技能卡：真核标准样本首跑只需 N 端 acetyl、Met 氧化、pyroGlu_Q 三类；省略 met_loss（Met 切除形式可由未知偏移配额吸收）。N 端同一时刻只带一种修饰，加 Met 氧化，每链上限 2 即可覆盖；未知偏移 1。",
+      "rationale_cn": "真核蛋白 N 端 acetyl 覆盖率高（60–80%）+ Met 氧化是普遍 artifact + pyroGlu_Q 常见；不开这三类 var_ptm 会让 num_shift 配额被无效消耗。",
+      "caveats": [
+        "若样本是 histone 富集，请改用 histone scenario",
+        "复杂疾病样本若需 phospho/acetyl-K 等 biology PTM，请改用 disease_state",
+        "保留 fixed_mod=C57（标准还原烷基化）"
+      ]
+    },
+    "histone": {
+      "name_cn": "Histone H3/H4 重点",
+      "num_shift": 2,
+      "fixed_mod": null,
+      "variable_ptm_num": 6,
+      "variable_ptm_ids": ["acetyl_nterm", "acetyl_K", "methyl_K", "dimethyl_K", "trimethyl_K", "methyl_R", "dimethyl_R", "ubiquitin_GG"],
+      "narrow_ptm_ids": ["acetyl_nterm", "acetyl_K", "methyl_K", "dimethyl_K", "trimethyl_K", "methyl_R", "dimethyl_R"],
+      "narrow_variable_ptm_num": 4,
+      "narrow_num_shift": 1,
+      "narrow_rationale_cn": "依据技能卡：组蛋白必须含 K 乙酰、K 甲基三档（单/二/三甲基，区分 +42.011 乙酰与 +42.047 三甲基所必需）与 R 甲基两档，因此这些全部保留；仅省略 ubiquitin_GG（字典 caveats 注明完整组蛋白中较少检出，非分析目标时可省）。同一尾部常见多个位点同时修饰，每链上限取 4（全档 6）；未知偏移取 1（全档 2）。",
+      "rationale_cn": "Histone PTM landscape 以 K/R 甲基化 + 乙酰化为主；H3K4me3/K9ac/K27ac 等是表观遗传核心标志；K 二/三甲基化与乙酰化同 mass 系列必须一起列以触发 TopPIC 候选枚举。",
+      "caveats": [
+        "不要叠加 fixed_mod=C57：histone 通常不还原烷基化（Cys 残基本身少）",
+        "+42 acetyl vs trimethyl_K 需要质量精度 < 10 ppm 才能区分；TopFD/TopPIC mass_error_tolerance 应收紧到 5–10 ppm",
+        "ubiquitin_GG (+114) 在 intact histone 中较少检出，可视情况减；如 H2A/H2B ubiquitination 是分析目标则保留"
+      ]
+    },
+    "phospho": {
+      "name_cn": "Phosphoproteomics 重点",
+      "num_shift": 2,
+      "fixed_mod": "C57",
+      "variable_ptm_num": 3,
+      "variable_ptm_ids": ["phospho_STY", "oxidation_M", "acetyl_nterm"],
+      "narrow_ptm_ids": ["phospho_STY", "oxidation_M", "acetyl_nterm"],
+      "narrow_variable_ptm_num": 2,
+      "narrow_num_shift": 1,
+      "narrow_rationale_cn": "依据技能卡：磷酸化 STY 为核心，Met 氧化与 N 端 acetyl 为背景修饰，三类全部保留，没有省略的修饰；只降低每链上限（2，全档 3）与未知偏移（1，全档 2）。",
+      "rationale_cn": "信号通路样本 STY 磷酸化是核心；同时保留 oxidation_M（普遍 artifact）和 N 端 acetyl（真核样本背景）。",
+      "caveats": [
+        "+80 在 mass 上不可分 phospho 与 sulfo (Y)，agent 解读时必须并列两种假设",
+        "mass_error_tolerance 建议收紧到 ≤5 ppm，否则同质量 PTM 候选爆炸",
+        "若样本来自 phospho-enrichment 流程（IMAC/TiO2），可考虑额外提高 num_shift 上限"
+      ]
+    },
+    "antibody_biopharma": {
+      "name_cn": "抗体 / 生物制药",
+      "num_shift": 2,
+      "fixed_mod": null,
+      "variable_ptm_num": 5,
+      "variable_ptm_ids": ["pyroGlu_Q", "pyroGlu_E", "oxidation_M", "deamidation", "disulfide"],
+      "narrow_ptm_ids": ["pyroGlu_Q", "pyroGlu_E", "oxidation_M", "deamidation"],
+      "narrow_variable_ptm_num": 3,
+      "narrow_num_shift": 1,
+      "narrow_rationale_cn": "依据技能卡：抗体 N 端 pyroGlu（Q 或 E 起始）、老化样本的 deamidation 与 Met 氧化是典型修饰，全部保留；disulfide 为成对残基修饰，本就无法写入独立位点表，两档均不含。每链上限取 3（全档 5），未知偏移取 1（全档 2）。",
+      "rationale_cn": "抗体 N 端 pyroGlu（Q 或 E 起始） + 衰老脱氨 + Met 氧化 + 二硫键是 release/stability 监测核心；通常 native MS / non-reducing 样本，不加 fixed_mod。",
+      "caveats": [
+        "不要叠加 fixed_mod=C57（抗体多为 non-reducing 样本，disulfide 必须保留）",
+        "deamidation (+0.984) 与 citrullination 同质量但残基不同；mass_error_tolerance < 5 ppm",
+        "重链 / 轻链应分别识别；intact mAb 与 reduced subunits 协议不同"
+      ]
+    },
+    "disease_state": {
+      "name_cn": "疾病蛋白质组学",
+      "num_shift": 2,
+      "fixed_mod": "C57",
+      "variable_ptm_num": 5,
+      "variable_ptm_ids": ["acetyl_nterm", "phospho_STY", "oxidation_M", "ubiquitin_GG", "glycation_hex"],
+      "narrow_ptm_ids": ["acetyl_nterm", "phospho_STY", "oxidation_M"],
+      "narrow_variable_ptm_num": 3,
+      "narrow_num_shift": 1,
+      "narrow_rationale_cn": "依据技能卡：疾病样本首跑保留 N 端 acetyl、信号磷酸化与普遍 Met 氧化；省略 ubiquitin_GG（降解信号）与 glycation_hex（糖化，字典 caveats 注明其与 N 连接己糖同质量，仅特定保存样本需要），确有此类假设时再放宽到全档。每链上限取 3（全档 5），未知偏移取 1（全档 2）。",
+      "rationale_cn": "疾病样本 PTM 复杂度高；优先覆盖 N 端 acetyl + 信号磷酸化 + 普遍氧化 + 降解信号（GG）+ 糖化（如长保存 / 糖尿病）。",
+      "caveats": [
+        "若是癌症 acetylome 重点，可考虑追加 acetyl_K；若 num_shift=2 配额已紧，先看哪个先验更强",
+        "glycation_hex (+162) 与 N-linked hexose 同质量；解读时优先看残基是 K 还是 N",
+        "保留 fixed_mod=C57（默认还原烷基化）"
+      ]
+    }
+  }
+}

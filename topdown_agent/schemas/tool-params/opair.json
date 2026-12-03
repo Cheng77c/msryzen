@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/opair.json",
+  "title": "opair parameters",
+  "description": "Parameter schema for the 'opair' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "ms1_tol": {
+      "description": "Precursor mass tolerance (ppm) — CMD -c",
+      "type": "number",
+      "default": 20.0,
+      "primary": true
+    },
+    "ms2_tol": {
+      "description": "Product-ion mass tolerance (ppm) — CMD -b",
+      "type": "number",
+      "default": 20.0,
+      "primary": true
+    },
+    "glyco_db": {
+      "description": "O-glycan composition list (comma-separated, FragPipe Byonic syntax) — CMD -g",
+      "type": "string",
+      "default": "HexNAc(1),HexNAc(1)Hex(1),HexNAc(1)NeuAc(1),HexNAc(2)Hex(1),HexNAc(1)Hex(1)NeuAc(1),HexNAc(2)Hex(2),HexNAc(2)Hex(1)NeuAc(1),HexNAc(1)Hex(1)NeuAc(2),HexNAc(2)Hex(2)NeuAc(1),HexNAc(2)Hex(2)Fuc(1)NeuAc(1),HexNAc(2)Hex(2)NeuAc(2),HexNAc(2)Hex(2)Fuc(1)NeuAc(2)",
+      "primary": true
+    },
+    "max_glycans": {
+      "description": "Maximum glycans per PSM — CMD -n",
+      "type": "integer",
+      "default": 4,
+      "primary": true
+    },
+    "min_isotope_error": {
+      "description": "Min isotope-error offset — CMD -i",
+      "type": "integer",
+      "default": 0
+    },
+    "max_isotope_error": {
+      "description": "Max isotope-error offset — CMD -j",
+      "type": "integer",
+      "default": 2
+    },
+    "filter_oxonium": {
+      "description": "Enable oxonium-ion based glycan filtering — CMD -f",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "oxonium_filter_file": {
+      "description": "Custom oxonium rules file path (empty = use CMD's default list)",
+      "type": "string",
+      "default": ""
+    },
+    "oxonium_min_intensity": {
+      "description": "Minimum relative oxonium intensity for filtering (0-1) — CMD -m",
+      "type": "number",
+      "default": 0.05,
+      "primary": true
+    },
+    "threads": {
+      "description": "Worker threads (CMD -t)",
+      "type": "integer",
+      "primary": true
+    },
+    "glycan_residues_file": {
+      "description": "Glycan residue definitions (FragPipe Glycan_Databases) — CMD -x",
+      "type": "string",
+      "default": "/opt/fragpipe-tools/glycan-databases/glycan_residues.txt"
+    },
+    "glycan_mods_file": {
+      "description": "Glycan modification definitions (FragPipe Glycan_Databases) — CMD -y",
+      "type": "string",
+      "default": "/opt/fragpipe-tools/glycan-databases/glycan_mods.txt"
+    },
+    "dotnet_bin": {
+      "description": ".NET 6 runtime executable",
+      "type": "string",
+      "default": "/opt/dotnet/dotnet"
+    },
+    "java_bin": {
+      "description": "java executable for the PairScans side-call",
+      "type": "string",
+      "default": "java"
+    },
+    "activation1": {
+      "description": "Primary scan activation for PairScans (glycan/oxonium scan)",
+      "type": "string",
+      "default": "HCD",
+      "primary": true
+    },
+    "activation2": {
+      "description": "Paired scan activation for PairScans (peptide-backbone scan)",
+      "type": "string",
+      "default": "ETD",
+      "primary": true
+    },
+    "verbosity": {
+      "description": "How much CMD writes to the log — CMD -v",
+      "type": "string",
+      "enum": [
+        "none",
+        "minimal",
+        "normal"
+      ],
+      "default": "normal"
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: extra O-Pair CMD flags appended verbatim",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

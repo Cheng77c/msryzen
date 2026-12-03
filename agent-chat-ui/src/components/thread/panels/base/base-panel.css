@@ -1,0 +1,3834 @@
+/* =============================================================
+   BasePanel / Bottom-up shell — Warm Parchment design system.
+   Mirrors panels/top-down/tree.css token shape so dual panels
+   stay visually coherent. Scoped under .bu-shell.
+   ============================================================= */
+
+.bu-shell {
+  /* 令牌全部指向全局设计令牌（globals.css），深浅色随 html[data-theme] 自动切换 */
+  /* surfaces */
+  --bu-bg: var(--surface-2);
+  --bu-surface: var(--card);
+  --bu-surface-muted: var(--muted);
+  --bu-border: var(--line);
+  --bu-border-strong: var(--line-strong);
+  --bu-hairline: var(--muted);
+
+  /* text */
+  --bu-text: var(--foreground);
+  --bu-text-secondary: var(--secondary-foreground);
+  --bu-text-muted: var(--fg-muted);
+  --bu-text-subtle: var(--fg-subtle);
+
+  /* brand */
+  --bu-brand: var(--brand);
+  --bu-brand-strong: var(--brand-hover);
+  --bu-brand-soft: color-mix(in srgb, var(--foreground) 6%, transparent);
+  --bu-brand-soft-border: color-mix(in srgb, var(--foreground) 22%, transparent);
+
+  /* status */
+  --bu-done: var(--success);
+  --bu-fail: var(--danger);
+  --bu-fail-soft: color-mix(in srgb, var(--danger) 8%, transparent);
+  --bu-fail-border: color-mix(in srgb, var(--danger) 28%, transparent);
+  --bu-warn: var(--warning);
+  --bu-warn-soft: color-mix(in srgb, var(--warning) 9%, transparent);
+  --bu-warn-border: color-mix(in srgb, var(--warning) 30%, transparent);
+
+  /* effects */
+  --bu-shadow-sm:
+    0 1px 2px rgba(0, 0, 0, 0.05), 0 1px 1px rgba(0, 0, 0, 0.03);
+  --bu-shadow-md:
+    0 4px 8px -2px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+  --bu-shadow-lg:
+    0 10px 24px -8px rgba(0, 0, 0, 0.14),
+    0 4px 8px -4px rgba(0, 0, 0, 0.07);
+  /* 画布点阵：比画布底色略深一档，深浅色下都看得见 */
+  --bu-dot-grid: var(--line-strong);
+
+  /* type */
+  --bu-font-serif: var(--font-sans);
+  --bu-font-sans: var(--font-sans);
+
+  background: var(--bu-bg);
+  color: var(--bu-text);
+  font-family: var(--bu-font-sans);
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+}
+
+/* Token aliases so .pipeline-* / .resource-indicator* CSS (scoped to
+   .pipeline-tree-root in top-down/tree.css) also resolves correctly when
+   rendered inside .bu-shell. Keeps one shared monitoring UI + one shared
+   tab-row layout across both panels. */
+.bu-shell {
+  --pt-surface: var(--bu-surface);
+  --pt-surface-muted: var(--bu-surface-muted);
+  --pt-border: var(--bu-border);
+  --pt-text: var(--bu-text);
+  --pt-text-secondary: var(--bu-text-secondary);
+  --pt-text-muted: var(--bu-text-muted);
+  --pt-text-subtle: var(--bu-text-subtle);
+  --pt-primary: var(--bu-brand);
+  --pt-done: var(--bu-done);
+  --pt-fail: var(--bu-fail);
+  --pt-font-sans: var(--bu-font-sans);
+  --pt-font-mono: ui-monospace, "JetBrains Mono", "Fira Code", monospace;
+  --pt-shadow-lg: var(--bu-shadow-lg);
+  /* Resource-indicator local tokens — mirror what .pipeline-tree-root sets. */
+  --ri-green: var(--bu-done);
+  --ri-yellow: var(--bu-warn);
+  --ri-red: var(--bu-fail);
+  --ri-stale: var(--bu-text-subtle);
+}
+
+/* Fullscreen — covers the whole viewport so the DAG editor gets max space. */
+.bu-shell--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  box-shadow: 0 0 0 100vmax rgba(27, 31, 36, 0.4);
+}
+
+/* ---------- Header actions row (right-aligned cluster in .pipeline-header) */
+.bu-header__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* ---------- TabBar: the workbench's quick tabs (a few recent graphs) ------
+   Second row of .pipeline-header. No borders, no underline: the active tab
+   takes the sidebar's selected fill and a heavier weight. Never scrolls — the
+   caller hands it at most four tabs and an "N more" entry. */
+.bu-tabrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: 8px;
+}
+.bu-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+/* Long names give up width first (shrink in proportion to size); the active
+   tab gives up far less. On a narrow dock all four still fit, the others
+   down to a couple of characters. */
+.bu-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 200px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.bu-tab:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.bu-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.bu-tab--active,
+.bu-tab--active:hover {
+  flex-shrink: 0.25;
+  background: var(--selected);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+/* Capped here, not only on .bu-tab: the cap then enters the tab's flex base
+   size, so a very long name does not push its share of shrinking onto the
+   short ones. */
+.bu-tab__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  max-width: 150px;
+}
+.bu-tab__rename {
+  font: inherit;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 1px 4px;
+  width: 140px;
+  outline: none;
+}
+.bu-tab__rename:focus {
+  border-color: var(--ring);
+}
+/* Shown on hover / keyboard focus only, laid over the end of the name so it
+   takes no width when hidden; a 24px hit area. */
+.bu-tab__close {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  background: var(--hover);
+  border: none;
+  cursor: pointer;
+  color: var(--fg-subtle);
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  padding: 0;
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.bu-tab--active .bu-tab__close {
+  background: var(--selected);
+}
+.bu-tab:hover .bu-tab__close,
+.bu-tab:focus-visible .bu-tab__close,
+.bu-tab__close:focus-visible {
+  opacity: 1;
+}
+.bu-tab__close:hover,
+.bu-tab--active .bu-tab__close:hover {
+  /* Opaque: it sits over the name. */
+  background: color-mix(in srgb, var(--danger) 12%, var(--card));
+  color: var(--danger);
+}
+.bu-tab__more,
+.bu-tab__add {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 28px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.bu-tab__more {
+  padding: 0 6px 0 8px;
+}
+.bu-tab__add {
+  width: 28px;
+}
+.bu-tab__more:hover,
+.bu-tab__more[aria-expanded="true"],
+.bu-tab__add:hover {
+  background: var(--hover);
+  color: var(--foreground);
+}
+.bu-tab__more:focus-visible,
+.bu-tab__add:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+/* State dot: quick tabs and the graph list. Running breathes; failed and
+   data-to-choose are static. Idle draws nothing. */
+.wb-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+}
+.wb-dot--running {
+  background: var(--success);
+  animation: wb-dot-breathe 1.6s ease-in-out infinite;
+}
+/* Recorded as running while no step shows it: the run colour, hollow and still, so it does not claim a live run */
+.wb-dot--recorded {
+  box-sizing: border-box;
+  border: 1.5px solid var(--success);
+  background: transparent;
+}
+.wb-dot--failed {
+  background: var(--danger);
+}
+.wb-dot--needsData {
+  background: var(--warning);
+}
+/* A run that waits for the user's decision: the warning colour, breathing like a run under way */
+.wb-dot--decision {
+  background: var(--warning);
+  animation: wb-dot-breathe 1.6s ease-in-out infinite;
+}
+/* Last run finished and nothing changed since: a muted green, still */
+.wb-dot--completed {
+  background: color-mix(in srgb, var(--success) 55%, var(--fg-subtle, #888));
+}
+/* Has steps, never run: hollow, in the neutral colour */
+.wb-dot--notRun {
+  box-sizing: border-box;
+  border: 1.5px solid var(--fg-subtle, #888);
+  background: transparent;
+}
+/* Edited after the last run: the hollow circle with a dot inside */
+.wb-dot--modified {
+  box-sizing: border-box;
+  border: 1.5px solid var(--fg-subtle, #888);
+  background: radial-gradient(circle, var(--fg-subtle, #888) 0 1.2px, transparent 1.5px);
+}
+@keyframes wb-dot-breathe {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-dot--running, .wb-dot--decision { animation: none; }
+}
+
+/* ---------- Header chrome ---------- */
+.bu-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  background: var(--bu-surface);
+  border-bottom: 1px solid var(--bu-border);
+  min-height: 48px;
+}
+.bu-header__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--bu-brand-soft);
+  color: var(--bu-brand);
+}
+.bu-header__title {
+  font-family: var(--bu-font-serif);
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--bu-text);
+  letter-spacing: -0.01em;
+}
+.bu-header__meta {
+  font-size: 11px;
+  color: var(--bu-text-subtle);
+  margin-left: 2px;
+}
+.bu-header__spacer {
+  flex: 1;
+}
+
+/* ---------- Toolbar buttons ---------- */
+.bu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  border-radius: 8px;
+  border: 1px solid var(--bu-border);
+  background: var(--bu-surface);
+  color: var(--bu-text-secondary);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    box-shadow 120ms ease;
+}
+.bu-btn:hover:not(:disabled) {
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+}
+.bu-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Run #k of N selector — matches .bu-btn but is a native <select>. */
+.bu-runselect {
+  max-width: 220px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  border-radius: 8px;
+  border: 1px solid var(--bu-border);
+  background: var(--bu-surface);
+  color: var(--bu-text-secondary);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+.bu-runselect:hover {
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+}
+
+.bu-btn--brand {
+  background: var(--bu-brand);
+  border-color: var(--bu-brand);
+  color: var(--brand-foreground);
+  box-shadow: var(--bu-shadow-sm);
+}
+.bu-btn--brand:hover:not(:disabled) {
+  background: var(--bu-brand-strong);
+  border-color: var(--bu-brand-strong);
+  color: var(--brand-foreground);
+}
+.bu-btn--ghost {
+  border-color: transparent;
+  background: transparent;
+}
+.bu-btn--toggle-active {
+  background: var(--bu-brand-soft);
+  border-color: var(--bu-brand-soft-border);
+  color: var(--bu-brand-strong);
+}
+
+/* ---------- 3-column body ---------- */
+.bu-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+/* ---------- Inspector bottom drawer (mirrors .pipeline-inspector-drawer) -- */
+.bu-drawer__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px 6px 14px;
+  border-bottom: 1px solid var(--bu-border);
+  background: var(--bu-surface);
+  flex-shrink: 0;
+}
+.bu-drawer__title-wrap {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex-shrink: 0;
+  max-width: 200px;
+}
+.bu-drawer__title {
+  font-family: var(--bu-font-serif);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--bu-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bu-drawer__sub {
+  font-size: 10.5px;
+  color: var(--bu-text-subtle);
+  font-family: ui-monospace, monospace;
+}
+.bu-drawer__tabs {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.bu-drawer__tabs::-webkit-scrollbar {
+  display: none;
+}
+.bu-drawer__tab {
+  padding: 6px 12px;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--bu-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    color 140ms ease,
+    border-color 140ms ease;
+}
+.bu-drawer__tab:hover {
+  color: var(--bu-text);
+}
+.bu-drawer__tab--active {
+  color: var(--bu-text);
+  font-weight: 600;
+  border-bottom-color: var(--bu-brand);
+}
+.bu-drawer__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.bu-drawer__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+/* ---------- Palette rail (collapsible, side-agnostic) ---------- */
+.bu-palette-rail {
+  display: flex;
+  flex-direction: column;
+  background: var(--bu-surface);
+  overflow: hidden;
+  transition: width 200ms ease;
+  flex-shrink: 0;
+}
+.bu-palette-rail--left {
+  border-right: 1px solid var(--bu-border);
+  width: 260px;
+}
+.bu-palette-rail--right {
+  border-left: 1px solid var(--bu-border);
+  width: 260px;
+}
+.bu-palette-rail--collapsed {
+  width: 36px;
+}
+
+.bu-palette-rail__head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: flex-end;
+  height: 34px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--bu-hairline);
+  background: var(--bu-surface);
+}
+.bu-palette-rail--right .bu-palette-rail__head {
+  justify-content: flex-start;
+}
+.bu-palette-rail--collapsed .bu-palette-rail__head {
+  justify-content: center;
+}
+
+.bu-palette-rail__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: var(--bu-text-muted);
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    color 160ms ease;
+}
+.bu-palette-rail__toggle:hover {
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+}
+
+.bu-palette-rail__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Inside the rail the embedded .bu-palette no longer needs its own border —
+   the rail owns the border. Override the width so it fills the rail body. */
+.bu-palette-rail__body .bu-palette {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border-right: none;
+}
+
+/* ---------- Palette (left rail) ---------- */
+.bu-palette {
+  width: 240px;
+  border-right: 1px solid var(--bu-border);
+  background: var(--bu-surface);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.bu-palette__tabs {
+  display: flex;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--bu-border);
+  background: var(--bu-surface);
+}
+.bu-palette__tab {
+  flex: 1;
+  padding: 9px 6px;
+  border: none;
+  background: transparent;
+  border-bottom: 2px solid transparent;
+  color: var(--bu-text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease,
+    background 120ms ease;
+}
+.bu-palette__tab:hover {
+  color: var(--bu-text);
+}
+.bu-palette__tab--active {
+  color: var(--bu-text);
+  border-bottom-color: var(--bu-brand);
+  font-weight: 600;
+  background: var(--bu-surface-muted);
+}
+
+.bu-palette__scroll {
+  flex: 1;
+  min-height: 0;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+  padding: 10px 8px 32px;
+}
+.bu-palette__group {
+  margin-bottom: 6px;
+}
+.bu-palette__group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px 4px 6px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--bu-text-muted);
+  text-align: left;
+  border-radius: 6px;
+  transition: background 120ms ease;
+}
+.bu-palette__group-toggle:hover {
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+}
+.bu-palette__group-toggle:focus-visible,
+.bu-palette__item:focus-visible,
+.wb-tpl-card:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.bu-palette__caret {
+  flex: none;
+  color: var(--bu-text-subtle);
+  transition: transform 120ms ease;
+}
+.bu-palette__caret--open {
+  transform: rotate(90deg);
+}
+.bu-palette__group-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bu-palette__group-count {
+  flex: none;
+  font-weight: 500;
+  font-size: 11px;
+  color: var(--bu-text-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.bu-palette__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  margin-right: 8px;
+  box-shadow: 0 0 0 1.5px var(--bu-surface);
+}
+
+/* One row per tool: 32px (touch-friendly without wasting the narrow rail). */
+.bu-palette__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  margin: 1px 0 1px 12px;
+  font-size: 12.5px;
+  color: var(--bu-text);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: grab;
+  user-select: none;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    opacity 120ms ease,
+    transform 80ms ease;
+}
+.bu-palette__item:hover {
+  background: var(--bu-surface-muted);
+  border-color: var(--bu-border);
+}
+.bu-palette__item:active {
+  cursor: grabbing;
+  transform: scale(0.985);
+}
+/* The entry being dragged: the browser's ghost is the entry, the source dims. */
+.bu-palette__item--dragging {
+  opacity: 0.45;
+  border-style: dashed;
+  border-color: var(--bu-border-strong);
+}
+.bu-palette__icon {
+  flex: none;
+  color: var(--bu-text-muted);
+}
+.bu-palette__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Cannot run here: muted but still readable (fg-subtle keeps 4.5:1). */
+.bu-palette__item--unavailable {
+  color: var(--bu-text-subtle);
+}
+.bu-palette__item--unavailable .bu-palette__icon {
+  color: var(--bu-text-subtle);
+}
+.bu-palette__tag {
+  flex: none;
+  padding: 0 5px;
+  border: 1px solid var(--bu-border);
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 16px;
+  color: var(--bu-text-subtle);
+}
+
+/* Floating card beside the rail (portalled to <body>, so global tokens only). */
+.bu-palette__tip {
+  position: fixed;
+  z-index: 10000;
+  padding: 8px 10px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow-float);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+.bu-palette__tip-name {
+  font-weight: 600;
+}
+.bu-palette__tip-desc {
+  margin-top: 2px;
+  color: var(--fg-muted);
+}
+.bu-palette__tip-warn {
+  margin-top: 4px;
+  color: var(--warning);
+}
+.bu-palette__tip-hint {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--fg-subtle);
+}
+
+/* templates tab list */
+.bu-tpl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 4px 0;
+}
+.bu-tpl-card {
+  padding: 7px 10px;
+  background: var(--bu-surface-muted);
+  border: 1px solid var(--bu-border);
+  border-radius: 6px;
+  cursor: grab;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease,
+    transform 80ms ease;
+}
+.bu-tpl-card:hover {
+  background: var(--bu-surface);
+  border-color: var(--bu-brand-soft-border);
+  box-shadow: var(--bu-shadow-sm);
+}
+.bu-tpl-card:active {
+  cursor: grabbing;
+  transform: scale(0.985);
+}
+.bu-tpl-card__heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.bu-tpl-card__label {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--bu-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bu-tpl-card__badge {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--bu-warn) 42%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bu-warn) 12%, transparent);
+  color: var(--bu-warn);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1.45;
+}
+.bu-tpl-card__runtime {
+  margin-top: 3px;
+  color: var(--bu-text-subtle);
+  font-size: 10.5px;
+  line-height: 1.35;
+}
+.bu-tpl-empty {
+  padding: 16px;
+  font-size: 12px;
+  color: var(--bu-text-subtle);
+  text-align: center;
+}
+
+.bu-wiring {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 14px;
+  padding: 10px;
+  border: 1px solid var(--bu-border);
+  border-radius: 6px;
+  background: var(--bu-surface-muted);
+}
+
+.bu-wiring__title {
+  color: var(--bu-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bu-wiring__hint {
+  color: var(--bu-text-subtle);
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.bu-wiring__row {
+  display: grid;
+  grid-template-columns: minmax(70px, 0.7fr) minmax(120px, 1.3fr) 28px;
+  gap: 6px;
+  align-items: center;
+}
+
+.bu-wiring__map {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  color: var(--bu-text-secondary);
+  font-size: 11px;
+}
+
+.bu-wiring__check {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  color: var(--bu-text-secondary);
+  font-size: 11px;
+}
+
+/* ---------- Canvas wrap ---------- */
+.bu-canvas {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: var(--bu-bg);
+}
+.bu-canvas__empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bu-text-subtle);
+  font-size: 12.5px;
+  text-align: center;
+  pointer-events: none;
+  padding: 24px;
+  line-height: 1.7;
+}
+.bu-canvas__empty strong {
+  color: var(--bu-text-secondary);
+  font-weight: 600;
+}
+
+/* Reaflow's top-level motion.g uses framer-motion, which sets
+   `transform-origin: 50% 50%`. The browser resolves that to the g's bbox
+   center in user units, so `scale(zoom)` ends up applied around the chart
+   centre. Reaflow's `positionVector` formula
+   `xy = (canvasW - layoutW*zoom)/2` assumes the origin is (0,0), so the
+   center-pivot shifts the chart by `(1 - zoom) * bboxCenter` and pushes
+   it off-screen. Forcing 0,0 brings the math and the rendered position
+   back into agreement. The selector matches only the OUTERMOST g (direct
+   svg child) — node/edge inner g's keep their default origin. */
+.bu-canvas svg > g {
+  transform-origin: 0 0 !important;
+}
+
+/* React Flow chrome inside our canvas — let `.bu-node` own the card look,
+   keep handles visible but subtle (BU needs them since users connect by hand). */
+.bu-canvas .react-flow,
+.bu-canvas .react-flow__renderer,
+.bu-canvas .react-flow__pane {
+  background: transparent;
+}
+.bu-canvas .react-flow__background {
+  color: var(--bu-dot-grid);
+}
+.bu-canvas .react-flow__node {
+  border: none;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  font-family: inherit;
+}
+.bu-canvas .react-flow__node.selected,
+.bu-canvas .react-flow__node:focus,
+.bu-canvas .react-flow__node:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.bu-canvas .react-flow__handle {
+  width: 8px;
+  height: 8px;
+  background: var(--bu-border-strong);
+  border: 1.5px solid var(--bu-surface);
+  opacity: 0.55;
+  transition:
+    opacity 120ms ease,
+    background 120ms ease,
+    transform 120ms ease;
+}
+.bu-canvas .react-flow__node:hover .react-flow__handle,
+.bu-canvas .react-flow__node.selected .react-flow__handle {
+  opacity: 1;
+}
+.bu-canvas .react-flow__handle:hover {
+  background: var(--bu-brand);
+  transform: scale(1.25);
+}
+
+/* Edge stroke — mirrors top-down's .tree-link so both canvases read the
+   same: warm hairline at rest, terracotta on hover / selection. */
+.bu-canvas .react-flow__edge-path {
+  fill: none;
+  stroke: var(--bu-border-strong);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.85;
+  transition:
+    opacity 200ms ease,
+    stroke 200ms ease,
+    stroke-width 200ms ease;
+}
+.bu-canvas .react-flow__edge.selected .react-flow__edge-path,
+.bu-canvas .react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--bu-brand);
+  stroke-width: 2;
+  opacity: 1;
+}
+
+/* ---------- Inspector (right rail) ---------- */
+.bu-inspector {
+  width: 340px;
+  border-left: 1px solid var(--bu-border);
+  background: var(--bu-surface);
+  display: flex;
+  flex-direction: column;
+}
+.bu-inspector__tabs {
+  display: flex;
+  border-bottom: 1px solid var(--bu-border);
+  font-size: 11.5px;
+  background: var(--bu-surface);
+}
+.bu-inspector__tab {
+  flex: 1;
+  padding: 8px 0;
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--bu-text-muted);
+  font-weight: 500;
+  cursor: pointer;
+  text-transform: capitalize;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease,
+    background 120ms ease;
+}
+.bu-inspector__tab:hover {
+  color: var(--bu-text);
+}
+.bu-inspector__tab--active {
+  color: var(--bu-text);
+  border-bottom-color: var(--bu-brand);
+  font-weight: 600;
+  background: var(--bu-surface-muted);
+}
+.bu-inspector__body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+}
+
+.bu-inspector__head {
+  display: flex;
+  align-items: center;
+  padding: 0 0 10px 0;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--bu-border);
+}
+.bu-inspector__title {
+  font-family: var(--bu-font-serif);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--bu-text);
+}
+.bu-inspector__sub {
+  font-size: 10.5px;
+  color: var(--bu-text-subtle);
+  margin-top: 2px;
+}
+.bu-icon-btn {
+  background: transparent;
+  border: none;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--bu-text-muted);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+.bu-icon-btn:hover {
+  background: var(--bu-fail-soft);
+  color: var(--bu-fail);
+}
+
+/* ---------- Inspector helpers (empty state shared by Logs/Output) ---------- */
+.bu-empty {
+  padding: 16px;
+  color: var(--bu-text-subtle);
+  font-size: 12px;
+  text-align: center;
+  background: var(--bu-surface-muted);
+  border: 1px dashed var(--bu-border-strong);
+  border-radius: 6px;
+}
+.bu-empty strong {
+  color: var(--bu-text-secondary);
+  font-weight: 600;
+}
+
+/* ---------- Log tail view ---------- */
+.bu-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+.bu-log__bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--bu-text-muted);
+}
+.bu-log__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-family: ui-monospace, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.bu-log__status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.bu-log__status--run {
+  color: var(--bu-brand-strong);
+  background: var(--bu-brand-soft);
+  border: 1px solid var(--bu-brand-soft-border);
+}
+.bu-log__status--ok {
+  color: var(--bu-done);
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
+}
+.bu-log__status--fail {
+  color: var(--bu-fail);
+  background: var(--bu-fail-soft);
+  border: 1px solid var(--bu-fail-border);
+}
+.bu-log__meta {
+  font-family: ui-monospace, monospace;
+  font-size: 10.5px;
+}
+.bu-log__pre {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 12px;
+  background: #1a1a18;
+  color: #e3e6ea;
+  border: 1px solid var(--bu-border);
+  border-radius: 6px;
+  font-family: ui-monospace, "JetBrains Mono", "Fira Code", monospace;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 520px;
+}
+
+/* ---------- Recovery banner ---------- */
+/* Quiet, single-line notice — deliberately low-key so it barely shifts the
+   layout (was a loud full-width warn bar). Muted text + an inline undo link. */
+.bu-recovery {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 12px;
+  background: var(--bu-surface-muted);
+  border-bottom: 1px solid var(--bu-hairline);
+  color: var(--bu-text-muted);
+  font-size: 11px;
+}
+.bu-recovery__title {
+  font-weight: 500;
+  color: var(--bu-text-muted);
+}
+.bu-recovery__undo {
+  margin-left: auto;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--bu-brand);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.bu-recovery__undo:hover {
+  opacity: 0.8;
+}
+
+/* ---------- Node card (React Flow custom node) — mirrors top-down .node-card */
+.bu-node {
+  width: 210px;
+  min-height: 84px;
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border);
+  border-radius: 10px;
+  box-shadow: var(--bu-shadow-sm);
+  padding: 10px 12px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-family: var(--bu-font-sans);
+  color: var(--bu-text);
+  position: relative;
+  transition:
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+.bu-node:hover {
+  box-shadow: var(--bu-shadow-md);
+  border-color: var(--bu-border-strong);
+}
+/* During a connection drag, a legal drop target looks exactly like a hovered
+   node — kept at full opacity (not lineage-dimmed) with the same subtle lift.
+   No ring, no X6 blue "available" box (disabled via X6Canvas `highlighting`). */
+.bu-node--connectable,
+.bu-node--connectable:hover {
+  box-shadow: var(--bu-shadow-md);
+  border-color: var(--bu-border-strong);
+}
+/* Selected must beat `.bu-node:hover` — :hover's pseudo-class lifts its
+   specificity to (0,2,0), so we re-state the brand ring under :hover to
+   keep it visible when the cursor enters a selected node. */
+.bu-node--selected,
+.bu-node--selected:hover {
+  border-color: var(--bu-brand);
+  box-shadow:
+    0 0 0 3px var(--bu-brand-soft-border),
+    var(--bu-shadow-md);
+}
+
+.bu-node__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 18px;
+}
+.bu-node__family {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--bu-text-muted);
+}
+.bu-node__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bu-family, var(--bu-border-strong));
+  box-shadow: 0 0 0 2.5px var(--bu-family-soft, var(--bu-surface-muted));
+  flex-shrink: 0;
+}
+.bu-node__stat {
+  font-family: ui-monospace, "JetBrains Mono", "Fira Code", monospace;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--bu-text-muted);
+  background: var(--bu-surface-muted);
+  border: 1px solid var(--bu-border);
+  padding: 1px 6px 2px;
+  border-radius: 6px;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bu-node__divider {
+  height: 1px;
+  background: var(--bu-hairline);
+  margin: 0 -1px;
+}
+.bu-node__title {
+  font-family: var(--bu-font-serif);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--bu-text);
+  line-height: 1.2;
+  letter-spacing: -0.005em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bu-node__meta {
+  margin-top: auto;
+  font-family: ui-monospace, "JetBrains Mono", "Fira Code", monospace;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--bu-text-muted);
+  letter-spacing: 0.01em;
+}
+.bu-node__meta--warn {
+  color: var(--bu-warn);
+}
+
+/* meta-row hosts the params meta + optional missing-data badge on the
+   same baseline. flex-row keeps the badge anchored right. */
+.bu-node__meta-row {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.bu-node__meta-row .bu-node__meta {
+  margin-top: 0;
+}
+
+/* Red "需选数据" pill — only rendered when a tool declares an unmet
+   data requirement (see plugins/dataReqs.ts). */
+.bu-node__badge--warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 6px;
+  border-radius: 999px;
+  background: var(--bu-warn-soft);
+  color: var(--bu-warn);
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid var(--bu-warn-border);
+  white-space: nowrap;
+}
+.bu-node__badge-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Workbench: what a card says about its inputs — the dataset it still needs,
+   the file it was given, or 输入来自上游. Shrinks before the status pill does. */
+.bu-node__inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+}
+.bu-node__inputs-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bu-node__chip {
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: var(--bu-text-secondary);
+  background: var(--bu-surface-muted);
+  border: 1px solid var(--bu-border);
+  border-radius: 5px;
+  padding: 0 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A run was refused because this step lacks data. */
+.bu-node--flash {
+  animation: bu-node-flash 0.8s ease 2;
+}
+@keyframes bu-node-flash {
+  50% {
+    border-color: var(--bu-warn);
+    box-shadow: 0 0 0 5px var(--bu-warn-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bu-node--flash {
+    animation: none;
+  }
+}
+
+/* ---------- Node runtime status pill ----------
+   Renders on the right of meta-row once submitted (replaces dataMissing).
+   Each status gets its own bg/text + a left border accent on the card. */
+.bu-node__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.bu-node__status--queued {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color: var(--fg-muted);
+  border-color: color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+.bu-node__status--running {
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+.bu-node__status--done {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 32%, transparent);
+}
+.bu-node__status--failed {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+}
+.bu-node__status--cancelled,
+.bu-node__status--interrupted {
+  background: color-mix(in srgb, var(--warning) 10%, transparent);
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+
+/* Running spinner — small ring rotating CCW. */
+.bu-node__status-spinner {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--foreground) 20%, transparent);
+  border-top-color: var(--foreground);
+  animation: bu-spin 0.9s linear infinite;
+}
+@keyframes bu-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Card-level accents per status — subtle left bar / box-shadow ring. */
+.bu-node--running {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--foreground) 45%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.bu-node--done {
+  border-color: color-mix(in srgb, var(--success) 55%, transparent) !important;
+}
+.bu-node--failed {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--danger) 55%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.bu-node--queued {
+  opacity: 0.85;
+}
+
+/* Visible drag-out dot on a node's right edge. The 18px strip to the
+   right of the foreignObject card is left bare so reaflow can catch the
+   linkable drag — this circle is just the visible affordance, with
+   pointer-events:none so the drag still hits the underlying SVG rect. */
+.bu-node__link-handle {
+  fill: var(--bu-brand, #0d0d0d);
+  stroke: var(--card);
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+
+/* Header-level run summary chip */
+.bu-runchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+.bu-runchip--queued {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color: var(--fg-muted);
+  border-color: color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+.bu-runchip--running {
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--foreground) 30%, transparent);
+}
+.bu-runchip--done {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 32%, transparent);
+}
+.bu-runchip--failed {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 34%, transparent);
+}
+
+/* Inspector error banner — shows when current step is FAILED/SUBMIT_FAILED. */
+.bu-error-banner {
+  margin: 8px 12px 4px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  border-left-width: 4px;
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+  border-radius: 6px;
+}
+.bu-error-banner__title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--danger);
+  margin-bottom: 4px;
+}
+.bu-error-banner__msg {
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-size: 11.5px;
+  color: var(--danger);
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+  max-height: 200px;
+  overflow: auto;
+}
+
+/* ---------- Inputs tab — per-step dataset picker ---------- */
+.bu-inputs-view {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+}
+.bu-inputs-view__empty {
+  padding: 18px 16px;
+  color: var(--bu-text-muted);
+  font-size: 12.5px;
+  font-style: italic;
+  text-align: center;
+  border: 1px dashed var(--bu-border-strong);
+  border-radius: 10px;
+  background: var(--bu-surface-muted);
+}
+.bu-inputs-view__upstream-note {
+  font-size: 11.5px;
+  color: var(--bu-text-muted);
+  line-height: 1.45;
+  margin-bottom: -2px;
+}
+
+/* Each requirement is a card with a left status rail (sage = satisfied,
+   terracotta = wired from upstream, amber = still missing). */
+/* One line per dataset: label + extensions + chips + pick button all sit on the
+   same row. Stacked cards cost ~90px each and the bar lives in the panel
+   HEADER, so three of them pushed the canvas down to 356x557 — five of six
+   nodes off-screen (measured, tool-layer FINDINGS). Wrapping keeps it usable
+   when the side panel is narrow. */
+.bu-inputs-view__row {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 10px 6px 13px;
+  border: 1px solid var(--bu-border);
+  border-radius: 8px;
+  background: var(--bu-surface);
+  box-shadow: var(--bu-shadow-sm);
+  transition:
+    box-shadow 140ms ease,
+    border-color 140ms ease;
+}
+.bu-inputs-view__row:hover {
+  box-shadow: var(--bu-shadow-md);
+}
+.bu-inputs-view__row::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 5px;
+  bottom: 5px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--bu-border-strong);
+}
+.bu-inputs-view__row--ok::before {
+  background: var(--bu-done);
+}
+.bu-inputs-view__row--upstream::before {
+  background: var(--bu-brand);
+}
+.bu-inputs-view__row--missing::before {
+  background: var(--bu-warn);
+}
+.bu-inputs-view__row--missing {
+  background: var(--bu-warn-soft);
+  border-color: var(--bu-warn-border);
+}
+
+.bu-inputs-view__head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+}
+.bu-inputs-view__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--bu-text);
+}
+.bu-inputs-view__status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.bu-inputs-view__status--ok {
+  color: var(--bu-done);
+}
+.bu-inputs-view__status--upstream {
+  color: var(--bu-brand);
+}
+.bu-inputs-view__status--missing {
+  color: var(--bu-warn);
+}
+.bu-inputs-view__exts {
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-size: 10px;
+  color: var(--bu-text-subtle);
+  letter-spacing: 0.02em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bu-surface-muted);
+  border: 1px solid var(--bu-hairline);
+  flex: none;
+}
+.bu-inputs-view__hint {
+  font-size: 11.5px;
+  color: var(--bu-text-muted);
+  line-height: 1.45;
+}
+.bu-inputs-view__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.bu-inputs-view__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: var(--bu-surface-muted);
+  border: 1px solid var(--bu-border);
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-size: 11px;
+  color: var(--bu-text);
+  max-width: 100%;
+}
+.bu-inputs-view__chip--file {
+  background: var(--bu-brand-soft);
+  border-color: var(--bu-brand-soft-border);
+}
+.bu-inputs-view__chip-icon {
+  color: var(--bu-brand);
+  flex: none;
+}
+.bu-inputs-view__chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bu-inputs-view__chip--empty {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--bu-warn-border);
+  color: var(--bu-warn);
+  font-style: italic;
+}
+.bu-inputs-view__chip--upstream {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--bu-brand-soft-border);
+  color: var(--bu-brand);
+}
+.bu-inputs-view__chip--empty svg,
+.bu-inputs-view__chip--upstream svg {
+  flex: none;
+}
+.bu-inputs-view__chip-x {
+  background: transparent;
+  border: none;
+  padding: 1px;
+  margin-left: 1px;
+  color: var(--bu-text-subtle);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 4px;
+  transition:
+    color 120ms ease,
+    background 120ms ease;
+}
+.bu-inputs-view__chip-x:hover {
+  color: var(--bu-fail);
+  background: var(--bu-fail-soft);
+}
+
+/* Refined ghost picker — brand on hover, not a loud filled button per row. */
+.bu-inputs-view__pick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--bu-text-secondary);
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border-strong);
+  border-radius: 7px;
+  cursor: pointer;
+  transition:
+    color 130ms ease,
+    border-color 130ms ease,
+    background 130ms ease;
+}
+.bu-inputs-view__pick:hover {
+  color: var(--bu-brand);
+  border-color: var(--bu-brand-soft-border);
+  background: var(--bu-brand-soft);
+}
+
+/* Workbench 输入 tab: the datasets a step asks for, one card per slot. */
+.wb-inputs__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.wb-slot {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--bu-border);
+  border-radius: 10px;
+  background: var(--bu-surface);
+}
+.wb-slot--missing {
+  border-color: var(--bu-warn-border);
+  background: var(--bu-warn-soft);
+}
+.wb-slot__top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.wb-slot__title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--bu-text);
+}
+.wb-slot__state {
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.wb-slot__state--ok {
+  color: var(--bu-done);
+}
+.wb-slot__state--miss {
+  color: var(--bu-warn);
+}
+.wb-slot__exts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.wb-slot__files {
+  display: grid;
+  gap: 4px;
+}
+.wb-slot__file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  background: var(--bu-surface-muted);
+  border-radius: 7px;
+  padding: 3px 3px 3px 9px;
+}
+.wb-slot__fname {
+  font-family: ui-monospace, "JetBrains Mono", monospace;
+  font-size: 12px;
+  color: var(--bu-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-slot__remove {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--bu-text-subtle);
+  cursor: pointer;
+}
+.wb-slot__remove:hover {
+  background: var(--bu-border);
+  color: var(--bu-text);
+}
+.wb-slot__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wb-slot__note {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--bu-text-subtle);
+}
+.wb-upstream-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 12.5px;
+  color: var(--bu-text-secondary);
+  border-bottom: 1px dashed var(--bu-border);
+}
+.wb-upstream-row:last-child {
+  border-bottom: 0;
+}
+
+/* Workbench header: readiness pill, one 运行 button + scope menu, fullscreen. */
+.wb-pill {
+  flex: none;
+  font-size: 11.5px;
+  white-space: nowrap;
+  border-radius: 999px;
+  padding: 1px 8px;
+  border: 1px solid transparent;
+}
+.wb-pill--need {
+  color: var(--bu-warn);
+  background: var(--bu-warn-soft);
+  border-color: var(--bu-warn-border);
+}
+.wb-pill--ready {
+  color: var(--bu-done);
+  background: color-mix(in srgb, var(--bu-done) 10%, transparent);
+}
+.wb-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  margin-left: auto;
+}
+
+/* Header row 1: graph name ▾ · size · readiness … actions. Wraps on a narrow
+   dock instead of squeezing the actions; row 2 is the quick-tab strip. */
+.pipeline-header:has(> .bu-tabrow) {
+  flex-wrap: wrap;
+  row-gap: 6px;
+  padding-bottom: 8px;
+}
+.pipeline-header:has(> .bu-tabrow) > .pipeline-header__left {
+  flex: 1 1 240px;
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.wb-graph-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: -6px;
+  padding: 3px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+.wb-graph-name:hover,
+.wb-graph-name[aria-expanded="true"] {
+  background: var(--hover);
+}
+.wb-graph-name:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.wb-graph-name__text {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.wb-graph-name__chev {
+  flex: none;
+  color: var(--fg-muted);
+}
+.wb-graph-name__rename {
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  min-width: 0;
+  width: min(320px, 100%);
+  padding: 2px 6px;
+  margin-left: -6px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--ring);
+  border-radius: 6px;
+  outline: none;
+}
+
+/* "All graphs" panel: drops below the header, over the canvas. */
+.wb-graphs {
+  position: absolute;
+  top: calc(100% - 4px);
+  left: 12px;
+  z-index: 40;
+  width: min(420px, calc(100% - 24px));
+  max-height: min(70vh, 560px);
+  display: flex;
+  flex-direction: column;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: var(--shadow-float);
+  outline: none;
+  overflow: hidden;
+}
+.wb-graphs__top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.wb-graphs__search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--fg-muted);
+  background: var(--card);
+}
+.wb-graphs__search:focus-within {
+  border-color: var(--ring);
+}
+.wb-graphs__search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12.5px;
+}
+.wb-graphs__new {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.wb-graphs__new:hover {
+  background: var(--hover);
+}
+.wb-graphs__list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px;
+}
+.wb-graphs__empty {
+  padding: 16px 8px;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+.wb-graphs__ghead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 6px 6px 4px;
+  border: none;
+  background: transparent;
+  color: var(--fg-subtle);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+}
+.wb-graphs__ghead:hover {
+  color: var(--foreground);
+}
+.wb-graphs__count {
+  margin-left: 2px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-graphs__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 6px 7px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.wb-graphs__row--hi {
+  background: var(--hover);
+}
+.wb-graphs__row--active,
+.wb-graphs__row--active.wb-graphs__row--hi {
+  background: var(--selected);
+}
+.wb-graphs__dot {
+  flex: none;
+  width: 7px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+}
+.wb-graphs__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.wb-graphs__name {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--foreground);
+  overflow-wrap: anywhere;
+}
+.wb-graphs__row--active .wb-graphs__name {
+  font-weight: 600;
+}
+.wb-graphs__meta {
+  font-size: 11.5px;
+  color: var(--fg-subtle);
+  overflow-wrap: anywhere;
+}
+.wb-graphs__rename {
+  font: inherit;
+  font-size: 13px;
+  width: 100%;
+  padding: 1px 4px;
+  color: var(--foreground);
+  background: var(--card);
+  border: 1px solid var(--ring);
+  border-radius: 4px;
+  outline: none;
+}
+.wb-graphs__acts {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+  visibility: hidden;
+}
+.wb-graphs__row:hover .wb-graphs__acts,
+.wb-graphs__row--hi .wb-graphs__acts,
+.wb-graphs__row:focus-within .wb-graphs__acts {
+  visibility: visible;
+}
+.wb-graphs__act {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.wb-graphs__act:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.wb-graphs__act--close:hover {
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+}
+.wb-graphs__act:focus-visible,
+.wb-graphs__new:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.wb-graphs__hint {
+  padding: 6px 10px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  color: var(--fg-subtle);
+}
+.wb-run {
+  position: relative;
+  display: inline-flex;
+}
+.wb-run__main,
+.wb-run__more {
+  display: inline-flex;
+  align-items: center;
+  height: 32px;
+  border: 0;
+  background: var(--bu-brand);
+  color: var(--brand-foreground);
+  cursor: pointer;
+}
+.wb-run__main:hover:not(:disabled),
+.wb-run__more:hover:not(:disabled),
+.wb-run__more[aria-expanded="true"] {
+  background: var(--bu-brand-strong);
+}
+.wb-run__main:disabled,
+.wb-run__more:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wb-run__main {
+  gap: 7px;
+  padding: 0 12px 0 11px;
+  border-radius: 8px 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.wb-run__more {
+  padding: 0 8px;
+  border-radius: 0 8px 8px 0;
+  box-shadow: inset 1px 0 0 color-mix(in srgb, var(--brand-foreground) 30%, transparent);
+}
+.wb-run__main:focus-visible,
+.wb-run__more:focus-visible,
+.wb-run-menu__item:focus-visible,
+.wb-icon-btn:focus-visible {
+  outline: 2px solid var(--bu-brand);
+  outline-offset: 2px;
+}
+/* 停止运行：运行中才出现，紧挨运行按钮。用失败色而不是品牌色——它取消的是
+   正在进行的工作，按钮该看起来像一个需要确认的动作。 */
+.wb-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px 0 11px;
+  border: 1px solid var(--bu-fail-border);
+  border-radius: 8px;
+  background: var(--bu-fail-soft);
+  color: var(--bu-fail);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wb-stop:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bu-fail) 14%, transparent);
+}
+.wb-stop:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.wb-stop:focus-visible {
+  outline: 2px solid var(--bu-fail);
+  outline-offset: 2px;
+}
+.wb-run-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 35;
+  width: min(300px, calc(100vw - 32px));
+  padding: 6px;
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border);
+  border-radius: 12px;
+  box-shadow: var(--bu-shadow-lg);
+}
+.wb-run-menu__ctx {
+  padding: 6px 10px 6px;
+  font-size: 11.5px;
+  color: var(--bu-text-subtle);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-run-menu__ctx b {
+  color: var(--bu-text-secondary);
+  font-weight: 600;
+}
+.wb-run-menu__item {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: 10px;
+  width: 100%;
+  padding: 7px 10px;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  color: var(--bu-text);
+  cursor: pointer;
+}
+.wb-run-menu__item svg {
+  margin-top: 3px;
+  color: var(--bu-text-muted);
+}
+.wb-run-menu__item:disabled .wb-run-menu__d {
+  color: var(--bu-text-subtle);
+}
+.wb-run-menu__item:hover:not(:disabled) {
+  background: var(--bu-surface-muted);
+}
+.wb-run-menu__item:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+.wb-run-menu__t {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.wb-run-menu__d {
+  grid-column: 2;
+  margin-top: 1px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bu-text-muted);
+}
+.wb-run-menu__sep {
+  height: 1px;
+  margin: 5px 6px;
+  background: var(--bu-border);
+}
+.wb-icon-btn {
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--bu-border);
+  border-radius: 8px;
+  background: var(--bu-surface);
+  color: var(--bu-text-muted);
+  cursor: pointer;
+}
+.wb-icon-btn:hover {
+  border-color: var(--bu-border-strong);
+  color: var(--bu-text);
+}
+
+/* Workbench inspector: a drawer over the canvas's bottom edge, headed by the
+   step's name with 复制此步 and close. It sits inside .bu-canvas, so a
+   right-hand tool rail stays uncovered. Its rendered height is what the
+   canvas keeps the graph clear of. */
+.bu-body--overlay {
+  position: relative;
+}
+.bu-inspector--overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: auto;
+  /* Default; WorkbenchPanel sets the height inline (draggable, kept per
+     viewer). A strip of canvas always stays visible above it. */
+  height: 400px;
+  max-height: calc(100% - 56px);
+  border-left: none;
+  border-top: 1px solid var(--bu-border);
+  z-index: 20;
+  box-shadow: 0 -16px 36px rgba(27, 31, 36, 0.08);
+}
+/* A wide drawer: tabs keep their natural width. The head (NodeSummary) and
+   everything inside the drawer are styled in workbench/inspector/node-detail.css. */
+.bu-inspector--overlay .bu-inspector__tabs {
+  padding: 0 8px;
+}
+.bu-inspector--overlay .bu-inspector__tab {
+  flex: none;
+  padding: 8px 14px;
+}
+.wb-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--bu-text-secondary);
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.wb-ghost:hover {
+  border-color: var(--bu-border-strong);
+  color: var(--bu-text);
+}
+.wb-ghost--sq {
+  padding: 5px;
+}
+
+/* Recovered Recovery action buttons */
+.bu-btn--warn {
+  background: var(--bu-warn);
+  border-color: var(--bu-warn);
+  color: var(--brand-foreground);
+}
+.bu-btn--warn:hover:not(:disabled) {
+  background: var(--warning);
+  border-color: var(--warning);
+}
+
+/* ---------- Inspector close (X) — neutral ghost variant of bu-icon-btn,
+   so the inspector head doesn't carry the destructive crimson hover that
+   .bu-icon-btn (delete) does. */
+.bu-icon-btn--ghost {
+  background: transparent;
+  border: none;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--bu-text-muted);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+.bu-icon-btn--ghost:hover {
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+}
+
+/* ---------- Inspector body — shared content blocks ---------- */
+.bu-inspector__empty {
+  font-size: 12px;
+  color: var(--bu-text-subtle);
+  font-style: italic;
+  padding: 12px 0;
+}
+
+/* Lineage view (parents / children listing) */
+.bu-lineage {
+  font-size: 12px;
+  font-family: var(--bu-font-sans);
+}
+.bu-lineage__block {
+  margin-bottom: 12px;
+}
+.bu-lineage__block:last-child {
+  margin-bottom: 0;
+}
+.bu-lineage__heading {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--bu-text-secondary);
+  margin-bottom: 6px;
+}
+.bu-lineage__empty {
+  color: var(--bu-text-subtle);
+  font-size: 11px;
+  font-style: italic;
+}
+.bu-lineage__row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--bu-text-secondary);
+  padding: 3px 0;
+}
+.bu-lineage__row code {
+  font-family: ui-monospace, "JetBrains Mono", "Fira Code", monospace;
+  background: var(--bu-surface-muted);
+  border: 1px solid var(--bu-border);
+  border-radius: 4px;
+  padding: 1px 5px;
+  font-size: 10.5px;
+  color: var(--bu-text);
+}
+.bu-lineage__row-tool {
+  color: var(--bu-text-subtle);
+  font-size: 11px;
+}
+.bu-lineage__arrow {
+  color: var(--bu-text-subtle);
+  width: 14px;
+  flex-shrink: 0;
+}
+
+/* Output preview */
+.bu-output {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+}
+.bu-output__placeholder {
+  padding: 18px 14px;
+  color: var(--bu-text-subtle);
+  font-size: 12px;
+  text-align: center;
+  background: var(--bu-surface-muted);
+  border: 1px dashed var(--bu-border-strong);
+  border-radius: 8px;
+  font-style: italic;
+}
+.bu-output__empty {
+  padding: 14px 0;
+  color: var(--bu-text-subtle);
+  font-size: 12px;
+}
+.bu-output__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--bu-text-secondary);
+  display: block;
+  margin-bottom: 4px;
+}
+.bu-output__select {
+  width: 100%;
+  padding: 6px 9px;
+  border: 1px solid var(--bu-border-strong);
+  background: var(--bu-surface);
+  color: var(--bu-text);
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-family: inherit;
+  outline: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.bu-output__select:focus {
+  border-color: var(--bu-brand);
+  box-shadow: 0 0 0 3px var(--bu-brand-soft);
+}
+.bu-output__loading {
+  color: var(--bu-text-subtle);
+  font-size: 11px;
+}
+.bu-output__pre {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bu-surface-muted);
+  border: 1px solid var(--bu-border);
+  border-radius: 6px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  font-family: ui-monospace, "JetBrains Mono", "Fira Code", monospace;
+  color: var(--bu-text);
+  max-height: 400px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.bu-output__pre-truncated {
+  margin-top: 8px;
+  color: var(--bu-brand-strong);
+  font-style: italic;
+  font-size: 10.5px;
+}
+.bu-output__error {
+  color: var(--bu-fail);
+  font-size: 11px;
+  padding: 8px 10px;
+  background: var(--bu-fail-soft);
+  border: 1px solid var(--bu-fail-border);
+  border-radius: 6px;
+}
+
+/* ---------- Templates tab search input ---------- */
+.bu-tpl-search {
+  width: 100%;
+  font-size: 12px;
+  padding: 6px 9px;
+  border: 1px solid var(--bu-border-strong);
+  border-radius: 6px;
+  background: var(--bu-surface);
+  color: var(--bu-text);
+  font-family: inherit;
+  outline: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.bu-tpl-search:focus {
+  border-color: var(--bu-brand);
+  box-shadow: 0 0 0 3px var(--bu-brand-soft);
+}
+.bu-tpl-count {
+  font-size: 10.5px;
+  color: var(--bu-text-subtle);
+  letter-spacing: 0.02em;
+  padding: 0 2px;
+}
+
+/* ---------- Workbench tool rail: 工具 / 模板 switch + the 模板 tab ---------- */
+/* Own class, not .bu-palette__tab: that one names the family filter the
+   browser suite drives. */
+.wb-rail-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--bu-border);
+  background: var(--bu-surface);
+}
+.wb-rail-tab {
+  flex: 1;
+  padding: 8px 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--bu-text-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    color 120ms ease,
+    border-color 120ms ease;
+}
+.wb-rail-tab:hover {
+  color: var(--bu-text);
+}
+.wb-rail-tab--active {
+  color: var(--bu-text);
+  border-bottom-color: var(--bu-brand);
+  font-weight: 600;
+}
+.wb-tpl-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 8px;
+  border-bottom: 1px solid var(--bu-hairline);
+}
+.wb-tpl-head__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wb-tpl-head__row .wb-ghost {
+  margin-left: auto;
+}
+.wb-tpl-head .wb-pal-hint {
+  margin-top: 0;
+}
+.wb-tpl-card .bu-tpl-card__label {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+.wb-tpl-card .bu-tpl-card__heading {
+  align-items: flex-start;
+}
+.wb-tpl-card {
+  margin-left: 12px;
+  cursor: pointer;
+  background: var(--bu-surface);
+}
+.wb-tpl-card--busy {
+  cursor: progress;
+  opacity: 0.7;
+}
+/* A template whose tools cannot run here: dimmed, with the reasons left at full
+   strength so they can be read. */
+.wb-tpl-card--unavailable {
+  cursor: not-allowed;
+}
+.wb-tpl-card--unavailable > :not(.wb-tpl-card__why) {
+  opacity: 0.55;
+}
+.wb-tpl-card__why,
+.wb-tpl-card__note {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--bu-text-muted);
+}
+.wb-tpl-card__why ul,
+.wb-tpl-card__note ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+  list-style: disc;
+  overflow-wrap: anywhere;
+}
+.wb-tpl-card__tag {
+  display: inline-block;
+  margin-bottom: 2px;
+  padding: 0 6px;
+  border: 1px solid var(--bu-border-strong);
+  border-radius: 999px;
+  font-size: 10.5px;
+  color: var(--bu-text);
+}
+.wb-tpl-card__desc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--bu-text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.wb-tpl-card__meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--bu-text-subtle);
+}
+.wb-tpl-card__facts {
+  flex: 1;
+  min-width: 0;
+}
+.wb-tpl-card__more {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--bu-text-muted);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.wb-tpl-card__more:hover {
+  color: var(--bu-text);
+}
+.wb-tpl-card__more:focus-visible {
+  outline: 2px solid var(--ring);
+}
+.wb-tpl-steps {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--bu-border);
+  font-size: 11.5px;
+  color: var(--bu-text-muted);
+  cursor: default;
+}
+.wb-tpl-steps ol {
+  margin: 0;
+  padding-left: 18px;
+  list-style: decimal;
+}
+.wb-tpl-steps li {
+  padding: 1px 0;
+  color: var(--bu-text);
+}
+.wb-tpl-user-empty {
+  margin: 2px 0 4px 12px;
+  padding: 8px 10px;
+  border: 1px dashed var(--bu-border-strong);
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--bu-text-muted);
+}
+
+/* ---------- Workbench tool rail: family filter, hint, states ---------- */
+/* Segmented control. Keeps .bu-palette__tab (the browser suite drives the
+   filter by that class); .wb-filter only reshapes it. */
+.wb-filter {
+  gap: 2px;
+  margin: 8px 8px 0;
+  padding: 2px;
+  border: none;
+  border-radius: 8px;
+  background: var(--bu-surface-muted);
+}
+.wb-filter .bu-palette__tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border: none;
+  border-radius: 6px;
+  font-size: 11.5px;
+  line-height: 18px;
+}
+.wb-filter .bu-palette__tab--active {
+  background: var(--bu-surface);
+  box-shadow: var(--bu-shadow-sm);
+}
+.wb-filter .bu-palette__tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.wb-pal-hint {
+  margin-top: 6px;
+  padding: 0 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--bu-text-subtle);
+}
+.wb-pal-clear {
+  margin: 8px auto 0;
+}
+.bu-tpl-empty .wb-pal-clear {
+  display: flex;
+}
+.wb-pal-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 16px;
+  text-align: center;
+}
+.wb-pal-state__icon {
+  color: var(--bu-fail);
+}
+.wb-pal-state__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--bu-text);
+}
+.wb-pal-state__reason {
+  max-width: 100%;
+  font-size: 11.5px;
+  color: var(--bu-text-muted);
+  overflow-wrap: anywhere;
+}
+.wb-pal-state .wb-ghost {
+  margin-top: 4px;
+}
+.bu-palette-rail .wb-ghost:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.wb-pal-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 10px;
+}
+.wb-pal-skeleton__group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.wb-skel {
+  border-radius: 6px;
+  background: var(--bu-surface-muted);
+  animation: wb-skel-pulse 1.4s ease-in-out infinite;
+}
+.wb-skel--head {
+  width: 40%;
+  height: 12px;
+}
+.wb-skel--row {
+  height: 22px;
+  margin-left: 12px;
+}
+.wb-skel--card {
+  height: 56px;
+  margin-left: 12px;
+}
+@keyframes wb-skel-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-skel {
+    animation: none;
+  }
+}
+
+/* ---------- Save-as-template dialog (mirrors top-down .dcd-* shape) ---------- */
+.bu-dlg-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgba(27, 31, 36, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  backdrop-filter: blur(2px);
+}
+.bu-dlg {
+  width: min(440px, 92vw);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border);
+  border-radius: 12px;
+  box-shadow: var(--bu-shadow-lg);
+  font-family: var(--bu-font-sans);
+  overflow: hidden;
+}
+.bu-dlg__header {
+  padding: 14px 18px 10px;
+  border-bottom: 1px solid var(--bu-border);
+}
+.bu-dlg__title {
+  margin: 0;
+  font-family: var(--bu-font-serif);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--bu-text);
+}
+.bu-dlg__subtitle {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--bu-text-muted);
+}
+.bu-dlg__body {
+  padding: 14px 18px;
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bu-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bu-field__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--bu-text-secondary);
+}
+.bu-field__hint {
+  font-size: 10.5px;
+  color: var(--bu-text-subtle);
+  margin-top: -2px;
+}
+.bu-field__hint code {
+  font-family: ui-monospace, monospace;
+  background: var(--bu-surface-muted);
+  border: 1px solid var(--bu-border);
+  padding: 0 4px;
+  border-radius: 3px;
+  font-size: 10px;
+}
+.bu-input,
+.bu-textarea {
+  width: 100%;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-family: inherit;
+  background: var(--bu-surface);
+  color: var(--bu-text);
+  border: 1px solid var(--bu-border-strong);
+  border-radius: 6px;
+  outline: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+.bu-textarea {
+  resize: vertical;
+  min-height: 64px;
+  line-height: 1.5;
+}
+.bu-input:focus,
+.bu-textarea:focus {
+  border-color: var(--bu-brand);
+  box-shadow: 0 0 0 3px var(--bu-brand-soft);
+}
+.bu-dlg__footer {
+  padding: 10px 18px;
+  border-top: 1px solid var(--bu-border);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  background: var(--bu-surface-muted);
+}
+
+/* ---------- Canvas controls (zoom in / out / fit) ---------- */
+/* Floating cluster, top-right of the X6 canvas — kept clear of the
+   bottom inspector drawer so zoom stays reachable while inspecting. */
+.bu-canvas-ctrls {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border);
+  border-radius: 8px;
+  box-shadow: var(--bu-shadow-sm);
+  overflow: hidden;
+}
+.bu-canvas-ctrls__btn {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bu-surface);
+  border: none;
+  border-bottom: 1px solid var(--bu-hairline);
+  color: var(--bu-text-secondary);
+  cursor: pointer;
+  transition:
+    background 120ms ease,
+    color 120ms ease;
+}
+.bu-canvas-ctrls__btn:last-child {
+  border-bottom: none;
+}
+.bu-canvas-ctrls__btn--pct {
+  height: 24px;
+  font-size: 10.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+/* 重置布局 改动的是图本身而不是视图：与上面的视图按钮隔开一道。 */
+.bu-canvas-ctrls__btn--sep {
+  border-top: 3px solid var(--bu-hairline);
+}
+
+/* ---------- Workbench header row 2: size · readiness · run overview ------ */
+.wb-status-row {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+.wb-status-row .pipeline-header__subtitle {
+  margin-top: 0;
+  white-space: nowrap;
+}
+.wb-overview {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-width: 0;
+}
+/* Proportional, by state; the counts beside it name the colours. */
+.wb-overview__bar {
+  display: inline-flex;
+  gap: 1px;
+  width: 64px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bu-border);
+}
+.wb-overview__seg {
+  flex: 1 1 0;
+  min-width: 3px;
+}
+.wb-overview__count {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--bu-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.wb-overview__count:hover {
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+}
+.wb-overview__count:focus-visible {
+  outline: 2px solid var(--bu-brand);
+  outline-offset: 1px;
+}
+.wb-overview__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex: none;
+}
+.wb-overview--done { background: var(--bu-done); }
+.wb-overview--running { background: var(--bu-text); }
+.wb-overview--queued { background: var(--bu-text-subtle); }
+.wb-overview--failed { background: var(--bu-fail); }
+.wb-overview--cancelled { background: var(--bu-warn); }
+.wb-overview--idle { background: var(--bu-border-strong); }
+
+/* ---------- Empty canvas: how to start ---------- */
+.wb-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+.wb-empty__card {
+  max-width: 340px;
+  padding: 20px 22px 18px;
+  border: 1px solid var(--bu-border);
+  border-radius: 12px;
+  background: var(--bu-surface);
+  text-align: center;
+  pointer-events: auto;
+}
+.wb-empty__card--wide {
+  max-width: 520px;
+  text-align: left;
+}
+.wb-empty__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  color: var(--bu-text-muted);
+}
+.wb-empty__row .wb-empty__body {
+  flex: 1;
+  margin: 0;
+}
+.wb-empty__card--wide .wb-empty__actions {
+  justify-content: flex-start;
+}
+.wb-empty__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--bu-text);
+}
+.wb-empty__body {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--bu-text-muted);
+}
+.wb-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.wb-empty__btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--bu-border);
+  border-radius: 8px;
+  background: var(--bu-surface);
+  color: var(--bu-text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.wb-empty__btn:hover {
+  border-color: var(--bu-border-strong);
+  background: var(--bu-surface-muted);
+}
+.wb-empty__btn--primary {
+  border-color: var(--bu-brand);
+  background: var(--bu-brand);
+  color: var(--brand-foreground);
+}
+.wb-empty__btn--primary:hover {
+  border-color: var(--bu-brand-strong);
+  background: var(--bu-brand-strong);
+}
+.wb-empty__btn:focus-visible {
+  outline: 2px solid var(--bu-brand);
+  outline-offset: 2px;
+}
+.wb-empty__hint {
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  color: var(--bu-text-subtle);
+}
+.bu-canvas-ctrls__btn:hover {
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+}
+.bu-canvas-ctrls__btn:active {
+  background: var(--bu-brand-soft);
+  color: var(--bu-brand-strong);
+}
+
+/* React Flow attribution / controls polish */
+.bu-shell .react-flow__controls {
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border);
+  border-radius: 8px;
+  box-shadow: var(--bu-shadow-sm);
+  overflow: hidden;
+}
+.bu-shell .react-flow__controls-button {
+  background: var(--bu-surface);
+  border-bottom: 1px solid var(--bu-hairline);
+  color: var(--bu-text-secondary);
+}
+.bu-shell .react-flow__controls-button:hover {
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+}
+
+
+/* ── Parameter form (pf-*) ─────────────────────────────────────────────────
+   Lifted verbatim out of the deleted panels/top-down/tree.css. ParamsSection
+   used to import that whole 2,320-line sheet for these rules alone; the rest
+   of it styled the legacy top-down panel and went away with it. Extracted by
+   brace-matching whole rule blocks — matching selector LINES silently drops
+   the leading selectors of a multi-selector rule. */
+/* =============================================================
+   Editor primitives (Phase 1D — FE-4..FE-8)
+   Kept scoped with dedicated prefixes so the observatory mode
+   stays visually untouched when editor widgets are unmounted.
+   ============================================================= */
+
+/* ---------- ParamsForm ---------- */
+.pf-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: var(--pt-font-sans);
+  font-size: 12.5px;
+}
+
+.pf-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pf-section__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 2px solid var(--pt-border);
+}
+
+.pf-advanced-toggle {
+  font-family: var(--pt-font-mono);
+  font-size: 11px;
+  background: transparent;
+  border: none;
+  color: var(--pt-text-secondary);
+  cursor: pointer;
+  padding: 4px 0;
+  text-align: left;
+}
+
+.pf-advanced-toggle:hover {
+  color: var(--pt-text-primary);
+}
+
+.pf-row {
+  display: grid;
+  grid-template-columns: 150px 1fr;
+  gap: 6px 12px;
+  align-items: center;
+}
+
+.pf-row__label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11.5px;
+}
+
+.pf-row__name {
+  font-weight: 600;
+  color: var(--pt-text-primary);
+}
+
+.pf-row__desc {
+  font-size: 10.5px;
+  color: var(--pt-text-muted);
+  line-height: 1.3;
+}
+
+.pf-row__control input[type="text"],
+.pf-row__control input[type="number"],
+.pf-row__control select {
+  width: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--pt-border);
+  border-radius: 6px;
+  background: var(--pt-surface);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.pf-row__control input:disabled,
+.pf-row__control select:disabled {
+  background: var(--pt-surface-muted);
+  color: var(--pt-text-muted);
+}
+
+.pf-row__error {
+  grid-column: 2;
+  color: var(--pt-fail, #c42b1c);
+  font-size: 11px;
+}
+
+.pf-row--error .pf-row__control input,
+.pf-row--error .pf-row__control select {
+  border-color: var(--pt-fail, #c42b1c);
+}
+
+/* A subtle warm ring around the input when a hint is attached — uses the
+   same coral-soft tone as the suggest button, never a cool/purple cast
+   (DESIGN.md: cream + coral + dark-navy trinity, no fourth surface tone). */
+.pf-row--hinted .pf-row__control input,
+.pf-row--hinted .pf-row__control select {
+  box-shadow: 0 0 0 2px var(--pt-primary-soft-border);
+}
+
+.pf-row__action {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+}
+
+/* Hint row: warm cream surface (one step above canvas), hairline border.
+   The reason text reads as a sibling of the input it annotates, not as
+   a coral CTA — coral is reserved for primary action, per DESIGN.md. */
+.pf-row__hint {
+  grid-column: 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 6px 8px;
+  font-size: 11px;
+  background: var(--pt-surface-muted);
+  border: 1px solid var(--pt-border);
+  border-radius: 6px;
+  color: var(--pt-text-secondary);
+}
+
+.pf-row__hint-icon {
+  flex-shrink: 0;
+}
+
+.pf-row__hint-text {
+  flex: 1;
+  line-height: 1.4;
+}
+
+.pf-row__hint-dismiss,
+.pf-overall-note__dismiss,
+.pf-suggest-error__dismiss {
+  flex-shrink: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 11px;
+  color: var(--pt-text-muted);
+  padding: 0 4px;
+  line-height: 1;
+}
+
+.pf-row__hint-dismiss:hover,
+.pf-overall-note__dismiss:hover,
+.pf-suggest-error__dismiss:hover {
+  color: var(--pt-text);
+}
+
+.pf-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+
+/* ── Param-suggester surface ─────────────────────────────────────────
+   Whole-form ✨ button uses the brand coral (primary CTA). Per-field ✨
+   icon uses coral foreground on transparent — coral is "scarce on
+   individual elements" per DESIGN.md, so the icon is a text-link
+   weight rather than a filled button. */
+.pf-suggest-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.pf-suggest-all {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: var(--pt-primary);
+  color: var(--brand-foreground);
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.pf-suggest-all:hover:not(:disabled) {
+  background: var(--pt-primary-strong);
+}
+
+.pf-suggest-all:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
+
+.pf-suggest-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--pt-primary);
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.pf-suggest-icon:hover:not(:disabled) {
+  background: var(--pt-primary-soft);
+  border-color: var(--pt-primary-soft-border);
+}
+
+.pf-suggest-icon:disabled {
+  opacity: 0.5;
+  cursor: progress;
+}
+
+.pf-suggest-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  background: var(--pt-fail-soft);
+  border: 1px solid var(--pt-fail-border);
+  border-radius: 6px;
+  color: var(--pt-fail);
+}
+
+/* Cross-field rationale banner — same warm-cream treatment as field
+   hints, just sitting at the top of the form. Coral is intentionally
+   absent here so the user's eye still goes to the ✨ Suggest button. */
+.pf-overall-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  background: var(--pt-surface-muted);
+  border: 1px solid var(--pt-border);
+  border-radius: 6px;
+  color: var(--pt-text-secondary);
+}
+
+.pf-overall-note__text {
+  flex: 1;
+  line-height: 1.4;
+}
+
+.pf-empty {
+  color: var(--pt-text-muted);
+  font-style: italic;
+  font-size: 11.5px;
+}
+
+/* ---------- Buttons (shared across editor widgets) ---------- */
+.pf-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 12px;
+  font-size: 12px;
+  font-family: inherit;
+  border: 1px solid var(--pt-border);
+  border-radius: 6px;
+  background: var(--pt-surface);
+  color: var(--pt-text-primary);
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.pf-btn:hover:not(:disabled) {
+  background: var(--pt-surface-muted);
+}
+
+.pf-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.pf-btn--primary {
+  background: var(--pt-primary, #5d5d5d);
+  color: white;
+  border-color: transparent;
+}
+
+.pf-btn--primary:hover:not(:disabled) {
+  filter: brightness(0.95);
+  background: var(--pt-primary, #5d5d5d);
+}
+
+.pf-btn--danger {
+  color: var(--pt-fail, #c42b1c);
+  border-color: rgba(181, 51, 51, 0.4);
+}
+
+.pf-btn--danger:hover:not(:disabled) {
+  background: rgba(181, 51, 51, 0.08);
+}
+
+.pf-btn--ghost {
+  border-color: transparent;
+  color: var(--pt-text-muted);
+}
+
+
+/* ── Workbench header (pipeline-header*) ───────────────────────────────────
+   Also lifted out of the deleted panels/top-down/tree.css. The workbench's own
+   header markup uses these five classes; deleting tree.css took their styles
+   with it and left the title block and the four run buttons unstyled — they
+   stretched edge to edge with the copy button orphaned on a second row.
+   Extracted by brace-matching whole rule blocks, same as the pf-* set. */
+/* =============================================================
+   Header
+   ============================================================= */
+.pipeline-header {
+  padding: 14px 16px 12px;
+  background: var(--pt-surface);
+  border-bottom: 1px solid var(--pt-border);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pipeline-header__left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.pipeline-header__icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--pt-primary-soft);
+  color: var(--pt-primary-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pipeline-header__title {
+  font-family: var(--pt-font-serif);
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--pt-text);
+  line-height: 1.2;
+  letter-spacing: -0.005em;
+}
+
+.pipeline-header__subtitle {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pt-text-muted);
+  line-height: 1.3;
+  margin-top: 2px;
+}
+
+.pipeline-header__filters {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 8px;
+  margin-left: -6px;
+}
+
+.pipeline-header__close {
+  padding: 6px;
+  border-radius: 8px;
+  color: var(--pt-text-muted);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: background-color 200ms ease, color 200ms ease;
+  flex-shrink: 0;
+}
+
+.pipeline-header__close:hover {
+  background: var(--pt-surface-muted);
+  color: var(--pt-text);
+}
+
+/* A refused run names its input files (E6). */
+.wb-refusal {
+  padding: 6px 12px 8px;
+  font-size: 12px;
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+}
+.wb-refusal__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.wb-refusal__list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  max-height: 140px;
+  overflow: auto;
+}
+.wb-refusal__name {
+  font-weight: 500;
+}
+.wb-refusal__note {
+  margin: 4px 0 0;
+  color: var(--fg-muted, inherit);
+}
+
+/* A run waits for a decision on failed samples (P3-D2). */
+.wb-decision {
+  padding: 8px 12px 10px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+}
+.wb-decision__head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.wb-decision__pass {
+  color: var(--fg-muted, inherit);
+}
+.wb-decision__note {
+  margin: 4px 0 0;
+}
+.wb-decision__table {
+  margin: 6px 0 0;
+  width: 100%;
+  border-collapse: collapse;
+  display: block;
+  max-height: 180px;
+  overflow: auto;
+}
+.wb-decision__table th,
+.wb-decision__table td {
+  padding: 2px 10px 2px 0;
+  text-align: left;
+  vertical-align: top;
+}
+.wb-decision__sample {
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wb-decision__repeat {
+  color: var(--danger);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.wb-decision__acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 8px;
+}
+.wb-decision__act {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 340px;
+}
+.wb-decision__btn {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card, transparent);
+  cursor: pointer;
+}
+.wb-decision__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.wb-decision__hint {
+  color: var(--fg-muted, inherit);
+}
+.wb-decision__excl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wb-decision__also {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.wb-decision__err {
+  color: var(--danger);
+}
+
+/* Pre-run warnings: never stop a run (P3-D1). */
+.wb-warnstrip {
+  padding: 6px 12px 8px;
+  font-size: 12px;
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--warning) 25%, transparent);
+}
+
+/* The sample manifest dialog (P3-D1). */
+.wb-samples__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, #000 35%, transparent);
+}
+.wb-samples {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 94vw);
+  max-height: 88vh;
+  font-size: 13px;
+  color: var(--bu-text);
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border);
+  border-radius: 10px;
+}
+.wb-samples__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--bu-border);
+}
+.wb-samples__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  overflow: auto;
+}
+.wb-samples__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wb-samples__chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 5px 10px;
+  border: 1px solid var(--bu-border);
+  border-radius: 8px;
+  background: var(--bu-surface);
+  cursor: pointer;
+}
+.wb-samples__chip--on {
+  border-color: var(--bu-text);
+}
+.wb-samples__sub {
+  font-size: 11px;
+  color: var(--bu-text-secondary);
+}
+.wb-samples__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.wb-samples__primary {
+  color: var(--bu-text);
+  border-color: var(--bu-text);
+}
+.wb-samples__note {
+  margin: 4px 0;
+  color: var(--bu-text-secondary);
+}
+.wb-samples__note--warn {
+  color: var(--warning);
+}
+.wb-samples__error {
+  color: var(--danger);
+}
+.wb-samples__msg {
+  color: var(--bu-text-secondary);
+}
+.wb-samples__tablewrap {
+  max-height: 280px;
+  overflow: auto;
+}
+.wb-samples__table {
+  border-collapse: collapse;
+  width: 100%;
+}
+.wb-samples__table th,
+.wb-samples__table td {
+  padding: 3px 8px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--bu-border);
+}
+.wb-samples__table tr[data-excluded="1"] td {
+  color: var(--bu-text-secondary);
+  text-decoration: line-through;
+}
+.wb-samples__import {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--bu-border);
+}
+.wb-samples__field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.wb-samples__field textarea {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.wb-samples input[type="text"],
+.wb-samples textarea {
+  padding: 4px 8px;
+  color: var(--bu-text);
+  background: var(--bu-surface);
+  border: 1px solid var(--bu-border);
+  border-radius: 6px;
+}
+.wb-samples input[type="text"] {
+  min-width: 240px;
+}
+.bu-output__pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--bu-text);
+}
+.bu-output__pagebtn {
+  font-size: 11px;
+  padding: 2px 8px;
+  border: 1px solid var(--bu-border);
+  border-radius: 4px;
+  background: var(--bu-surface-muted);
+  color: var(--bu-text);
+  cursor: pointer;
+}
+.bu-output__pagebtn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}

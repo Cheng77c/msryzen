@@ -1,0 +1,343 @@
+{
+  "block_version": 1,
+  "components": [
+    {
+      "id": "callout",
+      "purpose": "a note, warning or conclusion — one short statement the user should not miss",
+      "fields": {
+        "intent": "info / warn / error / success — picks the colour and the icon",
+        "title": "the statement itself, one line",
+        "body": "optional: the reasoning or the caveat behind it"
+      },
+      "example": {
+        "intent": "warn",
+        "title": "17% of PrSMs are above the 1% FDR cut",
+        "body": "Raising the precursor tolerance to 20 ppm is worth a second run."
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "intent": {"enum": ["info", "warn", "error", "success"]},
+          "title": {"type": "string"},
+          "body": {"type": "string"}
+        },
+        "required": ["intent", "title"]
+      }
+    },
+    {
+      "id": "key_values",
+      "purpose": "a list of label/value pairs — settings, identifiers, one-off facts",
+      "fields": {
+        "items": "the pairs, in the order they should be read",
+        "items[].label": "what the value is",
+        "items[].value": "string or number",
+        "items[].hint": "optional: a unit, a source, a caveat"
+      },
+      "example": {
+        "items": [
+          {"label": "search engine", "value": "TopPIC 1.7.0"},
+          {"label": "precursor tolerance", "value": 15, "hint": "ppm"}
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {"type": "string"},
+                "value": {"type": ["string", "number"]},
+                "hint": {"type": "string"}
+              },
+              "required": ["label", "value"]
+            }
+          }
+        },
+        "required": ["items"]
+      }
+    },
+    {
+      "id": "metric_grid",
+      "purpose": "a row of metric cards — the headline numbers of a run",
+      "fields": {
+        "metrics": "one card each; keep it to the numbers that answer the question",
+        "metrics[].label": "what was counted or measured",
+        "metrics[].value": "string or number",
+        "metrics[].unit": "optional: Da, ppm, %, s",
+        "metrics[].delta": "optional: the change against a baseline, e.g. '+15%'",
+        "metrics[].intent": "optional: info / warn / error / success — colours the card"
+      },
+      "example": {
+        "metrics": [
+          {"label": "target PSM", "value": 12483},
+          {"label": "proteoform", "value": 1902, "delta": "+15%", "intent": "success"}
+        ]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "metrics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {"type": "string"},
+                "value": {"type": ["string", "number"]},
+                "unit": {"type": "string"},
+                "delta": {"type": "string"},
+                "intent": {"enum": ["info", "warn", "error", "success"]}
+              },
+              "required": ["label", "value"]
+            }
+          }
+        },
+        "required": ["metrics"]
+      }
+    },
+    {
+      "id": "table",
+      "purpose": "a read-only table, sortable and row-capped — a handful of rows the user will compare; columns is an array of strings (header labels), not {key,label} objects",
+      "fields": {
+        "columns": "array of strings: the header cells, left to right; not {key,label} objects",
+        "rows": "one array per row, same length and order as columns; cells are strings or numbers",
+        "caption": "optional: what the table shows and where it came from",
+        "max_rows": "optional: show at most this many rows (integer, at least 1)"
+      },
+      "example": {
+        "columns": ["scan", "protein", "E-value"],
+        "rows": [[2148, "sp|P0A7B8|HSLV_ECOLI", 1.2e-12]],
+        "caption": "top matches by E-value"
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "columns": {"type": "array", "items": {"type": "string"}},
+          "rows": {"type": "array", "items": {"type": "array", "items": {"type": ["string", "number"]}}},
+          "caption": {"type": "string"},
+          "max_rows": {"type": "integer", "minimum": 1}
+        },
+        "required": ["columns", "rows"]
+      }
+    },
+    {
+      "id": "bar_chart",
+      "purpose": "categorical comparison — how one quantity differs across named groups",
+      "fields": {
+        "series": "one entry per series; a single series is the common case",
+        "series[].name": "the legend label",
+        "series[].points": "the bars, in display order",
+        "series[].points[].x": "the category (string or number)",
+        "series[].points[].y": "the height (number)",
+        "x_label": "optional: axis label",
+        "y_label": "optional: axis label"
+      },
+      "example": {
+        "series": [{"name": "PrSM", "points": [{"x": "15 ppm", "y": 12483}, {"x": "20 ppm", "y": 13109}]}],
+        "x_label": "precursor tolerance",
+        "y_label": "PrSM count"
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {"type": "string"},
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"x": {"type": ["string", "number"]}, "y": {"type": "number"}},
+                    "required": ["x", "y"]
+                  }
+                }
+              },
+              "required": ["name", "points"]
+            }
+          },
+          "x_label": {"type": "string"},
+          "y_label": {"type": "string"}
+        },
+        "required": ["series"]
+      }
+    },
+    {
+      "id": "line_chart",
+      "purpose": "a trend or curve — the same quantity along an ordered axis (time, iteration, threshold)",
+      "fields": {
+        "series": "one entry per curve",
+        "series[].name": "the legend label",
+        "series[].points": "the points, in x order",
+        "series[].points[].x": "the position (string or number)",
+        "series[].points[].y": "the value (number)",
+        "x_label": "optional: axis label",
+        "y_label": "optional: axis label"
+      },
+      "example": {
+        "series": [{"name": "identified proteoforms", "points": [{"x": 1, "y": 820}, {"x": 2, "y": 1902}]}],
+        "x_label": "sweep round",
+        "y_label": "proteoforms"
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {"type": "string"},
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {"x": {"type": ["string", "number"]}, "y": {"type": "number"}},
+                    "required": ["x", "y"]
+                  }
+                }
+              },
+              "required": ["name", "points"]
+            }
+          },
+          "x_label": {"type": "string"},
+          "y_label": {"type": "string"}
+        },
+        "required": ["series"]
+      }
+    },
+    {
+      "id": "comparison",
+      "purpose": "two result sets side by side — before/after, this tool against that one",
+      "fields": {
+        "left": "the first set",
+        "left.title": "what it is (the baseline, the old run)",
+        "left.items": "label/value pairs, same labels and order as the right side",
+        "right": "the second set, same shape as left"
+      },
+      "example": {
+        "left": {"title": "15 ppm", "items": [{"label": "PrSM", "value": 12483}]},
+        "right": {"title": "20 ppm", "items": [{"label": "PrSM", "value": 13109}]}
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "left": {
+            "type": "object",
+            "properties": {
+              "title": {"type": "string"},
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {"type": "string"},
+                    "value": {"type": ["string", "number"]},
+                    "hint": {"type": "string"}
+                  },
+                  "required": ["label", "value"]
+                }
+              }
+            },
+            "required": ["title", "items"]
+          },
+          "right": {
+            "type": "object",
+            "properties": {
+              "title": {"type": "string"},
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "label": {"type": "string"},
+                    "value": {"type": ["string", "number"]},
+                    "hint": {"type": "string"}
+                  },
+                  "required": ["label", "value"]
+                }
+              }
+            },
+            "required": ["title", "items"]
+          }
+        },
+        "required": ["left", "right"]
+      }
+    },
+    {
+      "id": "file_list",
+      "purpose": "a list of output files — what a finished step left behind",
+      "fields": {
+        "files": "one entry per file; paths as the user would type them",
+        "files[].path": "the path",
+        "files[].bytes": "optional: size in bytes (number)",
+        "files[].type": "optional: what it is, e.g. 'PrSM table', 'mzML'"
+      },
+      "example": {
+        "files": [{"path": "/data/run7/sample_prsm.tsv", "bytes": 4823910, "type": "PrSM table"}]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {"type": "string"},
+                "bytes": {"type": "number"},
+                "type": {"type": "string"}
+              },
+              "required": ["path"]
+            }
+          }
+        },
+        "required": ["files"]
+      }
+    },
+    {
+      "id": "viewer_link",
+      "purpose": "a viewer dataset and the views it can open — use it to show what `visualize` returned",
+      "fields": {
+        "url": "the dataset home page returned by visualize",
+        "name": "the dataset's display name",
+        "counts": "optional: an object of label -> count, e.g. {\"proteins\": 431}",
+        "views": "optional: the views that can be opened",
+        "views[].id": "the view id, e.g. prsms",
+        "views[].title": "optional: what to call it in the card",
+        "views[].url": "the deep link to that view",
+        "views[].partial": "optional: true when that view only covers part of the data"
+      },
+      "example": {
+        "name": "Sample dataset search",
+        "url": "https://viewer.example/datasets/sample-01",
+        "counts": {"proteins": 431},
+        "views": [{"id": "prsms", "title": "PrSM list", "url": "https://viewer.example/datasets/sample-01/prsms"}]
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "url": {"type": "string"},
+          "name": {"type": "string"},
+          "counts": {"type": "object", "additionalProperties": {"type": ["string", "number"]}},
+          "views": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "title": {"type": "string"},
+                "url": {"type": "string"},
+                "partial": {"type": "boolean"}
+              },
+              "required": ["id", "url"]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

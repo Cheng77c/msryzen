@@ -1,0 +1,27 @@
+# 网页抓取组件（web_fetch）——**独立环境**依赖清单，不是 requirements.txt 的一个组。
+#
+# 装法（例）：
+#     python3 -m venv /opt/crawl4ai
+#     /opt/crawl4ai/bin/pip install -r requirements-web.txt
+#     # 然后让 agent 指向它：
+#     STUDIO_WEB_FETCH_PYTHON=/opt/crawl4ai/bin/python
+#
+# 为什么必须是独立环境，而不是 requirements.txt 里的一个可选组
+# （2026-09-15 实测，crawl4ai 0.9.3 / pip 24.0 / CPython 3.12）：
+#
+# 1. Crawl4AI 硬依赖 `unclecode-litellm==1.81.13`（pin 死）且与主环境的
+#    `cryptography` 等依赖耦合。模型层已使用官方 SDK（anthropic / openai / deepseek），
+#    不应被额外 fork 栈与版本约束污染主环境解析。
+# 2. 两边独立维护可让主环境自由升级 `langgraph-api` 与 `cryptography`。
+# 3. 体积：95 个包 / 817 MB（不含 Playwright 还要另外下载的 Chromium），其中
+#    playwright + patchright + playwright-stealth 两套浏览器驱动、
+#    alphashape→shapely/trimesh/rtree/scipy 一套几何栈、tokenizers/huggingface-hub
+#    一套模型栈。对一个「把网页转成 Markdown」的功能，这些全是搭车的。
+#
+# 抓取只用它的 HTTP 策略（AsyncHTTPCrawlerStrategy）+ Markdown 生成器，不启浏览器，
+# 所以**不需要** `playwright install chromium`；上面那两套驱动是 pip 依赖拖进来的，
+# 装了但不用。JavaScript 因此不执行，纯 SPA 页面会只剩壳子——这一点写在工具说明里。
+#
+# 不加版本上限：这份清单不进 requirements.lock（它按定义不与 agent 环境共存），
+# 锁定由部署方在自己的 venv 里做。
+crawl4ai

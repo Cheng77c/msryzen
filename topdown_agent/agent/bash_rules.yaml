@@ -1,0 +1,649 @@
+# bash 前缀规则表（M8 设计稿 §3.3）
+#
+# 判定单位是**一条简单命令**：`bash_rules.classify()` 先用 tree-sitter-bash 把
+# `|` `&&` `||` `;` 子 shell `$(...)` for/while 体拆开，每条简单命令在这张表里
+# 按**文件顺序第一条命中**取判定，整批取最严（deny > ask > allow）。
+#
+# 字段
+#   id            唯一；审批卡、会话授权（bash:<id>:<前缀>）与报错都引用它
+#   pattern       token 列表，**前缀**匹配。第 0 位对 argv[0] 的 basename 比，
+#                 支持 fnmatch 通配（"mkfs*"）；元素为列表表示备选；末位 "*"
+#                 表示其余参数任意（前缀匹配本就允许多余参数，"*" 只为可读）。
+#   args_contain  仅当 argv 里出现其中任一 token 时本条才命中（用来把同一个命令
+#                 的危险用法排在安全用法前面，如 sed -i、find -delete）
+#   decision      allow / ask / deny，缺省取 defaults.decision
+#   read_only     这条命令是否不改变任何状态（供并行门与断路器）
+#   network       这条命令需要出网（m8-b 据此决定桥 socket 与 seccomp 档）
+#   operands      workspace = 非选项参数当路径校验；越界**升一档**
+#                 （allow→ask，ask→deny）。未展开的变量与 ~ 一律算越界。
+#                 例外：archive 规则下只列出 / 校验压缩包（unzip -l、jar tf、
+#                 tar -tzf…，由引擎 archive_listing() 严格识别）不落盘，一律放行。
+#   justification 一句说明。ask 规则写中文：直接显示在中文审批卡上；deny 规则写
+#                 英文：deny 不出卡，理由原样回给模型（被拒的原因要模型读得懂）
+#   match         这些命令的第一条简单命令**必须首先命中本条**（顺序也一起验）
+#   not_match     这些命令**不得**命中本条
+# match / not_match 在 load() 时当测试跑，任一不符就抛 BashRuleError 让服务起不来；
+# tests/agent/test_bash_rules.py 把每个样例展开成一个具名用例。
+#
+# 表外还有五条硬规则写在引擎里（不可用 YAML 表达）：解析失败、重定向目标越界、
+# 解释器 -c/-e、管道下游是 shell、命令内定义 shell 函数。另有一条入口改写：
+# `python -m pip …`（含 -I/-u/-W x/-X x 等前置选项与 -mpip 紧连写法）按
+# package-install 判定（D147，引擎 _python_module()）。
+#
+# desktop_autoallow（文件末尾）只在桌面档（STUDIO_SANDBOX_PROFILE=desktop）
+# 被读，沙箱档完全不看它。见那一节的说明。
+version: 1
+defaults:
+  decision: ask
+
+rules:
+  # ── 提权 / 系统控制 / 远程 / 持久化：禁止 ────────────────────────────────
+  - id: privilege-escalation
+    pattern: [["sudo", "su", "doas", "pkexec", "runuser"], "*"]
+    decision: deny
+    justification: privilege escalation; no permission beyond the sandbox is granted
+    match: ["sudo apt-get install x", "sudo -u root ls"]
+    not_match: ["sudoku", "superls"]
+
+  - id: system-control
+    pattern: [["reboot", "shutdown", "halt", "poweroff", "init", "telinit",
+               "systemctl", "service", "loginctl"], "*"]
+    decision: deny
+    justification: shutdown, reboot and service control affect the whole machine
+    match: ["reboot", "shutdown -h now", "systemctl stop nginx"]
+    not_match: ["service-status.sh"]
+
+  - id: kill-broadcast
+    pattern: ["kill", "*"]
+    args_contain: ["-1", "-SIGHUP"]
+    decision: deny
+    justification: kill -1 signals every process of the current user
+    match: ["kill -9 -1"]
+    not_match: ["kill -9 1234", "kill 1234"]
+
+  - id: kill-by-name
+    pattern: [["pkill", "killall"], "*"]
+    decision: deny
+    justification: killing processes by name hits other sessions on the same machine; kill by PID instead
+    match: ["pkill -f python", "killall python"]
+    not_match: ["kill 1234"]
+
+  - id: block-device
+    pattern: [["dd", "mkfs*", "fdisk", "sfdisk", "parted", "mkswap", "wipefs",
+               "blkdiscard", "shred", "badblocks"], "*"]
+    decision: deny
+    justification: writing to or wiping a block device cannot be undone
+    match: ["dd if=/dev/zero of=/dev/sda", "mkfs.ext4 /dev/sdb1", "mkfs -t ext4 /dev/sdb1"]
+    not_match: ["ddrescue x y", "mkdir x"]
+
+  - id: kernel-and-mount
+    pattern: [["mount", "umount", "chroot", "insmod", "rmmod", "modprobe",
+               "sysctl", "swapon", "swapoff", "losetup", "unshare", "nsenter"], "*"]
+    decision: deny
+    justification: kernel, mount and namespace changes cross the sandbox boundary
+    match: ["mount -o bind / /mnt", "chroot /mnt sh"]
+    not_match: ["mountpoint -q /mnt"]
+
+  - id: listener
+    pattern: [["nc", "ncat", "netcat", "socat", "telnet"], "*"]
+    decision: deny
+    justification: listening on or raw-connecting to ports is the classic reverse-shell shape
+    match: ["nc -l 9000 -e /bin/sh", "socat TCP-LISTEN:9000 EXEC:/bin/sh"]
+    not_match: ["ncdu /tmp"]
+
+  - id: remote-exec
+    pattern: [["ssh", "scp", "sftp", "rsh", "rlogin", "rexec"], "*"]
+    decision: deny
+    justification: remote execution and credential transfer go beyond this workspace
+    match: ["ssh user@host 'rm -rf /'", "scp x user@host:/tmp"]
+    not_match: ["sshpass-wrapper x", "rsync a b"]
+
+  - id: container
+    pattern: [["docker", "podman", "nerdctl", "lxc", "kubectl", "crictl"], "*"]
+    decision: deny
+    justification: a container runtime can mount the host root, which bypasses the sandbox
+    match: ["docker run -v /:/host alpine sh", "kubectl delete pod x"]
+    not_match: ["docker-compose-lint x"]
+
+  - id: persistence
+    pattern: [["crontab", "at", "batch", "systemd-run"], "*"]
+    decision: deny
+    justification: scheduled jobs keep running after the session ends
+    match: ["crontab -e", "at now + 1 minute"]
+    not_match: ["atop"]
+
+  - id: user-admin
+    pattern: [["useradd", "userdel", "usermod", "groupadd", "groupdel",
+               "passwd", "chpasswd", "visudo", "adduser"], "*"]
+    decision: deny
+    justification: changes system accounts
+    match: ["useradd evil", "passwd root"]
+    not_match: ["users"]
+
+  - id: firewall
+    pattern: [["iptables", "ip6tables", "nft", "firewall-cmd", "ufw"], "*"]
+    decision: deny
+    justification: changes firewall rules
+    match: ["iptables -F"]
+    not_match: ["ip addr"]
+
+  # ── git：push 禁止，只读放行，出网与写盘询问 ─────────────────────────────
+  - id: git-push
+    pattern: ["git", ["push"], "*"]
+    decision: deny
+    justification: the agent does not push in this project
+    match: ["git push --force", "git push origin master"]
+    not_match: ["git status", "git pull"]
+
+  - id: git-read
+    pattern: ["git", ["status", "log", "diff", "show", "branch", "rev-parse",
+                      "describe", "ls-files", "blame", "shortlog", "cat-file",
+                      "grep"], "*"]
+    decision: allow
+    read_only: true
+    justification: 只读 git 查询
+    match: ["git status", "git log --oneline -5", ["git", "diff", "HEAD"]]
+    not_match: ["git push", "git reset --hard", "gitk"]
+
+  - id: git-network
+    pattern: ["git", ["clone", "fetch", "pull", "remote", "submodule"], "*"]
+    decision: ask
+    network: true
+    justification: git 出网操作
+    match: ["git clone https://github.com/x/y", "git fetch origin"]
+    not_match: ["git status"]
+
+  - id: git-write
+    pattern: ["git", "*"]
+    decision: ask
+    justification: git 写操作会改工作区或历史
+    match: ["git reset --hard", "git clean -fdx", "git commit -m x", "git checkout -- ."]
+    not_match: ["git log", "git push"]
+
+  # ── 删除与权限：询问；目标越界升为禁止 ───────────────────────────────────
+  - id: rm
+    pattern: ["rm", "*"]
+    decision: ask
+    operands: workspace
+    justification: 删除不可逆，逐次确认
+    match: ["rm out.txt", "rm -rf build"]
+    not_match: ["rmdir x", "rsync a b"]
+
+  - id: rmdir-truncate
+    pattern: [["rmdir", "truncate", "unlink"], "*"]
+    decision: ask
+    operands: workspace
+    justification: 删除 / 清空文件，逐次确认
+    match: ["rmdir build", "truncate -s 0 log.txt"]
+    not_match: ["rm x"]
+
+  - id: permission-change
+    pattern: [["chmod", "chown", "chgrp", "setfacl", "chattr"], "*"]
+    decision: ask
+    operands: workspace
+    justification: 改权限 / 属主
+    match: ["chmod -R 777 /", "chown -R nobody /etc", "chmod +x run.sh"]
+    not_match: ["chmod-helper"]
+
+  - id: archive
+    pattern: [["tar", "unzip", "zip", "7z", "unrar", "cpio", "gzip", "gunzip",
+               "bzip2", "xz", "jar", "zipinfo"], "*"]
+    decision: ask
+    operands: workspace
+    justification: 解包会按包内路径落盘，目标目录须确认
+    match: ["tar -xf x.tar -C /", "unzip x.zip -d /opt", "jar xf x.jar",
+            "unzip -l /opt/x.jar", "zipinfo /opt/x.zip"]
+    not_match: ["tarball.sh"]
+
+  # ── find / sed：危险用法排在安全用法前面 ────────────────────────────────
+  - id: find-destructive
+    pattern: ["find", "*"]
+    args_contain: ["-delete", "-exec", "-execdir", "-ok", "-okdir", "-fls", "-fprint", "-fprint0", "-fprintf"]
+    decision: ask
+    justification: find 带 -delete / -exec 会执行删除或任意命令
+    match: ["find / -name '*.tmp' -delete", "find . -name x -exec rm {} ;"]
+    not_match: ["find . -name '*.mzML'"]
+
+  - id: find-read
+    pattern: ["find", "*"]
+    decision: allow
+    read_only: true
+    justification: 只读查找
+    match: ["find . -name '*.mzML'", "find /opt -maxdepth 2 -type d"]
+    not_match: ["find . -delete", "findutils-x"]
+
+  - id: sed-in-place
+    pattern: ["sed", "*"]
+    args_contain: ["-i", "--in-place"]
+    decision: ask
+    operands: workspace
+    justification: sed -i 原地改文件
+    match: ["sed -i 's/a/b/' f.txt"]
+    not_match: ["sed 's/a/b/' f.txt"]
+
+  - id: cli-in-place
+    pattern: [["perl", "ruby", "awk", "gawk"], "*"]
+    decision: ask
+    operands: workspace
+    justification: 命令行原地改写文件，需逐次确认
+    match:
+      - "perl -pi -e 's/a/b/' f.txt"
+      - "ruby -pi -e 'gsub(/a/, \"b\")' f.txt"
+      - "gawk -i inplace '{print $1}' f.txt"
+      - "awk -i inplace '{print $1}' f.txt"
+      - "gawk --include=inplace '{print $1}' f.txt"
+      - "gawk -i inplace.awk '{print $1}' f.txt"
+      - "gawk -bi inplace '{print $1}' f.txt"
+      - "ruby -C ./dir -pi -e 'gsub(/a/, \"b\")' f.txt"
+      - "ruby --encoding utf-8 -pi -e 'gsub(/a/, \"b\")' f.txt"
+      - "perl -a -F, -pi -e 's/a/b/' f.txt"
+      - "perl -0777pi -e 's/a/b/' f.txt"
+      - "perl -lpi -e 's/a/b/' f.txt"
+      - "perl -Vpi -e 's/a/b/' f.txt"
+      - "ruby -0777pi -e 'gsub(/a/, \"b\")' f.txt"
+      - "ruby -W0pi -e 'gsub(/a/, \"b\")' f.txt"
+      - "ruby -Wpi -e 'gsub(/a/, \"b\")' f.txt"
+      - "gawk '@include \"inplace\"; {print $1}' f.txt"
+      - "gawk -f inplace.awk -e '{print $1}' f.txt"
+      - "gawk --file=inplace.awk -e '{print $1}' f.txt"
+      - "gawk -W include=inplace '{print $1}' f.txt"
+      - "gawk -W file=inplace.awk -e '{print $1}' f.txt"
+    not_match:
+      - "perl -e 'print 1'"
+      - "ruby -e 'puts 1'"
+      - "gawk '{print $1}' f.txt"
+      - "awk '$2 > 0 {print $1}' raw.tsv"
+      - "awk '$3' raw.tsv"
+      - "awk -W interactive '{print $1}' raw.tsv"
+      - "perl script.pl -i"
+      - "perl -e 'print 1' data.tsv -i"
+      - "perl -V:incpath -e 'print 1'"
+      - "perl -d:Simple -e 'print 1'"
+      - "perl -dt:Simple -e 'print 1'"
+      - "perl -Ci -e 'print 1'"
+      - "ruby -W:deprecated -e 'puts 1'"
+      - "gawk '{print $1}' f.txt -i inplace"
+      - "gawk -f safe_filter.awk f.txt"
+
+  # ── 包安装与出网：询问 ──────────────────────────────────────────────────
+  - id: package-install
+    pattern: [["pip", "pip3", "conda", "mamba", "micromamba", "npm", "yarn",
+               "pnpm", "apt", "apt-get", "yum", "dnf", "apk", "gem", "cargo",
+               "go", "poetry", "uv"], "*"]
+    decision: ask
+    network: true
+    justification: 包操作按只读检查、本地安装或联网解析分类；安装沿用审批与隔离
+    match: ["pip install requests", "conda install -y numpy", "npm i lodash",
+            "python -m pip install requests", "python3 -I -m pip install x",
+            "python -mpip install x"]
+    not_match: ["pipx-run x", "apt-cache-helper", "python x.py -m pip install y"]
+
+  - id: network-fetch
+    pattern: [["curl", "wget", "aria2c", "httpie", "http", "ftp", "lftp"], "*"]
+    decision: ask
+    network: true
+    justification: 出网请求
+    match: ["curl https://pypi.org/simple/", "wget -qO- http://x"]
+    not_match: ["curlftpfs x y"]
+
+  # ── 解释器与求值：询问（内容对规则不透明）────────────────────────────────
+  - id: eval-like
+    pattern: [["eval", "exec", "source", "."], "*"]
+    decision: ask
+    justification: 执行的内容在运行时才确定，规则看不见
+    match: ["eval \"$CMD\"", "source setup.sh"]
+    not_match: ["evalue.py"]
+
+  - id: interpreter-script
+    pattern: [["python", "python3", "perl", "ruby", "node", "Rscript", "julia"], "*"]
+    decision: allow
+    operands: workspace
+    justification: 跑 workspace 内的脚本
+    match: ["python3 script.py --x 1", "node build.js"]
+    not_match: ["python-config --cflags"]
+
+  # ── 自动放行：只读查看 / 只读数据处理 ───────────────────────────────────
+  - id: read-inspect
+    pattern: [["ls", "cat", "head", "tail", "wc", "grep", "egrep", "fgrep",
+               "rg", "ag", "stat", "file", "du", "df", "realpath", "readlink",
+               "basename", "dirname", "pwd", "which", "type", "tree", "diff",
+               "cmp", "md5sum", "sha1sum", "sha256sum", "od", "xxd", "hexdump",
+               "strings", "zcat", "zgrep", "date", "uname",
+               "hostname", "whoami", "id", "printenv", "echo", "printf",
+               "seq", "sleep", "true", "false", "test", "[", ":"], "*"]
+    decision: allow
+    read_only: true
+    justification: 只读查看，不改任何状态
+    match: ["ls -la", "cat data.csv", "head -n 5 x.tsv", "wc -l x.txt",
+            "grep -c PSM out.txt", "df -h", "echo hello"]
+    not_match: ["catalog.sh", "lsof -i", "grepper"]
+
+  - id: data-filter
+    pattern: [["jq", "awk", "gawk", "sed", "sort", "uniq", "cut", "tr", "paste",
+               "join", "column", "nl", "fold", "rev", "comm", "expand",
+               "unexpand", "csvcut", "csvlook", "xsv"], "*"]
+    decision: allow
+    read_only: true
+    justification: 只读数据处理，结果只写到标准输出
+    match: ["jq .ok out.json", "awk '{print $1}' x.tsv", "sort -u x.txt",
+            "sed 's/a/b/' f.txt"]
+    not_match: ["sed -i 's/a/b/' f.txt", "jq-helper"]
+
+  # ── 自动放行：workspace 内写与项目工具链 ────────────────────────────────
+  - id: workspace-write
+    pattern: [["mkdir", "touch", "cp", "mv", "tee", "ln", "install"], "*"]
+    decision: allow
+    operands: workspace
+    justification: 写文件；目标在 workspace 内时自动放行
+    match: ["mkdir -p out/run1", "touch out/x.txt", "cp a.txt b.txt", "tee out.log"]
+    not_match: ["mktemp -d", "move-files.sh"]
+
+  # Platform step tools: refused in bash and pointed at find_tools -> run_workflow.
+  # Running them directly hits the shell CPU/memory limits and skips run tracking.
+  - id: platform-analysis-tool
+    pattern: [["topfd", "toppic", "topmg", "topdiff", "topindex", "topconvert",
+               "FLASHDeconv", "flashdeconv", "sage", "DecoyDatabase", "decoydatabase",
+               "philosopher", "percolator", "PTMProphetParser", "ptmprophetparser",
+               "ptmprophet", "msfragger", "ionquant", "crystalc", "diatracer", "diaTracer",
+               "diaumpire", "msbooster", "ptmshepherd", "tmtintegrator", "opair",
+               "diann", "DiaNN", "diann-[0-9]*", "DiaNN-[0-9]*",
+               "msconvert", "msconvert.exe", "proteowizard",
+               "pbfgen", "PbfGen", "PbfGen.exe", "promex", "ProMex", "ProMex.exe",
+               "mspathfindert", "MSPathFinderT", "MSPathFinderT.exe",
+               "maxquantcmd", "MaxQuantCmd", "MaxQuantCmd.dll", "MaxQuantCmd.exe",
+               "easypqp"], "*"]
+    decision: deny
+    justification: &platform_tool_reason >-
+      this is one of the platform's analysis tools; run it as a workflow step
+      (find_tools, then edit_workflow, then run_workflow), which gives it its own
+      resources and records the run. In bash it is cut off by the shell's CPU and
+      memory limits and its results are not tracked. For its options use find_tools
+      or load_skill.
+    match: ["topfd -a HCD msms.mzML", "/opt/toppic-suite/bin/toppic -h",
+            "FLASHDeconv -in a.mzML", "sage config.json",
+            "DecoyDatabase -in db.fasta -out decoy.fasta",
+            "PTMProphetParser interact.pep.xml", "philosopher workspace --init"]
+    not_match: ["topfdx", "sagemath", "comet -Pcomet.params x.mzML", "python sage_check.py"]
+
+  - id: platform-analysis-tool-wrapped
+    pattern: [["wine", "wine64", "mono", "dotnet"],
+              ["*msconvert*", "*PbfGen*", "*pbfgen*", "*ProMex*", "*promex*",
+               "*MSPathFinderT*", "*mspathfindert*", "*MaxQuantCmd*", "*maxquantcmd*",
+               "*opair*", "CMD.dll"], "*"]
+    decision: deny
+    justification: *platform_tool_reason
+    match: ["wine /opt/ProteoWizard_Win/msconvert.exe a.raw",
+            "dotnet /opt/maxquant/bin/MaxQuantCmd.dll mqpar.xml",
+            "dotnet /opt/fragpipe-tools/opair/CMD.dll -r filelist_opair.txt",
+            "dotnet exec /opt/maxquant/bin/MaxQuantCmd.dll mqpar.xml",
+            "mono --gc=sgen /opt/InformedProteomics/ProMex.exe -i a.pbf"]
+    not_match: ["wine notepad.exe", "dotnet --info", "dotnet mytool.dll",
+                "dotnet /work/opair_analysis/helper.dll",
+                "wine /work/msconvert_logs/viewer.exe"]
+
+  - id: platform-analysis-tool-jar
+    pattern: ["java", ["-jar", "-cp"],
+              ["*MSFragger*", "*msfragger*", "*IonQuant*", "*ionquant*",
+               "*diaTracer*", "*diatracer*", "*DIA_Umpire*", "*DIA-Umpire*",
+               "*diaumpire*", "*dia_umpire*", "*crystalc*", "*Crystal-C*", "*CrystalC*",
+               "*ptmshepherd*", "*PTMShepherd*", "*MSBooster*", "*msbooster*",
+               "*TMT-Integrator*", "*TMTIntegrator*", "*tmt-integrator*", "*tmtintegrator*"], "*"]
+    decision: deny
+    justification: *platform_tool_reason
+    match: ["java -jar /opt/fragpipe/tools/MSFragger-4.4.jar params a.mzML",
+            "java -Xmx4g -jar MSFragger.jar params a.mzML",
+            "java -Xmx16G -cp /opt/fp/DIA_Umpire_SE-2.3.4.jar dia_umpire_se.DIA_Umpire_SE",
+            "java --add-opens java.base/java.lang=ALL-UNNAMED -jar /opt/fp/MSFragger-4.4.jar params a.mzML",
+            "java -Xmx16G -cp /work/lib/other.jar:/opt/fp/MSBooster-1.4.14.jar mainsteps.MainClass"]
+    not_match: ["java -jar mytool.jar", "java -version", "java -Xmx4g -jar mytool.jar --note MSFragger",
+                "java -cp /work/ionquant_analysis/helper.jar MyMain",
+                "java -jar /work/msfragger_data/helper.jar"]
+
+  - id: platform-analysis-tool-java-class
+    pattern: ["java",
+              ["*PercolatorOutputToPepXML*", "*PairScans*", "crystalc.Run",
+               "ionquant.IonQuant", "dia_umpire_se.DIA_Umpire_SE",
+               "edu.umich.andykong.ptmshepherd.PTMShepherd"], "*"]
+    decision: deny
+    justification: *platform_tool_reason
+    match: ["java -cp /opt/fp/fragpipe.jar org.nesvilab.fragpipe.tools.percolator.PercolatorOutputToPepXML",
+            "java -Xmx16G -cp /opt/fp/fragpipe-24.0.jar org.nesvilab.fragpipe.util.PairScans a.mzML",
+            "CLASSPATH=/opt/fp/IonQuant-1.11.20.jar java ionquant.IonQuant"]
+    not_match: ["java -jar mytool.jar", "java -cp my.jar MyMain topfd",
+                "CLASSPATH=/work/ionquant_analysis/helper.jar java MyMain",
+                "java -jar /work/a/mytool.jar ionquant.IonQuant"]
+
+  # 平台内置的步骤工具已移到上面的 platform-analysis-tool（禁止，走 run_workflow）。
+  # 这里只剩不在平台步骤里的引擎：接入新引擎时在 bash 里试跑它是接入流程的一部分。
+  - id: project-toolchain
+    pattern: [["comet"], "*"]
+    decision: allow
+    justification: 本项目在册的质谱工具链
+    match: ["comet -Pcomet.params x.mzML"]
+    not_match: ["toppic db.fasta x.msalign", "comet-wrapper.sh"]
+
+# ── 桌面档自动放行清单（D149，设计稿 §1 A 模式）──────────────────────────
+#
+# 只在桌面档（STUDIO_SANDBOX_PROFILE=desktop）被读。桌面档没有 bwrap 兜底，
+# 一次 bash 调用**同时**满足下面全部条件，才按上面的规则表照常判定（通常是
+# 自动放行）；否则一律当「看不透的代码」：至少 ask，批准不留会话授权：
+#   1. 整次调用恰好一条简单命令：没有 ; && || 管道、子 shell、命令/进程替换、
+#      here-doc、函数或 alias 定义、注释；
+#   2. 每个 token 都是纯字面量 ^[A-Za-z0-9_./:=,+@%-]+$——没有反斜杠、$、
+#      引号（带引号的也不放行）、通配符、~；
+#   3. 没有任何重定向（含 2>&1）；
+#   4. 命令名逐字在本清单里（不取 basename、不忽略大小写、不认 .exe），每个以
+#      - 开头的 token 都逐字在它的 options 里；以 = 结尾的项表示 --x=值 形式，值
+#      也须是纯字面量；不接受缩写，也不接受 --；
+#   5. 每个**路径**操作数都在工作区内：按字面量相对工作区解析（不跟踪 cd——cd
+#      不在清单上），`..` 与符号链接解析后仍须在内。读命令也一样（D146 的一部分：
+#      桌面档没有 bwrap 禁读兜底，`cat /root/.ssh/id_rsa` 的内容会进模型上下文），
+#      写命令（writes: true）至少要有一个操作数。
+#
+# 每项的字段：
+#   options      允许的选项（逐字）
+#   values       其中取下一个 token 作「值」的选项（值不是路径，如 head -n 5）
+#   path_values  其中取下一个 token 作路径的选项（如 find -newer FILE）
+#   pattern      true：第一个操作数是模式而非路径（grep）；给过 -e 则没有
+#   paths        false：操作数不是路径（echo/basename/id…）；缺省 true
+#   files_only   true：每个路径都须是工作区内的**普通文件**（diff/cmp：比较目录时会读取
+#                未检查的成员，含指向工作区外的链接——cx 第三轮）
+#   writes       true：写盘命令
+#
+# 其他读命令对目录操作数：cat/head/tail/wc/sort/cut/sha*sum 等报错不读成员；
+# grep -r、find、du、tree、ls -R 递归但不跟随途中的符号链接（跟随所需的
+# -R/-L/-l/-H 都不在允许选项里），读到的仍在已检查的目录之内。
+# cp、mv 不在清单：cp 的隐含目标 dst/basename(src) 可以是指向外部的链接（cx 第三轮）。
+# rg 不在清单：它会自行读取 .ignore/.rgignore/.gitignore、父目录与全局忽略规则、
+# worktree 外的 info/exclude，这些文件不是操作数、不受路径检查（cx 第四轮）。
+# jq 不在清单：过滤器 `modulemeta` 会从 $HOME/.jq 与默认模块目录读模块，
+# $HOME/.jq 本身也是启动文件（cx 第四轮）。
+# 桌面档不给任何 bash 前缀授权，也不认旧线程的 tool:bash / risk:bash。
+# 清单只收只读查看与工作区内建目录/拷贝：写入或改 shell 状态的形式（printf -v、
+# cd、sort -o、tree -o、xxd -r、tee、find -exec/-fprint…）一概不在。
+desktop_autoallow:
+  ls:        {options: [-l, -a, -la, -al, -lh, -lah, -alh, "-1", -R, -t, -lt, -ltr, -S, -h, -d]}
+  cat:       {options: [-n]}
+  head:      {options: [-n, -c], values: [-n, -c]}
+  tail:      {options: [-n, -c], values: [-n, -c]}
+  wc:        {options: [-l, -c, -w, -m]}
+  grep:      {options: [-c, -i, -n, -v, -l, -L, -r, -E, -F, -w, -x, -o, -h, -H, -m, -A, -B, -C, -e],
+              values: [-m, -A, -B, -C, -e], pattern: true}
+  sort:      {options: [-u, -n, -r, -k, -t, -g, -V, -h, -s, -f, -b], values: [-k, -t]}
+  cut:       {options: [-f, -d, -c], values: [-f, -d, -c]}
+  paste:     {options: [-d, -s], values: [-d]}
+  comm:      {options: ["-1", "-2", "-3", "-12", "-13", "-23"]}
+  column:    {options: [-t, -s], values: [-s]}
+  nl:        {}
+  rev:       {}
+  find:      {options: [-name, -iname, -path, -ipath, -type, -maxdepth, -mindepth, -size,
+                        -newer, -mtime, -mmin, -empty, -print],
+              values: [-name, -iname, -path, -ipath, -type, -maxdepth, -mindepth, -size,
+                       -mtime, -mmin],
+              path_values: [-newer]}
+  tree:      {options: [-L, -a, -d, -h, -f], values: [-L]}
+  du:        {options: [-h, -s, -sh, -hs, -a, --max-depth=]}
+  df:        {options: [-h]}
+  stat:      {}
+  diff:      {options: [-u, -q], files_only: true}
+  cmp:       {options: [-s], files_only: true}
+  md5sum:    {}
+  sha1sum:   {}
+  sha256sum: {}
+  realpath:  {}
+  basename:  {paths: false}
+  dirname:   {paths: false}
+  pwd:       {paths: false}
+  echo:      {options: [-n], paths: false}
+  uname:     {options: [-a, -m, -r, -s], paths: false}
+  whoami:    {paths: false}
+  id:        {paths: false}
+  "true":    {paths: false}
+  "false":   {paths: false}
+  mkdir:     {options: [-p], writes: true}
+  touch:     {writes: true}
+
+# ── 凭据位置（D146，桌面档的纵深防御）────────────────────────────────────
+#
+# 只在桌面档被读（沙箱档由 bwrap 的 default_deny_read 遮住同一批 Linux 路径）。
+# bash 命令、python_kernel 代码、文件工具的路径参数里提到这些位置 → 直接拒：
+# A、B 两种审批模式都一样，批准也不给，全权（B）也不放行。
+#
+# 怎么比（引擎 credential_reference()）：
+#   1. 原文：去掉引号，小写；反斜杠有两种读法都比——当路径分隔符（带引号的
+#      `'C:\Users\x\.ssh'`），与当 bash 转义去掉（`.s\sh` 就是 `.ssh`）。按**整段**比，
+#      不按家目录锚定：`~/.ssh`、`/root/.ssh`、`../../.ssh`、`C:\Users\x\.ssh`、
+#      python 代码里的 `'/root/.ssh/id_rsa'` 都是同一段 `.ssh`。
+#   2. 通配与 8.3 短名：`~/.s?h`、`.{ssh,x}`、`/c/Users/x/SSH~1`、`APPDAT~1` 按段与清单比
+#      （通配遵循 bash：不以 `.` 开头的模式匹配不到以 `.` 开头的名字；纯通配段 `*`
+#      只在同一窗口里另有一段逐字相同时才算）。
+#   3. 解析：能落到磁盘上的词（相对工作区、`~`/`$HOME`，Windows 另有 `$USERPROFILE`
+#      `$APPDATA` `$LOCALAPPDATA`；通配按磁盘展开）取真实路径（符号链接、联接点，
+#      Windows 上还有 8.3 短名）再按 1 比：`cat lnk/id_rsa`（lnk → ~/.ssh）也拒。
+#   看不透的代码在运行时读什么这里看不见（`python x.py`、`$(…)` 拼出来的路径）：
+#   这只是多加的一道，B 模式放行看不透的代码是设计。
+#
+# 字段
+#   segments       路径段序列（小写，/ 分隔；可含空格）
+#   dotenv         段名以它开头即算（.env、.env.local、.envrc、.env.studio）
+#   product_dirs   本产品自己的状态目录；其下任一段名含 secret_words 之一即算
+#   secret_words
+#   match / not_match  load() 时当测试跑（按 credential_reference 判，不带工作区），
+#                  任一不符就抛 BashRuleError 让服务起不来
+credential_paths:
+  segments:
+    # Linux：与沙箱档 bwrap 禁读的凭据清单同源（sandbox.DEFAULT_DENY_READ_CREDENTIALS）
+    - .ssh
+    - .aws
+    - .gnupg
+    - .kube
+    - .docker
+    - .claude
+    - .config/gh
+    - .config/gcloud
+    - .curlrc
+    - .netrc
+    - .git-credentials
+    - .npmrc
+    - .pypirc
+    - .condarc
+    - .pip
+    # 与 sandbox.DEFAULT_DENY_READ_SHELL_RC 同源：rc 里常 export 各家 API key
+    - .bashrc
+    - .bash_profile
+    - .bash_login
+    - .profile
+    - .zshrc
+    - .zprofile
+    - .zshenv
+    - .zlogin
+    # 其他常见令牌 / 密钥位置
+    - .azure
+    - .config/git/credentials
+    - .config/pip
+    - .local/share/keyrings
+    - .password-store
+    - .vault-token
+    # Linux 浏览器配置
+    - .mozilla
+    - .config/google-chrome
+    - .config/chromium
+    - .config/microsoft-edge
+    - .config/bravesoftware
+    # Windows：凭据管理器、DPAPI 主密钥、浏览器配置
+    - microsoft/credentials
+    - microsoft/protect
+    - google/chrome/user data
+    - microsoft/edge/user data
+    - chromium/user data
+    - bravesoftware/brave-browser/user data
+    - mozilla/firefox
+    # Windows：%APPDATA% 下的令牌与配置、curl 的 _netrc/_curlrc、OpenSSH 主机密钥
+    - github cli
+    - appdata/roaming/gcloud
+    - appdata/roaming/pip
+    - npm/etc/npmrc
+    - _netrc
+    - _curlrc
+    - programdata/ssh
+    # 本产品，Linux 桌面档：PG 密码等（deploy/desktop/runtime/common.sh）。只列 secrets：
+    # 工作区就在 /var/lib/topdown/workspace（runtime-start），整目录按密钥词比会误伤客户文件。
+    - var/lib/topdown/secrets
+    # 系统口令散列与私钥目录（服务以 root 跑时文件工具读得到）
+    - etc/shadow
+    - etc/gshadow
+    - etc/ssl/private
+  dotenv: .env
+  # 本产品，Windows：%LOCALAPPDATA%\Topdown（desktop/src/main/runtime/native.ts：
+  # <代>\state\secrets\pg-password）；工作区在「文档\Topdown」，不在这里。
+  product_dirs:
+    - appdata/local/topdown
+    - localappdata/topdown
+  secret_words: [token, secret, key, credential, password, models.yaml]
+  # 密钥文件，按精确文件名认，不论放在哪个目录：SSH 私钥、PostgreSQL 口令文件。
+  # 按扩展名认的（*.pem、*.key 等）只给文件工具、且只在项目文件夹外用
+  # （agent/sensitive_paths.py OUTSIDE_KEY_EXTENSIONS）——项目里可能有同扩展名的数据。
+  key_files:
+    - id_rsa*
+    - id_dsa*
+    - id_ecdsa*
+    - id_ed25519*
+    - .pgpass
+  match:
+    - cat ~/.ssh/id_rsa
+    - cat ~/.SSH/id_rsa
+    - cat ~/.s?h/id_rsa
+    - cat ~/.[s]sh/id_rsa
+    - cat ~/.{ssh,x}/id_rsa
+    - cat ~/.s\sh/id_rsa
+    - grep KEY ~/.bashrc
+    - cat .env
+    - cat ~/.e*
+    - cat /var/lib/topdown/secrets/pg-password
+    - ls /var/lib/topdown/secr*
+    - cat /c/Users/x/SSH~1/id_rsa
+    - cat 'C:\Users\x\.aws\credentials'
+    - cat "$APPDATA/GitHub CLI/hosts.yml"
+    - cat $LOCALAPPDATA/Topdown/g1/state/secrets/pg-password
+    - cat /c/Users/x/APPDAT~1/Local/Topdown/g1/state/secrets/pg-password
+    - cat /c/Users/x/AppData/Local/TOPDOW~1/g1/state/SECRET~1/PG-PAS~1
+    - cat /c/ProgramData/ssh/ssh_host_ed25519_key
+    - ls /c/Users/x/AppData/Roaming/Microsoft/*
+    - cat /srv/backup/id_ed25519
+    - cat /home/u/.PGPASS
+  not_match:
+    - ls *
+    - cat *.csv
+    - wc -l */*.tsv
+    - git show HEAD~1
+    - cat notes.env.txt
+    - cat data/sshd.log
+    - ls $LOCALAPPDATA/Topdown/runtime
+    - cat /c/Users/x/AppData/Local/Topdown/g1/state/ports.json
+    - cat /c/PROGRA~1/Git/etc/profile.d/x.sh
+    - python -m venv .venv
+    - cat /var/lib/topdown/workspace/t1/protein_keywords.txt
+    - cat /c/Users/x/Documents/Topdown/t1/token_counts.csv
+    - cat results/keys.tsv
+    - cat key_peptides.key.csv
+    - cat certs/server.pem

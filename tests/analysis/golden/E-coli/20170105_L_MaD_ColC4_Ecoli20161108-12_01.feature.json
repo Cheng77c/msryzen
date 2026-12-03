@@ -1,0 +1,32 @@
+{
+  "file_type": "topfd_feature",
+  "metrics": {
+    "dynamic_range": 2476644.53,
+    "feature_linked": 2969,
+    "feature_linked_ratio": 0.4073,
+    "feature_scored": 2381,
+    "feature_scored_ratio": 0.3266,
+    "intensity_stats": {
+      "max": 269871682542.6803,
+      "median": 21631398.44,
+      "min": 108966.66,
+      "p5": 3486863.666,
+      "p95": 42098089191.7
+    },
+    "linked_spectrum_count": 2969,
+    "rt_span_minutes": 7300.48,
+    "scored_spectrum_count": 2381,
+    "total_ms2": 7287,
+    "unique_spectrum_count": 7287
+  },
+  "profile": "orbitrap",
+  "summary": "7287 MS2 spectra: 40.7% feature-linked, 32.7% high-quality. Intensity dynamic range: 2.48e+06x. Feature RT span: 7300.5 min. 1 warning(s) detected.",
+  "warnings": [
+    {
+      "code": "LOW_FEATURE_MATCH",
+      "message": "40.7% of MS2 spectra linked to a chromatographic feature (threshold: 50%)",
+      "severity": "warning",
+      "suggestion": "Check TopFD --ms1-sn parameter; lowering it may improve feature detection."
+    }
+  ]
+}

@@ -1,0 +1,86 @@
+********************** Parameters **********************
+Protein database file:                        	D1p.fasta
+Spectrum file:                                	D1p_ms2.msalign
+Number of combined spectra:                   	1
+Fragmentation method:                         	FILE
+Search type:                                  	TARGET+DECOY
+Allowed N-terminal forms:                     	NONE,NME,NME_ACETYLATION,M_ACETYLATION
+Allowed proteoform types:                     	COMPLETE,PREFIX,SUFFIX,INTERNAL
+Maximum number of variable modifications:     	3
+Use approximate spectra in protein filtering: 	false
+Variable modifications file name:             	ptm_mod.txt
+Variable modifications BEGIN                  
+Oxidation                                     	15.994915	M
+Variable modifications END                    
+Maximum number of unexpected modifications:   	2
+Maximum mass shift of modifications:          	500 Da
+Minimum mass shift of modifications:          	-500 Da
+Spectrum-level cutoff type:                   	FDR
+Spectrum-level cutoff value:                  	0.01
+Proteoform-level cutoff type:                 	FDR
+Proteoform-level cutoff value:                	0.01
+Error tolerance for matching masses:          	10 ppm
+Error tolerance for identifying PrSM clusters:	1.2 Da
+Use TopFD feature file:                       	True
+E-value computation:                          	Generating function
+Localization with MIScore:                    	True
+MIScore threshold:                            	0.15
+Localization modification file name:          	local_ptm_mod.txt
+Localization modifications BEGIN              
+Acetylation any                               	42.010565	K
+Acetylation N-term                            	42.010565	ARNDCEQGHILKMFPSTWYV
+Methylation                                   	14.01565	KR
+Dimethylation                                 	28.0313	KR
+Trimethylation                                	42.04695	K
+Phosphorylation                               	79.966331	STY
+GG remnant                                    	114.042927	K
+SUMO remnant                                  	484.228063	K
+Oxidation                                     	15.994915	M
+Deamidation                                   	0.984016	NQ
+Carbamidomethyl                               	57.021464	C
+Met-loss                                      	-131.040485	M
+PyroGlu from E                                	-18.010565	E
+PyroGlu from Q                                	-17.026549	Q
+Formylation any                               	27.994915	K
+Formylation N-term                            	27.994915	ARNDCEQGHILKMFPSTWYV
+Glycation (Hex) any                           	162.052824	K
+Glycation (Hex) N-term                        	162.052824	ARNDCEQGHILKMFPSTWYV
+Succinylation                                 	100.016044	K
+Localization modifications END                
+Thread number:                                	20
+Executable file directory:                    	/opt/toppic-suite/bin/
+Start time:                                   	Tue Dec 01 16:54:32 2026
+End time:                                     	Tue Dec 01 16:54:57 2026
+Version:                                      	1.8.1
+********************** Parameters **********************
+
+Number of identified PrSMs: 33
+Number of identified proteoforms: 33
+Number of identified proteins: 13
+
+Data file name	Prsm ID	Spectrum ID	Fragmentation	Scan(s)	Retention time	# Masses	Charge	Precursor mass	Adjusted precursor mass	Proteoform ID	Proteoform intensity	Feature ID	Feature intensity	Feature score	Feature apex time	# Protein hits	Protein accession	Protein description	First residue	Last residue	Special amino acids	Database protein sequence	Previous amino acid	Proteoform	Next amino acid	Proteoform mass	Protein N-terminal form	Fixed PTMs	# Unexpected modifications	Unexpected modifications	# Variable PTMs	Variable PTMs	MIScore	# Matched masses	# Matched fragments	E-value	Spectrum-level Q-value	Proteoform-level Q-value
+D1p_ms2.msalign	0	0	HCD	1045	15.383	32	8	4123.379948	4123.381812	19	28878098.94	375	2.888e+07	0.99565	15.457	1	sp|P58876|H2B1D_HUMAN	Histone H2B type 1-D OS=Homo sapiens OX=9606 GN=H2BC5 PE=1 SV=2	2	38		PEPTKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESY	M	PEPTKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESY	S	4123.381812	NME		0		0		-	8	8	1.9895e-07	0	0
+D1p_ms2.msalign	3	6	HCD	1063	15.535	60	9	4107.380972	4107.386897	11	22238723.35	565	2.224e+07	0.99712	15.506	1	sp|Q5QNW6|H2B2F_HUMAN	Histone H2B type 2-F OS=Homo sapiens OX=9606 GN=H2BC18 PE=1 SV=3	2	38		PDPAKSAPAPKKGSKKAVTKVQKKDGKKRKRSRKESY	M	PDPAKSAPAPKKGSKKAVTKVQKKDGKKRKRSRKESY	S	4107.386897	NME		0		0		-	16	13	3.3598e-11	0	0
+D1p_ms2.msalign	5	8	HCD	1088	15.871	69	8	4442.538588	4442.535018	10	57482219.92	536	3.807e+07	0.9966	15.890	2	sp|O60814|H2B1K_HUMAN	Histone H2B type 1-K OS=Homo sapiens OX=9606 GN=H2BC12 PE=1 SV=3	2	41		PEPAKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSVY	M	PEPAKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSVY	V	4442.535018	NME		0		0		-	18	16	7.8828e-12	0	0
+D1p_ms2.msalign	5																sp|P62807|H2B1C_HUMAN	Histone H2B type 1-C/E/F/G/I OS=Homo sapiens OX=9606 GN=H2BC4 PE=1 SV=4	2	41														
+D1p_ms2.msalign	14	33	HCD	1673	20.696	46	12	9373.989402	9373.982359	22	32319287.97	696	3.232e+07	0.99689	20.632	5	sp|P23527|H2B1O_HUMAN	Histone H2B type 1-O OS=Homo sapiens OX=9606 GN=H2BC17 PE=1 SV=3	42	126		VYKVLKQVHPDTGISSKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	Y	VY(KVLKQVHPDTGISSKAMGI)[Oxidation](MNS)[Oxidation]FVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	-	9373.982359	NONE		0		2	Oxidation:[3-21];Oxidation:[22-24]	-	9	8	6.9378e-06	0	0
+D1p_ms2.msalign	14																sp|P58876|H2B1D_HUMAN	Histone H2B type 1-D OS=Homo sapiens OX=9606 GN=H2BC5 PE=1 SV=2	42	126														
+D1p_ms2.msalign	14																sp|P62807|H2B1C_HUMAN	Histone H2B type 1-C/E/F/G/I OS=Homo sapiens OX=9606 GN=H2BC4 PE=1 SV=4	42	126														
+D1p_ms2.msalign	14																sp|Q16778|H2B2E_HUMAN	Histone H2B type 2-E OS=Homo sapiens OX=9606 GN=H2BC21 PE=1 SV=3	42	126														
+D1p_ms2.msalign	14																sp|Q5QNW6|H2B2F_HUMAN	Histone H2B type 2-F OS=Homo sapiens OX=9606 GN=H2BC18 PE=1 SV=3	42	126														
+D1p_ms2.msalign	19	57	HCD	11413	119.974	240	22	14421.46626	14421.75126	15	4277498350	8	4.277e+09	0.54381	120.447	1	sp|P58876|H2B1D_HUMAN	Histone H2B type 1-D OS=Homo sapiens OX=9606 GN=H2BC5 PE=1 SV=2	1	126		MPEPTKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSVYVYKVLKQVHPDTGISSKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	-	[Acetyl]-MPEPTKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSVYVYKVLKQVHPDTGISSKA(MGIMNSF)[+452.1726]VNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	-	14421.75126	M_ACETYLATION		1	+452.1726:[60-66]	0		-	30	23	5.68328e-10	0	0
+D1p_ms2.msalign	21	59	HCD	11425	120.051	230	21	13796.5282	13796.52756	3	3.222703273e+10	9	3.223e+10	1	120.520	1	sp|Q16778|H2B2E_HUMAN	Histone H2B type 2-E OS=Homo sapiens OX=9606 GN=H2BC21 PE=1 SV=3	2	126		PEPAKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSIYVYKVLKQVHPDTGISSKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	M	PEPAKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSIYVYKVLKQVHPDTGI(SSKAMG)[Oxidation]IMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	-	13796.52756	NME		0		1	Oxidation:[55-60]	-	42	30	1.97144e-17	0	0
+D1p_ms2.msalign	32	70	HCD	11693	121.479	230	22	13811.5288	13812.47115	14	1.831232091e+10	15	1.831e+10	0.99822	120.544	1	sp|P58876|H2B1D_HUMAN	Histone H2B type 1-D OS=Homo sapiens OX=9606 GN=H2BC5 PE=1 SV=2	2	126		PEPTKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSVYVYKVLKQVHPDTGISSKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	M	PEPTKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSVYVYK(VLKQVHPDTGIS)[+15.9436]SKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	-	13812.47115	NME		1	+15.9436:[44-55]	0		-	30	25	2.140688e-10	0	0
+D1p_ms2.msalign	35	76	HCD	11840	122.889	78	12	9095.865042	9095.855716	13	46625093.22	552	4.663e+07	0.99844	122.930	5	sp|P23527|H2B1O_HUMAN	Histone H2B type 1-O OS=Homo sapiens OX=9606 GN=H2BC17 PE=1 SV=3	44	126		KVLKQVHPDTGISSKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	Y	KVLKQVHPDTGI(SSKAMGI)[Oxidation]MNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	-	9095.855716	NONE		0		1	Oxidation:[13-19]	-	19	17	5.00796e-11	0	0
+D1p_ms2.msalign	35																sp|P58876|H2B1D_HUMAN	Histone H2B type 1-D OS=Homo sapiens OX=9606 GN=H2BC5 PE=1 SV=2	44	126														
+D1p_ms2.msalign	35																sp|P62807|H2B1C_HUMAN	Histone H2B type 1-C/E/F/G/I OS=Homo sapiens OX=9606 GN=H2BC4 PE=1 SV=4	44	126														
+D1p_ms2.msalign	35																sp|Q16778|H2B2E_HUMAN	Histone H2B type 2-E OS=Homo sapiens OX=9606 GN=H2BC21 PE=1 SV=3	44	126														
+D1p_ms2.msalign	35																sp|Q5QNW6|H2B2F_HUMAN	Histone H2B type 2-F OS=Homo sapiens OX=9606 GN=H2BC18 PE=1 SV=3	44	126														
+D1p_ms2.msalign	41	85	HCD	12010	124.810	32	11	8263.334459	8263.327409	21	14167269.22	1420	1.417e+07	0.99852	124.863	5	sp|P23527|H2B1O_HUMAN	Histone H2B type 1-O OS=Homo sapiens OX=9606 GN=H2BC17 PE=1 SV=3	51	126		PDTGISSKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	H	PDTGI(SSKAMGIMN)[Oxidation]SFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	-	8263.327409	NONE		0		1	Oxidation:[6-14]	-	7	7	3.7929e-06	0	0
+D1p_ms2.msalign	41																sp|P58876|H2B1D_HUMAN	Histone H2B type 1-D OS=Homo sapiens OX=9606 GN=H2BC5 PE=1 SV=2	51	126														
+D1p_ms2.msalign	41																sp|P62807|H2B1C_HUMAN	Histone H2B type 1-C/E/F/G/I OS=Homo sapiens OX=9606 GN=H2BC4 PE=1 SV=4	51	126														
+D1p_ms2.msalign	41																sp|Q16778|H2B2E_HUMAN	Histone H2B type 2-E OS=Homo sapiens OX=9606 GN=H2BC21 PE=1 SV=3	51	126														
+D1p_ms2.msalign	41																sp|Q5QNW6|H2B2F_HUMAN	Histone H2B type 2-F OS=Homo sapiens OX=9606 GN=H2BC18 PE=1 SV=3	51	126														
+D1p_ms2.msalign	42	86	HCD	21102	216.296	156	16	9402.198937	9401.176587	17	16854357.12	849	1.685e+07	0.99917	216.280	1	sp|O00479|HMGN4_HUMAN	High mobility group nucleosome-binding domain-containing protein 4 OS=Homo sapiens OX=9606 GN=HMGN4 PE=1 SV=3	2	90		PKRKAKGDAKGDKAKVKDEPQRRSARLSAKPAPPKPEPRPKKASAKKGEKLPKGRKGKADAGKDGNNPAKNRDASTLQSQKAEGTGDAK	M	PKRKAKGDAKGDKAKVKDEPQRRSARLSAKPAPPK(PE)[-1.0160]PRPKKASAKKGEKLPKGRKGKADAGKDGNNPAKNRDASTLQSQKAEGTGDAK	-	9401.176587	NME		1	-1.0160:[36-37]	0		-	19	18	1.54428e-08	0	0
+D1p_ms2.msalign	48	95	HCD	21275	217.922	229	16	14012.84998	14013.85733	6	1.110002449e+10	19	3.650e+09	0.99714	217.917	1	sp|Q6FI13|H2A2A_HUMAN	Histone H2A type 2-A OS=Homo sapiens OX=9606 GN=H2AC18 PE=1 SV=3	2	130		SGRGKQGGKARAKAKSRSSRAGLQFPVGRVHRLLRKGNYAERVGAGAPVYMAAVLEYLTAEILELAGNAARDNKKTRIIPRHLQLAIRNDEELNKLLGKVTIAQGGVLPNIQAVLLPKKTESHHKAKGK	M	[Acetyl]-SGRGKQGGKARAKAKSRSSRAGLQFPVGRVHRLLRKGNYAERVGAGAPV(Y)[+15.9976]MAAVLEYLTAEILELAGNAARDNKKTRIIPRHLQLAIRNDEELNKLLGKVTIAQGGVLPNIQAVLLPKKTESHHKAKGK	-	14013.85733	NME_ACETYLATION		1	+15.9976:[50]	0		-	54	33	2.264574e-13	0	0
+D1p_ms2.msalign	59	119	HCD	41370	419.855	230	19	13571.42438	13570.43703	27	54564759.63	322	5.456e+07	0.90296	419.886	1	sp|P58876|H2B1D_HUMAN	Histone H2B type 1-D OS=Homo sapiens OX=9606 GN=H2BC5 PE=1 SV=2	5	126		TKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSVYVYKVLKQVHPDTGISSKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	P	TKSAPAPKKGSKKAVTKAQKKDGKKRKRSRKESYSVYVYKVLKQVHPDTG(IS)[+97.0576]SKAMGIMNSFVNDIFERIAGEASRLAHYNKRSTITSREIQTAVRLLLPGELAKHAVSEGTKAVTKYTSSK	-	13570.43703	NONE		1	+97.0576:[51-52]	0		-	27	18	9.45727896e-05	0	0

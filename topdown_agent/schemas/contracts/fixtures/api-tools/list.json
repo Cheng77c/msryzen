@@ -1,0 +1,496 @@
+{
+  "interface": "api-tools",
+  "request": {
+    "method": "GET",
+    "path": "/api/tools"
+  },
+  "response": {
+    "config_warnings": [],
+    "invalid": [],
+    "rev": "0123456789abcdef",
+    "tools": [
+      {
+        "available": true,
+        "configured_path": null,
+        "declared_inputs": [
+          {
+            "as": null,
+            "checks": [],
+            "copy_reason": null,
+            "derive": {
+              "every": false,
+              "external": false,
+              "match": [
+                [
+                  ".raw"
+                ],
+                [
+                  ".mzml",
+                  ".mzxml"
+                ]
+              ],
+              "missing": "feature",
+              "name": "input_0",
+              "source": "parent",
+              "stage_as": ""
+            },
+            "extensions": [
+              ".raw"
+            ],
+            "from": "nearest",
+            "multiple": true,
+            "place": "link",
+            "refined_only": "",
+            "required": false,
+            "role": "spectra",
+            "stage_as": null,
+            "type": "raw"
+          },
+          {
+            "as": null,
+            "checks": [],
+            "copy_reason": null,
+            "derive": null,
+            "extensions": [
+              ".d"
+            ],
+            "from": "nearest",
+            "multiple": true,
+            "place": "link",
+            "refined_only": "",
+            "required": false,
+            "role": "spectra_bruker_d",
+            "stage_as": null,
+            "type": "bruker_d"
+          },
+          {
+            "as": null,
+            "checks": [],
+            "copy_reason": null,
+            "derive": null,
+            "extensions": [
+              ".wiff"
+            ],
+            "from": "nearest",
+            "multiple": true,
+            "place": "link",
+            "refined_only": "",
+            "required": false,
+            "role": "spectra_wiff",
+            "stage_as": null,
+            "type": "wiff"
+          },
+          {
+            "as": null,
+            "checks": [],
+            "copy_reason": null,
+            "derive": null,
+            "extensions": [
+              ".mzML"
+            ],
+            "from": "nearest",
+            "multiple": true,
+            "place": "path",
+            "refined_only": "",
+            "required": false,
+            "role": "spectra_mzml",
+            "stage_as": null,
+            "type": "mzml"
+          },
+          {
+            "as": null,
+            "checks": [],
+            "copy_reason": null,
+            "derive": null,
+            "extensions": [
+              ".mzXML"
+            ],
+            "from": "nearest",
+            "multiple": true,
+            "place": "path",
+            "refined_only": "",
+            "required": false,
+            "role": "spectra_mzxml",
+            "stage_as": null,
+            "type": "mzxml"
+          }
+        ],
+        "declared_outputs": [
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.mzML",
+            "required": false,
+            "reuse_ok": false,
+            "type": "mzml"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.mzXML",
+            "required": false,
+            "reuse_ok": false,
+            "type": "mzxml"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.mz5",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.mzMLb",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.mgf",
+            "required": false,
+            "reuse_ok": false,
+            "type": "mgf"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.txt",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.ms1",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.ms2",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.cms1",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*.cms2",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          }
+        ],
+        "enabled": true,
+        "family": [
+          "convert",
+          "top-down",
+          "bottom-up"
+        ],
+        "input_compatibility": {
+          "adapter_version": "3.0.25323",
+          "availability_scope": "Program availability; each input still requires validation.",
+          "program_version": "3.0.25323",
+          "spectra_extensions": [
+            ".raw",
+            ".wiff",
+            ".d",
+            ".mzML",
+            ".mzXML"
+          ]
+        },
+        "inputs": [
+          {
+            "extensions": [
+              ".raw",
+              ".wiff",
+              ".d",
+              ".mzML",
+              ".mzXML"
+            ],
+            "multiple": true,
+            "required": true,
+            "role": "input"
+          }
+        ],
+        "label": "msconvert",
+        "multi_parent": "single",
+        "name": "msconvert",
+        "note": null,
+        "origin": "builtin",
+        "outputs": [
+          {
+            "pattern": "*.mzML"
+          },
+          {
+            "pattern": "*.mzXML"
+          },
+          {
+            "pattern": "*.mz5"
+          },
+          {
+            "pattern": "*.mzMLb"
+          },
+          {
+            "pattern": "*.mgf"
+          },
+          {
+            "pattern": "*.txt"
+          },
+          {
+            "pattern": "*.ms1"
+          },
+          {
+            "pattern": "*.ms2"
+          },
+          {
+            "pattern": "*.cms1"
+          },
+          {
+            "pattern": "*.cms2"
+          }
+        ],
+        "reason_code": null,
+        "source": null,
+        "state": "ok",
+        "summary": "Convert vendor raw formats (.raw/.wiff/.d) to mzML and other open formats",
+        "supply": null,
+        "unavailable_reason": null,
+        "verification": {
+          "kind": "unassessed",
+          "record_presence": "absent"
+        },
+        "verified": true,
+        "version": null
+      },
+      {
+        "available": true,
+        "configured_path": null,
+        "declared_inputs": [
+          {
+            "as": null,
+            "checks": [],
+            "copy_reason": null,
+            "derive": {
+              "every": false,
+              "external": false,
+              "match": [
+                [
+                  "_ms2.msalign"
+                ],
+                [
+                  ".msalign"
+                ]
+              ],
+              "missing": "feature",
+              "name": "msalign",
+              "source": "parent",
+              "stage_as": ""
+            },
+            "extensions": [
+              ".msalign"
+            ],
+            "from": "nearest",
+            "multiple": false,
+            "place": "link",
+            "refined_only": "",
+            "required": true,
+            "role": "spectra",
+            "stage_as": null,
+            "type": "msalign.ms2"
+          },
+          {
+            "as": null,
+            "checks": [],
+            "copy_reason": null,
+            "derive": {
+              "every": false,
+              "external": true,
+              "match": [
+                [
+                  "_ms2.feature"
+                ]
+              ],
+              "missing": "",
+              "name": "feature",
+              "source": "parent",
+              "stage_as": "{stem_of:msalign}.feature"
+            },
+            "extensions": [
+              ".feature"
+            ],
+            "from": "nearest",
+            "multiple": false,
+            "place": "link",
+            "refined_only": "",
+            "required": false,
+            "role": "feature",
+            "stage_as": "{stem:spectra}.feature",
+            "type": "feature.ms2"
+          },
+          {
+            "as": null,
+            "checks": [],
+            "copy_reason": null,
+            "derive": {
+              "every": false,
+              "external": false,
+              "match": [],
+              "missing": "fasta",
+              "name": "fasta",
+              "source": "external",
+              "stage_as": ""
+            },
+            "extensions": [
+              ".fasta",
+              ".fa"
+            ],
+            "from": "nearest",
+            "multiple": false,
+            "place": "link",
+            "refined_only": "",
+            "required": true,
+            "role": "database",
+            "stage_as": null,
+            "type": "fasta"
+          }
+        ],
+        "declared_outputs": [
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*_toppic_prsm.tsv",
+            "required": true,
+            "reuse_ok": false,
+            "type": "prsm_tsv"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*_toppic_proteoform.tsv",
+            "required": true,
+            "reuse_ok": false,
+            "type": "proteoform_tsv"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*_toppic_prsm_single.tsv",
+            "required": false,
+            "reuse_ok": false,
+            "type": "prsm_tsv"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*_toppic_proteoform_single.tsv",
+            "required": false,
+            "reuse_ok": false,
+            "type": "proteoform_tsv"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*_toppic_prsm.xml",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          },
+          {
+            "allow_empty": false,
+            "builder_written": false,
+            "pattern": "*_toppic_proteoform.xml",
+            "required": false,
+            "reuse_ok": false,
+            "type": "file"
+          }
+        ],
+        "enabled": true,
+        "family": [
+          "top-down",
+          "search-engine"
+        ],
+        "input_compatibility": {
+          "adapter_version": "1.8.1",
+          "availability_scope": "Program availability; each input still requires validation.",
+          "program_version": "1.8.1",
+          "spectra_extensions": [
+            ".fasta",
+            ".fa",
+            ".msalign",
+            ".feature"
+          ]
+        },
+        "inputs": [
+          {
+            "extensions": [
+              ".fasta",
+              ".fa",
+              ".msalign",
+              ".feature"
+            ],
+            "multiple": true,
+            "required": true,
+            "role": "input"
+          }
+        ],
+        "label": "TopPIC",
+        "multi_parent": "single",
+        "name": "toppic",
+        "note": null,
+        "origin": "builtin",
+        "outputs": [
+          {
+            "pattern": "*_toppic_prsm.tsv"
+          },
+          {
+            "pattern": "*_toppic_proteoform.tsv"
+          },
+          {
+            "pattern": "*_toppic_prsm_single.tsv"
+          },
+          {
+            "pattern": "*_toppic_proteoform_single.tsv"
+          },
+          {
+            "pattern": "*_toppic_prsm.xml"
+          },
+          {
+            "pattern": "*_toppic_proteoform.xml"
+          }
+        ],
+        "reason_code": null,
+        "source": null,
+        "state": "ok",
+        "summary": "Top-down proteoform identification from deconvolved spectra (.msalign and .feature written by topfd or flashdeconv; raw .mzML must be deconvolved first); PrSM and proteoform TSV tables begin with a parameter block before the data header",
+        "supply": null,
+        "unavailable_reason": null,
+        "verification": {
+          "kind": "unassessed",
+          "record_presence": "absent"
+        },
+        "verified": true,
+        "version": null
+      }
+    ],
+    "warnings": []
+  },
+  "schema": "api-tools.json",
+  "status": 200
+}

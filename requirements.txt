@@ -1,0 +1,146 @@
+# TopDown Agent runtime dependencies
+# Loaded by `langgraph dev` per langgraph.json's "dependencies": ["."].
+
+# LangGraph + LangChain stack
+langgraph>=1.2,<1.3
+# License-free single-machine server and the `langgraph dev` entrypoint used by
+# the Docker runtime. The inmem extra installs the local API implementation.
+langgraph-cli[inmem]>=0.4,<0.5
+# langgraph-api serves `langgraph dev`. Needs >=0.8 to accept the stream modes
+# the upgraded frontend SDK (@langchain/langgraph-sdk 1.9.x) requests; 0.7.x
+# rejected them with HTTP 422. >=0.9.1 is the correctness floor, not a
+# preference: 0.8.7's feature_flags module has no DELTA_CHANNEL_SUPPORT, so the
+# inmem runtime never installs the delta-aware msgpack hook and a DeltaChannel
+# snapshot deserialises to None (state silently lost, get_history 500s).
+# We do not sit on the floor: the server prints "0.9.1 is End of Life. No bug
+# fixes or security updates" on startup. The former `<0.13` cap was only here
+# while the legacy wrapper pinned `cryptography<49.0.0`, whereas
+# `langgraph-api>=0.13` requires `cryptography>=50.0.0`; removing that wrapper
+# lifts the conflict so `>=0.13` can be locked in an online `uv pip compile`.
+langgraph-api>=0.12
+langgraph-checkpoint-sqlite>=3.1,<4
+langchain>=0.3
+langchain-core>=1.6,<2
+langchain-community>=0.3
+langchain-openai>=0.2
+langchain-deepseek>=0.1
+anthropic
+langchain-anthropic
+google-genai==1.73.1
+langchain-google-genai==4.3.7
+# MCP client (design docs/design/m6-extensions.md §2). `agent/mcp/hub.py` holds
+# one persistent session per server: `MultiServerMCPClient.get_tools()` builds
+# tools that open a new session per call, which the m6-0 spike measured at
+# 1.19 s/call against 5.2 ms with a session kept open (stdio restarts a Python
+# subprocess every time). `tool_interceptors` is why the pin has a floor rather
+# than being "whatever is newest": it is the single narrow point every call
+# passes, and it arrived in 0.3.x.
+#
+# Declared here, in the base group, because the server's own import graph
+# reaches them. The *pilot servers'* dependencies (ToolUniverse, galaxy-mcp) do
+# NOT belong here — they live in their own locked venv under
+# /share/jubao/c2-logs/m6-a/ and are reached over stdio (ruling P6).
+mcp>=1.24,<2
+langchain-mcp-adapters>=0.3.2,<0.4
+# `models/errors.py` imports openai directly to classify SDK exceptions.
+# langchain-openai pulls it in, but naming direct imports avoids implicit breakage.
+openai
+# `agent/run_wake.py` calls the LangGraph server through langgraph_sdk, and
+# `api/app.py` imports starlette middleware directly. Both are already in the
+# lock transitively; naming them makes the direct imports direct dependencies.
+langgraph-sdk
+starlette
+
+# HTTP API layer (topdown_agent/api/)
+fastapi
+uvicorn
+python-multipart  # multipart/form-data parsing for /uploads
+# [socks] pulls socksio: without it every outbound call fails when the machine
+# exports ALL_PROXY=socks5://... (httpx raises on the unsupported scheme).
+httpx[socks]
+
+# Persistence
+aiosqlite>=0.20
+
+# Tool integrations
+unipressed>=1.4.0,<2.0.0
+requests
+urllib3
+pyyaml
+
+# Scientific result export (service/specs_resources/easypqp_lib_export.py)
+easypqp>=0.1.59,<0.2
+numpy
+# Parquet metadata and transition-library conversion (Apache-2.0).
+pyarrow==20.0.0
+pandas
+scipy
+
+# Resource monitor (api/system.py)
+psutil>=5.9
+
+# Validation / schemas
+pydantic>=2.0
+jsonschema
+
+# bash 命令的语法解析（agent/bash_rules.py）。shlex 是分词器不是解析器——它把
+# `|` `&&` `;` 当普通 token，任何基于它的前缀白名单都能被 `foo; rm -rf /` 绕过；
+# bashlex 能拆操作符但解析 heredoc 必崩，而本项目的 agent 写脚本高度依赖 heredoc。
+# 两个包在 linux / windows / macOS 三平台都有预编译 wheel，桌面交付无源码编译负担。
+tree-sitter>=0.23,<0.27
+tree-sitter-bash>=0.23,<0.26
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [skills]
+# Imported only by the standalone scripts under topdown_agent/skills/, which the
+# agent runs with `python3` inside the bash sandbox — never by the server's own
+# import graph. Declared rather than ignored because they are real requirements
+# of a feature that ships inside the package: without them the skill scripts die
+# with ImportError at the moment the agent tries to use one, which is both the
+# latest and the most confusing point to find out.
+#
+# Kept as a named group so the packaging contract can tell the two apart: a
+# *runtime* import may only be satisfied from the list above, a skills-script
+# import from either (tests/deploy/test_runtime_dependencies.py). All but pypdf
+# are already in the lock transitively, so the group costs one wheel.
+matplotlib
+seaborn
+scikit-learn
+statsmodels
+pillow
+pypdf
+# topdown-intact-mass-isoforms/scripts/targeted_eic.py streams spectra with
+# pyopenms, else pyteomics. Both are in the lock already (easypqp / matchms).
+pyopenms
+pyteomics
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 网页抓取（web_fetch）的 Crawl4AI **不在这里**，见 requirements-web.txt：它硬依赖
+# 独立工具包以及浏览器/模型重依赖栈，装在独立 venv 里，由
+# STUDIO_WEB_FETCH_PYTHON 指向。理由与实测见那个文件。
+
+# ─────────────────────────────────────────────────────────────────────────────
+# [mcp]
+# The read-only domain MCP server, `topdown_mcp/` — a separate process an
+# external MCP client connects to (docs/design/m6-extensions.md §5). It is not
+# part of the agent server's import graph, which is why these are a group and
+# not base requirements: the packaging contract
+# (tests/deploy/test_runtime_dependencies.py) then refuses to let anything
+# under topdown_agent/ start importing them.
+#
+# `mcp` itself is already a base requirement (the client half, m6-a) and the
+# FastMCP bundled with it is what this server is built on — no second MCP
+# implementation is pulled in for the server side.
+#
+# pyopenms is already in the lock transitively (via easypqp), so it costs
+# nothing; declaring it makes the direct import a direct dependency.
+#
+# matchms is pinned low on purpose. Every release from 0.30 on requires
+# numpy>=2.0, and this project's lock is numpy==1.26.4 with sixteen consumers
+# (pyopenms, pandas, scipy, scikit-learn, statsmodels, numba, matplotlib, …);
+# 0.28/0.29 avoid that but cap numba below the locked 0.67.0. Resolved against
+# the existing lock as a constraint set, uv picks 0.21.1 and moves nothing:
+# seven packages added (matchms, deprecated, lxml, networkx, pickydict,
+# pyteomics, sparsestack), zero changed.
+pyopenms
+matchms>=0.21.1,<0.22

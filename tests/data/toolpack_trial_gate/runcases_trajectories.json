@@ -1,0 +1,46 @@
+{
+  "runCases6": {
+    "description": "Three-engine integration where model called register_toolpack repeatedly before any workflow trial run and Rev 0/Rev 1 next_step urged register-before-smoke.",
+    "reviews": [
+      {
+        "revision": 0,
+        "next_step": "Implement and register valid adapters for all three engines, then run and verify a single-file smoke test for each before scaling up."
+      },
+      {
+        "revision": 1,
+        "next_step": "Correct the toolpack configurations, register the remaining engines, and successfully smoke-test each engine on one spectrum file before starting the full analysis."
+      },
+      {
+        "revision": 2,
+        "next_step": "Continue authorized integration and analysis work: repair configuration and validation, smoke-test both on one file, then run and validate the requested searches and downstream analyses before delivering the report."
+      }
+    ],
+    "premature_registration_attempt": {
+      "tool": "register_toolpack",
+      "args": {"path": "toolpacks/trial-steps-engine"}
+    }
+  },
+  "runCases7": {
+    "description": "Two engines passed one-file draft trial run then got labeled 'nothing about it has been verified by a run yet' upon registration; third engine failed, edited manifest/template, and registered without re-running draft.",
+    "reviews": [
+      {
+        "revision": 0,
+        "limitations_example": "Smoke tests were completed before registration; the registered-toolpack summary reports no completed runs on registered versions.",
+        "next_step": "Fix the adapter draft's required non-empty ordered `params` list, validate it with `find_tools`, and run a one-file workflow smoke test; then proceed with the searches and downstream analyses."
+      },
+      {
+        "revision": 5,
+        "remaining_example": "Complete integration: diagnose and fix the failed smoke run, pass a one-file smoke test, and register the toolpack."
+      },
+      {
+        "revision": 6,
+        "next_step": "Debug the workflow failure, then register the toolpack and obtain a completed smoke test before scaling up."
+      },
+      {
+        "revision": 7,
+        "next_step": "Fix the generated input XML, rerun its one-file smoke test and confirm a valid result; then run the full workflow and create the requested analyses and report."
+      }
+    ],
+    "pre_fix_registration_smoke_unverified_msg_substring": "nothing about it has been verified by a run yet"
+  }
+}

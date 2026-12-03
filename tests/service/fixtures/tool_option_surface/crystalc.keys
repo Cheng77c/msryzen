@@ -1,0 +1,11 @@
+# crystal-c/crystalc.params shipped with Crystal-C (2026-07-24)
+correct_isotope_error
+fasta
+isotope_number
+output_location
+precursor_charge
+precursor_isolation_window
+precursor_mass
+raw_file_extension
+raw_file_location
+thread

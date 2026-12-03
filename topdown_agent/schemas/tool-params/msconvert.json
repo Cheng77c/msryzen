@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/msconvert.json",
+  "title": "msconvert parameters",
+  "description": "Parameter schema for the 'msconvert' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "output_format": {
+      "description": "Output format",
+      "type": "string",
+      "enum": [
+        "mzML",
+        "mzXML",
+        "mz5",
+        "mzMLb",
+        "mgf",
+        "text",
+        "ms1",
+        "ms2",
+        "cms1",
+        "cms2"
+      ],
+      "default": "mzML",
+      "primary": true
+    },
+    "precision": {
+      "description": "Binary precision (bits)",
+      "type": "integer",
+      "enum": [
+        32,
+        64
+      ],
+      "default": 64,
+      "primary": true
+    },
+    "zlib": {
+      "description": "Enable zlib compression",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "filters": {
+      "description": "Spectrum list filters, one per entry; the default includes the centroiding (peakPicking) filter",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [
+        "peakPicking true 1-"
+      ],
+      "primary": true
+    },
+    "chromatogram_filters": {
+      "description": "Repeated chromatogram filters",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "extension": {
+      "description": "Output extension override (e.g. .mgf); usually unnecessary — output_format already sets it",
+      "type": "string"
+    },
+    "mz_precision": {
+      "description": "m/z precision",
+      "type": "integer"
+    },
+    "inten_precision": {
+      "description": "Intensity precision",
+      "type": "integer"
+    },
+    "mz_truncation": {
+      "description": "m/z truncation bits",
+      "type": "integer"
+    },
+    "inten_truncation": {
+      "description": "Intensity truncation bits",
+      "type": "integer"
+    },
+    "mz_delta": {
+      "description": "Enable m/z delta prediction",
+      "type": "boolean",
+      "default": false
+    },
+    "inten_delta": {
+      "description": "Enable intensity delta prediction",
+      "type": "boolean",
+      "default": false
+    },
+    "mz_linear": {
+      "description": "Enable m/z linear prediction",
+      "type": "boolean",
+      "default": false
+    },
+    "inten_linear": {
+      "description": "Enable intensity linear prediction",
+      "type": "boolean",
+      "default": false
+    },
+    "noindex": {
+      "description": "Disable index generation",
+      "type": "boolean",
+      "default": false
+    },
+    "numpress_linear": {
+      "description": "Enable numpress linear prediction compression for m/z and RT",
+      "type": "boolean",
+      "default": false
+    },
+    "numpress_linear_abs_tol": {
+      "description": "Numpress linear absolute tolerance",
+      "type": "number"
+    },
+    "numpress_pic": {
+      "description": "Enable numpress pic",
+      "type": "boolean",
+      "default": false
+    },
+    "numpress_slof": {
+      "description": "Enable numpress slof",
+      "type": "boolean",
+      "default": false
+    },
+    "numpress_all": {
+      "description": "Enable all numpress codecs",
+      "type": "boolean",
+      "default": false
+    },
+    "outfile": {
+      "description": "Output file name",
+      "type": "string"
+    },
+    "contact_info": {
+      "description": "Contact info file",
+      "type": "string"
+    },
+    "filelist": {
+      "description": "Input file list",
+      "type": "string"
+    },
+    "config_file": {
+      "description": "msconvert config file",
+      "type": "string"
+    },
+    "verbose": {
+      "description": "Verbose logging",
+      "type": "boolean",
+      "default": true
+    },
+    "single_threaded": {
+      "description": "Single-threaded conversion",
+      "type": "boolean",
+      "default": false
+    },
+    "continue_on_error": {
+      "description": "Continue on error",
+      "type": "boolean",
+      "default": false
+    },
+    "merge": {
+      "description": "Merge multiple inputs",
+      "type": "boolean",
+      "default": false
+    },
+    "combine_ion_mobility_spectra": {
+      "description": "Combine ion mobility spectra",
+      "type": "boolean",
+      "default": false
+    },
+    "dda_processing": {
+      "description": "Enable DDA processing",
+      "type": "boolean",
+      "default": false
+    },
+    "gzip": {
+      "description": "Gzip output",
+      "type": "boolean",
+      "default": false
+    },
+    "sim_as_spectra": {
+      "description": "Write SIM as spectra",
+      "type": "boolean",
+      "default": false
+    },
+    "srm_as_spectra": {
+      "description": "Write SRM as spectra",
+      "type": "boolean",
+      "default": false
+    },
+    "ignore_calibration_scans": {
+      "description": "Ignore calibration scans",
+      "type": "boolean",
+      "default": false
+    },
+    "accept_zero_length_spectra": {
+      "description": "Accept zero-length spectra",
+      "type": "boolean",
+      "default": false
+    },
+    "ignore_missing_zero_samples": {
+      "description": "Ignore missing zero samples",
+      "type": "boolean",
+      "default": false
+    },
+    "ignore_unknown_instrument_error": {
+      "description": "Ignore unknown instrument errors",
+      "type": "boolean",
+      "default": false
+    },
+    "strip_location_from_source_files": {
+      "description": "Strip source file location",
+      "type": "boolean",
+      "default": false
+    },
+    "strip_version_from_software": {
+      "description": "Strip software version",
+      "type": "boolean",
+      "default": false
+    },
+    "mzmlb_chunk_size": {
+      "description": "mzMLb chunk size",
+      "type": "integer"
+    },
+    "mzmlb_compression_level": {
+      "description": "mzMLb compression level",
+      "type": "integer"
+    },
+    "run_index_set": {
+      "description": "Run index set",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

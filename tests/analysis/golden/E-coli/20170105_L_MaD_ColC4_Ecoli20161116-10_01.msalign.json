@@ -1,0 +1,34 @@
+{
+  "file_type": "msalign",
+  "metrics": {
+    "deconv_coverage": 0.99,
+    "empty_block_ratio": 0.01,
+    "empty_blocks": 76,
+    "nonempty_blocks": 7509,
+    "peaks_per_spectrum_stats": {
+      "max": 388,
+      "median": 95.0,
+      "min": 1,
+      "p5": 1.0,
+      "p95": 232.0
+    },
+    "precursor_mass_stats": {
+      "max": 23323.6191,
+      "median": 7818.1816,
+      "min": 604.4164,
+      "p5": 1074.4918,
+      "p95": 16006.5763
+    },
+    "raw_block_coverage": 1.0,
+    "total_blocks": 7585
+  },
+  "profile": "orbitrap",
+  "summary": "7585 deconvolved blocks (76 empty, ratio=0.01). Coverage: 99.0%. Median precursor mass: 7818.1816 Da.",
+  "topfd_params": {
+    "max_charge": 30,
+    "ms1_scans": 4666,
+    "ms2_scans": 7585,
+    "ms2_sn": 1
+  },
+  "warnings": []
+}

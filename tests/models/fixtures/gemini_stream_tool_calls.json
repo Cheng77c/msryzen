@@ -1,0 +1,54 @@
+{
+  "source": "synthetic, from https://ai.google.dev/api/generate-content#v1beta.GenerateContentResponse and langchain_google_genai/chat_models.py:_response_to_result",
+  "chunks": [
+    {
+      "offset_s": 0.0,
+      "response": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "text": "Checking spectrum library. ",
+                  "thought": true
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "offset_s": 1.8,
+      "response": {
+        "candidates": [
+          {
+            "content": {
+              "role": "model",
+              "parts": [
+                {
+                  "functionCall": {
+                    "name": "search",
+                    "args": {
+                      "query": "mass spectrometry"
+                    }
+                  },
+                  "thoughtSignature": "c2lnRkM="
+                }
+              ]
+            },
+            "finishReason": "STOP"
+          }
+        ],
+        "usageMetadata": {
+          "promptTokenCount": 100,
+          "candidatesTokenCount": 25,
+          "thoughtsTokenCount": 18,
+          "cachedContentTokenCount": 40,
+          "totalTokenCount": 143
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/graph-docs-patch-400.json",
+  "title": "PATCH /graph-docs 400",
+  "description": "The request was refused and nothing was written: a malformed op, a bad sample reference, an invalid resulting document, or `OP_ID_CONFLICT` (an op_id reused with other content, or twice in one request). Retrying the same request cannot succeed; an op sent again after a 409 needs a new op_id. Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "detail",
+    "code"
+  ],
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string"
+    }
+  }
+}

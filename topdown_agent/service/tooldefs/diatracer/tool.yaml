@@ -1,0 +1,100 @@
+# ============================================================================
+# diaTracer — diaPASEF (Bruker timsTOF) pseudo-DDA conversion
+# Binary: diaTracer-<v>.jar (Nesvilab; requires ext/bruker/libtimsdata...so).
+#
+# Inputs : 1 .d directory (Bruker timsTOF native format — NOT an mzML).
+# Outputs: <stem>_diatracer.mzML in workDir.
+#
+# Slots in front of MSFragger for diaPASEF DIA workflows. The Bruker
+# native lib path is passed via -Dlibs.bruker.dir; we point it at our
+# install layout (`diatracer/ext/bruker` under the fragpipe root).
+# ============================================================================
+schema_version: 2
+name: diatracer
+version: 2.2.1
+label: diaTracer
+summary: Precursor tracing for Bruker diaPASEF data
+family: [bottom-up, dia]
+capabilities: [spectra_producer]
+# The customer's own program needs a license of its own (checked for an installed one).
+requires: {license: true}
+binary:
+  under: {root: fragpipe, path: diatracer/diaTracer-2.2.1.jar}
+supported_input_extensions: [.d]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: spectra, extensions: [.d], type: bruker_d}
+positional_roles: [spectra]
+outputs:
+  - {pattern: '*_diatracer.mzML', type: mzml, required: true}
+params:
+  - name: ram_gb
+    type: int
+    core: true
+    min: 1
+    description: JVM heap (-Xmx<N>G)
+  - name: threads
+    type: int
+    default: null
+    core: true
+    effect: resource
+    min: 1
+    description: Worker threads (--threadNum)
+  - name: deltaApexIM
+    type: float
+    default: 0.01
+    core: true
+    min: 0
+    description: Ion-mobility Δ for MS1/MS2 apex match (--deltaApexIM)
+  - name: deltaApexRT
+    type: int
+    default: 3
+    core: true
+    min: 0
+    description: Apex-scan Δ range for MS1/MS2 match (--deltaApexRT, integer scans)
+  - name: ms1MS2Corr
+    type: float
+    default: 0.3
+    core: true
+    min: 0
+    max: 1
+    description: MS1/MS2 correlation threshold (--ms1MS2Corr)
+  - name: massDefectFilter
+    type: bool
+    default: true
+    core: true
+    description: Apply mass-defect filter (--massDefectFilter)
+  - name: massDefectOffset
+    type: float
+    default: 0.1
+    min: 0
+    description: Mass-defect offset (--massDefectOffset)
+  - name: RFMax
+    type: int
+    default: 500
+    core: true
+    min: 1
+    description: Top-N peaks per spectrum (--RFMax)
+  - name: writeInter
+    type: bool
+    default: false
+    description: Write intermediate files (--writeInter)
+  - name: bruker_lib_dir
+    type: file
+    default: {root: fragpipe, path: diatracer/ext/bruker}
+    description: Path to ext/bruker dir containing libtimsdata-*.so (JVM -Dlibs.bruker.dir)
+run:
+  kind: hooks
+# `.d` is a directory containing SQLite (analysis.tdf) and a large binary
+# (analysis.tdf_bin); random I/O over read-only object mounts is much slower
+# than copying sequentially to local scratch first.
+staging:
+  copy_reason: writes_beside_inputs
+  staged_input_indexes: [0]
+fanout:
+  auto_inputs: true
+facts:
+  spectra:
+    kind: mzml_spectra
+    output_type: mzml
+hooks: [build_command, parse_progress, validate_inputs]

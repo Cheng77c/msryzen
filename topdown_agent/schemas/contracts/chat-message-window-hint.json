@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/chat-message-window-hint.json",
+  "title": "Workbench hint on a human chat message",
+  "description": "Design 2.3a: the window that sends a message says which graph it shows, as additional_kwargs.window_hint of the human message (the key the agent reads, canvas_summary.window_hint_from_messages): {panel, tab_id, selection} (selection: the step_ids selected in that tab). A hint, not authoritative state. Optional: an old client or a script sends a message without it, and the agent then falls back to the document's active_tab_id and tab.selection.",
+  "type": "object",
+  "required": ["type"],
+  "properties": {
+    "type": {
+      "const": "human"
+    },
+    "additional_kwargs": {
+      "type": "object",
+      "properties": {
+        "window_hint": {
+          "type": "object",
+          "required": ["panel", "tab_id", "selection"],
+          "additionalProperties": false,
+          "properties": {
+            "panel": {
+              "enum": ["top-down", "bottom-up"]
+            },
+            "tab_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "selection": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

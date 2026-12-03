@@ -1,0 +1,115 @@
+{
+  "interface": "graph-docs",
+  "request": {
+    "body": {
+      "ops": [
+        {
+          "base_rev": 1,
+          "fields": {
+            "title": "Mine"
+          },
+          "op": "set_fields",
+          "op_id": "c-2",
+          "panel": "bottom-up",
+          "tab_id": "tab-9"
+        }
+      ],
+      "thread_id": "t-g"
+    },
+    "method": "PATCH",
+    "path": "/graph-docs"
+  },
+  "response": {
+    "applied": [],
+    "conflicts": [
+      {
+        "current_tab": {
+          "edges": [],
+          "epoch": "<EPOCH>",
+          "group_rev": {
+            "graph": 1,
+            "inputs": 1,
+            "meta": 2
+          },
+          "origin": "user",
+          "panel": "bottom-up",
+          "positions": {
+            "a": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          "rev": 2,
+          "runs": [],
+          "selection": [],
+          "source": "user",
+          "steps": [
+            {
+              "step_id": "a",
+              "tool": "msconvert"
+            }
+          ],
+          "tab_id": "tab-9",
+          "title": "Theirs",
+          "updated_at": "2026-01-01T00:00:00+00:00"
+        },
+        "groups": [
+          "meta"
+        ],
+        "op": 0,
+        "op_id": "c-2",
+        "reason": "group_changed"
+      }
+    ],
+    "doc": {
+      "active_tab_id": null,
+      "panel_active": {
+        "bottom-up": "tab-9",
+        "top-down": null
+      },
+      "panel_updated_at": {
+        "bottom-up": "2026-01-01T00:00:00+00:00",
+        "top-down": "2026-01-01T00:00:00+00:00"
+      },
+      "schema_version": 3,
+      "tabs": [
+        {
+          "edges": [],
+          "epoch": "<EPOCH>",
+          "group_rev": {
+            "graph": 1,
+            "inputs": 1,
+            "meta": 2
+          },
+          "origin": "user",
+          "panel": "bottom-up",
+          "positions": {
+            "a": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          "rev": 2,
+          "runs": [],
+          "selection": [],
+          "source": "user",
+          "steps": [
+            {
+              "step_id": "a",
+              "tool": "msconvert"
+            }
+          ],
+          "tab_id": "tab-9",
+          "title": "Theirs",
+          "updated_at": "2026-01-01T00:00:00+00:00"
+        }
+      ],
+      "updated_at": "2026-01-01T00:00:00+00:00"
+    },
+    "ok": false,
+    "replayed": [],
+    "version": 2
+  },
+  "schema": "graph-docs-patch-409.json",
+  "status": 409
+}

@@ -1,0 +1,18 @@
+ProteoWizard 3.0.26058 — Apache License 2.0 (Core) + Vendor Reader EULAs
+Upstream: https://github.com/ProteoWizard/pwiz
+
+ProteoWizard core libraries and tools (msconvert) are licensed under the
+Apache License, Version 2.0:
+  http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS, WITHOUT
+WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+
+Vendor reader libraries bundled unmodified within ProteoWizard_Win/ are
+governed by their respective non-commercial vendor EULAs:
+- Thermo Fisher Scientific RawFileReader (licenses/EULA.RawFileReader)
+- Agilent Technologies MHDAC (licenses/EULA.MHDAC)
+- Bruker Daltonics TimsSDK / BAF2SQL (licenses/EULA.TimsSDK)
+- SCIEX, Waters MassLynxRaw, and Shimadzu vendor reader libraries as
+  distributed unmodified by ProteoWizard.

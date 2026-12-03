@@ -1,0 +1,9 @@
+R 4.3.3, Bioconductor limma 3.58.1, and statmod — GNU General Public License (GPL-2.0-or-later / GPL-3.0)
+Upstream:
+- R: https://www.r-project.org/Licenses/
+- Bioconductor limma: https://bioconductor.org/packages/limma/
+- statmod: https://cran.r-project.org/package=statmod
+
+R, limma, and statmod are licensed under the GNU General Public License
+(version 2 or version 3): https://www.gnu.org/licenses/gpl-3.0.txt
+Corresponding source tarballs are distributed via CRAN and Bioconductor.

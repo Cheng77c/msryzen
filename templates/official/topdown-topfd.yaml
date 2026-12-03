@@ -1,0 +1,33 @@
+# Top-down standard workflow using TopFD deconvolution.
+# Equivalent to the agent's pre-template "TopPIC (TopFD) — full chain".
+schema_version: 1
+id: topdown-topfd
+label: "Top-down — TopPIC (TopFD)"
+description: "msconvert → TopFD → TopPIC. Standard top-down PrSM identification. Requires a target-only FASTA (no decoys needed in the file; TopPIC builds the decoy database itself when its `decoy` parameter is on)."
+metadata:
+  author: "topdown-agent"
+  source: null
+  created_at: "2026-05-12"
+  raw_types: [".raw", ".mzML"]
+steps:
+  - step_id: convert
+    tool: msconvert
+    params:
+      output_format: mzML
+  - step_id: deconv
+    tool: topfd
+    params: {}
+  - step_id: search
+    tool: toppic
+    # Decoy search on by default: with it, an unset cutoff type means 1% FDR at the
+    # spectrum and proteoform level (TopPIC effective_cutoffs). Without it TopPIC
+    # filters by E-value 0.01, which is not an FDR.
+    params:
+      decoy: true
+    inputs:
+      spectra: {from: deconv._ms2.msalign}
+      fasta: {from: workflow.fasta}
+      feature: {from: deconv._ms2.feature}
+edges:
+  - {from: convert, to: deconv}
+  - {from: deconv,  to: search}

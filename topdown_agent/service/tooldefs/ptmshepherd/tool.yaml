@@ -1,0 +1,388 @@
+# ============================================================================
+# PTM-Shepherd — open-search PTM frequency analysis + glycan localization
+# Binary: ptmshepherd-<v>_CLI.jar (Nesvilab).
+#
+# Inputs : 1 psm.tsv (from philosopher-report) + 1 mzML (raw spectra).
+# Outputs: global.modsummary.tsv, global.peakpicking.tsv,
+#          per-modification localization tables.
+#
+# Runs AFTER philosopher-report in Open-search and glyco workflows. The
+# config is a flat key=value file written into output_dir at build time;
+# the `dataset = 01 <psm.tsv> <mzml_dir>` directive points it at inputs.
+# ============================================================================
+schema_version: 2
+name: ptmshepherd
+version: 3.0.11
+label: PTM-Shepherd
+summary: Summarize and annotate open-search mass shifts
+family: [bottom-up, ptm]
+binary:
+  under: {root: fragpipe, path: fragpipe-24.0/tools/ptmshepherd-3.0.11.jar}
+  java_launched: true
+supported_input_extensions: [.tsv, .mzML]
+# Typed input slots and outputs (data the DAG and the claimer read).
+# The psm.tsv annotated by PTMShepherd (a copy in this node), listed in the
+# order of expected_output_patterns so tool IO checks stay consistent.
+inputs:
+  - {role: psms, extensions: [.tsv], type: psm_tsv, place: copy, copy_reason: modifies_inputs}
+  - {role: spectra, extensions: [.mzML], multiple: true, type: mzml}
+outputs:
+  - {pattern: global.*.tsv, type: ptmshepherd_tsv}
+  - {pattern: ptm-shepherd-output/global.*.tsv, type: ptmshepherd_tsv}
+  - {pattern: glyco_masses_list.txt}
+  - {pattern: psm.tsv, type: psm_tsv}
+  - {pattern: ptm-shepherd-output/glyco_masses_list.txt}
+# Required: the global report tables in either directory layout, keeping
+# accept_nonzero_exit_if_output_valid grounded on real outputs.
+required_any: [[global.*.tsv, ptm-shepherd-output/global.*.tsv]]
+# ── bottom-up: PTM / glyco ──────────────────────────────────────────
+params:
+  - name: ram_gb
+    type: int
+    core: true
+    min: 1
+    description: JVM heap (-Xmx<N>G)
+  - name: threads
+    type: int
+    default: null
+    core: true
+    effect: resource
+    min: 1
+    description: Worker threads
+  - name: glyco_mode
+    type: bool
+    default: false
+    core: true
+    description: Enable glycan-PTM analysis path (emitted as PTM-Shepherd's `run_glyco_mode`)
+  - name: n_glyco
+    type: bool
+    default: true
+    core: true
+    description: N-glycan branch (vs O-glycan) when glyco_mode is on
+  # ── Localization / histogram internals (were hardcoded; now tunable) ──
+  - name: histo_bindivs
+    type: int
+    default: 5000
+    min: 1
+    description: Histogram bins per Dalton used in peakpicking
+  - name: histo_smoothbins
+    type: int
+    default: 2
+    min: 0
+    description: Peakpicking smoothing factor (weight spread to N adjacent bins)
+  - name: histo_normalizeTo
+    type: enum
+    default: psms
+    enum_values: [psms, scans]
+    description: Normalize dataset size to PSM count or MS2 scan count
+  - name: peakpicking_mass_units
+    type: int
+    default: 0
+    enum_values: [0, 1]
+    description: 'Peakpicking mass units: 0 = Da, 1 = ppm. Pairs with `peakpicking_width`; FragPipe''s open-search config uses 0 (0.002 Da) and its offset-search config uses 1 (3 ppm)'
+  - name: spectra_condPeaks
+    type: int
+    default: 150
+    min: 1
+    description: Maximum peaks kept per spectrum
+  - name: spectra_condRatio
+    type: float
+    default: 0.0001
+    min: 0
+    description: Minimum peak intensity as a fraction of the base peak
+  - name: spectra_maxPrecursorCharge
+    type: int
+    default: 4
+    min: 1
+    description: Maximum precursor charge considered
+  - name: localization_background
+    type: int
+    default: 4
+    enum_values: [1, 2, 3, 4]
+    description: 'Localization enrichment background: 1=bin peptides, 2=bin PSMs, 3=all peptides, 4=all PSMs'
+  - name: localization_allowed_res
+    type: str
+    default: ''
+    description: Residues allowed to carry the shift (e.g. `STY`, `N`); empty = no restriction
+  - name: localize_delta_mass
+    type: bool
+    default: true
+    description: MSFragger already localized delta-mass fragment ions (pair with the search node's localize_delta_mass)
+  - name: use_msfragger_localization
+    type: bool
+    default: false
+    description: Reuse MSFragger's localization columns instead of re-localizing. Requires a psm.tsv that still carries them (no Percolator / Crystal-C in between)
+  - name: msfragger_massdiff_to_varmod
+    type: bool
+    default: false
+    description: Re-synthesise variable mods from Delta Mass. Only for a psm.tsv whose `Modified Peptide` column is empty
+  - name: annotate_assigned_mods
+    type: bool
+    default: false
+    description: Annotate shifts using the PSM table's assigned modifications
+  - name: annotation_file
+    type: str
+    default: ''
+    core: true
+    description: '`glyco`, `unimod`, `common`, or path to custom annotation table; empty = unimod'
+  - name: annotation_tol
+    type: float
+    default: 0.01
+    core: true
+    min: 0
+    description: Mass tolerance (Da) for matching shifts to known modifications
+  - name: mass_offsets
+    type: str
+    default: ''
+    core: true
+    description: Slash-separated list to restrict peakpicking to (e.g. `0/-105.0248/-89.0299`); empty = full open search
+  - name: isotope_error
+    type: str
+    default: '0'
+    core: true
+    description: Isotope correction list (e.g. `0/1/2`)
+  - name: peakpicking_promRatio
+    type: float
+    default: 0.3
+    core: true
+    min: 0
+    description: Prominence ratio for peakpicking
+  - name: peakpicking_width
+    type: float
+    default: 0.002
+    min: 0
+    description: Peakpicking width (Da)
+  - name: peakpicking_topN
+    type: int
+    default: 500
+    min: 1
+    description: Maximum peaks to report
+  - name: peakpicking_minPsm
+    type: int
+    default: 10
+    core: true
+    min: 1
+    description: Minimum PSMs per peak
+  - name: precursor_tol
+    type: float
+    default: 0.01
+    core: true
+    min: 0
+    description: Peak-width tolerance (Da or ppm)
+  - name: precursor_mass_units
+    type: int
+    default: 0
+    core: true
+    enum_values: [0, 1]
+    description: 0 = Da, 1 = ppm
+  - name: varmod_masses
+    type: str
+    default: ''
+    core: true
+    description: Additional prioritized mass shifts (e.g. `mod1:1234.456,mod2:456.789`)
+  - name: spectra_ppmtol
+    type: float
+    default: 20.0
+    core: true
+    min: 0
+    description: MS2 ppm tolerance for localization + spectral similarity
+  - name: spectra_maxfragcharge
+    type: int
+    default: 2
+    min: 1
+    description: Maximum fragment charge for localization
+  - name: iontype_a
+    type: bool
+    default: false
+    description: Use a-ions
+  - name: iontype_b
+    type: bool
+    default: true
+    description: Use b-ions
+  - name: iontype_c
+    type: bool
+    default: false
+    description: Use c-ions
+  - name: iontype_x
+    type: bool
+    default: false
+    description: Use x-ions
+  - name: iontype_y
+    type: bool
+    default: true
+    description: Use y-ions
+  - name: iontype_z
+    type: bool
+    default: false
+    description: Use z-ions
+  - name: compare_betweenRuns
+    type: bool
+    default: false
+    description: Allow spectral similarity / RT calculation across runs
+  - name: output_extended
+    type: bool
+    default: false
+    description: Retain intermediate + spectrum-level outputs
+  - name: prep_for_ionquant
+    type: bool
+    default: false
+    description: Prepare PSM table for downstream IonQuant
+  # ── Glyco mode (only emitted when glyco_mode = true) ─────────────────
+  - name: glycodatabase
+    type: str
+    default: ''
+    core: true
+    description: 'Glycan database: comma-separated compositions (e.g. `HexNAc(2)Hex(3)`) or a path to a .glyc file; empty = PTM-Shepherd default'
+  - name: glyco_fdr
+    report: true
+    type: float
+    default: 0.01
+    min: 0
+    max: 1
+    description: Glycan assignment FDR
+  - name: glyco_ppm_tol
+    type: float
+    default: 30.0
+    min: 0
+    description: Precursor ppm tolerance for glycan mass matching
+  - name: glyco_isotope_min
+    type: int
+    default: -1
+    description: Minimum isotope error for glycan matching
+  - name: glyco_isotope_max
+    type: int
+    default: 3
+    description: Maximum isotope error for glycan matching
+  - name: glyco_lda
+    type: bool
+    default: false
+    description: Use LDA-based glycan scoring
+  - name: cap_y_ions
+    type: str
+    default: 0,203.07937,406.15874,568.21156,730.26438,892.3172,349.137279
+    description: Y-ion (peptide + glycan remainder) masses searched in the spectrum
+  - name: diag_ions
+    type: str
+    default: 204.086646,186.076086,168.065526,366.139466,144.0656,138.055,512.197375,292.1026925,274.0921325,657.2349,243.026426,405.079246,485.045576,308.09761
+    description: Diagnostic (oxonium) ion masses, singly charged
+  - name: diag_ions_normalize
+    type: int
+    default: 1
+    enum_values: [0, 1]
+    description: 'Normalize diagnostic ion intensities: 0 = off, 1 = base peak'
+  - name: glyco_cap_y_ions_normalize
+    type: int
+    default: 1
+    enum_values: [0, 1]
+    description: 'Normalize Y-ion intensities: 0 = off, 1 = base peak'
+  - name: max_cap_y_charge
+    type: int
+    default: 0
+    min: 0
+    description: Maximum Y-ion charge state (0 = tool default)
+  - name: remainder_masses
+    type: str
+    default: '203.07937'
+    description: Comma-separated remainder masses localized onto the peptide
+  - name: remainder_mass_allowed_res
+    type: str
+    default: all
+    description: Residues that may carry a remainder mass (`all` or a residue list)
+  - name: remove_glycan_delta_mass
+    type: bool
+    default: true
+    description: Strip the glycan delta mass from the reported peptide mass
+  # Default ON, matching PTM-Shepherd's own default (the flag is true when the
+  # key is absent) and therefore FragPipe, which never writes this key. It is
+  # the only step that moves a mass-offset glycan out of "Observed
+  # Modifications" and into "Assigned Modifications" — the single column
+  # TMT-Integrator's `mod_tag: N-glyco` filter reads. Defaulting it off made
+  # glyco-N-TMT emit an abundance report with nothing but a header.
+  - name: put_glycans_to_assigned_mods
+    type: bool
+    default: true
+    description: Write assigned glycans into the psm.tsv `Assigned Modifications` column (needed by downstream IonQuant/TMT-Integrator)
+  - name: print_full_glyco_params
+    type: bool
+    default: false
+    description: Echo the full resolved glyco parameter set into the log
+  - name: print_decoys
+    type: bool
+    default: false
+    description: Include decoy glycan assignments in the reports
+  # ── Diagnostic-ion mining / extraction modes ─────────────────────────
+  - name: run_diagextract_mode
+    type: bool
+    default: false
+    description: Extract intensities for the configured diagnostic ions
+  - name: run_diagmine_mode
+    type: bool
+    default: false
+    description: Mine unknown diagnostic ions / peptide remainders (Diagnostic-ion-mining workflow)
+  - name: diagmine_minPeps
+    type: int
+    default: 25
+    min: 1
+    description: Minimum peptides per mass shift for diagnostic mining
+  - name: diagmine_minIonsPerSpec
+    type: int
+    default: 2
+    min: 1
+    description: Minimum ions per spectrum for diagnostic mining
+  - name: diagmine_diagMinFoldChange
+    type: float
+    default: 3.0
+    min: 0
+    description: Minimum fold change for a diagnostic ion to be reported
+  - name: diagmine_diagMinSpecDiff
+    type: float
+    default: 25.0
+    min: 0
+    description: Minimum spectral percentage difference for a diagnostic ion
+  - name: diagmine_fragMinFoldChange
+    type: float
+    default: 3.0
+    min: 0
+    description: Minimum fold change for a fragment remainder ion
+  - name: diagmine_fragMinSpecDiff
+    type: float
+    default: 25.0
+    min: 0
+    description: Minimum spectral percentage difference for a fragment remainder ion
+  - name: diagmine_fragMinPropensity
+    type: float
+    default: 12.5
+    min: 0
+    description: Minimum propensity for a fragment remainder ion
+  - name: diagmine_pepMinFoldChange
+    type: float
+    default: 3.0
+    min: 0
+    description: Minimum fold change for a peptide remainder mass
+  - name: diagmine_pepMinSpecDiff
+    type: float
+    default: 25.0
+    min: 0
+    description: Minimum spectral percentage difference for a peptide remainder mass
+  - name: extra_params
+    type: str
+    default: ''
+    description: 'Escape hatch: extra `key = value` lines appended to ptmshepherd_config.txt (newline or '';'' separated). Overrides a key we already write.'
+run:
+  kind: hooks
+success:
+  accept_nonzero_if_outputs: true
+facts:
+  reports:
+    kind: table_rows
+    output_type: ptmshepherd_tsv
+hooks: [build_command, parse_progress, validate_inputs]
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_params
+  style: key_value
+  not_keys: ['diag_ions_normalize', 'glyco_mode']
+  conflicts: ['glyco_diag_ions_normalize', 'run_glyco_mode']
+# The modification settings recorded for a run, and the consistency hints (service/modification_contract.py).
+modifications:
+  params: [varmod_masses, msfragger_massdiff_to_varmod, annotate_assigned_mods, put_glycans_to_assigned_mods]

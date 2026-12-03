@@ -1,0 +1,250 @@
+# ============================================================================
+# EasyPQP — DIA-NN spectral library generation from MSFragger DDA results.
+# CLI: `easypqp` (Python package; `pip install easypqp`).
+#
+# Two-phase: `easypqp convert` runs PER mzML to produce {stem}.psms.pkl +
+# {stem}.peaks.pkl, then `easypqp library` consolidates all pickles + the
+# Philosopher psm.tsv into a single library.tsv that DIA-NN consumes.
+# Both phases go into one step plan, so the JobManager observes one run
+# (mirroring the philosopher-report/peptideprophet pattern).
+#
+# Inputs : (interact-*.pep.xml from peptideprophet,
+#           mzML_1, ..., mzML_N,
+#           psm.tsv from philosopher-report)
+# Outputs: library.tsv (DIA-NN-compatible spectral library)
+# ============================================================================
+schema_version: 2
+name: easypqp
+version: 0.1.59
+label: EasyPQP
+summary: Build DIA spectral libraries
+family: [bottom-up, library]
+capabilities: [spectral_library_builder]
+binary:
+  program: easypqp
+supported_input_extensions: [.xml, .pepxml, .mzML, .mzXML, .tsv]
+# Typed input slots and outputs (data the DAG and the claimer read).
+# `.xml` is how `*.pep.xml` passes a Path.suffix filter; no type is `.xml`.
+inputs:
+  - {role: pepxml, extensions: [.pepxml], required: false, multiple: true, type: pepxml, place: path}
+  - {role: pepxml_xml, extensions: [.xml], required: false, multiple: true, place: path}
+  - {role: psms, extensions: [.tsv], type: psm_tsv, place: path}
+  - {role: spectra, extensions: [.mzML], required: false, multiple: true, type: mzml, place: path}
+  - {role: spectra_mzxml, extensions: [.mzXML], required: false, multiple: true, type: mzxml, place: path}
+# Slot groups validate_inputs refuses to run without (binding: an unresolved group fails).
+required_groups: [spectra]
+outputs:
+  - {pattern: library.tsv, type: speclib_tsv, required: true}
+params:
+  - name: max_delta_unimod
+    type: float
+    default: 0.02
+    core: true
+    min: 0
+    description: Maximum Δ mass (Da) for UniMod annotation
+  - name: max_delta_ppm
+    type: float
+    default: 15.0
+    core: true
+    min: 0
+    description: Maximum Δ mass (ppm) for UniMod annotation
+  - name: max_psm_pep
+    type: float
+    core: true
+    min: 0
+    max: 1
+    description: Maximum PSM posterior-error probability for inclusion. Unset = easypqp's own default, which differs per subcommand (0.5 for `convert`, 1 for `convertpsm`) — FragPipe passes neither, so a single value here silently over-filtered the glyco-DIA libraries
+  - name: fragment_types
+    type: str_list
+    default: [b, y]
+    core: true
+    description: Allowed fragment ion types (a,b,c,x,y,z)
+  - name: fragment_charges
+    type: str_list
+    default: ['1', '2', '3', '4']
+    core: true
+    description: Allowed fragment ion charges
+  - name: enable_specific_losses
+    type: bool
+    default: false
+    description: Enable specific (residue-tied) fragment ion losses
+  - name: enable_unspecific_losses
+    type: bool
+    default: false
+    description: Enable unspecific fragment ion losses
+  - name: rt_lowess_fraction
+    type: float
+    default: 0.05
+    core: true
+    min: 0
+    max: 1
+    description: LOWESS smoothing fraction for RT calibration (0 = cross-validate)
+  - name: im_lowess_fraction
+    type: float
+    default: 0.05
+    min: 0
+    max: 1
+    description: LOWESS smoothing fraction for IM calibration
+  - name: psm_fdr_threshold
+    report: true
+    type: float
+    default: 0.01
+    core: true
+    min: 0
+    max: 1
+    description: PSM FDR cutoff
+  - name: peptide_fdr_threshold
+    report: true
+    type: float
+    default: 0.01
+    core: true
+    min: 0
+    max: 1
+    description: Peptide FDR cutoff
+  - name: protein_fdr_threshold
+    report: true
+    type: float
+    default: 0.01
+    core: true
+    min: 0
+    max: 1
+    description: Protein FDR cutoff
+  - name: perform_rt_calibration
+    type: bool
+    default: true
+    core: true
+    description: Perform RT alignment across runs
+  - name: perform_im_calibration
+    type: bool
+    default: true
+    core: true
+    description: Perform IM alignment (timsTOF runs)
+  - name: nofdr
+    type: bool
+    default: false
+    description: Skip FDR reassessment (assume custom upstream FDR filtering)
+  - name: diannpqp
+    type: bool
+    default: false
+    description: Emit DIA-NN2-compatible PQP library alongside the TSV
+  # ── convert: UniMod annotation control ──────────────────────────────
+  - name: unimod_xml
+    type: str
+    default: ''
+    description: UniMod XML used for modification annotation (--unimod); empty = EasyPQP's bundled copy
+  - name: exclude_range
+    type: str
+    default: -1.5,3.5
+    description: Mass-difference range NOT mapped to UniMod (--exclude-range), e.g. `-1.5,3.5`
+  # FragPipe's SpecLibGen wrapper (tools/speclib/gen_con_spec_lib.py:535/552)
+  # appends --enable_unannotated to EVERY easypqp convert/convertpsm call —
+  # the flag exists in no .workflow key. Default off made easypqp abort on any
+  # delta mass without a UniMod match ("Could not annotate site …"), which is
+  # every chemical-probe and every glyco library. Default on = FragPipe parity.
+  - name: enable_unannotated
+    type: bool
+    default: true
+    description: Keep delta masses that have no UniMod match (--enable_unannotated)
+  - name: enable_massdiff
+    type: bool
+    default: false
+    description: Map mass differences reported by legacy search engines (--enable_massdiff)
+  - name: precision_digits
+    type: int
+    min: 0
+    description: Digits of product m/z precision in the library (--precision_digits); unset = 6
+  # ── convert vs convertpsm ───────────────────────────────────────────
+  # FragPipe picks the subcommand by sniffing `--decoy_prefix` in the convert
+  # extras (gen_con_spec_lib.py:126): present → `convertpsm` (reads psm.tsv),
+  # absent → `convert` (reads pepXML). Glyco workflows must take the psm path
+  # because --labile_mods / --max_glycan_q exist only on `convertpsm`.
+  - name: convert_from_psm
+    type: bool
+    default: false
+    description: Build the library from psm.tsv via `easypqp convertpsm` instead of pepXML via `easypqp convert`
+  - name: decoy_prefix
+    type: str
+    default: rev_
+    description: Database decoy prefix used to flag decoy PSMs (--decoy_prefix, convertpsm only)
+  - name: labile_mods
+    type: str
+    default: ''
+    description: Adjust fragment masses of labile (glyco) modifications — one of oglyc / nglyc / nglyc+ (--labile_mods, convertpsm only); empty = regular, non-glyco
+  - name: max_glycan_q
+    type: float
+    default: 1.0
+    min: 0
+    max: 1
+    description: Maximum glycan q-value for a PSM to enter the library (--max_glycan_q, convertpsm only)
+  # ── library: RT / IM reference alignment ────────────────────────────
+  - name: rt_reference
+    type: str
+    default: ''
+    description: iRT/CiRT reference file for RT alignment (--rt_reference)
+  - name: rt_filter
+    type: str
+    default: ''
+    description: Tag used to pick candidate RT reference runs (--rt_filter)
+  - name: rt_psm_fdr_threshold
+    report: true
+    type: float
+    min: 0
+    max: 1
+    description: PSM FDR used for RT alignment (--rt_psm_fdr_threshold); unset = 0.001
+  - name: im_reference
+    type: str
+    default: ''
+    description: IM reference file for ion-mobility alignment (--im_reference)
+  - name: im_filter
+    type: str
+    default: ''
+    description: Tag used to pick candidate IM reference runs (--im_filter)
+  - name: im_psm_fdr_threshold
+    report: true
+    type: float
+    min: 0
+    max: 1
+    description: PSM FDR used for IM alignment (--im_psm_fdr_threshold); unset = 0.001
+  - name: min_peptides
+    type: int
+    min: 1
+    description: Minimum peptides required for a successful alignment (--min_peptides); unset = 5
+  - name: pi0_lambda
+    type: str
+    default: ''
+    description: Non-parametric p-value estimation `<START> <END> <STEPS>` (--pi0_lambda), e.g. `0.1 0.5 0.05`, or `0.4 0 0` for a fixed value
+  - name: proteotypic
+    type: bool
+    default: true
+    description: Keep only proteotypic (unique, non-shared) peptides
+  - name: consensus
+    type: bool
+    default: true
+    description: Build consensus spectra instead of picking the best replicate
+  - name: extra_convert_cmdline
+    type: str
+    default: ''
+    description: 'Escape hatch: extra flags for each `easypqp convert` call'
+  - name: extra_library_cmdline
+    type: str
+    default: ''
+    description: 'Escape hatch: extra flags for the `easypqp library` call'
+run:
+  kind: hooks
+# OPTIONAL: 1 pepXML + 1..N mzML + 1 psm.tsv.
+multi_parent: optional
+facts:
+  transitions:
+    kind: table_rows
+    output_type: speclib_tsv
+hooks: [build_command, parse_progress, validate_inputs]
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  # `convert` and `convertpsm` are the one conversion stage, never both in a run.
+  - {param: extra_convert_cmdline, style: argv, program: convert}
+  - {param: extra_library_cmdline, style: argv, program: library}
+# The modification settings recorded for a run, and the consistency hints (service/modification_contract.py).
+modifications:
+  params: [unimod_xml, max_delta_unimod, labile_mods]
+  # Workspace files checked before the run.
+  files: [unimod_xml]

@@ -1,0 +1,22 @@
+# `philosopher peptideprophet --help` (v5.1.0, 2026-07-24)
+--accmass
+--clevel
+--combine
+--database
+--decoy
+--decoyprobs
+--enzyme
+--expectscore
+--glyc
+--help
+--ignorechg
+--masswidth
+--minpeplen
+--minprob
+--nomass
+--nonmc
+--nonparam
+--nontt
+--output
+--phospho
+--ppm

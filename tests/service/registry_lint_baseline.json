@@ -1,0 +1,213 @@
+{
+  "_comment": "E0 baseline: existing violations of the registry lint. Can only shrink; each entry names the task that clears it. Regenerate is NOT allowed - delete entries as they are fixed.",
+  "rules": {
+    "L5": {
+      "diann": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "all input slots optional"
+        ]
+      },
+      "diaumpire": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "all input slots optional"
+        ]
+      },
+      "msconvert": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "all input slots optional"
+        ]
+      },
+      "pbfgen": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "all input slots optional"
+        ]
+      },
+      "percolator": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "all input slots optional"
+        ]
+      },
+      "promex": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "all input slots optional"
+        ]
+      },
+      "topfd": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "all input slots optional"
+        ]
+      }
+    },
+    "L6": {
+      "flashdeconv": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "sd_min_mass",
+          "sd_max_mass",
+          "sd_max_charge"
+        ]
+      },
+      "iprophet": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "min_prob"
+        ]
+      },
+      "msbooster": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "ram_gb"
+        ]
+      },
+      "msfragger-closed": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "tmt_label_mass"
+        ]
+      },
+      "mspathfindert": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "pm_tolerance",
+          "frag_tolerance",
+          "min_mass"
+        ]
+      },
+      "pbfgen": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "start_scan",
+          "end_scan"
+        ]
+      },
+      "proteinprophet": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "min_prob"
+        ]
+      },
+      "sage": {
+        "owner": "L2b-M1: sage and decoy-database joined the builtin scope (D-036, one-time registration)",
+        "violations": [
+          "precursor_tol_lo",
+          "precursor_tol_hi",
+          "fragment_tol_lo",
+          "fragment_tol_hi",
+          "static_mod_C",
+          "static_mod_K",
+          "static_mod_nterm"
+        ]
+      },
+      "tmtintegrator": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "min_site_prob",
+          "min_snr"
+        ]
+      },
+      "topfd": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "max_charge",
+          "max_mass",
+          "mz_error",
+          "ms_one_sn_ratio",
+          "ms_two_sn_ratio"
+        ]
+      },
+      "toppic": {
+        "owner": "P1 工具声明整理（审计 C1/C3）",
+        "violations": [
+          "mass_error_tolerance",
+          "spectrum_cutoff_value",
+          "proteoform_cutoff_value"
+        ]
+      }
+    },
+    "L8": {
+      "ionquant": {
+        "owner": "P0-7（预检：字符串枚举）",
+        "violations": [
+          "isotype"
+        ]
+      },
+      "msfragger-closed": {
+        "owner": "P0-7（预检：字符串枚举）",
+        "violations": [
+          "labile_search_mode"
+        ]
+      }
+    },
+    "L9": {
+      "crystalc": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      },
+      "diatracer": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      },
+      "diaumpire": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      },
+      "ionquant": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      },
+      "msbooster": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      },
+      "msfragger-closed": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      },
+      "opair": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      },
+      "ptmshepherd": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      },
+      "tmtintegrator": {
+        "owner": "P1 JVM 运行时声明（审计 C3，删 9 处 -Xmx）",
+        "violations": [
+          "literal Xmx in builder"
+        ]
+      }
+    },
+    "L14": {
+      "pbfgen": {
+        "owner": "P1 补 flag 快照与 facts（pbfgen）",
+        "violations": [
+          "no facts"
+        ]
+      }
+    }
+  }
+}

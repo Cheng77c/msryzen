@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/run-decision.json",
+  "title": "GET /dag/runs/{job_group_id}/decision",
+  "description": "What a run waits for: the offer, the history of passes, the manifest the run was made from. Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "state",
+    "pass",
+    "offered",
+    "history",
+    "samples"
+  ],
+  "properties": {
+    "state": {
+      "type": "string"
+    },
+    "pass": {
+      "type": "integer"
+    },
+    "offered": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "failed",
+            "skipped_steps",
+            "options"
+          ],
+          "properties": {
+            "failed": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "step_id",
+                  "sample_key",
+                  "error_code",
+                  "error_message"
+                ],
+                "properties": {
+                  "step_id": {
+                    "type": "string"
+                  },
+                  "sample_key": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "error_code": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "error_message": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              }
+            },
+            "skipped_steps": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "kind",
+          "pass",
+          "action",
+          "at"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "pass": {
+            "type": "integer"
+          },
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "string"
+          },
+          "pass_started_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {}
+        }
+      }
+    },
+    "samples": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "manifest_id",
+            "version"
+          ],
+          "properties": {
+            "manifest_id": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "interface": "dag-tab-status",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-status",
+    "query": {
+      "panel": "bottom-up",
+      "tab_id": "tab-c",
+      "thread_id": "t-c"
+    }
+  },
+  "response": {
+    "registry_rev": "0123456789abcdef",
+    "rev": "0123456789abcdef",
+    "run": null,
+    "run_summary": {
+      "finished_at": null,
+      "first_failure": null,
+      "modified_since_run": null,
+      "run_count": 0,
+      "run_index": 0,
+      "status": "completed",
+      "steps_completed": 1,
+      "steps_failed": 0,
+      "steps_total": 1
+    },
+    "source": "nodes",
+    "state_rev": "d03bf66b2acb5974",
+    "steps": {
+      "peptideprophet": {
+        "error_code": null,
+        "error_message": null,
+        "node_id": "n-new",
+        "output_files": [
+          "/out/pp.pep.xml"
+        ],
+        "resolved_inputs": [],
+        "reused": false,
+        "state": "completed",
+        "status": "COMPLETED"
+      }
+    },
+    "tab_closed": false,
+    "tab_state": "completed"
+  },
+  "schema": "dag-tab-status.json",
+  "status": 200
+}

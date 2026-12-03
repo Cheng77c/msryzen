@@ -1,0 +1,69 @@
+# ============================================================================
+# percolator-to-pepxml — wrap Percolator's TSV output as TPP pepXML so
+# downstream Philosopher steps can consume it. Reuses FragPipe's own
+# converter (GPL-3): we subprocess `java -cp fragpipe.jar
+# org.nesvilab.fragpipe.tools.percolator.PercolatorOutputToPepXML <args>`.
+#
+# Inputs : .pepXML and .pin (from msfragger-closed) + target_psms.tsv /
+#          decoy_psms.tsv (from percolator). Picked out by name/suffix so
+#          the DAG runner can forward all sibling artifacts.
+# Outputs: interact-<stem>.pep.xml in output_dir.
+# ============================================================================
+schema_version: 2
+name: percolator-to-pepxml
+version: fragpipe-24.1
+label: Percolator → pepXML
+summary: Convert Percolator results back to pepXML
+family: [bottom-up, rescoring]
+binary:
+  program: java
+  java_launched: true
+requires:
+  resources:
+    - {root: fragpipe, path: fragpipe/fragpipe.jar}
+supported_input_extensions: [.pin, .pepXML, .tsv, .mzML]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: percolator_psms, extensions: [.tsv], multiple: true, type: percolator_tsv}
+  - {role: pin, extensions: [.pin], type: pin}
+  - {role: pepxml, extensions: [.pepXML], type: pepxml}
+  - {role: spectra, extensions: [.mzML], type: mzml}
+outputs:
+  - {pattern: interact-*.pep.xml, type: pepxml.interact, required: true}
+params:
+  - name: jar_path
+    type: file
+    default: {root: fragpipe, path: fragpipe/fragpipe.jar}
+    description: Path to fragpipe.jar (the shadow jar that contains PercolatorOutputToPepXML)
+  - name: data_type
+    type: enum
+    default: DDA
+    core: true
+    enum_values: [DDA, DIA]
+    description: Acquisition mode — DDA reads <basename>.pepXML, DIA reads <basename>_rank<N>.pepXML
+  - name: min_prob
+    type: float
+    default: 0.0
+    core: true
+    min: 0
+    max: 1
+    description: Minimum Percolator probability to emit (mirrors FragPipe's --min-prob)
+  - name: updated_fasta_path
+    type: str
+    default: ''
+    description: Optional FASTA path rewritten into the output pepXML's <search_database local_path=...> field. Empty leaves it as-is.
+run:
+  kind: hooks
+success:
+  accept_nonzero_if_outputs: true
+facts:
+  psm:
+    kind: xml_tag
+    output_type: pepxml.interact
+    tag: <spectrum_query
+    scope: all_hits
+hooks: [build_command, parse_progress, preflight, validate_inputs]
+# Result counts the compare view reads from the facts, each with its definition (runtime/compare.py).
+compare:
+  metrics:
+    - {metric: 'psm@all_hits', level: psm, fact: psm, value: count, definition: '工具写出的全部命中（未做 FDR 截断）'}

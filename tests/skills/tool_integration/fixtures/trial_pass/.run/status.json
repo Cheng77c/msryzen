@@ -1,0 +1,8 @@
+{
+  "job_id": "job-demo-1",
+  "run_id": "run-demo-1",
+  "status": "COMPLETED",
+  "exit_code": 0,
+  "started_at": "2026-11-22T00:00:00Z",
+  "finished_at": "2026-11-22T00:00:01Z"
+}

@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/toppic.json",
+  "title": "toppic parameters",
+  "description": "Parameter schema for the 'toppic' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "activation": {
+      "description": "Activation type",
+      "type": "string",
+      "enum": [
+        "FILE",
+        "CID",
+        "ETD",
+        "HCD",
+        "MPD",
+        "UVPD"
+      ],
+      "default": "FILE",
+      "primary": true
+    },
+    "fixed_mod": {
+      "description": "Fixed modification (C57|C58|<file>)",
+      "type": "string",
+      "primary": true
+    },
+    "n_terminal_form": {
+      "description": "Allowed N-terminal forms (comma list of NONE/NME/NME_ACETYLATION/M_ACETYLATION)",
+      "type": "string"
+    },
+    "proteoform_type": {
+      "description": "Allowed proteoform types (comma list of COMPLETE/PREFIX/SUFFIX/INTERNAL)",
+      "type": "string"
+    },
+    "threads": {
+      "description": "Thread count",
+      "type": "integer",
+      "primary": true
+    },
+    "mass_error_tolerance": {
+      "description": "Mass error tolerance (ppm); when lookup_table=true must be 5, 10, or 15",
+      "type": "number",
+      "primary": true
+    },
+    "num_shift": {
+      "description": "Maximum unexpected modifications per PrSM (0|1|2)",
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2
+      ],
+      "primary": true
+    },
+    "min_shift": {
+      "description": "Min shift (Da)",
+      "type": "integer"
+    },
+    "max_shift": {
+      "description": "Max shift (Da)",
+      "type": "integer"
+    },
+    "variable_ptm_num": {
+      "description": "Maximum variable modifications per PrSM; requires variable_ptm_file_name. Without a table variable modification search will not execute. TopPIC 1.8.1 default is 3 when unset.",
+      "type": "integer",
+      "primary": true
+    },
+    "variable_ptm_file_name": {
+      "description": "Path to a TopPIC 1.8.1 five-field table: name,mass,residues,position,unimod_id. Generate in the workspace with ptm_lookup(op='protocol', output_path=...), then copy workflow_params via edit_workflow set_params. Requires variable_ptm_num>=1 (engine default 3).",
+      "type": "string",
+      "primary": true
+    },
+    "proteoform_error_tolerance": {
+      "description": "Proteoform cluster error tolerance (Da)",
+      "type": "number"
+    },
+    "spectrum_cutoff_type": {
+      "description": "Spectrum cutoff type",
+      "type": "string",
+      "enum": [
+        "EVALUE",
+        "FDR"
+      ],
+      "primary": true
+    },
+    "spectrum_cutoff_value": {
+      "description": "Spectrum cutoff value. With spectrum_cutoff_type=FDR it is a fraction strictly between 0 and 1 (1% FDR is 0.01, not 1); with EVALUE it is an E-value.",
+      "type": "number",
+      "primary": true
+    },
+    "proteoform_cutoff_type": {
+      "description": "Proteoform-level cutoff type; this is not a protein-level FDR cutoff",
+      "type": "string",
+      "enum": [
+        "EVALUE",
+        "FDR"
+      ],
+      "primary": true
+    },
+    "proteoform_cutoff_value": {
+      "description": "Proteoform cutoff value. With proteoform_cutoff_type=FDR it is a fraction strictly between 0 and 1 (1% FDR is 0.01, not 1); with EVALUE it is an E-value.",
+      "type": "number",
+      "primary": true
+    },
+    "num_combined_spectra": {
+      "description": "Number of combined spectra (alternating fragmentation)",
+      "type": "integer"
+    },
+    "mod_file_name": {
+      "description": "Local PTM (common modification) file for unexpected-shift characterization",
+      "type": "string"
+    },
+    "miscore_threshold": {
+      "description": "Modification characterization score threshold [0,1]; check the result header to establish whether MIScore localization was enabled",
+      "type": "number"
+    },
+    "decoy": {
+      "description": "Add a decoy (reversed-database) search; off by default. Switch it on to estimate FDR from decoy matches, which the FDR cutoff type (spectrum_cutoff_type) needs; leave it off with the E-value cutoff",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "approximate_spectra": {
+      "description": "Use approximate spectra for protein filtering (faster, may reduce sensitivity)",
+      "type": "boolean",
+      "default": false
+    },
+    "lookup_table": {
+      "description": "Use lookup table for p/E-values; requires mass_error_tolerance ∈ {5, 10, 15} ppm",
+      "type": "boolean",
+      "default": false
+    },
+    "no_topfd_feature": {
+      "description": "No TopFD feature handoff. The FLASHDeconv route needs it true (its feature file lacks a column TopPIC expects), and a run chained behind FLASHDeconv sets it itself; leave it true there",
+      "type": "boolean",
+      "default": false
+    },
+    "skip_html_folder": {
+      "description": "Skip HTML folder",
+      "type": "boolean",
+      "default": false
+    },
+    "keep_temp_files": {
+      "description": "Keep temp files",
+      "type": "boolean",
+      "default": false
+    },
+    "keep_decoy_ids": {
+      "description": "Keep decoy IDs",
+      "type": "boolean",
+      "default": false
+    },
+    "combined_file_name": {
+      "description": "Combined output name",
+      "type": "string"
+    },
+    "msalign_preflight_blocks": {
+      "description": "Msalign preflight sample blocks",
+      "type": "integer",
+      "default": 10
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: extra toppic arguments inserted before the fasta/msalign positional arguments (shell-quoted)",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

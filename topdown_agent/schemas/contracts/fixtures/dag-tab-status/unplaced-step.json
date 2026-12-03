@@ -1,0 +1,52 @@
+{
+  "interface": "dag-tab-status",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-status",
+    "query": {
+      "panel": "bottom-up",
+      "tab_id": "tab-c",
+      "thread_id": "t-c"
+    }
+  },
+  "response": {
+    "registry_rev": "0123456789abcdef",
+    "rev": "0123456789abcdef",
+    "run": {
+      "job_group_id": "g-u",
+      "rev": 1,
+      "source": "run_table",
+      "state": "FAILED"
+    },
+    "run_summary": {
+      "finished_at": "2026-01-01T00:00:00+00:00",
+      "first_failure": null,
+      "modified_since_run": null,
+      "run_count": 1,
+      "run_index": 1,
+      "status": "failed",
+      "steps_completed": 0,
+      "steps_failed": 0,
+      "steps_total": 1
+    },
+    "state_rev": "31ea04e3fee77059",
+    "steps": {
+      "search": {
+        "error_code": "REFUSED",
+        "error_message": "no database",
+        "node_id": null,
+        "output_files": [],
+        "raw": "REFUSED",
+        "reason": "no database",
+        "resolved_inputs": [],
+        "reused": false,
+        "state": "unknown",
+        "status": "REFUSED"
+      }
+    },
+    "tab_closed": false,
+    "tab_state": "failed"
+  },
+  "schema": "dag-tab-status.json",
+  "status": 200
+}

@@ -1,0 +1,16 @@
+{
+  "interface": "run-decision",
+  "request": {
+    "method": "GET",
+    "path": "/dag/runs/g-i/decision"
+  },
+  "response": {
+    "history": [],
+    "offered": null,
+    "pass": 1,
+    "samples": null,
+    "state": "QUEUED"
+  },
+  "schema": "run-decision.json",
+  "status": 200
+}

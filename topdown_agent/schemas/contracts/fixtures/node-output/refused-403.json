@@ -1,0 +1,16 @@
+{
+  "interface": "node-output",
+  "request": {
+    "method": "GET",
+    "path": "/node-output",
+    "query": {
+      "node_id": "n-o",
+      "path": "/etc/passwd"
+    }
+  },
+  "response": {
+    "detail": "path '/etc/passwd' not in node's output_files — refusing to read"
+  },
+  "schema": "node-output-error.json",
+  "status": 403
+}

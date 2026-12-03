@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="ISO-8859-1"?>
+<mzML xmlns="http://psi.hupo.org/ms/mzml" version="1.1.0">
+  <cvList count="1">
+    <cv id="MS" URI="https://www.psidev.info/sites/default/files/mzML1.1.0_idx.xsd"/>
+  </cvList>
+  <instrumentConfigurationList count="1">
+    <instrumentConfiguration id="IC1">
+      <cvParam accession="MS:1001486" name="Bruker Daltonics maXis II" cvRef="MS"/>
+    </instrumentConfiguration>
+  </instrumentConfigurationList>
+</mzML>

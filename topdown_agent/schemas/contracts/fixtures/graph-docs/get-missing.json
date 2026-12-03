@@ -1,0 +1,16 @@
+{
+  "interface": "graph-docs",
+  "request": {
+    "method": "GET",
+    "path": "/graph-docs",
+    "query": {
+      "thread_id": "t-g"
+    }
+  },
+  "response": {
+    "doc": null,
+    "version": 0
+  },
+  "schema": "graph-docs-get.json",
+  "status": 200
+}

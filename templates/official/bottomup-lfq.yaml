@@ -1,0 +1,59 @@
+# Bottom-up label-free quantification with one quantity column per sample.
+#
+#   search (MSFragger) → validate (PeptideProphet) → report (Philosopher) → quant (IonQuant)
+#
+# - No msconvert. MSFragger and IonQuant read mzML / mzXML directly, and
+#   msconvert on mzML only rewrote the same spectra (21 runs ≈ 73 min in
+#   case ③). Thermo .raw / Bruker .d have to be converted first: add an
+#   msconvert step in front of search and bind search / quant spectra to it.
+# - validate is required. Philosopher's ProteinProphet and filter read the
+#   probabilities PeptideProphet writes; MSFragger's own pepXML has none, and
+#   report refuses it. combine=false keeps one interact-<run>.pep.xml per run,
+#   which is what report groups into experiments.
+# - report.experiments decides the columns of quant's combined_protein.tsv
+#   ("<experiment> Intensity", "<experiment> MaxLFQ Intensity", …):
+#   ["*"] makes every run its own experiment; ["day30a=day30a_*", …] pools the
+#   technical injections of a biological sample. With no explicit setting,
+#   the sample manifest groups first, then LFQ falls back to one experiment per run.
+# - The FASTA is the run's target+decoy database (rev_ decoys); build one
+#   from a target-only file with the philosopher-database template first.
+schema_version: 1
+id: bottomup-lfq
+label: "Bottom-up — label-free quantification (per-sample matrix)"
+description: "MSFragger → PeptideProphet → Philosopher → IonQuant on mzML. Each run is its own experiment unless report.experiments groups them; IonQuant writes combined_protein.tsv with an Intensity and a MaxLFQ Intensity column per experiment. Requires a user-supplied target+decoy FASTA (rev_ decoys already in the file; this template has no decoy-building step, build one with the philosopher-database template first)."
+metadata:
+  author: "topdown-agent"
+  source: null
+  created_at: "2026-05-12"
+  raw_types: [".mzML", ".mzXML"]
+steps:
+  - step_id: search
+    tool: msfragger-closed
+    params:
+      precursor_tolerance_ppm: 20
+      fragment_tolerance_ppm: 20
+      database_path: ""
+  - step_id: validate
+    tool: peptideprophet
+    params:
+      decoy_prefix: rev_
+      combine: false
+  - step_id: report
+    tool: philosopher-report
+    params:
+      decoy_prefix: rev_
+      psm_fdr: 0.01
+      protein_fdr: 0.01
+      razor: true
+  - step_id: quant
+    tool: ionquant
+    params:
+      mztol_ppm: 10.0
+      mbr: false
+      maxlfq: true
+    inputs:
+      spectra: {from: workflow.raw}
+edges:
+  - {from: search,   to: validate}
+  - {from: validate, to: report}
+  - {from: report,   to: quant}

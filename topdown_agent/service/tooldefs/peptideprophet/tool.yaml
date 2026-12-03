@@ -1,0 +1,141 @@
+# ============================================================================
+# PeptideProphet — assign per-PSM probabilities to MSFragger output
+# Spec: docs/design/msfragger-integration.md §3.6 (added with base-layer split)
+#
+# Inputs : pepXML (MSFragger), decoy fasta (registered into workspace).
+# Outputs: interact-<prefix>.pep.xml (probability-annotated pepXML).
+#
+# Split out from philosopher-report so ptmprophet / other TPP nodes have a
+# clean injection point between MSFragger output and FDR filtering. Each
+# Philosopher subcommand needs the workspace's .meta/meta.bin to point at
+# the target+decoy database, so this spec re-runs `database --custom` as a
+# precondition before invoking peptideprophet. The input pepXML is symlinked
+# into output_dir because PeptideProphet writes interact-*.pep.xml next to
+# its input, not to cwd — staging keeps the artifact in this step's dir.
+# ============================================================================
+schema_version: 2
+name: peptideprophet
+version: 5.1.0
+label: PeptideProphet
+summary: PSM-level probability scoring; writes probabilities only, no FDR cut-off (FDR filtering is a separate report step)
+family: [bottom-up, validation]
+capabilities: [psm_validation, decoy_prefix_reader]
+binary:
+  under: {root: fragpipe, path: philosopher/philosopher}
+  shares_program_with: philosopher
+supported_input_extensions: [.pepXML, .pep.xml, .fas, .fasta]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: psms, extensions: [.pepXML, .pep.xml], multiple: true, type: pepxml}
+  - {role: database, extensions: [.fas, .fasta], type: fasta}
+outputs:
+  - {pattern: interact.pep.xml, type: pepxml.interact}
+  - {pattern: interact-*.pep.xml, type: pepxml.interact}
+required_any: [['interact.pep.xml', 'interact-*.pep.xml']]
+params:
+  - name: decoy_prefix
+    type: str
+    default: rev_
+    core: true
+    description: Decoy sequence tag (--decoy); must match upstream MSFragger / database setting
+  - name: output_prefix
+    type: str
+    default: interact
+    description: Prefix for the combined interact-*.pep.xml output filename (--output); with combine=false every run is written as interact-<run>.pep.xml
+  - name: ppm
+    type: bool
+    default: true
+    core: true
+    description: Mass model in ppm units (--ppm)
+  - name: accmass
+    type: bool
+    default: true
+    core: true
+    description: Use accurate-mass binning (--accmass)
+  - name: nonparam
+    type: bool
+    default: true
+    core: true
+    description: Semiparametric mixture model (--nonparam)
+  - name: decoyprobs
+    type: bool
+    default: true
+    description: Compute probabilities for decoy hits too (--decoyprobs)
+  - name: combine
+    type: bool
+    default: true
+    core: true
+    description: 'Combine all input pepXMLs into one model and one output file (--combine). Set false when a downstream philosopher-report groups runs into experiments: a combined file can no longer be split per run'
+  # ── Model tuning / PTM motif models ─────────────────────────────────
+  - name: min_prob
+    type: float
+    core: true
+    min: 0
+    max: 1
+    description: Report only PSMs above this probability (--minprob); unset = PeptideProphet default 0.05
+  - name: min_pep_len
+    type: int
+    min: 1
+    description: Minimum peptide length not rejected (--minpeplen); unset = 7
+  - name: mass_width
+    type: float
+    min: 0
+    description: Mass model width (--masswidth); unset = 5
+  - name: clevel
+    type: int
+    description: Conservative level in neg_stdev from neg_mean (--clevel); higher = more conservative
+  - name: enzyme
+    type: str
+    default: ''
+    description: Enzyme used in the sample (--enzyme); empty = inferred from the pepXML
+  - name: ignore_charges
+    type: str
+    default: ''
+    description: Comma-separated charge states excluded from modelling (--ignorechg), e.g. `1,5`
+  - name: phospho
+    type: bool
+    default: false
+    core: true
+    description: Enable the phospho motif model (--phospho)
+  - name: glyc
+    type: bool
+    default: false
+    core: true
+    description: Enable the glyco motif model (--glyc)
+  # Default True to match FragPipe: all 78 shipped workflows set
+  # `--expectscore`, and our other four defaults (ppm/accmass/nonparam/
+  # decoyprobs) are exactly FragPipe's default option string minus this one
+  # flag — an omission when the string was transcribed, not a choice. The
+  # migrated templates now set it explicitly, so this default only governs
+  # hand-built pipelines, which were quietly losing PSMs: on
+  # fp-labile-phospho this single flag is the difference between 1918 and
+  # 3952 PSMs (FragPipe itself gets 3951 on the same mzML and FASTA).
+  - name: expectscore
+    type: bool
+    default: true
+    description: Use the expectation value as the only f-value contributor (--expectscore)
+  - name: no_mass_model
+    type: bool
+    default: false
+    description: Disable the mass model (--nomass)
+  - name: no_nmc_model
+    type: bool
+    default: false
+    description: Disable the missed-cleavage model (--nonmc)
+  - name: no_ntt_model
+    type: bool
+    default: false
+    description: Disable the enzymatic-termini model (--nontt)
+run:
+  kind: hooks
+facts:
+  psm:
+    kind: xml_tag
+    output_type: pepxml.interact
+    tag: <spectrum_query
+    scope: all_hits
+hooks: [build_command, parse_progress, validate_inputs, verify_run]
+# Result counts the compare view reads from the facts, each with its definition (runtime/compare.py).
+compare:
+  metrics:
+    - {metric: 'psm@all_hits', level: psm, fact: psm, value: count, definition: '工具写出的全部命中（未做 FDR 截断）'}

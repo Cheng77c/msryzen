@@ -1,0 +1,29 @@
+{
+  "file_type": "mzml",
+  "metrics": {
+    "activation_methods": {
+      "CID": 1.0
+    },
+    "gradient_minutes": 2402.705,
+    "ms1_count": 220,
+    "ms1_ms2_ratio": 0.4007,
+    "ms2_count": 329,
+    "total_spectra": 549
+  },
+  "profile": "unknown",
+  "summary": "549 total spectra (220 MS1, 329 MS2). Gradient: 2402.7 min. Activation: CID 100%. 2 warning(s) detected.",
+  "warnings": [
+    {
+      "code": "LOW_TOTAL_SPECTRA",
+      "message": "Only 549 spectra found (< 1800)",
+      "severity": "warning",
+      "suggestion": "Consider whether the acquisition time was sufficient."
+    },
+    {
+      "code": "NO_ETD_ECD_ACTIVATION",
+      "message": "Only CID/HCD activation detected (['CID']); ETD/ECD/EThcD not found. CID/HCD is compatible with top-down experiments but may reduce sequence coverage and PTM localization for larger proteoforms.",
+      "severity": "warning",
+      "suggestion": "Consider ETD, ECD, or EThcD for improved sequence coverage and PTM localization, especially for proteoforms >30 kDa."
+    }
+  ]
+}

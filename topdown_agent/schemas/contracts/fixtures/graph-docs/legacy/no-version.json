@@ -1,0 +1,19 @@
+{
+  "interface": "graph-docs",
+  "response": {
+    "doc": {
+      "active_tab_id": null,
+      "schema_version": 3,
+      "tabs": [
+        {
+          "edges": [],
+          "panel": "bottom-up",
+          "steps": [],
+          "tab_id": "tab-1"
+        }
+      ]
+    }
+  },
+  "schema": "graph-docs-get-legacy.json",
+  "status": 200
+}

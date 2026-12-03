@@ -1,0 +1,95 @@
+{
+  "interface": "graph-docs",
+  "request": {
+    "body": {
+      "base_version": 0,
+      "doc": {
+        "active_tab_id": null,
+        "panel_active": {
+          "bottom-up": "tab-9",
+          "top-down": null
+        },
+        "schema_version": 3,
+        "tabs": [
+          {
+            "edges": [],
+            "origin": "user",
+            "panel": "bottom-up",
+            "positions": {
+              "a": {
+                "x": 10,
+                "y": 20
+              }
+            },
+            "runs": [],
+            "selection": [],
+            "source": "user",
+            "steps": [
+              {
+                "step_id": "a",
+                "tool": "msconvert"
+              }
+            ],
+            "tab_id": "tab-9",
+            "title": "Untitled-1"
+          }
+        ],
+        "updated_at": "2026-09-11T00:00:00Z"
+      },
+      "thread_id": "t-g"
+    },
+    "method": "PUT",
+    "path": "/graph-docs"
+  },
+  "response": {
+    "doc": {
+      "active_tab_id": null,
+      "panel_active": {
+        "bottom-up": "tab-9",
+        "top-down": null
+      },
+      "panel_updated_at": {
+        "bottom-up": "2026-01-01T00:00:00+00:00",
+        "top-down": "2026-01-01T00:00:00+00:00"
+      },
+      "schema_version": 3,
+      "tabs": [
+        {
+          "edges": [],
+          "epoch": "<EPOCH>",
+          "group_rev": {
+            "graph": 1,
+            "inputs": 1,
+            "meta": 1
+          },
+          "origin": "user",
+          "panel": "bottom-up",
+          "positions": {
+            "a": {
+              "x": 10,
+              "y": 20
+            }
+          },
+          "rev": 1,
+          "runs": [],
+          "selection": [],
+          "source": "user",
+          "steps": [
+            {
+              "step_id": "a",
+              "tool": "msconvert"
+            }
+          ],
+          "tab_id": "tab-9",
+          "title": "Untitled-1"
+        }
+      ],
+      "updated_at": "2026-01-01T00:00:00+00:00"
+    },
+    "error": "conflict",
+    "ok": false,
+    "version": 1
+  },
+  "schema": "graph-docs-put-409.json",
+  "status": 409
+}

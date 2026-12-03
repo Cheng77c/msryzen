@@ -1,0 +1,16 @@
+{
+  "_doc": "Single source of truth for the data kinds a user can bring. Derived from this table: the upload whitelist (api/uploads.py), the backend spectra typing (service/binding.py raw_type_of), and the workbench data slots (agent-chat-ui, copied by scripts/sync-tool-schemas.mjs). Do not keep an extension list anywhere else. role = the workbench data slot the kind fills (raw | fasta | annotation) or null; spectra = whether binding types a workflow file of this kind as a spectra type; directory = the kind is a directory (e.g. Bruker .d).",
+  "kinds": [
+    {"kind": "raw", "extensions": [".raw"], "role": "raw", "spectra": true, "directory": false, "description": "Thermo raw file"},
+    {"kind": "bruker_d", "extensions": [".d"], "role": "raw", "spectra": true, "directory": true, "description": "Bruker .d acquisition directory"},
+    {"kind": "wiff", "extensions": [".wiff"], "role": "raw", "spectra": true, "directory": false, "description": "SCIEX wiff file"},
+    {"kind": "mzml", "extensions": [".mzML"], "role": "raw", "spectra": true, "directory": false, "description": "mzML spectra"},
+    {"kind": "mzxml", "extensions": [".mzXML"], "role": "raw", "spectra": true, "directory": false, "description": "mzXML spectra"},
+    {"kind": "mgf", "extensions": [".mgf"], "role": "raw", "spectra": true, "directory": false, "description": "MGF peak lists"},
+    {"kind": "fasta", "extensions": [".fasta", ".fa", ".fas"], "role": "fasta", "spectra": false, "directory": false, "description": "Protein sequence database"},
+    {"kind": "annotation_tsv", "extensions": [".tsv", ".txt"], "role": "annotation", "spectra": false, "directory": false, "description": "Sample annotation table"},
+    {"kind": "csv", "extensions": [".csv"], "role": null, "spectra": false, "directory": false, "description": "Comma-separated table"},
+    {"kind": "msalign", "extensions": [".msalign"], "role": null, "spectra": false, "directory": false, "description": "TopFD msalign spectra"},
+    {"kind": "feature", "extensions": [".feature"], "role": null, "spectra": false, "directory": false, "description": "TopFD feature table"}
+  ]
+}

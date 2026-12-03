@@ -1,0 +1,169 @@
+# ============================================================================
+# O-Pair — O-glycan site-localization (PTMLocalization / lonelu).
+# Binary: opair/CMD.dll, cross-platform .NET Core 6.0 invoked via `dotnet`.
+#
+# Inputs : psm.tsv (philosopher-report output) + 1..N mzMLs (the same files
+#          searched upstream). The mzML paths are baked into a filelist file
+#          materialized in output_dir at build time — CMD reads it via -r.
+# Outputs: psm.tsv (in-place rewrite, augmented with localized O-glycan
+#          assignment + per-residue probability) under output_dir.
+#
+# FragPipe's GUI param `opair.glyco_db` is an inline comma-separated glycan
+# composition list (e.g. `HexNAc(1),HexNAc(1)Hex(1),...`) which CMD's -g flag
+# accepts directly — no .gdb file required. Auxiliary glycan_residues.txt /
+# glycan_mods.txt come from FragPipe's Glycan_Databases distribution.
+# ============================================================================
+schema_version: 2
+name: opair
+version: 1.0.0
+label: O-Pair
+summary: O-glycosylation site localization
+family: [bottom-up, glyco]
+binary:
+  under: {root: fragpipe, path: opair/CMD.dll}
+  runtime_version: {dotnet: [6, 6]}
+requires:
+  resources:
+    - {root: dotnet, path: dotnet}
+supported_input_extensions: [.tsv, .mzML, .mzXML]
+# Typed input slots and outputs (data the DAG and the claimer read).
+# Required: a run that cannot read its mzML writes only an empty `<run>.pairs`
+# and no psm.tsv.
+inputs:
+  - {role: psms, extensions: [.tsv], multiple: true, type: psm_tsv, place: copy, copy_reason: modifies_inputs}
+  - {role: spectra, extensions: [.mzML], required: false, multiple: true, type: mzml}
+  - {role: spectra_mzxml, extensions: [.mzXML], required: false, multiple: true, type: mzxml}
+# Slot groups validate_inputs refuses to run without (binding: an unresolved group fails).
+required_groups: [spectra]
+outputs:
+  - {pattern: psm.tsv, type: psm_tsv, required: true}
+params:
+  - name: ms1_tol
+    type: float
+    default: 20.0
+    core: true
+    min: 0
+    description: Precursor mass tolerance (ppm) — CMD -c
+  - name: ms2_tol
+    type: float
+    default: 20.0
+    core: true
+    min: 0
+    description: Product-ion mass tolerance (ppm) — CMD -b
+  - name: glyco_db
+    type: str
+    default: HexNAc(1),HexNAc(1)Hex(1),HexNAc(1)NeuAc(1),HexNAc(2)Hex(1),HexNAc(1)Hex(1)NeuAc(1),HexNAc(2)Hex(2),HexNAc(2)Hex(1)NeuAc(1),HexNAc(1)Hex(1)NeuAc(2),HexNAc(2)Hex(2)NeuAc(1),HexNAc(2)Hex(2)Fuc(1)NeuAc(1),HexNAc(2)Hex(2)NeuAc(2),HexNAc(2)Hex(2)Fuc(1)NeuAc(2)
+    core: true
+    description: O-glycan composition list (comma-separated, FragPipe Byonic syntax) — CMD -g
+  - name: max_glycans
+    type: int
+    default: 4
+    core: true
+    min: 1
+    description: Maximum glycans per PSM — CMD -n
+  - name: min_isotope_error
+    type: int
+    default: 0
+    description: Min isotope-error offset — CMD -i
+  - name: max_isotope_error
+    type: int
+    default: 2
+    description: Max isotope-error offset — CMD -j
+  - name: filter_oxonium
+    type: bool
+    default: false
+    core: true
+    description: Enable oxonium-ion based glycan filtering — CMD -f
+  - name: oxonium_filter_file
+    type: str
+    default: ''
+    description: Custom oxonium rules file path (empty = use CMD's default list)
+  - name: oxonium_min_intensity
+    type: float
+    default: 0.05
+    core: true
+    min: 0
+    max: 1
+    description: Minimum relative oxonium intensity for filtering (0-1) — CMD -m
+  - name: threads
+    type: int
+    default: null
+    core: true
+    effect: resource
+    min: 1
+    description: Worker threads (CMD -t)
+  - name: glycan_residues_file
+    type: file
+    default: {root: fragpipe, path: glycan-databases/glycan_residues.txt}
+    description: Glycan residue definitions (FragPipe Glycan_Databases) — CMD -x
+  - name: glycan_mods_file
+    type: file
+    default: {root: fragpipe, path: glycan-databases/glycan_mods.txt}
+    description: Glycan modification definitions (FragPipe Glycan_Databases) — CMD -y
+  # Windows: a bundled .NET 6.0.36 runtime (exact version match to the Linux
+  # .NET the product uses for opair, verified against Microsoft's checksum
+  # manifest), not the .NET 8 runtime maxquant relies on — CMD.dll's
+  # runtimeconfig.json pins framework 6.0.0 and rolling an 8.0-only machine
+  # forward to it is not guaranteed the way an exact-version bundle is.
+  # NOT platform-conditional (unlike the build_command fallbacks below): a
+  # ParamDef.default is baked in at import time and feeds the committed
+  # JSON Schema (test_committed_schema_matches_live) — one committed file,
+  # generated on Linux, so its defaults must read the same on every
+  # platform. Deployment overrides live in tool_service.toml's [tools.opair]
+  # (applied to runtime_params *after* normalization), not here.
+  - name: dotnet_bin
+    type: file
+    default: {root: dotnet, path: dotnet}
+    description: .NET 6 runtime executable
+  # opair's own launcher_path (injected from tool_service.windows.toml's
+  # [tools.opair].launcher) is dotnet, so the *separate* java call
+  # (PairScans) needs its own java_bin — hookkit.java_bin() prefers this
+  # over launcher_path precisely so it does not pick up dotnet by mistake.
+  - name: java_bin
+    type: str
+    default: java
+    description: java executable for the PairScans side-call
+  - name: activation1
+    type: str
+    default: HCD
+    core: true
+    description: Primary scan activation for PairScans (glycan/oxonium scan)
+  - name: activation2
+    type: str
+    default: ETD
+    core: true
+    description: Paired scan activation for PairScans (peptide-backbone scan)
+  - name: verbosity
+    type: enum
+    default: normal
+    enum_values: [none, minimal, normal]
+    description: How much CMD writes to the log — CMD -v
+  - name: extra_cmdline
+    type: str
+    default: ''
+    description: 'Escape hatch: extra O-Pair CMD flags appended verbatim'
+run:
+  kind: hooks
+# OPTIONAL: psm.tsv (1 parent) + 1..N mzMLs (multi-parent).
+multi_parent: optional
+# Add table row counts (matching the philosopher tools) so a run yielding
+# 0 O-glyco PSMs is reported clearly rather than just checking existence.
+facts:
+  psm:
+    kind: table_rows
+    output_type: psm_tsv
+# Running CMD.dll under invariant globalization avoids a large culture-aware
+# numeric parsing slowdown while producing identical period-decimal pepXML/TSV
+# output.
+dotnet:
+  invariant_globalization: true
+hooks: [build_command, parse_progress, validate_inputs]
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_cmdline
+  style: argv
+# The modification settings recorded for a run, and the consistency hints (service/modification_contract.py).
+modifications:
+  params: [glycan_mods_file]
+  # Workspace files checked before the run.
+  files: [glycan_mods_file]

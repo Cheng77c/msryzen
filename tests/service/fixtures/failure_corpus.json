@@ -1,0 +1,748 @@
+[
+{
+"src": "z6",
+"tool": "abacus",
+"status": "FAILED",
+"exit_code": null,
+"error_message": "input validation failed: abacus dataset '/work/slices/bad/psm' is not a philosopher workspace (no .meta directory) — its filter results are unreadable",
+"log_tail": ""
+},
+{
+"src": "z6",
+"tool": "crystalc",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "crystalc is missing required outputs: *_c.pepXML",
+"log_tail": "Exception in thread \"main\" umich.ms.fileio.exceptions.FileParsingException: JAXB parsing of PepXML file failed (/work/slices/bad/truncated.pepXML)\n\tat umich.ms.fileio.filetypes.pepxml.PepXmlParser.parse(PepXmlParser.java:60)\n\tat crystalc.Run.ProcessPepXML(Run.java:80)\n\tat crystalc.Run.main(Run.java:66)\nCaused by: jakarta.xml.bind.UnmarshalException\n - with linked exception:\n[com.ctc.wstx.exc.WstxEOFException: Unexpected EOF; was expecting a close tag for element <search_summary>\n at [row,col,system-id]: [41,0,\"file:/work/slices/bad/truncated.pepXML\"]]\n\tat org.glassfish.jaxb.runtime.v2.runtime.unmarshaller.UnmarshallerImpl.handleStreamException(UnmarshallerImpl.java:446)\n\tat org.glassfish.jaxb.runtime.v2.runtime.unmarshaller.UnmarshallerImpl.unmarshal0(UnmarshallerImpl.java:378)\n\tat org.glassfish.jaxb.runtime.v2.runtime.unmarshaller.UnmarshallerImpl.unmarshal(UnmarshallerImpl.java:355)\n\tat umich.ms.util.jaxb.JaxbUtils.unmarshal(JaxbUtils.java:225)\n\tat umich.ms.fileio.filetypes.pepxml.PepXmlParser.parse(PepXmlParser.java:55)\n\t... 2 more\nCaused by: com.ctc.wstx.exc.WstxEOFException: Unexpected EOF; was expecting a close tag for element <search_summary>\n at [row,col,system-id]: [41,0,\"file:/work/slices/bad/truncated.pepXML\"]\n\tat com.ctc.wstx.sr.StreamScanner.throwUnexpectedEOF(StreamScanner.java:701)\n\tat com.ctc.wstx.sr.BasicStreamReader.throwUnexpectedEOF(BasicStreamReader.java:5607)\n\tat com.ctc.wstx.sr.BasicStreamReader.nextFromTree(BasicStreamReader.java:2811)\n\tat com.ctc.wstx.sr.BasicStreamReader.next(BasicStreamReader.java:1122)\n\tat org.glassfish.jaxb.runtime.v2.runtime.unmarshaller.StAXStreamConnector.bridge(StAXStreamConnector.java:165)\n\tat org.glassfish.jaxb.runtime.v2.runtime.unmarshaller.UnmarshallerImpl.unmarshal0(UnmarshallerImpl.java:376)\n\t... 5 more\n"
+},
+{
+"src": "z6",
+"tool": "diann",
+"status": "FAILED",
+"exit_code": null,
+"error_message": "input validation failed: 'not_a.fasta' is not a valid DIA-NN spectral library: header is missing a fragment m/z column (e.g. ProductMz) and a modified-peptide column. This looks like a peptide/PSM report, not a transition library. Build a library with the easypqp step (interact.pep.xml + mzML + psm.tsv) or DIA-NN --gen-spec-lib; do not rename a report .tsv.",
+"log_tail": ""
+},
+{
+"src": "z6",
+"tool": "diaumpire",
+"status": "FAILED",
+"exit_code": 2,
+"error_message": "diaumpire failed with exit code 2",
+"log_tail": "= 1.0\n2026-10-02 18:53:01,009 INFO  [main] SE.NoMissedScan = 1\n2026-10-02 18:53:01,009 INFO  [main] SE.MaxCurveRTRange = 2.0\n2026-10-02 18:53:01,009 INFO  [main] SE.RemoveGroupedPeaks = true\n2026-10-02 18:53:01,009 INFO  [main] SE.RemoveGroupedPeaksRTOverlap = 0.3\n2026-10-02 18:53:01,009 INFO  [main] SE.RemoveGroupedPeaksCorr = 0.3\n2026-10-02 18:53:01,010 INFO  [main] SE.MinNoPeakCluster = 2\n2026-10-02 18:53:01,010 INFO  [main] SE.MaxNoPeakCluster = 4\n2026-10-02 18:53:01,010 INFO  [main] SE.IsoPattern = 0.3\n2026-10-02 18:53:01,010 INFO  [main] SE.StartCharge = 1\n2026-10-02 18:53:01,010 INFO  [main] SE.EndCharge = 5\n2026-10-02 18:53:01,010 INFO  [main] SE.MS2StartCharge = 2\n2026-10-02 18:53:01,010 INFO  [main] SE.MS2EndCharge = 5\n2026-10-02 18:53:01,011 INFO  [main] SE.MinFrag = 10\n2026-10-02 18:53:01,011 INFO  [main] SE.StartRT = 0.0\n2026-10-02 18:53:01,011 INFO  [main] SE.EndRT = 9999.0\n2026-10-02 18:53:01,011 INFO  [main] SE.MinMZ = 200.0\n2026-10-02 18:53:01,011 INFO  [main] SE.MinPrecursorMass = 600.0\n2026-10-02 18:53:01,011 INFO  [main] SE.MaxPrecursorMass = 5000.0\n2026-10-02 18:53:01,012 INFO  [main] =================================================================================================\n2026-10-02 18:53:01,012 INFO  [main] Processing /work/slices/bad/truncated.mzML....\n2026-10-02 18:53:01,015 INFO  [main] Writing DIA setting to file:/work/slices/bad/truncated_diasetting.ser...\n2026-10-02 18:53:01,024 INFO  [main] Writing parameter to file:/work/slices/bad/truncated_params.ser...\n2026-10-02 18:53:01,027 INFO  [main] Module A: Signal extraction\n2026-10-02 18:53:01,098 ERROR [main] umich.ms.fileio.exceptions.FileParsingException: While parsing index, found a start element at offset [3421], but did not find a closing tag or a next scan\n\tat umich.ms.fileio.filetypes.xmlbased.AbstractXMLBasedDataSource.buildIndex(AbstractXMLBasedDataSource.java:872)\n\tat umich.ms.fileio.filetypes.mzml.MZMLIndexParser.parse(MZMLIndexParser.java:112)\n\tat umich.ms.fileio.filetypes.mzml.MZMLFile.parseIndex(MZMLFile.java:68)\n\tat umich.ms.fileio.filetypes.mzml.MZMLFile.fetchIndex(MZMLFile.java:57)\n\tat umich.ms.fileio.filetypes.mzml.MZMLFile.fetchIndex(MZMLFile.java:32)\n\tat umich.ms.fileio.filetypes.xmlbased.AbstractXMLBasedDataSource.parse(AbstractXMLBasedDataSource.java:116)\n\tat umich.ms.datatypes.scancollection.impl.ScanCollectionDefault.loadData(ScanCollectionDefault.java:807)\n\tat umich.ms.datatypes.scancollection.impl.ScanCollectionDefault.loadData(ScanCollectionDefault.java:791)\n\tat MSUmpire.SpectrumParser.mzXMLParser.to_mzXML(mzXMLParser.java:564)\n\tat MSUmpire.SpectrumParser.SpectrumParserBase.GetInstance(SpectrumParserBase.java:81)\n\tat MSUmpire.DIA.DIAPack.GetSpectrumParser(DIAPack.java:161)\n\tat MSUmpire.DIA.DIAPack.BuildDIAWindows(DIAPack.java:183)\n\tat MSUmpire.DIA.DIAPack.process(DIAPack.java:175)\n\tat dia_umpire_se.DIA_Umpire_SE.main(DIA_Umpire_SE.java:377)\n2026-10-02 18:53:01,100 ERROR [main] Read spectral file:/work/slices/bad/truncated.mzML failed.\n"
+},
+{
+"src": "z6",
+"tool": "easypqp",
+"status": "FAILED",
+"exit_code": null,
+"error_message": "input validation failed: easypqp requires (interact.pep.xml from peptideprophet/iprophet, ≥1 mzML from msconvert, psm.tsv from philosopher-report); got ['psm.tsv', 'pxd000001.mzML']",
+"log_tail": ""
+},
+{
+"src": "z6",
+"tool": "flashdeconv",
+"status": "FAILED",
+"exit_code": 3,
+"error_message": "flashdeconv failed with exit code 3",
+"log_tail": "Initializing ... \nProgress of 'loading mzML':\n  Progress of 'loading spectra list':\n/opt/conda/conda-bld/openms-meta_1765573560248/work/src/openms/source/FORMAT/HANDLERS/XMLHandler.cpp(107): While loading '/work/ws/jobs/244c895e-acbf-4738-80ed-17ec0ea5fbc4/td/20261002T1852-dag-oneshot-c67536a4220e/oneshot-2c2bc059__c4f43279/s1/truncated.mzML': input ended before all started tags were ended; last tag started is 'spectrum'( in line 61 column 1)\nError: Unable to read file (- due to that error of type Parse Error in: /opt/conda/conda-bld/openms-meta_1765573560248/work/src/openms/source/FORMAT/HANDLERS/XMLHandler.cpp@108-void OpenMS::Internal::XMLHandler::fatalError(ActionMode, const OpenMS::String&, OpenMS::UInt, OpenMS::UInt) const)\n\n"
+},
+{
+"src": "z6",
+"tool": "freequant",
+"status": "FAILED",
+"exit_code": null,
+"error_message": "input validation failed: freequant needs the philosopher workspace of the upstream philosopher-report step (/work/slices/bad/psm/.meta not found). Wire it to a philosopher-report node — a psm.tsv copied out of its directory carries no filter state, and philosopher would report nothing.",
+"log_tail": ""
+},
+{
+"src": "z6",
+"tool": "ionquant",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "ionquant failed with exit code 1",
+"log_tail": "2026-10-02 18:55:20 ERROR - JNA could not load native Bruker library \n2026-10-02 18:55:20 ERROR - The ext folder with timsdata-2-21-0-4.dll (Win) or libtimsdata-2-21-0-4.so (Linux) is needed. If you are using an old ext folder, please upgrade. \nIonQuant version IonQuant-1.11.20\nBatmass-IO version 1.36.6\ntimsdata library version \n(c) University of Michigan\nSystem OS: Linux, Architecture: amd64\nJava Info: 21.0.11, OpenJDK 64-Bit Server VM, Debian\nJVM started with 64 GB memory\n2026-10-02 18:55:20 [INFO] - Collecting variable modifications from all psm.tsv files...\n2026-10-02 18:55:20 [INFO] - Loading and indexing all psm.tsv files...\n2026-10-02 18:55:20 [INFO] - Indexing experiments...\n2026-10-02 18:55:20 [INFO] - Indexing runs...\n2026-10-02 18:55:20 [ERROR] - Please specify the directory containing the spectral file corresponding to pxd000001\n"
+},
+{
+"src": "z6",
+"tool": "iprophet",
+"status": "COMPLETED",
+"exit_code": 0,
+"error_message": "",
+"log_tail": "time=\"18:55:59\" level=info msg=\"Executing InterProphet  v5.1.0\"\nRunning FPKM NSS NRS NSE NSI NSM NSP Model EM:\nComputing NSS values ... \nCreating 4 threads \nWait for threads to finish ...\n done\nComputing NRS values ... \nCreating 4 threads \nWait for threads to finish ...\n0--------------------------------------------------50------------------------------------------------100%\n done\nComputing NSE values ... \nCreating 4 threads \nWait for threads to finish ...\n0--------------------------------------------------50------------------------------------------------100%\n done\nComputing NSI values ... \nCreating 4 threads \nWait for threads to finish ...\n0--------------------------------------------------50------------------------------------------------100%\n done\nComputing NSM values ... \nCreating 4 threads \nWait for threads to finish ...\n0--------------------------------------------------50------------------------------------------------100%\n done\nComputing NSP values ... \nCreating 4 threads \nWait for threads to finish ...\n0--------------------------------------------------50------------------------------------------------100%\n done\nFPKM values are unavailable ... \nIterations: .done\ntime=\"18:55:59\" level=info msg=Done\n"
+},
+{
+"src": "z6",
+"tool": "labelquant",
+"status": "FAILED",
+"exit_code": null,
+"error_message": "input validation failed: labelquant needs the philosopher workspace of the upstream philosopher-report step (/work/slices/bad/psm/.meta not found). Wire it to a philosopher-report node — a psm.tsv copied out of its directory carries no filter state, and philosopher would report nothing.",
+"log_tail": ""
+},
+{
+"src": "z6",
+"tool": "maxquant",
+"status": "FAILED",
+"exit_code": -6,
+"error_message": "maxquant failed with exit code -6",
+"log_tail": "(String[] exps, Int32[] mult, Int32[][] inds, Int32[] pg, MaxQuantParams mqpar, Dictionary`2 fractionsOfExp, Dictionary`2 ontologyMap) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantLibS\\Base\\Sdrf.cs:line 295\n   at MaxQuantLibS.Base.Sdrf.RefreshSamplesTable(MaxQuantParams mqpar, Version version) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantLibS\\Base\\Sdrf.cs:line 221\n   at MaxQuantCmd.CommandLine.HandleRun(Options options, CancellationTokenSource tokenSource) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 351\n   at MaxQuantCmd.CommandLine.<>c__DisplayClass0_0.<Run>b__1(Options options) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 157\n   at CommandLine.ParserResultExtensions.WithParsed[T](ParserResult`1 result, Action`1 action)\n   at MaxQuantCmd.CommandLine.Run(String[] args, CancellationTokenSource tokenSource) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 155\n   at MaxQuantCmd.Program.Main(String[] args) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\Program.cs:line 9\nUnhandled exception. System.Xml.XmlException: Unexpected end of file has occurred. The following elements are not closed: spectrum, spectrumList, run, mzML. Line 61, position 1.\n   at System.Xml.XmlTextReaderImpl.Throw(Exception e)\n   at System.Xml.XmlTextReaderImpl.Throw(String res, String arg)\n   at System.Xml.XmlTextReaderImpl.ParseElementContent()\n   at System.Xml.XmlReader.ReadToFollowing(String name)\n   at PluginRawMzMl.MzMLRawFile.FindIndexListOffsetSafe() in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 201\n   at PluginRawMzMl.MzMLRawFile.PreInitOffset() in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 123\n   at PluginRawMzMl.MzMLRawFile.PreInit() in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 83\n   at MqUtil.Ms.Raw.RawFile.InitFromRawFile()\n   at MqUtil.Ms.Raw.RawFile.Init(String path1)\n   at MqUtil.Ms.Raw.RawFileUtil.CreateRawFile(String path)\n   at MaxQuantLibS.Base.Sdrf.RefreshSamplesTableImpl(String[] exps, Int32[] mult, Int32[][] inds, Int32[] pg, MaxQuantParams mqpar, Dictionary`2 fractionsOfExp, Dictionary`2 ontologyMap) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantLibS\\Base\\Sdrf.cs:line 295\n   at MaxQuantLibS.Base.Sdrf.RefreshSamplesTable(MaxQuantParams mqpar, Version version) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantLibS\\Base\\Sdrf.cs:line 221\n   at MaxQuantCmd.CommandLine.HandleRun(Options options, CancellationTokenSource tokenSource) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 351\n   at MaxQuantCmd.CommandLine.<>c__DisplayClass0_0.<Run>b__1(Options options) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 157\n   at CommandLine.ParserResultExtensions.WithParsed[T](ParserResult`1 result, Action`1 action)\n   at MaxQuantCmd.CommandLine.Run(String[] args, CancellationTokenSource tokenSource) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 155\n   at MaxQuantCmd.Program.Main(String[] args) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\Program.cs:line 9\n"
+},
+{
+"src": "z6",
+"tool": "msbooster",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "msbooster failed with exit code 1",
+"log_tail": "2026-10-02 18:56:02 [INFO] - MSBooster v1.4.14\n2026-10-02 18:56:02 [INFO] - TMT/iTRAQ mass detected in fragger.params as fixed modification: 229.1629\n2026-10-02 18:56:02 [INFO] - TMT/iTRAQ mass detected in fragger.params as fixed modification: 229.1629\n2026-10-02 18:56:02 [INFO] - Creating output folder at /work/ws/jobs/0c162303-8a73-4d79-b7d0-39b42a0a1cf7/bu/20261002T1855-dag-oneshot-0ae65f1a3164/oneshot-356c51ee__15f15e06/s1/MSBooster\n2026-10-02 18:56:02 [INFO] - Using 8 threads\njava.lang.IllegalArgumentException: No matching mzml/mgf file for header_only.pin, please check that provided mzml/mgf directories contain proper mzml/mgf files.\n\tat mainsteps.PinMzmlMatcher.<init>(PinMzmlMatcher.java:176)\n\tat mainsteps.MainClass.main(MainClass.java:83)\n"
+},
+{
+"src": "z6",
+"tool": "msconvert",
+"status": "FAILED",
+"exit_code": 0,
+"error_message": "msconvert failed: conversion failed (reported in the log despite exit code 0) for truncated.mzML; no output was written: Error processing file /work/slices/bad\\truncated.mzML",
+"log_tail": "error: XDG_RUNTIME_DIR is invalid or not set in the environment.\nformat: mzXML\n    m/z: Compression-Zlib, 64-bit\n    intensity: Compression-Zlib, 64-bit\n    rt: Compression-Zlib, 64-bit\nByteOrder_LittleEndian\n indexed=\"true\"\noutputPath: /work/ws/jobs/a3a03df1-e4ce-4ef3-ad75-c47bf59af2ae/bu/20261002T1856-\ndag-oneshot-6f351778e9a3/oneshot-4c19bb93__e1a666a9/s1\nextension: .mzXML\ncontactFilename:\nrunIndexSet:\n\nspectrum list filters:\n  peakPicking true 1-\n\nchromatogram list filters:\n\nfilenames:\n  /work/slices/bad\\truncated.mzML\n\nprocessing file: /work/slices/bad\\truncated.mzML\n[SpectrumList_mzML::create()] Bad istream.\nError processing file /work/slices/bad\\truncated.mzML\n"
+},
+{
+"src": "z6",
+"tool": "msfragger-closed",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "msfragger-closed failed with exit code 1",
+"log_tail": "MSFragger version MSFragger-4.4\nBatmass-IO version 1.36.5\ntimsdata library version timsdata-2-21-0-4\n(c) University of Michigan\nRawFileReader reading tool. Copyright (c) 2016 by Thermo Fisher Scientific, Inc. All rights reserved.\ntimdTOF .d reading tool. Copyright (c) 2022 by Bruker Daltonics GmbH & Co. KG. All rights reserved.\nSystem OS: Linux, Architecture: amd64\nJava Info: 21.0.11, OpenJDK 64-Bit Server VM, Debian\nJVM started with 64 GB memory\nChecking database...\nChecking spectral files...\nFailed in checking /work/ws/jobs/c43d1ee3-e90c-4da5-a400-4145b30a2f47/bu/20261002T1856-dag-oneshot-d4c7cf1a5905/oneshot-288e8d4f__b54e0409/s1/truncated.mzML. Will ignore it.\nThe file /work/ws/jobs/c43d1ee3-e90c-4da5-a400-4145b30a2f47/bu/20261002T1856-dag-oneshot-d4c7cf1a5905/oneshot-288e8d4f__b54e0409/s1/truncated.mzML does not end when the closing tag: <spectrum id=\"controllerType=0 controllerNumber=1 scan=1\" index=\"0\" defaultArrayLength=\"2038\">\ntruncated.mzML: Scans = 0; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = []; Instrument = not available\nThere are corrupted files. Please remove those files and re-start the task:\n/work/ws/jobs/c43d1ee3-e90c-4da5-a400-4145b30a2f47/bu/20261002T1856-dag-oneshot-d4c7cf1a5905/oneshot-288e8d4f__b54e0409/s1/truncated.mzML\n"
+},
+{
+"src": "z6",
+"tool": "mspathfindert",
+"status": "FAILED",
+"exit_code": 251,
+"error_message": "mspathfindert is missing required outputs: *_IcTarget.tsv",
+"log_tail": "MSPathFinderT version 1.1.7867 (July 16, 2021)\n\nInput File Path:      truncated.mzML\nDatabase File Path:   uniprot-st-300.fasta\nFeature File Path:    st_2.ms1ft\nParameter File Path:  N/A\nOutput Directory:     .\n\nMaximum Threads:           4\nInternal Cleavage Mode:    SingleInternalCleavage\nTag-based search:          True\nTDA Mode:                  Target+Decoy\nPrecursor Ion Tolerance:   10 ppm\nProduct Ion Tolerance:     10 ppm\nMin Sequence Length:       21\nMax Sequence Length:       500\nMin Precursor Ion Charge:  2\nMax Precursor Ion Charge:  50\nMin Product Ion Charge:    1\nMax Product Ion Charge:    20\nMin Sequence Mass:         3000\nMax Sequence Mass:         50000\n\nMatches PerSpectrum To Report:      1\nMatches Per Spec To Keep In Memory: 3\nInclude Decoy Results:              False\nMax Dynamic Mods Per Sequence:      0\nOverwrite Existing Results:         False\n\nModifications:\n\nLoading MS1 features from st_2.ms1ft\n\nCreating and/or reading pbf file for truncated.mzML\nTotal Progress: 0.00%, 0d 0h 0.00m elapsed, Current Task: Reading spectra file, \nestimated remaining: 0d 0h 0.00m\n\n------------------------------------------------------------------------------\nException while processing: Unexpected end of file has occurred. The following e\nlements are not closed: spectrum, spectrumList, run, mzML. Line 61, position 1. \n\nStack trace:\n  MSPathFinderT.Program.ProcessFiles\n  InformedProteomics.TopDown.Execution.IcTopDownLauncher.RunSearch\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetLcMsRun\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetLcMsRun\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun..ctor\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetPbfFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.BuildPbfFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.WriteToPbf\n    at InformedProteomics.Backend.MassSpecData.MzMLReader+<ReadAllSpectraNonRand\nom>d__57.MoveNext\n  InformedProteomics.Backend.MassSpecData.MzMLReader.ReadSpectrum\n  System.Xml.XmlReader.ReadStartElement\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlTextReaderImpl.Read\n    at System.Xml.XmlTextReaderImpl.ParseElementContent\n    at System.Xml.XmlTextReaderImpl.ThrowUnclosedElements\n  System.Xml.XmlTextReaderImpl.Throw\n  System.Xml.XmlTextReaderImpl.Throw\n  System.Xml.XmlTextReaderImpl.Throw\n------------------------------------------------------------------------------\n\nException while processing: Unexpected end of file has occurred. The following e\nlements are not closed: spectrum, spectrumList, run, mzML. Line 61, position 1. \n\n"
+},
+{
+"src": "z6",
+"tool": "opair",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "opair failed with exit code 1",
+"log_tail": "umich.ms.fileio.exceptions.FileParsingException: While parsing index, found a start element at offset [3421], but did not find a closing tag or a next scan\n\tat umich.ms.fileio.filetypes.xmlbased.AbstractXMLBasedDataSource.buildIndex(AbstractXMLBasedDataSource.java:872)\n\tat umich.ms.fileio.filetypes.mzml.MZMLIndexParser.parse(MZMLIndexParser.java:112)\n\tat umich.ms.fileio.filetypes.mzml.MZMLFile.parseIndex(MZMLFile.java:68)\n\tat umich.ms.fileio.filetypes.mzml.MZMLFile.fetchIndex(MZMLFile.java:57)\n\tat umich.ms.fileio.filetypes.mzml.MZMLFile.fetchIndex(MZMLFile.java:32)\n\tat umich.ms.fileio.filetypes.xmlbased.AbstractXMLBasedDataSource.parse(AbstractXMLBasedDataSource.java:116)\n\tat umich.ms.datatypes.scancollection.impl.ScanCollectionDefault.loadData(ScanCollectionDefault.java:807)\n\tat umich.ms.datatypes.scancollection.impl.ScanCollectionDefault.loadData(ScanCollectionDefault.java:791)\n\tat org.nesvilab.fragpipe.util.PairScans.findScanPairs(PairScans.java:112)\n\tat org.nesvilab.fragpipe.util.PairScans.main(PairScans.java:66)\n"
+},
+{
+"src": "z6",
+"tool": "pbfgen",
+"status": "FAILED",
+"exit_code": 251,
+"error_message": "pbfgen failed with exit code 251",
+"log_tail": "error: XDG_RUNTIME_DIR is invalid or not set in the environment.\nPbfGen version 1.1.7867 (July 16, 2021)\n\nInput Dataset:     /work/slices/bad/truncated.mzML\nOutput Directory:  /work/ws/jobs/15273785-5ed9-42d0-b66a-13c55d6af5f6/td/2026100\n2T1901-dag-oneshot-0afa70795e05/oneshot-b2341768__6cde0268/s1\n\nCreating /work/ws/jobs/15273785-5ed9-42d0-b66a-13c55d6af5f6/td/20261002T1901-dag\n-oneshot-0afa70795e05/oneshot-b2341768__6cde0268/s1\\truncated.pbf\nfrom     Z:\\work\\slices\\bad\\truncated.mzML\nWriting spectra data, 00.0% complete\n------------------------------------------------------------------------------\nException while processing: Unexpected end of file has occurred. The following e\nlements are not closed: spectrum, spectrumList, run, mzML. Line 61, position 1. \n\nStack trace:\n  PbfGen.Program.ProcessFiles\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun..ctor\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetPbfFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.BuildPbfFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.WriteToPbf\n    at InformedProteomics.Backend.MassSpecData.MzMLReader+<ReadAllSpectraNonRand\nom>d__57.MoveNext\n  InformedProteomics.Backend.MassSpecData.MzMLReader.ReadSpectrum\n  System.Xml.XmlReader.ReadStartElement\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlTextReaderImpl.Read\n    at System.Xml.XmlTextReaderImpl.ParseElementContent\n    at System.Xml.XmlTextReaderImpl.ThrowUnclosedElements\n  System.Xml.XmlTextReaderImpl.Throw\n  System.Xml.XmlTextReaderImpl.Throw\n  System.Xml.XmlTextReaderImpl.Throw\n------------------------------------------------------------------------------\n\nException while processing: Unexpected end of file has occurred. The following e\nlements are not closed: spectrum, spectrumList, run, mzML. Line 61, position 1. \n"
+},
+{
+"src": "z6",
+"tool": "peptideprophet",
+"status": "COMPLETED",
+"exit_code": 0,
+"error_message": "",
+"log_tail": "time=\"19:01:43\" level=info msg=\"Executing Database  v5.1.0\"\ntime=\"19:01:43\" level=warning msg=\"contaminants are not going to be added to database\"\ntime=\"19:01:43\" level=info msg=\"Generating the target-decoy database\"\ntime=\"19:01:43\" level=info msg=\"Creating file\"\ntime=\"19:01:44\" level=info msg=Done\ntime=\"19:01:44\" level=info msg=\"Executing PeptideProphet  v5.1.0\"\n file 1: /work/ws/jobs/6eb75130-7ab7-4752-a75e-ff047060a820/bu/20261002T1901-dag-oneshot-eb9082205c4e/oneshot-59586931__2220ab91/s1/empty.pepXML\n processed altogether 0 results\nERROR: output file created, /work/ws/jobs/6eb75130-7ab7-4752-a75e-ff047060a820/bu/20261002T1901-dag-oneshot-eb9082205c4e/oneshot-59586931__2220ab91/s1/interact-PXD.pep.xml, appears incomplete. Please check the input files for completeness.\nINFO: Results written to file: /work/ws/jobs/6eb75130-7ab7-4752-a75e-ff047060a820/bu/20261002T1901-dag-oneshot-eb9082205c4e/oneshot-59586931__2220ab91/s1/interact-PXD.pep.xml\n  - /work/ws/jobs/6eb75130-7ab7-4752-a75e-ff047060a820/bu/20261002T1901-dag-oneshot-eb9082205c4e/oneshot-59586931__2220ab91/s1/interact-PXD.pep.xml\n  - Building Commentz-Walter keyword tree...\n  - Searching the tree...\n  - Linking duplicate entries...\n  - Printing results...\nError: file update failed (did not find closing tag \"</msms_pipeline_analysis>\"), check file /work/ws/jobs/6eb75130-7ab7-4752-a75e-ff047060a820/bu/20261002T1901-dag-oneshot-eb9082205c4e/oneshot-59586931__2220ab91/s1/interact-PXD.pep.xml.tmp.h3wDLK for completeness\nerror: no RefreshParser data written to file /work/ws/jobs/6eb75130-7ab7-4752-a75e-ff047060a820/bu/20261002T1901-dag-oneshot-eb9082205c4e/oneshot-59586931__2220ab91/s1/interact-PXD.pep.xml\nusing Accurate Mass Bins\nusing PPM mass difference\nUsing Decoy Label \"rev_\".\nDecoy Probabilities will be reported.\nUsing non-parametric distributions\nMS Instrument info: Manufacturer: UNKNOWN, Model: UNKNOWN, Ionization: UNKNOWN, Analyzer: UNKNOWN, Detector: UNKNOWN\nError: file update failed (did not find closing tag \"</msms_pipeline_analysis>\"), check file /work/ws/jobs/6eb75130-7ab7-4752-a75e-ff047060a820/bu/20261002T1901-dag-oneshot-eb9082205c4e/oneshot-59586931__2220ab91/s1/interact-PXD.pep.xml.tmp.zRQNIt for completeness\nerror: no peptideprophet data written to file /work/ws/jobs/6eb75130-7ab7-4752-a75e-ff047060a820/bu/20261002T1901-dag-oneshot-eb9082205c4e/oneshot-59586931__2220ab91/s1/interact-PXD.pep.xml\ntime=\"19:01:52\" level=info msg=Done\n"
+},
+{
+"src": "z6",
+"tool": "percolator",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "percolator failed with exit code 1",
+"log_tail": "Percolator version 3.08.0, Build Date May 27 2025 15:03:10\nCopyright (c) 2006-9 University of Washington. All rights reserved.\nWritten by Lukas Käll (lukall@u.washington.edu) in the\nDepartment of Genome Sciences at the University of Washington.\nIssued command:\n/opt/fragpipe-tools/percolator/percolator --testFDR 0.01 --trainFDR 0.01 --maxiter 10 --num-threads 8 --seed 1 --subset-max-train 0 --weights /work/ws/jobs/ba772186-b81a-4a69-8bf4-8a8b649da252/bu/20261002T1901-dag-oneshot-5d13296165d3/oneshot-2235ba71__9fb3ad9f/s1/weights.tsv --results-peptides /work/ws/jobs/ba772186-b81a-4a69-8bf4-8a8b649da252/bu/20261002T1901-dag-oneshot-5d13296165d3/oneshot-2235ba71__9fb3ad9f/s1/target_psms.tsv --decoy-results-peptides /work/ws/jobs/ba772186-b81a-4a69-8bf4-8a8b649da252/bu/20261002T1901-dag-oneshot-5d13296165d3/oneshot-2235ba71__9fb3ad9f/s1/decoy_psms.tsv /work/slices/bad/header_only.pin\nStarted Fri Oct  2 19:01:47 2026\n on ff8fef503fc6\nHyperparameters: selectionFdr=0.01, Cpos=0, Cneg=0, maxNiter=10\nFinding protein decoy prefix for /work/slices/bad/header_only.pin\nUsing protein decoy prefix \"\"\nReading tab-delimited input from datafile /work/slices/bad/header_only.pin\nFeatures:\nException caught: ERROR: Reading tab file, too few features present.\n"
+},
+{
+"src": "z6",
+"tool": "philosopher-database",
+"status": "FAILED",
+"exit_code": 2,
+"error_message": "philosopher-database failed with exit code 2",
+"log_tail": "time=\"19:04:06\" level=info msg=\"Executing Database  v5.1.0\"\ntime=\"19:04:06\" level=info msg=\"Generating the target-decoy database\"\npanic: runtime error: index out of range [-1]\ngoroutine 1 [running]:\ngithub.com/Nesvilab/philosopher/lib/fas.ParseFile2({0x7ffc4cc3d93c?, 0x1c})\n\t/mnt/g/Dropbox/code/philosopher/lib/fas/fas.go:53 +0x2f0\ngithub.com/Nesvilab/philosopher/lib/fas.ParseFile({0x7ffc4cc3d93c, 0x1c})\n\t/mnt/g/Dropbox/code/philosopher/lib/fas/fas.go:15 +0x39\ngithub.com/Nesvilab/philosopher/lib/dat.(*Base).Create(0xc0001f0420, {0xc0001e82d0, 0x29}, {0x0, 0x0}, {0x2?, 0xc0001b6140?}, {0x7ffc4cc3d962, 0x4}, 0x1, ...)\n\t/mnt/g/Dropbox/code/philosopher/lib/dat/dat.go:293 +0xec\ngithub.com/Nesvilab/philosopher/lib/dat.Run({{0xc0001e82a0, 0x24}, {0xc0001f2380, 0x7a}, {0xc0001e82d0, 0x29}, {0xc0002da000, 0x89}, {0xc0001f2400, 0x80}, ...})\n\t/mnt/g/Dropbox/code/philosopher/lib/dat/dat.go:118 +0x5fc\ngithub.com/Nesvilab/philosopher/cmd.glob..func4(0xc00025a400?, {0xb5e2b3?, 0x4?, 0xb5e2b7?})\n\t/mnt/g/Dropbox/code/philosopher/cmd/database.go:23 +0x72\ngithub.com/spf13/cobra.(*Command).execute(0x2673a40, {0xc0002b8e70, 0x7, 0x7})\n\t/mnt/g/Dropbox/code/philosopher/vendor/github.com/spf13/cobra/command.go:920 +0x863\ngithub.com/spf13/cobra.(*Command).ExecuteC(0x2675cc0)\n\t/mnt/g/Dropbox/code/philosopher/vendor/github.com/spf13/cobra/command.go:1044 +0x3a5\ngithub.com/spf13/cobra.(*Command).Execute(...)\n\t/mnt/g/Dropbox/code/philosopher/vendor/github.com/spf13/cobra/command.go:968\ngithub.com/Nesvilab/philosopher/cmd.Execute()\n\t/mnt/g/Dropbox/code/philosopher/cmd/root.go:35 +0x1a\nmain.main()\n\t/mnt/g/Dropbox/code/philosopher/main.go:23 +0x85\n"
+},
+{
+"src": "z6",
+"tool": "philosopher-report",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "philosopher-report failed with exit code 1",
+"log_tail": "time=\"19:09:32\" level=info msg=\"Executing Database  v5.1.0\"\ntime=\"19:09:32\" level=warning msg=\"contaminants are not going to be added to database\"\ntime=\"19:09:32\" level=info msg=\"Generating the target-decoy database\"\ntime=\"19:09:32\" level=info msg=\"Creating file\"\ntime=\"19:09:32\" level=info msg=Done\ntime=\"19:09:32\" level=info msg=\"Executing ProteinProphet  v5.1.0\"\nProteinProphet (C++) by Insilicos LLC and LabKey Software, after the original Perl by A. Keller (TPP v6.0.0-rc15 Noctilucent, Build 202105021430-exported (Linux-x86_64))\n (no FPKM) (no groups) (using degen pep info)\nReading in /work/slices/bad/interact-truncated.pep.xml...\nWARNING: No database referenced by /work/slices/bad/interact-truncated.pep.xml\ndid not find any PeptideProphet results in input data!  Did you forget to run PeptideProphet?\n...read in 0 1+, 0 2+, 0 3+, 0 4+, 0 5+, 0 6+, 0 7+ spectra with min prob 0.05\nWARNING: no data - output file will be empty\ntime=\"19:09:32\" level=error msg=\"Cannot execute program. there was an error with ProteinProphet, please check your parameters and input files\"\n"
+},
+{
+"src": "z6",
+"tool": "promex",
+"status": "FAILED",
+"exit_code": 251,
+"error_message": "promex failed with exit code 251",
+"log_tail": "error: XDG_RUNTIME_DIR is invalid or not set in the environment.\nProMex version 1.1.7867 (July 16, 2021)\n\nInput Path:    truncated.mzML\nOutput Path:   .\nMin Mass:      2,000 Da\nMax  Mass:     50,000 Da\nMin Charge:    1\nMax Charge:    60\nFeature Map:   False\nScore Report:  False\nMax Threads:   4\nBit Count For Binning: 27\nBinning Resolution:    16 ppm\nLikelihood Ratio Threshold: -10\n\nStart loading MS1 data from Z:\\work\\ws\\jobs\\cc0d6116-41bf-4a89-8e1a-d8c41bc8402d\n\\td\\20261002T1909-dag-oneshot-053d6d7dad02\\oneshot-246c2a65__c821f27f\\s1\\truncat\ned.mzML\n\n------------------------------------------------------------------------------\nException while processing: Unexpected end of file has occurred. The following e\nlements are not closed: spectrum, spectrumList, run, mzML. Line 61, position 1. \n\nStack trace:\n  ProMex.Program.ProcessFiles\n    at InformedProteomics.FeatureFinding.LcMsFeatureFinderLauncher.Run\n  InformedProteomics.FeatureFinding.LcMsFeatureFinderLauncher.ProcessFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetLcMsRun\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetLcMsRun\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetLcMsRun\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun..ctor\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetPbfFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.BuildPbfFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.WriteToPbf\n    at InformedProteomics.Backend.MassSpecData.MzMLReader+<ReadAllSpectraNonRand\nom>d__57.MoveNext\n  InformedProteomics.Backend.MassSpecData.MzMLReader.ReadSpectrum\n  System.Xml.XmlReader.ReadStartElement\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlSubtreeReader.Read\n    at System.Xml.XmlTextReaderImpl.Read\n    at System.Xml.XmlTextReaderImpl.ParseElementContent\n    at System.Xml.XmlTextReaderImpl.ThrowUnclosedElements\n  System.Xml.XmlTextReaderImpl.Throw\n  System.Xml.XmlTextReaderImpl.Throw\n  System.Xml.XmlTextReaderImpl.Throw\n------------------------------------------------------------------------------\n\nException while processing: Unexpected end of file has occurred. The following e\nlements are not closed: spectrum, spectrumList, run, mzML. Line 61, position 1. \n"
+},
+{
+"src": "z6",
+"tool": "proteinprophet",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "proteinprophet failed with exit code 1",
+"log_tail": "time=\"19:09:31\" level=info msg=\"Executing ProteinProphet  v5.1.0\"\nProteinProphet (C++) by Insilicos LLC and LabKey Software, after the original Perl by A. Keller (TPP v6.0.0-rc15 Noctilucent, Build 202105021430-exported (Linux-x86_64))\n (no FPKM) (no groups) (using degen pep info)\nReading in /work/slices/bad/interact-truncated.pep.xml...\nWARNING: No database referenced by /work/slices/bad/interact-truncated.pep.xml\ndid not find any PeptideProphet results in input data!  Did you forget to run PeptideProphet?\n...read in 0 1+, 0 2+, 0 3+, 0 4+, 0 5+, 0 6+, 0 7+ spectra with min prob 0.05\nWARNING: no data - output file will be empty\ntime=\"19:09:31\" level=error msg=\"Cannot execute program. there was an error with ProteinProphet, please check your parameters and input files\"\n"
+},
+{
+"src": "z6",
+"tool": "ptmprophet",
+"status": "COMPLETED",
+"exit_code": 0,
+"error_message": "",
+"log_tail": "[INFO:] Using statically set 10 PPM tolerance ... \n[INFO:] Writing file /work/slices/bad/interact-empty.pep.xml.tmp.CHzM7h ...\n[INFO:] Creating 1 threads \n[INFO:] Wait for threads to finish ...\n[INFO:] Reading file /work/slices/bad/interact-empty.pep.xml ...\n[INFO:] done ... \n[INFO:] Computing EM Models ... \n[INFO:] Iterating PTM Model: .done\n[INFO:] done ... \n[INFO:] done ... \n[INFO:] Creating 1 threads \n[INFO:] Wait for threads to finish ...\n[INFO:] Reading file /work/slices/bad/interact-empty.pep.xml ...\n[INFO:] done ... \n[INFO:] Writing file /work/ws/jobs/6a89e29a-ecdb-4f41-959e-800d3a0ac9e2/bu/20261002T1904-dag-oneshot-65e7c0197ee2/oneshot-76a58115__c30732f0/s1/interact-empty.mod.pep.xml ...\n[INFO:] done ... \n"
+},
+{
+"src": "z6",
+"tool": "ptmshepherd",
+"status": "COMPLETED",
+"exit_code": 0,
+"error_message": "",
+"log_tail": "ta read into memory (42 ms reading)\n\tpxd000001 - 212 lines (21 ms processing)\nDone\nCreated similarity/RT reports\nCombining and cleaning reports\nWriting combined table for dataset exp1_1\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/peaks.tsv\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/peaksummary.annotated.tsv\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/peaksummary.tsv\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/combined.tsv\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/combined.histo\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/global.locprofile.txt\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/global.simrtprofile.txt\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/exp1_1.locprofile.txt\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/exp1_1.simrtprofile.txt\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/exp1_1.profile.tsv\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/exp1_1.histo\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/exp1_1.ms2counts\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/exp1_1.rawlocalize\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/exp1_1.rawsimrt\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/pxd000001.mzBIN_cache\nDeleted file: /work/ws/jobs/5ac25b9d-a076-45f9-bc94-a118256f897b/bu/20261002T1909-dag-oneshot-1d04a1bcb42e/oneshot-09fddbc3__f15eb585/s1/ptm-shepherd-output/cache-15fbbcb71a599.txt\n"
+},
+{
+"src": "z6",
+"tool": "tmtintegrator",
+"status": "FAILED",
+"exit_code": 1,
+"error_message": "tmtintegrator failed with exit code 1",
+"log_tail": "2026-10-02 19:09:43 [INFO] - TMT Integrator 6.2.1\n2026-10-02 19:09:43 [WARN] - Protein file not found: /work/slices/bad/psm/protein.tsv\n2026-10-02 19:09:43 [INFO] - === Parameters ===\n2026-10-02 19:09:43 [INFO] -   output: /work/ws/jobs/3de3579b-1f05-48aa-bd4c-b0ae86ac71a0/bu/20261002T1909-dag-oneshot-a6505cfd4e2f/oneshot-e6179eed__fe52e4de/s1\n2026-10-02 19:09:43 [INFO] -   channel_num: 16\n2026-10-02 19:09:43 [INFO] -   is_hyperplexing: false\n2026-10-02 19:09:43 [INFO] -   subplex 1: 16 channels, ref_tag=sample_16\n2026-10-02 19:09:43 [INFO] -   groupby: -1\n2026-10-02 19:09:43 [INFO] -   psm_norm: false\n2026-10-02 19:09:43 [INFO] -   outlier_removal: true\n2026-10-02 19:09:43 [INFO] -   prot_norm: -1\n2026-10-02 19:09:43 [INFO] -   min_pep_prob: 0.9\n2026-10-02 19:09:43 [INFO] -   min_purity: 0.5\n2026-10-02 19:09:43 [INFO] -   min_percent: 0.05\n2026-10-02 19:09:43 [INFO] -   unique_pep: false\n2026-10-02 19:09:43 [INFO] -   unique_gene: 0\n2026-10-02 19:09:43 [INFO] -   best_psm: true\n2026-10-02 19:09:43 [INFO] -   prot_exclude: none\n2026-10-02 19:09:43 [INFO] -   allow_overlabel: true\n2026-10-02 19:09:43 [INFO] -   allow_unlabeled: false\n2026-10-02 19:09:43 [INFO] -   mod_tag: [none]\n2026-10-02 19:09:43 [INFO] -   min_site_prob: -1.0\n2026-10-02 19:09:43 [INFO] -   ms1_int: true\n2026-10-02 19:09:43 [INFO] -   print_RefInt: false\n2026-10-02 19:09:43 [INFO] -   add_Ref: -1\n2026-10-02 19:09:43 [INFO] -   max_pep_prob_thres: 0.0\n2026-10-02 19:09:43 [INFO] -   min_ntt: 0\n2026-10-02 19:09:43 [INFO] -   abn_type: 0\n2026-10-02 19:09:43 [INFO] -   aggregation_method: 0\n2026-10-02 19:09:43 [INFO] -   modAA: none\n2026-10-02 19:09:43 [INFO] -   columntag: none\n2026-10-02 19:09:43 [INFO] -   glycoflag: false\n2026-10-02 19:09:43 [INFO] -   glyco_qval: -1.0\n2026-10-02 19:09:43 [INFO] -   use_glycan_composition: false\n2026-10-02 19:09:43 [INFO] -   log2transformed: true\n2026-10-02 19:09:43 [INFO] -   label_masses: 304.20715\n2026-10-02 19:09:43 [INFO] -   min_resolution: 45000\n2026-10-02 19:09:43 [INFO] -   min_snr: 0.0\n2026-10-02 19:09:43 [INFO] -   input files: 1\n2026-10-02 19:09:43 [INFO] - ==================\njava.lang.IndexOutOfBoundsException: Index 0 out of bounds for length 0\n\tat java.base/jdk.internal.util.Preconditions.outOfBounds(Preconditions.java:100)\n\tat java.base/jdk.internal.util.Preconditions.outOfBoundsCheckIndex(Preconditions.java:106)\n\tat java.base/jdk.internal.util.Preconditions.checkIndex(Preconditions.java:302)\n\tat java.base/java.util.Objects.checkIndex(Objects.java:385)\n\tat java.base/java.util.ArrayList.get(ArrayList.java:427)\n\tat tmtintegrator.integrator.PsmPreProcessor.getColumnIndex(PsmPreProcessor.java:276)\n\tat tmtintegrator.integrator.PsmPreProcessor.checkPsmFile(PsmPreProcessor.java:179)\n\tat tmtintegrator.integrator.PsmPreProcessor.checkPsmAndBuildIndex(PsmPreProcessor.java:57)\n\tat tmtintegrator.TMTIntegrator.run(TMTIntegrator.java:75)\n\tat tmtintegrator.TMTIntegrator.main(TMTIntegrator.java:62)\n"
+},
+{
+"src": "z6",
+"tool": "topfd",
+"status": "FAILED",
+"exit_code": -6,
+"error_message": "topfd failed with exit code -6",
+"log_tail": "Total thread number: 128\nTotal memory: 1008 GiB\nAvailable memory: 887.7 GiB\nProcessing truncated.mzML started.\nterminate called after throwing an instance of 'std::runtime_error'\n  what():  [SpectrumList_mzML::create()] Bad istream.\n"
+},
+{
+"src": "z6",
+"tool": "toppic",
+"status": "FAILED",
+"exit_code": null,
+"error_message": "input validation failed: msalign file does not contain any BEGIN IONS / END IONS blocks",
+"log_tail": ""
+},
+{
+"src": "history",
+"tool": "flashdeconv",
+"status": "FAILED",
+"exit_code": 6,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "flashdeconv failed with exit code 6",
+"log_tail": "Invalid double parameter value '0.000000' for parameter 'min_snr' given! The valid range is: [0.250000:179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368.000000]. Updating failed!\nParameters passed to 'FLASHDeconv' are invalid. To prevent usage of wrong defaults, please update/fix the parameters!"
+},
+{
+"src": "history",
+"tool": "flashdeconv",
+"status": "FAILED",
+"exit_code": 3,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "flashdeconv failed with exit code 3",
+"log_tail": "    18.48 %               \n    19.45 %               \n    20.08 %               \n    21.02 %               \n    21.85 %               \n    21.98 %               \n    22.05 %               \n    22.19 %               \n    22.95 %               \n    23.59 %               \n    24.49 %               \n    25.43 %               \n    26.26 %               \n    26.86 %               \n    27.73 %               \n    28.53 %               \n    29.30 %               \n    29.44 %                 Parsing error: 'zlib::inflate failed with code -3 .'\n  You could try to disable sorting spectra while loading.\nError: Unable to read file (- due to that error of type Parse Error in: /home/runner/work/OpenMS/OpenMS/OpenMS/src/openms/source/FORMAT/HANDLERS/MzMLHandler.cpp@163-void OpenMS::Internal::MzMLHandler::populateSpectraWithData_())"
+},
+{
+"src": "history",
+"tool": "maxquant",
+"status": "FAILED",
+"exit_code": -6,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "maxquant failed with exit code -6",
+"log_tail": "   at System.IO.Compression.Inflater.Inflate(FlushCode flushCode)\n   at System.IO.Compression.Inflater.ReadInflateOutput(Byte* bufPtr, Int32 length, FlushCode flushCode, Int32& bytesRead)\n   at System.IO.Compression.Inflater.ReadOutput(Byte* bufPtr, Int32 length, Int32& bytesRead)\n   at System.IO.Compression.Inflater.InflateVerified(Byte* bufPtr, Int32 length)\n   at System.IO.Compression.DeflateStream.ReadCore(Span`1 buffer)\n   at System.IO.Compression.DeflateStream.Read(Byte[] buffer, Int32 offset, Int32 count)\n   at PluginRawMzMl.MzMLRawFile.DecompressZlib(Byte[] binaryArray) in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 339\n   at PluginRawMzMl.MzMLRawFile.FromBinaryArray(String name, BinaryDataArrayType[] binary, List`1 binaryParameters) in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 303\n   at PluginRawMzMl.MzMLRawFile.GetInfoForScanNumber(Int32 scanNumber) in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 454\n   at MqUtil.Ms.Raw.RawFile.InitFromRawFileImpl()\n   at MqUtil.Ms.Raw.RawFile.InitFromRawFile()\n   at MqUtil.Ms.Raw.RawFile.Init(String path1)\n   at MqUtil.Ms.Raw.RawFileUtil.CreateRawFile(String path)\n   at MaxQuantLibS.Base.Sdrf.RefreshSamplesTableImpl(String[] exps, Int32[] mult, Int32[][] inds, Int32[] pg, MaxQuantParams mqpar, Dictionary`2 fractionsOfExp, Dictionary`2 ontologyMap) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantLibS\\Base\\Sdrf.cs:line 295\n   at MaxQuantLibS.Base.Sdrf.RefreshSamplesTable(MaxQuantParams mqpar, Version version) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantLibS\\Base\\Sdrf.cs:line 221\n   at MaxQuantCmd.CommandLine.HandleRun(Options options, CancellationTokenSource tokenSource) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 351\n   at MaxQuantCmd.CommandLine.<>c__DisplayClass0_0.<Run>b__1(Options options) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 157\n   at CommandLine.ParserResultExtensions.WithParsed[T](ParserResult`1 result, Action`1 action)\n   at MaxQuantCmd.CommandLine.Run(String[] args, CancellationTokenSource tokenSource) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 155\n   at MaxQuantCmd.Program.Main(String[] args) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\Program.cs:line 9"
+},
+{
+"src": "history",
+"tool": "pbfgen",
+"status": "FAILED",
+"exit_code": 231,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "pbfgen failed with exit code 231",
+"log_tail": "Writing spectra data, 06.4% complete\nWriting spectra data, 06.7% complete\nWriting spectra data, 07.1% complete\nWriting spectra data, 07.5% complete\n------------------------------------------------------------------------------\nException while processing: Fail decompressing data...\nStack trace:\n  PbfGen.Program.ProcessFiles\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun..ctor\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.GetPbfFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.BuildPbfFile\n  InformedProteomics.Backend.MassSpecData.PbfLcMsRun.WriteToPbf\n    at InformedProteomics.Backend.MassSpecData.MzMLReader+<ReadAllSpectraNonRand\nom>d__57.MoveNext\n  InformedProteomics.Backend.MassSpecData.MzMLReader.ReadSpectrum\n  InformedProteomics.Backend.MassSpecData.MzMLReader.ReadBinaryDataArrayList\n  InformedProteomics.Backend.MassSpecData.MzMLReader.ReadBinaryDataArray\n  InformedProteomics.Backend.MassSpecData.MzMLReader.DecompressZLib\n------------------------------------------------------------------------------\nException while processing: Fail decompressing data..."
+},
+{
+"src": "history",
+"tool": "flashdeconv",
+"status": "FAILED",
+"exit_code": 3,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "flashdeconv failed with exit code 3",
+"log_tail": "Initializing ... \nProgress of 'loading mzML':\n  Progress of 'loading spectra list':\n    11.36 %               /home/runner/work/OpenMS/OpenMS/OpenMS/src/openms/source/FORMAT/HANDLERS/XMLHandler.cpp(107): While loading '/share/jubao/cai2019-repro/ws/td_ect/jobs/9de7d29f-87fb-4753-ba49-3ba678449ba7/bu/20260924T1628-dag-oneshot-c588373e11fe/oneshot-ff32ae32__463b1c48/ms1_deconvolution/3D-day76_2_400ng_1-F,5_01_12753.mzML': invalid character 0x0( in line 19566 column 34295)\nError: Unable to read file (- due to that error of type Parse Error in: /home/runner/work/OpenMS/OpenMS/OpenMS/src/openms/source/FORMAT/HANDLERS/XMLHandler.cpp@108-void OpenMS::Internal::XMLHandler::fatalError(OpenMS::Internal::XMLHandler::ActionMode, const OpenMS::String&, OpenMS::UInt, OpenMS::UInt) const)"
+},
+{
+"src": "history",
+"tool": "toppic",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "toppic failed with exit code 1",
+"log_tail": "LOG ERROR: src/console/toppic_argument.cpp[529]: Database file /share/jubao/cai2019-repro/ws/td_ect/jobs/9de7d29f-87fb-4753-ba49-3ba678449ba7/bu/20260924T1723-dag-oneshot-c83df1b02459/oneshot-51164d01__05fae86e/proteoform_identification/uniprot_human_swissprot_isoforms_2026-09-24.fasta path is too long!"
+},
+{
+"src": "history",
+"tool": "toppic",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "toppic failed with exit code 1",
+"log_tail": "Total thread number: 32\nTotal memory: 251.7 GiB\nAvailable memory: 212.1 GiB\nTopPIC 1.8.1\nLOG ERROR: src/common/base/mod_util.cpp[162]: Errors in the Variable PTM file: /share/jubao/cai2019-repro/ws/td_ect/analysis/phospho_variable_ptms.txt\nLOG ERROR: src/common/base/mod_util.cpp[163]: Please check the line: S,+79.9663,Phosphorylation\nLOG ERROR: src/common/base/mod_util.cpp[164]: Error message: The number of commas is not 4."
+},
+{
+"src": "history",
+"tool": "toppic",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "toppic failed with exit code 1",
+"log_tail": "Total thread number: 32\nTotal memory: 251.7 GiB\nAvailable memory: 212 GiB\nTopPIC 1.8.1\nLOG ERROR: src/common/base/mod_util.cpp[162]: Errors in the Variable PTM file: /share/jubao/cai2019-repro/ws/td_ect/analysis/phospho_variable_ptms.txt\nLOG ERROR: src/common/base/mod_util.cpp[163]: Please check the line: Phosphorylation,79.966331,21,STY,Anywhere\nLOG ERROR: src/common/base/mod_util.cpp[164]: Error message: Error in UniModId"
+},
+{
+"src": "history",
+"tool": "toppic",
+"status": "FAILED",
+"exit_code": -24,
+"error_code": "RESOURCE_LIMIT_EXCEEDED",
+"error_message": "toppic terminated: exceeded CPU resource limit",
+"log_tail": "Multiple unexpected shifts filtering - processing 18.8%.     \nMultiple unexpected shifts filtering - processing 18.8%.     \nMultiple unexpected shifts filtering - processing 18.8%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple unexpected shifts filtering - processing 18.9%.     \nMultiple "
+},
+{
+"src": "history",
+"tool": "promex",
+"status": "FAILED",
+"exit_code": 3,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "promex failed with exit code 3",
+"log_tail": "Min Mass:      3,000 Da\nMax  Mass:     50,000 Da\nMin Charge:    2\nMax Charge:    50\nFeature Map:   False\nScore Report:  False\nMax Threads:   16\nBit Count For Binning: 27\nBinning Resolution:    16 ppm\nLikelihood Ratio Threshold: -10\nStart loading MS1 data from Z:\\share\\jubao\\cai2019-repro\\ws\\td_linearity\\jobs\\92\neacad0-d537-4d7c-8ad8-4f59906ce640\\bu\\20260924T2004-dag-oneshot-ccf186ba496d\\one\nshot-647f53b8__a697cc3c\\ms1_convert\\H1-CM_100ng_#1_2-A,2_01_8980.pbf\nCaching peaks in MS1 spectra: 1,761 scans\n* Assertion at /vagrant/mono/mono/utils/mono-mmap-windows.c:116, condition `alig\nned' not met\nlibgcc_s.so.1 must be installed for pthread_exit to work\n0150:err:seh:call_stack_handlers invalid frame 00007FFF64878A20 (00007FFFFE102000-00007FFFFE200000)\n0150:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception.\nwine client error:150: write: Bad file descriptor"
+},
+{
+"src": "history",
+"tool": "promex",
+"status": "FAILED",
+"exit_code": 3,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "promex failed with exit code 3",
+"log_tail": "Max  Mass:     50,000 Da\nMin Charge:    2\nMax Charge:    50\nFeature Map:   False\nScore Report:  False\nMax Threads:   1\nBit Count For Binning: 27\nBinning Resolution:    16 ppm\nLikelihood Ratio Threshold: -10\nStart loading MS1 data from Z:\\share\\jubao\\cai2019-repro\\ws\\td_linearity\\jobs\\92\neacad0-d537-4d7c-8ad8-4f59906ce640\\bu\\20260924T2004-dag-oneshot-ccf186ba496d\\one\nshot-647f53b8__a697cc3c\\ms1_convert\\H1-CM_100ng_#1_2-A,2_01_8980.pbf\nCaching peaks in MS1 spectra: 1,761 scans\n* Assertion at /vagrant/mono/mono/utils/mono-mmap-windows.c:116, condition `alig\nned' not met\nlibgcc_s.so.1 must be installed for pthread_exit to work\n0110:err:seh:call_stack_handlers invalid frame 00007FFC2045DF10 (00007FFFFE102000-00007FFFFE200000)\n0110:err:seh:NtRaiseException Exception frame is not in stack limits => unable to dispatch exception.\nwine client error:110: write: Bad file descriptor\nlibgcc_s.so.1 must be installed for pthread_exit to work"
+},
+{
+"src": "history",
+"tool": "msconvert",
+"status": "FAILED",
+"exit_code": 0,
+"error_code": "OUTPUT_VALIDATION_FAILED",
+"error_message": "msconvert failed: conversion failed (reported in the log despite exit code 0) for H1-CM_d31_400ng_1_2-B,1_01_9053.mzML, H1-CM_d31_; output is truncated (no closing tag): H1-CM_d31_400ng_1_2-B,1_01_9053.mzML",
+"log_tail": "writing spectra: 1529/1761\nwriting spectra: 1539/1761\nwriting spectra: 1550/1761\nwriting spectra: 1560/1761\nwriting spectra: 1570/1761\nwriting spectra: 1581/1761\nwriting spectra: 1591/1761\nwriting spectra: 1600/1761\nwriting spectra: 1609/1761\nwriting spectra: 1617/1761\nwriting spectra: 1625/1761\nwriting spectra: 1633/1761\nwriting spectra: 1640/1761\nwriting spectra: 1647/1761\nwriting spectra: 1654/1761\nError writing run 1:\nzlib error: iostream stream error\nConversion failed for 1 runs in H1-CM_d31_400ng_1_2-B,1_01_9053.mzML.\nError processing file /share/jubao/cai2019-repro/ws/td_maturation/raw\\H1-CM_d31_\n400ng_1_2-B,1_01_9053.mzML"
+},
+{
+"src": "history",
+"tool": "msconvert",
+"status": "FAILED",
+"exit_code": 0,
+"error_code": "OUTPUT_VALIDATION_FAILED",
+"error_message": "msconvert failed: conversion failed (reported in the log despite exit code 0) for H1-CM_d31_1.mzML, input; output is truncated (no closing tag): H1-CM_d31_400ng_1_2-B,1_01_9053.mzML",
+"log_tail": "writing spectra: 1529/1761\nwriting spectra: 1539/1761\nwriting spectra: 1550/1761\nwriting spectra: 1560/1761\nwriting spectra: 1571/1761\nwriting spectra: 1581/1761\nwriting spectra: 1591/1761\nwriting spectra: 1601/1761\nwriting spectra: 1610/1761\nwriting spectra: 1618/1761\nwriting spectra: 1624/1761\nwriting spectra: 1632/1761\nwriting spectra: 1640/1761\nwriting spectra: 1647/1761\nwriting spectra: 1654/1761\nError writing run 1:\nzlib error: iostream stream error\nConversion failed for 1 runs in H1-CM_d31_1.mzML.\nError processing file /share/jubao/cai2019-repro/ws/td_maturation/analysis/input\ns\\H1-CM_d31_1.mzML"
+},
+{
+"src": "history",
+"tool": "flashdeconv",
+"status": "FAILED",
+"exit_code": 3,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "flashdeconv failed with exit code 3",
+"log_tail": "    14.59 %               \n    18.85 %               \n    22.83 %               \n    27.26 %               \n    33.22 %               \n    39.13 %               \n    45.49 %               \n    51.90 %               \n    58.32 %               \n    64.79 %               \n    70.64 %               \n    75.92 %               \n    82.57 %               \n    88.07 %               \n    93.24 %               \n    96.82 %               \n    99.55 %               \n  -- done [took 30.77 s (CPU), 21.90 s (Wall)] -- \n/home/runner/work/OpenMS/OpenMS/OpenMS/src/openms/source/FORMAT/HANDLERS/XMLHandler.cpp(107): While loading '/share/jubao/cai2019-repro/ws/td_maturation/jobs/6970c669-2895-40b8-9259-1e0cc84bb199/bu/20260925T0637-dag-oneshot-7b06d78eeb7a/oneshot-7461dd48__9fe45abd/fd_d31_1/H1-CM_d31_400ng_1_2-B,1_01_9053.mzML': Required attribute 'defaultDataProcessingRef' not present!\nError: Unable to read file (- due to that error of type Parse Error in: /home/runner/work/OpenMS/OpenMS/OpenMS/src/openms/source/FORMAT/HANDLERS/XMLHandler.cpp@108-void OpenMS::Internal::XMLHandler::fatalError(OpenMS::Internal::XMLHandler::ActionMode, const OpenMS::String&, OpenMS::UInt, OpenMS::UInt) const)"
+},
+{
+"src": "history",
+"tool": "msfragger-closed",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "msfragger-closed failed with exit code 1",
+"log_tail": "\tat edu.umich.andykong.msfragger.MSFragger.c(Unknown Source)\n\tat edu.umich.andykong.msfragger.MSFragger.a(Unknown Source)\n\tat edu.umich.andykong.msfragger.MSFragger.main(Unknown Source)\nCaused by: java.util.concurrent.ExecutionException: java.util.zip.DataFormatException: incorrect data check\n\tat java.base/java.util.concurrent.FutureTask.report(FutureTask.java:122)\n\tat java.base/java.util.concurrent.FutureTask.get(FutureTask.java:205)\n\tat umich.ms.fileio.filetypes.xmlbased.AbstractXMLBasedDataSource.parse(AbstractXMLBasedDataSource.java:191)\n\t... 10 more\nCaused by: java.util.zip.DataFormatException: incorrect data check\n\tat java.base/java.util.zip.Inflater.inflateBytesBytes(Native Method)\n\tat java.base/java.util.zip.Inflater.inflate(Inflater.java:376)\n\tat umich.ms.util.ZlibInflater.zlibUncompressBuffer(ZlibInflater.java:104)\n\tat umich.ms.fileio.filetypes.mzml.MZMLPeaksDecoder.decode(MZMLPeaksDecoder.java:80)\n\tat umich.ms.fileio.filetypes.mzml.MZMLMultiSpectraParser.tagBinaryDataListStart(MZMLMultiSpectraParser.java:515)\n\tat umich.ms.fileio.filetypes.mzml.MZMLMultiSpectraParser.call(MZMLMultiSpectraParser.java:157)\n\tat umich.ms.fileio.filetypes.mzml.MZMLMultiSpectraParser.call(MZMLMultiSpectraParser.java:56)\n\tat java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)\n\tat java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)\n\tat java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)\n\tat java.base/java.lang.Thread.run(Thread.java:1583)"
+},
+{
+"src": "history",
+"tool": "msconvert",
+"status": "FAILED",
+"exit_code": 0,
+"error_code": "OUTPUT_VALIDATION_FAILED",
+"error_message": "msconvert failed: conversion failed (reported in the log despite exit code 0) for day30c_1_2-C,3_01_11347.mzML, day30c_1_2; output is truncated (no closing tag): day30c_1_2-C,3_01_11347.mzML",
+"log_tail": "writing spectra: 399/57041\nwriting spectra: 495/57041\nwriting spectra: 623/57041\nwriting spectra: 719/57041\nwriting spectra: 805/57041\nwriting spectra: 898/57041\nwriting spectra: 987/57041\nwriting spectra: 1079/57041\nwriting spectra: 1173/57041\nwriting spectra: 1263/57041\nwriting spectra: 1350/57041\nwriting spectra: 1499/57041\nwriting spectra: 1601/57041\nwriting spectra: 1692/57041\nwriting spectra: 1785/57041\nError writing run 1:\nzlib error: iostream stream error\nConversion failed for 1 runs in day30c_1_2-C,3_01_11347.mzML.\nError processing file /share/jubao/cai2019-repro/ws/bu_maturation/raw\\day30c_1_2\n-C,3_01_11347.mzML"
+},
+{
+"src": "history",
+"tool": "ionquant",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "ionquant failed with exit code 1",
+"log_tail": "2026-09-25 04:24:45 [INFO] - Transferring day59c_2_2-C,6_01_11362...\n2026-09-25 04:24:46 [INFO] - Transferring day59d_1_2-C,7_01_11351...\n2026-09-25 04:24:46 [INFO] - Transferring day59d_2_2-C,7_01_11366...\n2026-09-25 04:24:46 [INFO] - Training LDA models for all matched features.\n2026-09-25 04:24:47 [INFO] - #{+1} = 1940, #{-1} = 937, #{+2} = 175, #{-2} = 107\n2026-09-25 04:24:47 [INFO] - Standardized coefficients:\n2026-09-25 04:24:47 [INFO] - log10(intensity): -0.10576109218702609\n2026-09-25 04:24:47 [INFO] - log10(KL): -0.1953269364205141\n2026-09-25 04:24:47 [INFO] - abs(ppm): 0.19466580811245957\n2026-09-25 04:24:47 [INFO] - RT diff: -0.9616340754920382\n2026-09-25 04:24:47 [INFO] - Fitting a mixture model...\njava.lang.NoClassDefFoundError: org/jfree/data/xy/IntervalXYDataset\n\tat E.<init>(Unknown Source)\n\tat ionquant.IonQuant.a(Unknown Source)\n\tat ionquant.IonQuant.main(Unknown Source)\nCaused by: java.lang.ClassNotFoundException: org.jfree.data.xy.IntervalXYDataset\n\tat java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)\n\tat java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)\n\tat java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)\n\t... 3 more"
+},
+{
+"src": "history",
+"tool": "openms-fileinfo",
+"status": "FAILED",
+"exit_code": 6,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "openms-fileinfo failed with exit code 6",
+"log_tail": "Usage:\n  FileInfo <options>\nOptions (mandatory options marked with '*'):\n  -in <file>*        Input file (valid formats: 'mzData', 'mzXML', 'mzML', 'sqMass', 'dta', 'dta2d', 'mgf', 'featureXML', 'consensusXML', 'idXML', 'pepXML', 'mzTab', 'fid', 'mzid', 'trafoXML', 'fasta', 'pqp')\n  -in_type <type>    Input file type -- default: determined from file extension or content (valid: 'mzData', 'mzXML', 'mzML', 'sqMass', 'dta', 'dta2d', 'mgf', 'featureXML', 'consensusXML', 'idXML', 'pepXML', 'mzTab', 'fid', 'mzid', 'trafoXML', 'fasta', 'pqp')\n  -out <file>        Optional output file. If left out, the output is written to the command line. (valid formats: 'txt')\n  -m                 Show meta information about the whole experiment\n  -p                 Shows data processing information\n  -s                 Computes a five-number statistics of intensities, qualities, and widths\n  -d                 Show detailed listing of all spectra and chromatograms (peak files only)\n  -c                 Check for corrupt data in the file (peak files only)\n  -v                 Validate the file only (for mzML, mzData, mzXML, featureXML, idXML, consensusXML, pepXML)\n  -i                 Check whether a given mzML file contains valid indices (conforming to the indexedmzML standard)\n                     \nCommon TOPP options:\n  -ini <file>        Use the given TOPP INI file\n  -threads <n>       Sets the number of threads allowed to be used by the TOPP tool (default: '1')\n  -write_ini <file>  Writes the default configuration file\n  --help             Shows options\n  --helphelp         Shows all options (including advanced)"
+},
+{
+"src": "history",
+"tool": "openms-fileinfo",
+"status": "FAILED",
+"exit_code": 8,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "openms-fileinfo failed with exit code 8",
+"log_tail": "Error: Unexpected internal error (the file '/share/jubao/tl-e2e-d120/ws/integrated-20260924T001844/jobs/2531d3d6-d13f-4b35-a313-c4edbd314759/bu/20260924T0020-dag-oneshot-ca1ae18107c1/oneshot-e9ddcef8__39e22d23/fileinfo_smoke' is not writable for the current user)"
+},
+{
+"src": "history",
+"tool": "openms-fileinfo",
+"status": "FAILED",
+"exit_code": 8,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "openms-fileinfo failed with exit code 8",
+"log_tail": "Error: Unexpected internal error (the file '/share/jubao/tl-e2e-d120/ws/integrated-20260924T001844/jobs/2531d3d6-d13f-4b35-a313-c4edbd314759/bu/20260924T0021-dag-oneshot-df57e9f3dc3e/oneshot-c5def0b0__81ef5d5e/fileinfo_smoke' is not writable for the current user)"
+},
+{
+"src": "history",
+"tool": "openms-fileinfo",
+"status": "FAILED",
+"exit_code": 8,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "openms-fileinfo failed with exit code 8",
+"log_tail": "Error: Unexpected internal error (the file '/share/jubao/tl-e2e-d120/ws/integrated-20260924T001844/jobs/2531d3d6-d13f-4b35-a313-c4edbd314759/bu/20260924T0022-dag-oneshot-2451a58c771e/oneshot-0122cb89__147a6f44/fileinfo_smoke' is not writable for the current user)"
+},
+{
+"src": "history",
+"tool": "topfd",
+"status": "FAILED",
+"exit_code": -6,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "topfd failed with exit code -6",
+"log_tail": "####### MS1 spectral deconvolution parameters   #######\n####### MS1 feature detection parameters        #######\nFeature min scan number:                         1\nUse single scan noise level:                     No\nIntensity ratio for splitting features:          2.5\nFeature ECScore cutoff:                          0.1\nAdditional feature search for isolation windows: Yes\n####### MS1 feature detection parameters        #######\n####### MS/MS spectral deconvolution parameters #######\nDefault precursor window:                            3 m/z\nActivation type:                                     FILE\nMS/MS signal/noise ratio:                            1\nFragment envelope ranking:                           EnvCNN score\nFragment envelope EnvCNN score cutoff:               0\nFiltering fragments using estimated fragment number: Yes\n####### MS/MS spectral deconvolution parameters #######\n###################### Parameters #####################\nMS1 deconvolution started.\nterminate called after throwing an instance of 'boost::wrapexcept<boost::iostreams::zlib_error>'\n  what():  zlib error: iostream error"
+},
+{
+"src": "history",
+"tool": "maxquant",
+"status": "FAILED",
+"exit_code": -6,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "maxquant failed with exit code -6",
+"log_tail": "   at CommandLine.ParserResultExtensions.WithParsed[T](ParserResult`1 result, Action`1 action)\n   at MaxQuantCmd.CommandLine.Run(String[] args, CancellationTokenSource tokenSource) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\CommandLine.cs:line 155\n   at MaxQuantCmd.Program.Main(String[] args) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantCmd\\Program.cs:line 9\nUnhandled exception. System.IO.InvalidDataException: The archive entry was compressed using an unsupported compression method.\n   at System.IO.Compression.Inflater.Inflate(FlushCode flushCode)\n   at System.IO.Compression.Inflater.ReadInflateOutput(Byte* bufPtr, Int32 length, FlushCode flushCode, Int32& bytesRead)\n   at System.IO.Compression.Inflater.ReadOutput(Byte* bufPtr, Int32 length, Int32& bytesRead)\n   at System.IO.Compression.Inflater.InflateVerified(Byte* bufPtr, Int32 length)\n   at System.IO.Compression.DeflateStream.ReadCore(Span`1 buffer)\n   at System.IO.Compression.DeflateStream.Read(Byte[] buffer, Int32 offset, Int32 count)\n   at PluginRawMzMl.MzMLRawFile.DecompressZlib(Byte[] binaryArray) in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 339\n   at PluginRawMzMl.MzMLRawFile.FromBinaryArray(String name, BinaryDataArrayType[] binary, List`1 binaryParameters) in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 303\n   at PluginRawMzMl.MzMLRawFile.GetInfoForScanNumber(Int32 scanNumber) in C:\\SourceCode\\net7_XLMS\\net\\PluginRawMzMl\\MzMLRawFile.cs:line 454\n   at MqUtil.Ms.Raw.RawFile.InitFromRawFileImpl()\n   at MqUtil.Ms.Raw.RawFile.InitFromRawFile()\n   at MqUtil.Ms.Raw.RawFile.Init(String path1)\n   at MqUtil.Ms.Raw.RawFileUtil.CreateRawFile(String path)\n   at MaxQuantLibS.Base.Sdrf.RefreshSamplesTableImpl(String[] exps, Int32[] mult, Int32[][] inds, Int32[] pg, MaxQuantParams mqpar, Dictionary`2 fractionsOfExp, Dictionary`2 ontologyMap) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantLibS\\Base\\Sdrf.cs:line 295\n   at MaxQuantLibS.Base.Sdrf.RefreshSamplesTable(MaxQuantParams mqpar, Version version) in C:\\SourceCode\\net7_XLMS\\net\\MaxQuantLibS\\Base\\Sdrf.cs:line 221\n   at MaxQuantCmd.Command"
+},
+{
+"src": "history",
+"tool": "msfragger-closed",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "msfragger-closed failed with exit code 1",
+"log_tail": " false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday59b_3_2-C,5_01_11375.mzML: Scans = 42523; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday59c_3_2-C,6_01_11373.mzML: Scans = 44105; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday59a_3_2-C,4_01_11383.mzML: Scans = 43771; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday59d_2_2-C,7_01_11366.mzML: Scans = 44069; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday30b_1_2-C,2_01_11343.mzML: Scans = 47584; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday30a_2_2-C,1_01_11356.mzML: Scans = 43465; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday59d_3_2-C,7_01_11369.mzML: Scans = 43556; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday59a_1_2-C,4_01_11341.mzML: Scans = 44986; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday30b_2_2-C,2_01_11360.mzML: Scans = 46893; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nday59b_1_2-C,5_01_11345.mzML: Scans = 43328; MS2 ITMS = false; MS2 FTMS = false; MS2 ASTMS = false; MS1 ITMS = false; Isolation sizes = [2.0, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 2.7, 2.8, 2.9, 3.0]; Instrument = Bruker Daltonics maXis series\nThere are corrupted files. Please remove those files and re-start the task:\n/share/jubao/cai2019-repro/ws3/bu_maturation/jobs/6b32324d-927c-4ff1-b027-b8195708fffd/bu/20260927T2003-dag-oneshot-13a693cac89d/oneshot-ec0a7bd1__163d4205/search/day30c_1_2-C,3_01_11347.mzML\n/share/jubao/cai2019-repro/ws3/bu_maturation/jobs/6b32324d-927c-4ff1-b027-b8195708fffd/bu/20260927T2003-dag-oneshot-13a693cac89d/oneshot-ec0a7bd1__163d4205/search/day59c_1_2-C,6_01_11349.mzML"
+},
+{
+"src": "history",
+"tool": "promex",
+"status": "FAILED",
+"exit_code": -15,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "promex failed with exit code -15",
+"log_tail": "Processing 50.1% of mass bins (8924.3 Da); elapsed time = 2243.6 sec; # of featu\nres = 5887\nProcessing 50.8% of mass bins (9174.3 Da); elapsed time = 2318.3 sec; # of featu\nres = 6014\nProcessing 51.5% of mass bins (9424.3 Da); elapsed time = 2400.2 sec; # of featu\nres = 6233\nProcessing 52.2% of mass bins (9674.3 Da); elapsed time = 2480.9 sec; # of featu\nres = 6419\nProcessing 52.9% of mass bins (9924.3 Da); elapsed time = 2571.2 sec; # of featu\nres = 6586\nProcessing 53.6% of mass bins (10174.3 Da); elapsed time = 2645.8 sec; # of feat\nures = 6768\nProcessing 54.3% of mass bins (10424.3 Da); elapsed time = 2706.2 sec; # of feat\nures = 7032\nProcessing 55.1% of mass bins (10674.3 Da); elapsed time = 2770.9 sec; # of feat\nures = 7267\nProcessing 55.8% of mass bins (10924.3 Da); elapsed time = 2839.3 sec; # of feat\nures = 7513\nProcessing 56.5% of mass bins (11174.3 Da); elapsed time = 2909.4 sec; # of feat\nures = 7700"
+},
+{
+"src": "history",
+"tool": "flashdeconv",
+"status": "FAILED",
+"exit_code": 6,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "flashdeconv failed with exit code 6",
+"log_tail": "  -out_msalign1 <file>        Output msalign (TopFD and ProMex compatible) file for MS1 deconvolved spectra. Ensure filename ends with ms1.msalign for TopPIC GUI compatibility (e.g., result_ms1.msalign; refer to TopPIC input formats). (valid formats: 'msalign')\n  -out_feature1 <file>        Output feature file (TopFD compatible) for MS1 spectra. It is needed for TopPIC feature intensity output (refer to TopPIC input formats). (valid formats: 'feature')\n  -keep_empty_out             Retain empty output files (e.g., *.tsv files with no features).\n  -write_detail               Include detailed peak information (m/z, intensity, charge, isotope index) for each deconvolved mass in the output spectrum tsv files specified by out_spec* options.\n                              \nCommon TOPP options:\n  -ini <file>                 Use the given TOPP INI file\n  -threads <n>                Sets the number of threads allowed to be used by the TOPP tool (default: '1')\n  -write_ini <file>           Writes the default configuration file\n  --help                      Shows options\n  --helphelp                  Shows all options (including advanced)\nThe following configuration subsections are valid:\n - FD   FLASHDeconv algorithm parameters\n - SD   Spectral deconvolution parameters\n - ft   Feature tracing parameters\n - iq   Isobaric quantification parameters\nYou can write an example INI file using the '-write_ini' option.\nDocumentation of subsection parameters can be found in the doxygen documentation or the INIFileEditor.\nFor more information, please consult the online documentation for this tool:\n  - http://www.openms.de/doxygen/release/3.5.0/html/TOPP_FLASHDeconv.html"
+},
+{
+"src": "history",
+"tool": "flashdeconv",
+"status": "FAILED",
+"exit_code": -15,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "flashdeconv failed with exit code -15",
+"log_tail": "  70.41 %               \n  70.58 %               \n  70.76 %               \n  70.87 %               \n  70.98 %               \n  71.10 %               \n  71.27 %               \n  71.38 %               \n  71.49 %               \n  71.66 %               \n  71.78 %               \n  71.89 %               \n  72.06 %               \n  72.17 %               \n  72.29 %               \n  72.40 %               \n  72.57 %               \n  72.69 %               \n  72.80 %               \n  72.91 %               "
+},
+{
+"src": "history",
+"tool": "topfd",
+"status": "FAILED",
+"exit_code": -15,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "topfd failed with exit code -15",
+"log_tail": "Processing MS1 spectrum scan 679 ...    38% finished.\nProcessing MS1 spectrum scan 680 ...    38% finished.\nProcessing MS1 spectrum scan 681 ...    38% finished.\nProcessing MS1 spectrum scan 682 ...    38% finished.\nProcessing MS1 spectrum scan 683 ...    38% finished.\nProcessing MS1 spectrum scan 684 ...    38% finished.\nProcessing MS1 spectrum scan 685 ...    38% finished.\nProcessing MS1 spectrum scan 686 ...    38% finished.\nProcessing MS1 spectrum scan 687 ...    39% finished.\nProcessing MS1 spectrum scan 688 ...    39% finished.\nProcessing MS1 spectrum scan 689 ...    39% finished.\nProcessing MS1 spectrum scan 690 ...    39% finished.\nProcessing MS1 spectrum scan 691 ...    39% finished.\nProcessing MS1 spectrum scan 692 ...    39% finished.\nProcessing MS1 spectrum scan 693 ...    39% finished.\nProcessing MS1 spectrum scan 694 ...    39% finished.\nProcessing MS1 spectrum scan 695 ...    39% finished.\nProcessing MS1 spectrum scan 696 ...    39% finished.\nProcessing MS1 spectrum scan 697 ...    39% finished.\nProcessing MS1 spectrum scan 698 ...    39% finished."
+},
+{
+"src": "history",
+"tool": "topfd",
+"status": "FAILED",
+"exit_code": -9,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "topfd failed with exit code -9",
+"log_tail": "Processing MS1 spectrum scan 324 ...    18% finished.\nProcessing MS1 spectrum scan 325 ...    18% finished.\nProcessing MS1 spectrum scan 326 ...    18% finished.\nProcessing MS1 spectrum scan 327 ...    18% finished.\nProcessing MS1 spectrum scan 328 ...    18% finished.\nProcessing MS1 spectrum scan 329 ...    18% finished.\nProcessing MS1 spectrum scan 330 ...    18% finished.\nProcessing MS1 spectrum scan 331 ...    18% finished.\nProcessing MS1 spectrum scan 332 ...    18% finished.\nProcessing MS1 spectrum scan 333 ...    18% finished.\nProcessing MS1 spectrum scan 334 ...    18% finished.\nProcessing MS1 spectrum scan 335 ...    19% finished.\nProcessing MS1 spectrum scan 336 ...    19% finished.\nProcessing MS1 spectrum scan 337 ...    19% finished.\nProcessing MS1 spectrum scan 338 ...    19% finished.\nProcessing MS1 spectrum scan 339 ...    19% finished.\nProcessing MS1 spectrum scan 340 ...    19% finished.\nProcessing MS1 spectrum scan 341 ...    19% finished.\nProcessing MS1 spectrum scan 342 ...    19% finished.\nProcessing MS1 spectrum scan 343 ...    19% finished."
+},
+{
+"src": "history",
+"tool": "topfd",
+"status": "FAILED",
+"exit_code": -6,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "topfd failed with exit code -6",
+"log_tail": "####### MS1 spectral deconvolution parameters   #######\nMS1 signal/noise ratio:      3\n####### MS1 spectral deconvolution parameters   #######\n####### MS1 feature detection parameters        #######\nFeature min scan number:                         1\nUse single scan noise level:                     No\nIntensity ratio for splitting features:          2.5\nFeature ECScore cutoff:                          0.1\nAdditional feature search for isolation windows: Yes\n####### MS1 feature detection parameters        #######\n####### MS/MS spectral deconvolution parameters #######\nDefault precursor window:                            3 m/z\nActivation type:                                     FILE\nMS/MS signal/noise ratio:                            1\nFragment envelope ranking:                           EnvCNN score\nFragment envelope EnvCNN score cutoff:               0\nFiltering fragments using estimated fragment number: Yes\n####### MS/MS spectral deconvolution parameters #######\n###################### Parameters #####################\nMS1 deconvolution started."
+},
+{
+"src": "history",
+"tool": "toppic",
+"status": "FAILED",
+"exit_code": -15,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "toppic failed with exit code -15",
+"log_tail": "One unexpected shift search - processing 444 of 1448 spectra.\nOne unexpected shift search - processing 445 of 1448 spectra.\nOne unexpected shift search - processing 446 of 1448 spectra.\nOne unexpected shift search - processing 447 of 1448 spectra.\nOne unexpected shift search - processing 448 of 1448 spectra.\nOne unexpected shift search - processing 449 of 1448 spectra.\nOne unexpected shift search - processing 450 of 1448 spectra.\nOne unexpected shift search - processing 451 of 1448 spectra.\nOne unexpected shift search - processing 452 of 1448 spectra.\nOne unexpected shift search - processing 453 of 1448 spectra.\nOne unexpected shift search - processing 454 of 1448 spectra.\nOne unexpected shift search - processing 455 of 1448 spectra.\nOne unexpected shift search - processing 456 of 1448 spectra.\nOne unexpected shift search - processing 457 of 1448 spectra.\nOne unexpected shift search - processing 458 of 1448 spectra.\nOne unexpected shift search - processing 459 of 1448 spectra.\nOne unexpected shift search - processing 460 of 1448 spectra.\nOne unexpected shift search - processing 461 of 1448 spectra.\nOne unexpected shift search - processing 462 of 1448 spectra.\nOne unexpected shift search - processing 463 of 1448 spectra."
+},
+{
+"src": "history",
+"tool": "toppic",
+"status": "FAILED",
+"exit_code": -15,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "toppic failed with exit code -15",
+"log_tail": "Zero unexpected shift search - processing 476 of 1704 spectra.\nZero unexpected shift search - processing 477 of 1704 spectra.\nZero unexpected shift search - processing 478 of 1704 spectra.\nZero unexpected shift search - processing 479 of 1704 spectra.\nZero unexpected shift search - processing 480 of 1704 spectra.\nZero unexpected shift search - processing 481 of 1704 spectra.\nZero unexpected shift search - processing 482 of 1704 spectra.\nZero unexpected shift search - processing 483 of 1704 spectra.\nZero unexpected shift search - processing 484 of 1704 spectra.\nZero unexpected shift search - processing 485 of 1704 spectra.\nZero unexpected shift search - processing 486 of 1704 spectra.\nZero unexpected shift search - processing 487 of 1704 spectra.\nZero unexpected shift search - processing 488 of 1704 spectra.\nZero unexpected shift search - processing 489 of 1704 spectra.\nZero unexpected shift search - processing 490 of 1704 spectra.\nZero unexpected shift search - processing 491 of 1704 spectra.\nZero unexpected shift search - processing 492 of 1704 spectra.\nZero unexpected shift search - processing 493 of 1704 spectra.\nZero unexpected shift search - processing 494 of 1704 spectra.\nZero unexpected shift search - processing 495 of 1704 spectra."
+},
+{
+"src": "history",
+"tool": "topfd",
+"status": "FAILED",
+"exit_code": -15,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "topfd failed with exit code -15",
+"log_tail": "####### MS1 spectral deconvolution parameters   #######\nMS1 signal/noise ratio:      3\n####### MS1 spectral deconvolution parameters   #######\n####### MS1 feature detection parameters        #######\nFeature min scan number:                         1\nUse single scan noise level:                     No\nIntensity ratio for splitting features:          2.5\nFeature ECScore cutoff:                          0.1\nAdditional feature search for isolation windows: Yes\n####### MS1 feature detection parameters        #######\n####### MS/MS spectral deconvolution parameters #######\nDefault precursor window:                            3 m/z\nActivation type:                                     FILE\nMS/MS signal/noise ratio:                            1\nFragment envelope ranking:                           EnvCNN score\nFragment envelope EnvCNN score cutoff:               0\nFiltering fragments using estimated fragment number: Yes\n####### MS/MS spectral deconvolution parameters #######\n###################### Parameters #####################\nMS1 deconvolution started."
+},
+{
+"src": "history",
+"tool": "tmtintegrator",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "tmtintegrator failed with exit code 1",
+"log_tail": "2026-09-21 08:41:40 [INFO] -   glycoflag: false\n2026-09-21 08:41:40 [INFO] -   glyco_qval: -1.0\n2026-09-21 08:41:40 [INFO] -   use_glycan_composition: false\n2026-09-21 08:41:40 [INFO] -   log2transformed: true\n2026-09-21 08:41:40 [INFO] -   label_masses: 229.16293\n2026-09-21 08:41:40 [INFO] -   min_resolution: 45000\n2026-09-21 08:41:40 [INFO] -   min_snr: 0.0\n2026-09-21 08:41:40 [INFO] -   input files: 1\n2026-09-21 08:41:40 [INFO] - ==================\njava.lang.IndexOutOfBoundsException: Index 0 out of bounds for length 0\n\tat java.base/jdk.internal.util.Preconditions.outOfBounds(Preconditions.java:100)\n\tat java.base/jdk.internal.util.Preconditions.outOfBoundsCheckIndex(Preconditions.java:106)\n\tat java.base/jdk.internal.util.Preconditions.checkIndex(Preconditions.java:302)\n\tat java.base/java.util.Objects.checkIndex(Objects.java:385)\n\tat java.base/java.util.ArrayList.get(ArrayList.java:427)\n\tat tmtintegrator.integrator.PsmPreProcessor.getColumnIndex(PsmPreProcessor.java:276)\n\tat tmtintegrator.integrator.PsmPreProcessor.checkPsmFile(PsmPreProcessor.java:179)\n\tat tmtintegrator.integrator.PsmPreProcessor.checkPsmAndBuildIndex(PsmPreProcessor.java:57)\n\tat tmtintegrator.TMTIntegrator.run(TMTIntegrator.java:75)\n\tat tmtintegrator.TMTIntegrator.main(TMTIntegrator.java:62)"
+},
+{
+"src": "history",
+"tool": "msfragger-closed",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "msfragger-closed failed with exit code 1",
+"log_tail": "-------|-------\n Int.  |    1  \n-------|-------\n Count |     21\n-------|-------\n-------|-------\n Rm P. |    0  \n-------|-------\n Count |     24\n-------|-------\nNew fragment_mass_tolerance = 5.000000 PPM\nNew use_topN_peaks = 300\nNew minimum_ratio = 0.000000\nNew intensity_transform = 0\nNew remove_precursor_peak = 1\n************MASS CALIBRATION AND PARAMETER OPTIMIZATION DONE IN 0.219 MIN*********\n************************************MAIN SEARCH************************************\nChecking database...\nIt is a closed search while localize_delta_mass = 1. Change localize_delta_mass to 0.\nIt is a closed search but labile search mode is enabled (not 'off'). Change labile_search_mode to OFF."
+},
+{
+"src": "history",
+"tool": "xisearch",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "xisearch failed with exit code 1",
+"log_tail": "Invalid maximum heap size: -Xmx\nError: Could not create the Java Virtual Machine.\nError: A fatal exception has occurred. Program will exit."
+},
+{
+"src": "history",
+"tool": "comet",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "comet failed with exit code 1",
+"log_tail": " Comet version 2026.02 rev. 2 (6edec91)\n Error - input file \"/root/tl-e2e/ws16comet/integration/jobs/57836bc6-5a1c-4309-bad8-436d7a65f02b/bu/20260920T1405-dag-oneshot-adb8491a6b4d/oneshot-26ad2feb__24f6b32e/comet-smoke/tiny.pep.xml\" not found."
+},
+{
+"src": "history",
+"tool": "comet",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "comet failed with exit code 1",
+"log_tail": " Comet version \"2026.02 rev. 2 (6edec91)\"\n Search start:  2026/09/20, 06:33:03 AM\n - Input file: /root/tl-e2e/ws18comet/integration/jobs/ff55a322-06c8-4942-923a-bf3465e104a3/bu/20260920T1433-dag-oneshot-f453896073b7/oneshot-55f1c373__6a417247/comet_smoke/minimal.mgf\n   - Load spectra: 1\n     - Search progress: 100%\n     - Post analysis:  done\n     - Run stats: 0s (1 spectra, 3.00ms/spec, 333Hz, 12MB)\n Search end:    2026/09/20, 06:33:03 AM (0s, 12MB)"
+},
+{
+"src": "history",
+"tool": "comet",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "comet failed with exit code 1",
+"log_tail": " Comet version 2026.02 rev. 2 (6edec91)\n The comet.params file is from version unknown\n Please update your comet.params file.  You can generate\n a new parameters file using \"comet -p\""
+},
+{
+"src": "history",
+"tool": "maracluster",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "maracluster failed with exit code 1",
+"log_tail": "Exception caught: -t option requires a float between -1000 and 0"
+},
+{
+"src": "history",
+"tool": "maracluster",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "maracluster failed with exit code 1",
+"log_tail": "/root/tl-e2e/ws31maracluster/integration/jobs/41e76362-5eef-48aa-9b74-d64c459221c3/bu/20260920T1931-dag-oneshot-6b798271fd49/oneshot-61f2216f__cd571298/maracluster: line 1: MaRaCluster/maracluster_input_files.txt: No such file or directory"
+},
+{
+"src": "history",
+"tool": "gseapy-prerank",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "gseapy-prerank failed with exit code 1",
+"log_tail": "Traceback (most recent call last):\n  File \"/root/tl-e2e/ws32gseapy/integration/toolpacks/gseapy-prerank/scripts/prerank.py\", line 7, in <module>\n    import pandas as pd\nModuleNotFoundError: No module named 'pandas'"
+},
+{
+"src": "history",
+"tool": "gseapy-prerank",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "gseapy-prerank failed with exit code 1",
+"log_tail": "  import site = 1\n  is in build tree = 0\n  stdlib dir = '/opt/mamba/lib/python3.12'\n  sys._base_executable = '/opt/mamba/bin/python3'\n  sys.base_prefix = '/opt/mamba'\n  sys.base_exec_prefix = '/opt/mamba'\n  sys.platlibdir = 'lib'\n  sys.executable = '/opt/mamba/bin/python3'\n  sys.prefix = '/opt/mamba'\n  sys.exec_prefix = '/opt/mamba'\n  sys.path = [\n    '/opt/mamba/lib/python312.zip',\n    '/opt/mamba/lib/python3.12',\n    '/opt/mamba/lib/python3.12/lib-dynload',\n  ]\nFatal Python error: init_fs_encoding: failed to get the Python codec of the filesystem encoding\nPython runtime state: core initialized\nModuleNotFoundError: No module named 'encodings'\nCurrent thread 0x00007fc0fa304740 (most recent call first):\n  <no Python frame>"
+},
+{
+"src": "history",
+"tool": "gseapy-prerank",
+"status": "FAILED",
+"exit_code": 127,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "gseapy-prerank failed with exit code 127",
+"log_tail": "/root/tl-e2e/ws32gseapy/integration/toolpacks/gseapy-prerank/bin/gseapy-prerank: 6: exec: /opt/mamba/bin/python3: not found"
+},
+{
+"src": "history",
+"tool": "philosopher-report",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "philosopher-report failed with exit code 1",
+"log_tail": "time=\"21:01:29\" level=info msg=\"Executing Database  v5.1.0\"\ntime=\"21:01:29\" level=warning msg=\"contaminants are not going to be added to database\"\ntime=\"21:01:29\" level=info msg=\"Generating the target-decoy database\"\ntime=\"21:01:29\" level=info msg=\"Creating file\"\ntime=\"21:01:29\" level=info msg=Done\ntime=\"21:01:29\" level=info msg=\"Executing ProteinProphet  v5.1.0\"\nProteinProphet (C++) by Insilicos LLC and LabKey Software, after the original Perl by A. Keller (TPP v6.0.0-rc15 Noctilucent, Build 202105021430-exported (Linux-x86_64))\n (no FPKM) (no groups) (using degen pep info)\nReading in /share/jubao/c2-logs/bu-frontend/ws15/jobs/01a0a51d-35d7-71a1-8250-cf6b5ef84cdf/bu/20260915T2100-dag-oneshot-0493c0ab87ba/oneshot-11994d7c__2af8cc8a/search/pxd000001.pepXML...\ndid not find any PeptideProphet results in input data!  Did you forget to run PeptideProphet?\n...read in 0 1+, 0 2+, 0 3+, 0 4+, 0 5+, 0 6+, 0 7+ spectra with min prob 0.05\nWARNING: no data - output file will be empty\ntime=\"21:01:30\" level=error msg=\"Cannot execute program. there was an error with ProteinProphet, please check your parameters and input files\""
+},
+{
+"src": "history",
+"tool": "peptideprophet",
+"status": "FAILED",
+"exit_code": 0,
+"error_code": "OUTPUT_VALIDATION_FAILED",
+"error_message": "peptideprophet 缺少必需输出：interact-*.pep.xml",
+"log_tail": "Decoy Probabilities will be reported.\nUsing non-parametric distributions\n (X! Tandem) (using Tandem's expectation score for modeling) (minprob 0)\nadding ACCMASS mixture distribution\nusing search_offsets in ACCMASS mixture distr: 0\ninit with X! Tandem stricttrypsin \nMS Instrument info: Manufacturer: UNKNOWN, Model: UNKNOWN, Ionization: UNKNOWN, Analyzer: UNKNOWN, Detector: UNKNOWN\nINFO: Processing standard MixtureModel ... \n PeptideProphet  (TPP v5.2.1-dev Flammagenitus, Build 201906251008-exported (Linux-x86_64)) AKeller@ISB\n read in 0 1+, 167 2+, 146 3+, 23 4+, 0 5+, 0 6+, and 0 7+ spectra.\nInitialising statistical models ...\nFound 162 Decoys, and 174 Non-Decoys\nIterations: .........10.........20.......\nWARNING: Mixture model quality test failed for charge (1+).\nWARNING: Mixture model quality test failed for charge (4+).\nWARNING: Mixture model quality test failed for charge (5+).\nWARNING: Mixture model quality test failed for charge (6+).\nWARNING: Mixture model quality test failed for charge (7+).\nmodel complete after 28 iterations\ntime=\"00:22:59\" level=info msg=Done"
+},
+{
+"src": "history",
+"tool": "msgfplus-e2e",
+"status": "FAILED",
+"exit_code": 255,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "msgfplus-e2e failed with exit code 255",
+"log_tail": "\t[-minCharge MinCharge] (Minimum precursor charge to consider if charges are not specified in the spectrum file; Default: 2)\n\t[-maxCharge MaxCharge] (Maximum precursor charge to consider if charges are not specified in the spectrum file; Default: 3)\n\t[-n NumMatchesPerSpec] (Number of matches per spectrum to be reported; Default: 1)\n\t[-addFeatures AddFeatures] (Include additional features in the output (enable this to post-process results with Percolator), Default: 0)\n\t   0 means Output basic scores only (Default)\n\t   1 means Output additional features\n\t[-ccm ChargeCarrierMass] (Mass of charge carrier; Default: mass of proton (1.00727649))\n\t[-maxMissedCleavages MaxMissedCleavages] (Exclude peptides with more than this number of missed cleavages from the search; Default: -1 (no limit))\n\t[-numMods NumMods] (Maximum number of dynamic (variable) modifications per peptide; Default: 3)\n\t[-allowDenseCentroidedPeaks AllowDenseCentroidedPeaks] (Allow centroid scans with dense peaks (Default: 0)\n\t   (for mzML or mzXML files, the console output will tell you if you might want to use this), Default: 0)\nExample (high-precision): java -Xmx3500M -jar MSGFPlus.jar -s test.mzML -d IPI_human_3.79.fasta -inst 1 -t 20ppm -ti -1,2 -ntt 2 -tda 1 -o testMSGFPlus.mzid -mod Mods.txt\nExample (low-precision):  java -Xmx3500M -jar MSGFPlus.jar -s test.mzML -d IPI_human_3.79.fasta -inst 0 -t 0.5Da,2.5Da    -ntt 2 -tda 1 -o testMSGFPlus.mzid -mod Mods.txt\nFor Thermo .raw files, obtain a centroided .mzML file using MSConvert, which is part of ProteoWizard (http://proteowizard.sourceforge.net/)\n  MSConvert.exe DatasetName.raw --filter \"peakPicking true 1-\" --mzML --32\nTo add or override the enzyme definitions, create a file named enzymes.txt in a directory named params below the working directory.\nFor example, create file C:\\Work\\params\\enzymes.txt when the working directory is C:\\Work\nExample enzymes.txt file: https://github.com/MSGFPlus/msgfplus/blob/master/docs/examples/enzymes.txt\nDocumentation: https://msgfplus.github.io/msgfplus/\nReleases:      https://github.com/MSGFPlus/msgfplus/releases"
+},
+{
+"src": "history",
+"tool": "ionquant",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "ionquant failed with exit code 1",
+"log_tail": "2026-09-15 11:04:36 [INFO] - writeindex = 0\n2026-09-15 11:04:36 [INFO] - locprob = 0.0\n2026-09-15 11:04:36 [INFO] - uniqueness = 0\n2026-09-15 11:04:36 [INFO] - intensitymode = 0\n2026-09-15 11:04:36 [INFO] - totalintensitymode = 1\n2026-09-15 11:04:36 [INFO] - formula = \n2026-09-15 11:04:36 [INFO] - filelist = \n2026-09-15 11:04:36 [INFO] - specdir = /share/lyc/MSRyzen-Data\n2026-09-15 11:04:36 [INFO] - modlist = /share/jubao/showcase-v2-ws/bu/01a0a405-9467-7fe2-9cf5-005e1342221e/jobs/01a0a405-9467-7fe2-9cf5-005e1342221e/bu/20260915T1826-dag-oneshot-7a688b0a67e1/oneshot-b9135c93__6fc04854/quant/modmasses_ionquant.txt\n2026-09-15 11:04:36 [INFO] - mod masses:\n2026-09-15 11:04:36 [INFO] - 15.9949\n2026-09-15 11:04:36 [INFO] - 42.0106\n2026-09-15 11:04:36 [INFO] - 57.0214\n2026-09-15 11:04:36 [INFO] - Use each MS2 scan's calculated MZ in peak tracing.\n2026-09-15 11:04:36 [INFO] - Loading /share/lyc/MSRyzen-Data/day30a_1_2-C,1_01_11339.mzML...\njava.lang.ArrayIndexOutOfBoundsException: Index 0 out of bounds for length 0\n\tat ionquant.IonQuant.<init>(Unknown Source)\n\tat ionquant.IonQuant.a(Unknown Source)\n\tat ionquant.IonQuant.main(Unknown Source)\n2026-09-15 11:04:58 [ERROR] - Index 0 out of bounds for length 0"
+},
+{
+"src": "history",
+"tool": "percolator",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "percolator failed with exit code 1",
+"log_tail": "Percolator version 3.08.0, Build Date May 27 2025 15:03:10\nCopyright (c) 2006-9 University of Washington. All rights reserved.\nWritten by Lukas Käll (lukall@u.washington.edu) in the\nDepartment of Genome Sciences at the University of Washington.\nIssued command:\n/opt/fragpipe-tools/percolator/percolator --testFDR 0.01 --trainFDR 0.01 --maxiter 10 --num-threads 16 --seed 1 --subset-max-train 0 --results-psms /share/jubao/topdown_agent/workspace/jobs/183db29dc027/oneshot-a8aee131__e7ab072d/rescore/target_psms.tsv --decoy-results-psms /share/jubao/topdown_agent/workspace/jobs/183db29dc027/oneshot-a8aee131__e7ab072d/rescore/decoy_psms.tsv --weights /share/jubao/topdown_agent/workspace/jobs/183db29dc027/oneshot-a8aee131__e7ab072d/rescore/weights.tsv --only-psms --post-processing-tdc /share/jubao/topdown_agent/workspace/jobs/183db29dc027/oneshot-a8aee131__e7ab072d/convert/pxd000001.pin\nStarted Fri May 22 14:07:41 2026\nHyperparameters: selectionFdr=0.01, Cpos=0, Cneg=0, maxNiter=10\nFinding protein decoy prefix for /share/jubao/topdown_agent/workspace/jobs/183db29dc027/oneshot-a8aee131__e7ab072d/convert/pxd000001.pin\nUsing protein decoy prefix \"\"\nReading tab-delimited input from datafile /share/jubao/topdown_agent/workspace/jobs/183db29dc027/oneshot-a8aee131__e7ab072d/convert/pxd000001.pin\nFeatures:\nException caught: ERROR: Reading tab file, too few features present."
+},
+{
+"src": "history",
+"tool": "crystalc",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "crystalc failed with exit code 1",
+"log_tail": "java.lang.NullPointerException: Cannot invoke \"String.length()\" because \"value\" is null"
+},
+{
+"src": "history",
+"tool": "ptmshepherd",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "ptmshepherd failed with exit code 1",
+"log_tail": "PTM-Shepherd version 3.0.11\n(c) 2022 University of Michigan\nUsing Java 21.0.10 on 16384MB memory\nError: Delta masses were removed by MSFragger but localization was not performed. This mode is not supported. Please either enable localize_delta_mass or disable mass_diff_to_variable_mod in MSFragger and try again.\nFatal error: Invalid MSFragger mass-diff-to-variable-mod configuration"
+},
+{
+"src": "history",
+"tool": "ptmshepherd",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "ptmshepherd failed with exit code 1",
+"log_tail": "Done caching spectral data\nCounting MS2 scans for dataset exp1_1\n\t668 MS2 scans present in dataset exp1_1\nDone counting MS2 scans for dataset exp1_1\nCreating combined histogram\n\tGenerated histogram file for dataset exp1_1 [-6 - 6]\nDone creating combined histogram\nRunning peak picking\n\tPicked top 311 peaks\n\tRemoved 300 peaks with insufficient PSMs\n\tCreated summary table\nDone running peak picking\njava.lang.NumberFormatException: For input string: \"sample1\"\n\tat java.base/jdk.internal.math.FloatingDecimal.readJavaFormatString(FloatingDecimal.java:2054)\n\tat java.base/jdk.internal.math.FloatingDecimal.parseDouble(FloatingDecimal.java:110)\n\tat java.base/java.lang.Double.parseDouble(Double.java:792)\n\tat edu.umich.andykong.ptmshepherd.peakpicker.PeakAnnotator.init(PeakAnnotator.java:313)\n\tat edu.umich.andykong.ptmshepherd.PTMShepherd.annotatePeaks(PTMShepherd.java:788)\n\tat edu.umich.andykong.ptmshepherd.PTMShepherd.main(PTMShepherd.java:396)\nFatal error: Uncaught exception: For input string: \"sample1\""
+},
+{
+"src": "history",
+"tool": "ptmshepherd",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "ptmshepherd failed with exit code 1",
+"log_tail": "Done caching spectral data\nCounting MS2 scans for dataset exp1_1\n\t4054 MS2 scans present in dataset exp1_1\nDone counting MS2 scans for dataset exp1_1\nCreating combined histogram\n\tGenerated histogram file for dataset exp1_1 [-18 - 16]\nDone creating combined histogram\nRunning peak picking\n\tPicked top 500 peaks\n\tRemoved 500 peaks with insufficient PSMs\n\tCreated summary table\nDone running peak picking\nAnnotated summary table\nMapping modifications back into PSM lists\njava.lang.ArrayIndexOutOfBoundsException: Index -1 out of bounds for length 0\n\tat edu.umich.andykong.ptmshepherd.core.FastLocator.getIndex(FastLocator.java:90)\n\tat edu.umich.andykong.ptmshepherd.peakpicker.PeakAnnotator.getDeltaMassMappings(PeakAnnotator.java:378)\n\tat edu.umich.andykong.ptmshepherd.PTMShepherd.annotatePeaks(PTMShepherd.java:797)\n\tat edu.umich.andykong.ptmshepherd.PTMShepherd.main(PTMShepherd.java:396)\nFatal error: Uncaught exception: Index -1 out of bounds for length 0"
+},
+{
+"src": "history",
+"tool": "ionquant",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "ionquant failed with exit code 1",
+"log_tail": "2026-05-22 08:10:07 [INFO] - ionfdr = 0.01\n2026-05-22 08:10:07 [INFO] - peptidefdr = 1.0\n2026-05-22 08:10:07 [INFO] - proteinfdr = 1.0\n2026-05-22 08:10:07 [INFO] - light = \n2026-05-22 08:10:07 [INFO] - medium = \n2026-05-22 08:10:07 [INFO] - heavy = \n2026-05-22 08:10:07 [INFO] - requantify = 1\n2026-05-22 08:10:07 [INFO] - writeindex = 0\n2026-05-22 08:10:07 [INFO] - locprob = 0.0\n2026-05-22 08:10:07 [INFO] - uniqueness = 0\n2026-05-22 08:10:07 [INFO] - intensitymode = 0\n2026-05-22 08:10:07 [INFO] - totalintensitymode = 0\n2026-05-22 08:10:07 [INFO] - formula = \n2026-05-22 08:10:07 [INFO] - filelist = \n2026-05-22 08:10:07 [INFO] - specdir = /share/jubao/topdown_agent/workspace/jobs/d0664c0b3302/oneshot-79376f08__429da8fa/convert\n2026-05-22 08:10:07 [INFO] - modlist = \n2026-05-22 08:10:07 [INFO] - Use each MS2 scan's calculated MZ in peak tracing.\n2026-05-22 08:10:07 [INFO] - Loading and quantifying /share/jubao/topdown_agent/workspace/jobs/d0664c0b3302/oneshot-79376f08__429da8fa/convert/hla_1.mzML...\n2026-05-22 08:10:11 [INFO] - Updating Philosopher's tables...\n2026-05-22 08:10:11 [ERROR] - Label 131 does not have annotation in /share/jubao/topdown_agent/datasets/e2e/hla-pxd019643/annotation_tmt10.txt"
+},
+{
+"src": "history",
+"tool": "percolator",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "percolator failed with exit code 1",
+"log_tail": "Percolator version 3.08.0, Build Date May 27 2025 15:03:10\nCopyright (c) 2006-9 University of Washington. All rights reserved.\nWritten by Lukas Käll (lukall@u.washington.edu) in the\nDepartment of Genome Sciences at the University of Washington.\nIssued command:\n/opt/fragpipe-tools/percolator/percolator --testFDR 0.01 --trainFDR 0.01 --maxiter 10 --num-threads 8 --seed 1 --subset-max-train 0 --results-psms /share/jubao/topdown_agent/baselines/jobs/4e7d0b95da61/oneshot-9d50e48e__9ae0d43a/percolator/target_psms.tsv --decoy-results-psms /share/jubao/topdown_agent/baselines/jobs/4e7d0b95da61/oneshot-9d50e48e__9ae0d43a/percolator/decoy_psms.tsv --weights /share/jubao/topdown_agent/baselines/jobs/4e7d0b95da61/oneshot-9d50e48e__9ae0d43a/percolator/weights.tsv --results-peptides /share/jubao/topdown_agent/baselines/jobs/4e7d0b95da61/oneshot-9d50e48e__9ae0d43a/percolator/target_peptides.tsv --decoy-results-peptides /share/jubao/topdown_agent/baselines/jobs/4e7d0b95da61/oneshot-9d50e48e__9ae0d43a/percolator/decoy_peptides.tsv /share/jubao/topdown_agent/baselines/pxd000001-erwinia/fp-basic-search/exp1_1/pxd000001.pin\nStarted Fri May 22 19:00:07 2026\nHyperparameters: selectionFdr=0.01, Cpos=0, Cneg=0, maxNiter=10\nFinding protein decoy prefix for /share/jubao/topdown_agent/baselines/pxd000001-erwinia/fp-basic-search/exp1_1/pxd000001.pin\nUsing protein decoy prefix \"\"\nReading tab-delimited input from datafile /share/jubao/topdown_agent/baselines/pxd000001-erwinia/fp-basic-search/exp1_1/pxd000001.pin\nFeatures:\nrank abs_ppm isotope_error_negative isotope_error_0 isotope_error_1 isotope_error_2 isotope_error_3_more log10_evalue hyperscore delta_hyperscore matched_ion_num complementary_ions ion_series weighted_average_abs_fragment_ppm length_7 length_8 length_9_30 length_31 ntt nmc charge_1 charge_2 charge_3 charge_4 charge_5 charge_6 charge_7_or_more group_1 group_2 group_3 group_other 15.9949M \nFound 104 PSMs\nConcatenated search input detected, skipping both target-decoy competition and mix-max.\nTrain/test set contains 104 positives and 0 negatives, size ratio=inf and pi0=1\nException caught: Error: no decoy PSMs were provided."
+},
+{
+"src": "history",
+"tool": "ptmprophet",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "ptmprophet failed with exit code 1",
+"log_tail": "[ERROR:] cannot read scan in data file /tmp/topdown_workspace/jobs/019f1823-40e1-73d3-8db9-99f169df05f3/bu/20260630T1847-dag-oneshot-6414bf57ef31/oneshot-61ae5114__a8c342ab/peptideprophet/pxd000001.mzML exiting ..."
+},
+{
+"src": "history",
+"tool": "ptmprophet",
+"status": "FAILED",
+"exit_code": 1,
+"error_code": "NON_ZERO_EXIT",
+"error_message": "ptmprophet failed with exit code 1",
+"log_tail": "[ERROR:] cannot read scan in data file /tmp/topdown_workspace/jobs/019f182b-0b74-7df3-9294-b18f94034016/bu/20260630T1856-dag-oneshot-f8d58984d771/oneshot-00b0fe98__e13f984e/peptideprophet/pxd000001.mzML exiting ..."
+},
+{
+"src": "history",
+"tool": "maxquant",
+"status": "FAILED",
+"exit_code": 0,
+"error_code": "EXECUTION_ERROR",
+"error_message": "maxquant failed: MaxQuant error file MSMS_preparation 11.error.txt: id\t0\nstart\t26/07/2026 02:44:25\ntitle\tMSMS_preparation (1/1)\ndescription\tFile 1/1\nerror\tFile 1/1_Index was outside the bounds of the array._   at MqUtil.Ms.Utils.MsmsSpectrum.TopXIndices(Int32 topx, Do",
+"log_tail": "\u001b=Configuring \n\u001b=Assemble run info \n\u001b=Finish run info \n\u001b=Testing fasta files \n\u001b=Testing raw files \n\u001b=Feature detection \n\u001b=Deisotoping \n\u001b=MS/MS preparation \n\u001b="
+}
+]

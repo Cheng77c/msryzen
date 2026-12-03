@@ -1,0 +1,64 @@
+{
+ "total": 65,
+ "title": "分析这个文件 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+ "job_submissions": [
+  {
+   "node_id": "n1",
+   "job_group_id": "g1",
+   "root_id": "r1",
+   "tool": "toppic",
+   "status": "running",
+   "output_dir": null,
+   "submitted_at": "2026-01-01T00:00:00"
+  },
+  {
+   "node_id": "n2",
+   "root_id": null,
+   "tool": "msfragger"
+  },
+  {
+   "node_id": "n5",
+   "status": "queued"
+  }
+ ],
+ "artifacts": [
+  {
+   "artifact_id": "a1",
+   "version": 2,
+   "title": "second",
+   "kind": "report"
+  },
+  {
+   "artifact_id": "a2",
+   "version": 1,
+   "title": "same-version-replaces",
+   "kind": "report"
+  },
+  {
+   "artifact_id": "a3",
+   "title": "no version"
+  }
+ ],
+ "analyzed_nodes": [
+  "n1",
+  "n2"
+ ],
+ "token": {
+  "latest": {
+   "input": 50,
+   "cached": 0,
+   "output": 0
+  },
+  "totals": {
+   "input": 25450,
+   "cached": 12900,
+   "output": 562,
+   "calls": 28
+  },
+  "cache_hit_recent": 0.5092411893008839,
+  "cache_supported": false
+ },
+ "registrations": 2,
+ "has_terminal": true,
+ "has_plan_result": true
+}

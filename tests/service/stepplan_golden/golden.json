@@ -1,0 +1,631 @@
+{
+ "peptideprophet": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher database --custom {root}/in/db.fasta --prefix rev_ --nodecoys && /opt/golden/bin/philosopher peptideprophet --database {root}/in/db.fasta --decoy rev_ --ppm --accmass --nonparam --decoyprobs --combine --expectscore --output interact-PXD {root}/out/r1.pepXML {root}/out/r1_calibrated.pepXML"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "symlink",
+    "{root}/in/r1.pepXML",
+    "{root}/out/r1.pepXML"
+   ],
+   [
+    "symlink",
+    "{root}/in/r1_calibrated.pepXML",
+    "{root}/out/r1_calibrated.pepXML"
+   ]
+  ]
+ },
+ "peptideprophet-nocombine": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher database --custom {root}/in/db.fasta --prefix rev_ --nodecoys && /opt/golden/bin/philosopher peptideprophet --database {root}/in/db.fasta --decoy rev_ --ppm --accmass --nonparam --decoyprobs --expectscore --output interact {root}/out/r1.pepXML {root}/out/r2.pepXML"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "symlink",
+    "{root}/in/r1.pepXML",
+    "{root}/out/r1.pepXML"
+   ],
+   [
+    "symlink",
+    "{root}/in/r2.pepXML",
+    "{root}/out/r2.pepXML"
+   ]
+  ]
+ },
+ "ptmprophet-ranks": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher KEEPOLD STATIC FRAGPPMTOL=10 EM=1 NIONS=b STY:79.966331,M:15.9949,n:42.0106 MINPROB=0.5 MAXTHREADS=1 {root}/out/interact-r1_rank1.pep.xml {root}/out/interact-r1_rank1.mod.pep.xml && /opt/golden/bin/philosopher KEEPOLD STATIC FRAGPPMTOL=10 EM=1 NIONS=b STY:79.966331,M:15.9949,n:42.0106 MINPROB=0.5 MAXTHREADS=1 {root}/out/interact-r1_rank2.pep.xml {root}/out/interact-r1_rank2.mod.pep.xml && /opt/golden/bin/philosopher KEEPOLD STATIC FRAGPPMTOL=10 EM=1 NIONS=b STY:79.966331,M:15.9949,n:42.0106 MINPROB=0.5 MAXTHREADS=1 {root}/out/interact-r1_rank3.pep.xml {root}/out/interact-r1_rank3.mod.pep.xml"
+  ],
+  "effects": [
+   [
+    "symlink",
+    "{root}/in/r1.mzML",
+    "{root}/out/r1.mzML"
+   ]
+  ]
+ },
+ "philosopher-report-single": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher database --custom {root}/db/db.fasta --prefix rev_ --nodecoys && /opt/golden/bin/philosopher proteinprophet --maxppmdiff 2000000 --output combined {root}/val/interact-r1.pep.xml && /opt/golden/bin/philosopher filter --pepxml {root}/val/interact-r1.pep.xml --tag rev_ --psm 0.01 --pep 0.01 --ion 0.01 --prot 0.01 --protxml {root}/out/combined.prot.xml --razor && /opt/golden/bin/philosopher report"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "database",
+     "--annotate",
+     "{root}/db/db.fasta",
+     "--prefix",
+     "rev_"
+    ],
+    "{root}/out"
+   ]
+  ]
+ },
+ "philosopher-report-ranks": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher database --custom {root}/db/db.fasta --prefix rev_ --nodecoys && /opt/golden/bin/philosopher proteinprophet --maxppmdiff 2000000 --output combined {root}/val/interact-r1_rank1.pep.xml {root}/val/interact-r1_rank2.pep.xml {root}/val/interact-r2_rank1.pep.xml && /opt/golden/bin/philosopher filter --pepxml {root}/out/pepxml --tag rev_ --psm 0.01 --pep 0.01 --ion 0.01 --prot 0.01 --protxml {root}/out/combined.prot.xml --razor && /opt/golden/bin/philosopher report"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "database",
+     "--annotate",
+     "{root}/db/db.fasta",
+     "--prefix",
+     "rev_"
+    ],
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out/pepxml"
+   ],
+   [
+    "symlink",
+    "{root}/val/interact-r1_rank1.pep.xml",
+    "{root}/out/pepxml/interact-r1_rank1.pep.xml"
+   ],
+   [
+    "symlink",
+    "{root}/val/interact-r1_rank2.pep.xml",
+    "{root}/out/pepxml/interact-r1_rank2.pep.xml"
+   ],
+   [
+    "symlink",
+    "{root}/val/interact-r2_rank1.pep.xml",
+    "{root}/out/pepxml/interact-r2_rank1.pep.xml"
+   ]
+  ]
+ },
+ "philosopher-report-experiments": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher database --custom {root}/db/db.fasta --prefix rev_ --nodecoys && /opt/golden/bin/philosopher proteinprophet --maxppmdiff 2000000 --output combined {root}/val/interact-r1.pep.xml {root}/val/interact-r2.pep.xml && ( cd {root}/out/A && /opt/golden/bin/philosopher workspace --init --nocheck && /opt/golden/bin/philosopher database --annotate {root}/db/db.fasta --prefix rev_ && /opt/golden/bin/philosopher filter --pepxml {root}/out/A --tag rev_ --psm 0.01 --pep 0.01 --ion 0.01 --prot 0.01 --protxml {root}/out/combined.prot.xml --razor && /opt/golden/bin/philosopher report && {python} {pkg}/service/specs_resources/nonempty_file.py psm.tsv ) && ( cd {root}/out/B && /opt/golden/bin/philosopher workspace --init --nocheck && /opt/golden/bin/philosopher database --annotate {root}/db/db.fasta --prefix rev_ && /opt/golden/bin/philosopher filter --pepxml {root}/out/B --tag rev_ --psm 0.01 --pep 0.01 --ion 0.01 --prot 0.01 --protxml {root}/out/combined.prot.xml --razor && /opt/golden/bin/philosopher report && {python} {pkg}/service/specs_resources/nonempty_file.py psm.tsv )"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "database",
+     "--annotate",
+     "{root}/db/db.fasta",
+     "--prefix",
+     "rev_"
+    ],
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out/A"
+   ],
+   [
+    "symlink",
+    "{root}/val/interact-r1.pep.xml",
+    "{root}/out/A/interact-r1.pep.xml"
+   ],
+   [
+    "mkdir",
+    "{root}/out/B"
+   ],
+   [
+    "symlink",
+    "{root}/val/interact-r2.pep.xml",
+    "{root}/out/B/interact-r2.pep.xml"
+   ]
+  ]
+ },
+ "philosopher-report-noinference": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher database --custom {root}/db/db.fasta --prefix rev_ --nodecoys && /opt/golden/bin/philosopher filter --pepxml {root}/val/interact-r1.pep.xml --tag rev_ --psm 0.01 --pep 0.01 --ion 0.01 && /opt/golden/bin/philosopher report"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "database",
+     "--annotate",
+     "{root}/db/db.fasta",
+     "--prefix",
+     "rev_"
+    ],
+    "{root}/out"
+   ]
+  ]
+ },
+ "freequant": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher freequant --dir . --ptw 0.4 --tol 10.0 && /opt/golden/bin/philosopher report"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out/.meta"
+   ],
+   [
+    "copy",
+    "{root}/rep/.meta/pro.bin",
+    "{root}/out/.meta/pro.bin"
+   ],
+   [
+    "copy",
+    "{root}/rep/.meta/psm.bin",
+    "{root}/out/.meta/psm.bin"
+   ],
+   [
+    "symlink",
+    "{root}/spec1/s1.mzML",
+    "{root}/out/s1.mzML"
+   ],
+   [
+    "symlink",
+    "{root}/spec2/s2.mzML",
+    "{root}/out/s2.mzML"
+   ]
+  ]
+ },
+ "freequant-legacy": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher freequant --dir . --ptw 0.4 --tol 10.0 && /opt/golden/bin/philosopher report"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out/.meta"
+   ],
+   [
+    "copy",
+    "{root}/rep/.meta/pro.bin",
+    "{root}/out/.meta/pro.bin"
+   ],
+   [
+    "copy",
+    "{root}/rep/.meta/psm.bin",
+    "{root}/out/.meta/psm.bin"
+   ],
+   [
+    "symlink",
+    "{root}/spec1/s1.mzML",
+    "{root}/out/s1.mzML"
+   ],
+   [
+    "symlink",
+    "{root}/spec2/s2.mzML",
+    "{root}/out/s2.mzML"
+   ]
+  ]
+ },
+ "labelquant": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher labelquant --dir . --level 2 --minprob 0.7 --purity 0.5 --tol 20.0 --brand tmt --plex 10 && /opt/golden/bin/philosopher report"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out/.meta"
+   ],
+   [
+    "copy",
+    "{root}/rep/.meta/psm.bin",
+    "{root}/out/.meta/psm.bin"
+   ],
+   [
+    "symlink",
+    "{root}/spec1/s1.mzML",
+    "{root}/out/s1.mzML"
+   ]
+  ]
+ },
+ "labelquant-legacy": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher labelquant --dir . --level 2 --minprob 0.7 --purity 0.5 --tol 20.0 --brand tmt --plex 10 && /opt/golden/bin/philosopher report"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out/.meta"
+   ],
+   [
+    "copy",
+    "{root}/rep/.meta/psm.bin",
+    "{root}/out/.meta/psm.bin"
+   ],
+   [
+    "symlink",
+    "{root}/spec1/s1.mzML",
+    "{root}/out/s1.mzML"
+   ]
+  ]
+ },
+ "ionquant-two-pass": {
+  "argv": [
+   "bash",
+   "-c",
+   "java -Xmx8G -jar /opt/golden/bin/philosopher --perform-ms1quant 1 --perform-isoquant 0 --threads 0 --mztol 10.0 --rttol 0.4 --minisotopes 2 --minscans 3 --maxlfq 1 --mbr 0 --normalization 1 --msstats 0 --isotype TMT-10 --isolevel 2 --ionmobility 0 --site-reports 1 --writeindex 0 --specdir {root}/spec --psm {root}/out/psm.tsv && java -Xmx8G -jar /opt/golden/bin/philosopher --perform-ms1quant 0 --perform-isoquant 1 --threads 0 --mztol 10.0 --rttol 0.4 --minisotopes 2 --minscans 3 --maxlfq 1 --mbr 0 --normalization 1 --msstats 0 --isotype TMT-10 --isolevel 2 --ionmobility 0 --site-reports 1 --writeindex 0 --specdir {root}/spec --psm {root}/out/psm.tsv"
+  ],
+  "effects": [
+   [
+    "mkdir",
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out"
+   ],
+   [
+    "copy",
+    "{root}/rep/psm.tsv",
+    "{root}/out/psm.tsv"
+   ]
+  ]
+ },
+ "opair": {
+  "argv": [
+   "bash",
+   "-c",
+   "java -Xmx16G -cp {fptools}/fragpipe-24.0/lib/fragpipe-24.0.jar{sep}{fptools}/fragpipe-24.0/tools/batmass-io-1.36.5.jar org.nesvilab.fragpipe.util.PairScans {root}/out/s1.mzML 8 HCD ETD false false && /opt/dotnet/dotnet /opt/golden/bin/philosopher -b 20.0 -c 20.0 -g {root}/out/glyco_db.txt -x /opt/fragpipe-tools/glycan-databases/glycan_residues.txt -y /opt/fragpipe-tools/glycan-databases/glycan_mods.txt -n 4 -i 0 -j 2 -r {root}/out/filelist_opair.txt -s {root}/out/psm.tsv -o {root}/out -t 8 -v normal"
+  ],
+  "effects": [
+   [
+    "mkdir",
+    "{root}/out"
+   ],
+   [
+    "copy",
+    "{root}/rep/psm.tsv",
+    "{root}/out/psm.tsv"
+   ],
+   [
+    "copy",
+    "{root}/rep/s1.tsv",
+    "{root}/out/s1.tsv"
+   ],
+   [
+    "symlink",
+    "{root}/spec/s1.mzML",
+    "{root}/out/s1.mzML"
+   ]
+  ]
+ },
+ "easypqp": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher convert --pepxml {root}/val/interact-s1.pep.xml --spectra {root}/spec/s1.mzML --psms {root}/out/pickles/s1.psmpkl --peaks {root}/out/pickles/s1.peakpkl --max_delta_unimod 0.02 --max_delta_ppm 15.0 --fragment_types '['\"'\"'b'\"'\"', '\"'\"'y'\"'\"']' --fragment_charges '[1, 2, 3, 4]' --no-enable_specific_losses --no-enable_unspecific_losses --enable_unannotated --no-enable_massdiff --exclude-range -1.5,3.5 && /opt/golden/bin/philosopher library --out {root}/out/easypqp_lib_openswath.tsv --psmtsv {root}/rep/psm.tsv --peptidetsv {root}/rep/peptide.tsv --rt_lowess_fraction 0.05 --im_lowess_fraction 0.05 --psm_fdr_threshold 0.01 --peptide_fdr_threshold 0.01 --protein_fdr_threshold 0.01 --peptide_plot {root}/out/easypqp_peptide_report.pdf --protein_plot {root}/out/easypqp_protein_report.pdf --perform_rt_calibration True --perform_im_calibration True --no-fdr-filtering --no-diann-pqp --proteotypic --consensus {root}/out/pickles/s1.psmpkl {root}/out/pickles/s1.peakpkl && {python} {pkg}/service/specs_resources/easypqp_lib_export.py {root}/out {root}/rep/psm.tsv"
+  ],
+  "effects": [
+   [
+    "mkdir",
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out/pickles"
+   ]
+  ]
+ },
+ "easypqp-convertpsm": {
+  "argv": [
+   "bash",
+   "-c",
+   "/opt/golden/bin/philosopher convertpsm --psm {root}/rep/psm.tsv --spectra {root}/spec/s1.mzML --psms {root}/out/pickles/s1.psmpkl --peaks {root}/out/pickles/s1.peakpkl --max_delta_unimod 0.02 --max_delta_ppm 15.0 --fragment_types '['\"'\"'b'\"'\"', '\"'\"'y'\"'\"']' --fragment_charges '[1, 2, 3, 4]' --no-enable_specific_losses --no-enable_unspecific_losses --enable_unannotated --no-enable_massdiff --exclude-range -1.5,3.5 --decoy_prefix rev_ --max_glycan_q 1.0 && /opt/golden/bin/philosopher convertpsm --psm {root}/rep/psm.tsv --spectra {root}/spec/s2.mzML --psms {root}/out/pickles/s2.psmpkl --peaks {root}/out/pickles/s2.peakpkl --max_delta_unimod 0.02 --max_delta_ppm 15.0 --fragment_types '['\"'\"'b'\"'\"', '\"'\"'y'\"'\"']' --fragment_charges '[1, 2, 3, 4]' --no-enable_specific_losses --no-enable_unspecific_losses --enable_unannotated --no-enable_massdiff --exclude-range -1.5,3.5 --decoy_prefix rev_ --max_glycan_q 1.0 && /opt/golden/bin/philosopher library --out {root}/out/easypqp_lib_openswath.tsv --psmtsv {root}/rep/psm.tsv --rt_lowess_fraction 0.05 --im_lowess_fraction 0.05 --psm_fdr_threshold 0.01 --peptide_fdr_threshold 0.01 --protein_fdr_threshold 0.01 --peptide_plot {root}/out/easypqp_peptide_report.pdf --protein_plot {root}/out/easypqp_protein_report.pdf --perform_rt_calibration True --perform_im_calibration True --no-fdr-filtering --no-diann-pqp --proteotypic --consensus {root}/out/pickles/s1.psmpkl {root}/out/pickles/s1.peakpkl {root}/out/pickles/s2.psmpkl {root}/out/pickles/s2.peakpkl && {python} {pkg}/service/specs_resources/easypqp_lib_export.py {root}/out {root}/rep/psm.tsv"
+  ],
+  "effects": [
+   [
+    "mkdir",
+    "{root}/out"
+   ],
+   [
+    "mkdir",
+    "{root}/out/pickles"
+   ]
+  ]
+ },
+ "philosopher-database": {
+  "argv": [
+   "/opt/golden/bin/philosopher",
+   "database",
+   "--custom",
+   "{root}/in/db.fasta",
+   "--prefix",
+   "rev_",
+   "--enzyme",
+   "trypsin",
+   "--contam"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ]
+  ]
+ },
+ "philosopher-database-legacy": {
+  "argv": [
+   "/opt/golden/bin/philosopher",
+   "database",
+   "--custom",
+   "{root}/in/db.fasta",
+   "--prefix",
+   "rev_",
+   "--enzyme",
+   "trypsin",
+   "--contam"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ]
+  ]
+ },
+ "proteinprophet": {
+  "argv": [
+   "/opt/golden/bin/philosopher",
+   "proteinprophet",
+   "--maxppmdiff",
+   "2000000",
+   "--minprob",
+   "0.05",
+   "--output",
+   "combined",
+   "{root}/val/a.pep.xml",
+   "{root}/val/b.pep.xml"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ]
+  ]
+ },
+ "proteinprophet-legacy": {
+  "argv": [
+   "/opt/golden/bin/philosopher",
+   "proteinprophet",
+   "--maxppmdiff",
+   "2000000",
+   "--minprob",
+   "0.05",
+   "--output",
+   "combined",
+   "{root}/val/a.pep.xml",
+   "{root}/val/b.pep.xml"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ]
+  ]
+ },
+ "abacus": {
+  "argv": [
+   "/opt/golden/bin/philosopher",
+   "abacus",
+   "--tag",
+   "rev_",
+   "--protein",
+   "--pepProb",
+   "0.5",
+   "--prtProb",
+   "0.9",
+   "{root}/e1",
+   "{root}/e2"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ],
+   [
+    "symlink",
+    "{root}/pp/combined.prot.xml",
+    "{root}/out/combined.prot.xml"
+   ]
+  ]
+ },
+ "iprophet": {
+  "argv": [
+   "/opt/golden/bin/philosopher",
+   "iprophet",
+   "--decoy",
+   "rev_",
+   "--threads",
+   "4",
+   "--output",
+   "interact.iproph",
+   "{root}/val/a.pep.xml",
+   "{root}/val/b.pep.xml"
+  ],
+  "effects": [
+   [
+    "run",
+    [
+     "/opt/golden/bin/philosopher",
+     "workspace",
+     "--init",
+     "--nocheck"
+    ],
+    "{root}/out"
+   ]
+  ]
+ }
+}

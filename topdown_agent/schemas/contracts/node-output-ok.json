@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/node-output-ok.json",
+  "title": "GET /node-output 200",
+  "description": "One page of an output file. Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "ok",
+    "path",
+    "size_bytes",
+    "preview",
+    "truncated_bytes",
+    "lines_returned"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "path": {
+      "type": "string"
+    },
+    "size_bytes": {
+      "type": "integer"
+    },
+    "preview": {
+      "type": "string"
+    },
+    "truncated_bytes": {
+      "type": "boolean"
+    },
+    "lines_returned": {
+      "type": "integer"
+    },
+    "offset": {
+      "type": "integer"
+    },
+    "next_offset": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "rows_total": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "rows_total_complete": {
+      "type": "boolean"
+    },
+    "header_row": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

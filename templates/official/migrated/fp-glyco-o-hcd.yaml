@@ -1,0 +1,218 @@
+# Auto-generated from FragPipe workflow. Do not edit by hand —
+# regenerate via scripts/migrate_fragpipe_workflows.py.
+schema_version: 1
+id: fp-glyco-o-hcd
+label: FragPipe — fp-glyco-o-hcd
+description: Migrated from FragPipe 'glyco-O-HCD.workflow'. Requires user-supplied
+  target FASTA (the `database` step builds the decoy variant).
+metadata:
+  author: fragpipe-migration-script
+  source: FragPipe/workflows/glyco-O-HCD.workflow
+  created_at: '2026-07-28'
+  raw_types:
+  - .raw
+  - .mzML
+steps:
+- step_id: convert
+  tool: msconvert
+  params:
+    output_format: mzML
+- step_id: database
+  tool: philosopher-database
+  params:
+    decoy_prefix: rev_
+    add_contam: true
+- step_id: search
+  tool: msfragger-closed
+  params:
+    fragment_tolerance_ppm: 20.0
+    isotope_error: 0/1/2
+    calibrate_mass: 2
+    enzyme_name: stricttrypsin
+    enzyme_cut: KR
+    enzyme_nocut: ''
+    num_enzyme_termini: 2
+    allowed_missed_cleavage: 2
+    digest_min_length: 7
+    digest_max_length: 50
+    max_variable_mods_per_peptide: 3
+    decoy_prefix: rev_
+    threads: 8
+    database_path: ''
+    Y_type_masses: 0 203.07937 365.1322
+    activation_types: all
+    analyzer_types: all
+    delta_mass_exclude_ranges: (-1.5,3.5)
+    diagnostic_fragments: 204.086646 186.076086 168.065526 366.139466 144.0656 138.055
+      512.197375 292.1026925 274.0921325 657.2349 243.026426 405.079246 485.045576
+      308.09761
+    fragment_ion_series: b,y
+    ion_series_definitions: ''
+    labile_fragment_ion_series: b,y
+    labile_search_mode: labile
+    mass_offsets: 0 203.0793762207 365.1322021484 494.1748046875 568.2115783691 656.2276306152
+      730.2644042969 859.3070068359 947.323059082 1021.3598327637 1167.4177398682
+      1312.4552612305 1458.513168335 406.1587524414 697.2541809082 771.2909545898
+      933.3437805176 1062.3863830566 1150.4024353027 1224.4392089844 1370.4971160889
+      1515.5346374512 1661.5925445557 1095.3966064453 1386.4920349121 1532.5499420166
+      1677.5874633789 1823.6453704834 988.349609375 1353.4818115234 1441.4978637695
+      1806.630065918 1952.6879730225 1136.4231567383 1298.475982666 1427.5185852051
+      1589.5714111328 1735.6293182373 1880.6668395996 2026.7247467041 1603.5506896973
+      1968.6828918457 2114.7407989502 1460.5288085938 1751.6242370605 1897.682144165
+      2042.7196655273 2188.7775726318 1718.6140136719 2171.7622680664 2317.8201751709
+      1894.6461181641 2259.7783203125 2405.836227417 2333.8150939941 2479.8730010986
+      2334.8354797363 2625.9309082031 2624.9105224609 2770.9684295654 2917.0263366699
+      609.2381286621 900.3335571289 974.3703308105 1265.4657592773 1573.5764923096
+      1864.6719207764 1191.4289855957 1556.5611877441 1644.5772399902 2009.7094421387
+      2155.7673492432 1339.502532959 1501.5553588867 1630.5979614258 1792.6507873535
+      1938.708694458 2083.7462158203 2229.8041229248 1663.6081848145 1954.7036132812
+      2100.7615203857 2245.799041748 2391.8569488525 1921.6933898926 2374.8416442871
+      2520.8995513916 2097.7254943848 2462.8576965332 2608.9156036377 2536.8944702148
+      2682.9523773193 2537.914855957 2829.0102844238 2827.9898986816 2974.0478057861
+      1825.6610107422 2116.756439209 2262.8143463135 2407.8518676758 2553.9097747803
+      2698.9472961426 2845.0052032471 2699.9676818848 2991.0631103516 2990.0427246094
+      1482.5244140625 1847.6566162109 1935.672668457 2300.8048706055 2446.86277771
+      2212.7888183594 2665.9370727539 2811.9949798584 2388.8209228516 2753.953125
+      2900.0110321045 1704.6347351074 1866.6875610352 1995.7301635742 2157.782989502
+      2303.8408966064 2448.8784179688 2594.9363250732 2028.7403869629 2319.8358154297
+      2465.8937225342 2610.9312438965 2756.989151001 2286.825592041 2739.9738464355
+      2886.03175354 2902.0266723633 2903.0470581055 2550.8737487793 2916.0059509277
+      2190.7932128906 2481.8886413574 2627.9465484619 2772.9840698242 2919.0419769287
+      2577.9210205078 2841.9691772461 812.3175048828 1103.4129333496 1177.4497070312
+      1468.545135498 1776.6558685303 2067.7512969971 1394.5083618164 1759.6405639648
+      2358.8467254639 1542.5819091797 1833.6773376465 2141.7880706787 2432.8834991455
+      2124.7727661133 2723.9789276123 2740.9942321777 1685.6037902832 2050.7359924316
+      2138.7520446777 2503.8842468262 2649.9421539307 2415.8681945801 2869.0164489746
+      2591.9002990723 2957.0325012207 1907.7141113281 2069.7669372559 2198.8095397949
+      2360.8623657227 2506.9202728271 2651.9577941895 2798.0157012939 2231.8197631836
+      2522.9151916504 2668.9730987549 2814.0106201172 2960.0685272217 2489.9049682617
+      2943.0532226562 2393.8725891113 2684.9680175781 2831.0259246826 2976.0634460449
+      2781.0003967285 2555.9254150391 2847.0208435059 2993.0787506104 1976.69921875
+      2341.8314208984 2429.8474731445 2794.979675293 2941.0375823975 2706.9636230469
+      2882.9957275391 2272.8463134766 2434.8991394043 2563.9417419434 2725.9945678711
+      2872.0524749756 2596.951965332 2888.0473937988 2855.0371704102 2759.0047912598
+      2921.0576171875
+    mass_offsets_detailed: ''
+    remainder_fragment_masses: ''
+    restrict_deltamass_to: ST-
+    precursor_mass_mode: corrected
+    output_format: tsv_pepXML
+    allowed_missed_cleavage_2: 2
+    check_spectral_files: 1
+    clip_nTerm_M: 1
+    deisotope: 1
+    deneutralloss: 1
+    group_variable: 0
+    intensity_transform: 0
+    localize_delta_mass: 1
+    mass_diff_to_variable_mod: 0
+    max_fragment_charge: 2
+    max_variable_mods_combinations: 5000
+    min_fragments_modelling: 2
+    min_matched_fragments: 4
+    min_sequence_matches: 2
+    minimum_peaks: 15
+    output_report_topN: 1
+    override_charge: 0
+    remove_precursor_peak: 1
+    report_alternative_proteins: 1
+    require_precursor: 1
+    reuse_dia_fragment_peaks: 0
+    track_zero_topN: 0
+    use_all_mods_in_first_search: 0
+    use_topN_peaks: 300
+    write_calibrated_mzml: 0
+    diagnostic_intensity_filter: 0.1
+    minimum_ratio: 0.0
+    output_max_expect: 50.0
+    zero_bin_accept_expect: 0.0
+    zero_bin_mult_expect: 1.0
+    precursor_tolerance_ppm: 20.0
+    precursor_charge: 1 4
+    digest_min_mass: 400.0
+    digest_max_mass: 5000.0
+    clear_mz_range: 0 0
+    remove_precursor_range: -1.5,1.5
+    enzyme_cut_2: ''
+    enzyme_nocut_2: ''
+    var_mod_oxidation_M: false
+    var_mod_acetyl_nterm: false
+    variable_mods: 15.9949 M 3; 42.0106 [^ 1
+    fixed_mod_C_carbamidomethyl: true
+    extra_params: 'precursor_true_tolerance = 20
+
+      precursor_true_units = 1
+
+      fragment_mass_units = 1'
+- step_id: validate
+  tool: peptideprophet
+  params:
+    decoy_prefix: rev_
+    combine: true
+    ppm: false
+    accmass: false
+    nonparam: true
+    decoyprobs: true
+    expectscore: true
+    mass_width: 4000.0
+- step_id: report
+  tool: philosopher-report
+  params:
+    decoy_prefix: rev_
+    psm_fdr: 0.01
+    peptide_fdr: 0.01
+    ion_fdr: 0.01
+    protein_fdr: 0.01
+    razor: true
+    picked: false
+    sequential: true
+    report_decoys: false
+    report_msstats: false
+    map_mods: false
+    group_filter: false
+    two_dimensional: false
+    filter_mods: ''
+    delta_mass_stratify: false
+    inference: true
+    inference_max_ppm_diff: 2000000
+- step_id: ptm_summary
+  tool: ptmshepherd
+  params:
+    annotation_file: glyco
+    annotation_tol: 0.01
+    glyco_mode: true
+    n_glyco: false
+    glycodatabase: HexNAc(1),HexNAc(1)Hex(1),HexNAc(1)NeuAc(1),HexNAc(2)Hex(1),HexNAc(1)Hex(1)NeuAc(1),HexNAc(2)Hex(2),HexNAc(2)Hex(1)NeuAc(1),HexNAc(1)Hex(1)NeuAc(2),HexNAc(2)Hex(2)NeuAc(1),HexNAc(2)Hex(2)Fuc(1)NeuAc(1),HexNAc(2)Hex(2)NeuAc(2),HexNAc(2)Hex(2)Fuc(1)NeuAc(2),HexNAc(2),HexNAc(2)NeuAc(1),HexNAc(3)Hex(1),HexNAc(3)Hex(2),HexNAc(3)Hex(1)NeuAc(1),HexNAc(2)Hex(1)NeuAc(2),HexNAc(3)Hex(2)NeuAc(1),HexNAc(3)Hex(2)Fuc(1)NeuAc(1),HexNAc(3)Hex(2)NeuAc(2),HexNAc(3)Hex(2)Fuc(1)NeuAc(2),HexNAc(3)Hex(3),HexNAc(3)Hex(3)NeuAc(1),HexNAc(3)Hex(3)Fuc(1)NeuAc(1),HexNAc(3)Hex(3)NeuAc(2),HexNAc(3)Hex(3)Fuc(1)NeuAc(2),HexNAc(2)NeuAc(2),HexNAc(3)Hex(1)NeuAc(2),HexNAc(2)Hex(1)NeuAc(3),HexNAc(3)Hex(2)NeuAc(3),HexNAc(3)Hex(2)Fuc(1)NeuAc(3),HexNAc(4)Hex(2),HexNAc(4)Hex(3),HexNAc(4)Hex(2)NeuAc(1),HexNAc(4)Hex(3)NeuAc(1),HexNAc(4)Hex(3)Fuc(1)NeuAc(1),HexNAc(4)Hex(3)NeuAc(2),HexNAc(4)Hex(3)Fuc(1)NeuAc(2),HexNAc(2)Hex(2)NeuAc(3),HexNAc(3)Hex(3)NeuAc(3),HexNAc(3)Hex(3)Fuc(1)NeuAc(3),HexNAc(4)Hex(4),HexNAc(4)Hex(4)NeuAc(1),HexNAc(4)Hex(4)Fuc(1)NeuAc(1),HexNAc(4)Hex(4)NeuAc(2),HexNAc(4)Hex(4)Fuc(1)NeuAc(2),HexNAc(4)Hex(2)NeuAc(2),HexNAc(4)Hex(3)NeuAc(3),HexNAc(4)Hex(3)Fuc(1)NeuAc(3),HexNAc(2)Hex(2)NeuAc(4),HexNAc(3)Hex(3)NeuAc(4),HexNAc(3)Hex(3)Fuc(1)NeuAc(4),HexNAc(4)Hex(4)NeuAc(3),HexNAc(4)Hex(4)Fuc(1)NeuAc(3),HexNAc(4)Hex(4)Fuc(2)NeuAc(2),HexNAc(4)Hex(4)Fuc(2)NeuAc(3),HexNAc(4)Hex(4)NeuAc(4),HexNAc(4)Hex(4)Fuc(1)NeuAc(4),HexNAc(4)Hex(4)Fuc(2)NeuAc(4),HexNAc(3),HexNAc(3)NeuAc(1),HexNAc(4)Hex(1),HexNAc(4)Hex(1)NeuAc(1),HexNAc(4)Hex(2)Fuc(1)NeuAc(1),HexNAc(4)Hex(2)Fuc(1)NeuAc(2),HexNAc(3)NeuAc(2),HexNAc(4)Hex(1)NeuAc(2),HexNAc(3)Hex(1)NeuAc(3),HexNAc(4)Hex(2)NeuAc(3),HexNAc(4)Hex(2)Fuc(1)NeuAc(3),HexNAc(5)Hex(2),HexNAc(5)Hex(3),HexNAc(5)Hex(2)NeuAc(1),HexNAc(5)Hex(3)NeuAc(1),HexNAc(5)Hex(3)Fuc(1)NeuAc(1),HexNAc(5)Hex(3)NeuAc(2),HexNAc(5)Hex(3)Fuc(1)NeuAc(2),HexNAc(5)Hex(4),HexNAc(5)Hex(4)NeuAc(1),HexNAc(5)Hex(4)Fuc(1)NeuAc(1),HexNAc(5)Hex(4)NeuAc(2),HexNAc(5)Hex(4)Fuc(1)NeuAc(2),HexNAc(5)Hex(2)NeuAc(2),HexNAc(5)Hex(3)NeuAc(3),HexNAc(5)Hex(3)Fuc(1)NeuAc(3),HexNAc(3)Hex(2)NeuAc(4),HexNAc(4)Hex(3)NeuAc(4),HexNAc(4)Hex(3)Fuc(1)NeuAc(4),HexNAc(5)Hex(4)NeuAc(3),HexNAc(5)Hex(4)Fuc(1)NeuAc(3),HexNAc(5)Hex(4)Fuc(2)NeuAc(2),HexNAc(5)Hex(4)Fuc(2)NeuAc(3),HexNAc(5)Hex(4)NeuAc(4),HexNAc(5)Hex(4)Fuc(1)NeuAc(4),HexNAc(5)Hex(5),HexNAc(5)Hex(5)NeuAc(1),HexNAc(5)Hex(5)Fuc(1)NeuAc(1),HexNAc(5)Hex(5)NeuAc(2),HexNAc(5)Hex(5)Fuc(1)NeuAc(2),HexNAc(5)Hex(5)NeuAc(3),HexNAc(5)Hex(5)Fuc(1)NeuAc(3),HexNAc(5)Hex(5)Fuc(2)NeuAc(2),HexNAc(5)Hex(5)Fuc(2)NeuAc(3),HexNAc(5)Hex(5)NeuAc(4),HexNAc(3)NeuAc(3),HexNAc(4)Hex(1)NeuAc(3),HexNAc(3)Hex(1)NeuAc(4),HexNAc(4)Hex(2)NeuAc(4),HexNAc(4)Hex(2)Fuc(1)NeuAc(4),HexNAc(5)Hex(2)NeuAc(3),HexNAc(5)Hex(3)NeuAc(4),HexNAc(5)Hex(3)Fuc(1)NeuAc(4),HexNAc(3)Hex(2)NeuAc(5),HexNAc(4)Hex(3)NeuAc(5),HexNAc(4)Hex(3)Fuc(1)NeuAc(5),HexNAc(6)Hex(3),HexNAc(6)Hex(4),HexNAc(6)Hex(3)NeuAc(1),HexNAc(6)Hex(4)NeuAc(1),HexNAc(6)Hex(4)Fuc(1)NeuAc(1),HexNAc(6)Hex(4)NeuAc(2),HexNAc(6)Hex(4)Fuc(1)NeuAc(2),HexNAc(6)Hex(5),HexNAc(6)Hex(5)NeuAc(1),HexNAc(6)Hex(5)Fuc(1)NeuAc(1),HexNAc(6)Hex(5)NeuAc(2),HexNAc(6)Hex(5)Fuc(1)NeuAc(2),HexNAc(6)Hex(3)NeuAc(2),HexNAc(6)Hex(4)NeuAc(3),HexNAc(6)Hex(4)Fuc(1)NeuAc(3),HexNAc(6)Hex(5)NeuAc(3),HexNAc(6)Hex(5)Fuc(2)NeuAc(2),HexNAc(3)Hex(3)NeuAc(5),HexNAc(4)Hex(4)NeuAc(5),HexNAc(6)Hex(6),HexNAc(6)Hex(6)NeuAc(1),HexNAc(6)Hex(6)Fuc(1)NeuAc(1),HexNAc(6)Hex(6)NeuAc(2),HexNAc(6)Hex(6)Fuc(1)NeuAc(2),HexNAc(6)Hex(3)NeuAc(3),HexNAc(3)Hex(3)NeuAc(6),HexNAc(4),HexNAc(4)NeuAc(1),HexNAc(5)Hex(1),HexNAc(5)Hex(1)NeuAc(1),HexNAc(5)Hex(2)Fuc(1)NeuAc(1),HexNAc(5)Hex(2)Fuc(1)NeuAc(2),HexNAc(4)NeuAc(2),HexNAc(5)Hex(1)NeuAc(2),HexNAc(5)Hex(2)Fuc(1)NeuAc(3),HexNAc(6)Hex(2),HexNAc(6)Hex(2)NeuAc(1),HexNAc(6)Hex(3)Fuc(1)NeuAc(1),HexNAc(6)Hex(3)Fuc(1)NeuAc(2),HexNAc(6)Hex(2)NeuAc(2),HexNAc(6)Hex(3)Fuc(1)NeuAc(3),HexNAc(6)Hex(4)Fuc(2)NeuAc(2),HexNAc(4)NeuAc(3),HexNAc(5)Hex(1)NeuAc(3),HexNAc(4)Hex(1)NeuAc(4),HexNAc(5)Hex(2)NeuAc(4),HexNAc(5)Hex(2)Fuc(1)NeuAc(4),HexNAc(6)Hex(2)NeuAc(3),HexNAc(6)Hex(3)NeuAc(4),HexNAc(4)Hex(2)NeuAc(5),HexNAc(5)Hex(3)NeuAc(5),HexNAc(7)Hex(3),HexNAc(7)Hex(4),HexNAc(7)Hex(3)NeuAc(1),HexNAc(7)Hex(4)NeuAc(1),HexNAc(7)Hex(4)Fuc(1)NeuAc(1),HexNAc(7)Hex(4)NeuAc(2),HexNAc(7)Hex(4)Fuc(1)NeuAc(2),HexNAc(7)Hex(5),HexNAc(7)Hex(5)NeuAc(1),HexNAc(7)Hex(5)Fuc(1)NeuAc(1),HexNAc(7)Hex(5)NeuAc(2),HexNAc(7)Hex(5)Fuc(1)NeuAc(2),HexNAc(7)Hex(3)NeuAc(2),HexNAc(7)Hex(4)NeuAc(3),HexNAc(7)Hex(6),HexNAc(7)Hex(6)NeuAc(1),HexNAc(7)Hex(6)Fuc(1)NeuAc(1),HexNAc(7)Hex(6)NeuAc(2),HexNAc(7)Hex(3)NeuAc(3),HexNAc(7)Hex(7),HexNAc(7)Hex(7)NeuAc(1),HexNAc(7)Hex(7)Fuc(1)NeuAc(1),HexNAc(4)NeuAc(4),HexNAc(5)Hex(1)NeuAc(4),HexNAc(4)Hex(1)NeuAc(5),HexNAc(5)Hex(2)NeuAc(5),HexNAc(5)Hex(2)Fuc(1)NeuAc(5),HexNAc(6)Hex(2)NeuAc(4),HexNAc(4)Hex(2)NeuAc(6),HexNAc(8)Hex(4),HexNAc(8)Hex(5),HexNAc(8)Hex(4)NeuAc(1),HexNAc(8)Hex(5)NeuAc(1),HexNAc(8)Hex(5)Fuc(1)NeuAc(1),HexNAc(8)Hex(6),HexNAc(8)Hex(6)NeuAc(1),HexNAc(8)Hex(4)NeuAc(2),HexNAc(8)Hex(7),HexNAc(8)Hex(8)
+    peakpicking_promRatio: 0.3
+    peakpicking_width: 0.002
+    peakpicking_minPsm: 10
+    precursor_tol: 0.01
+    peakpicking_mass_units: 0
+    precursor_mass_units: 0
+    isotope_error: 0/1/2
+    spectra_ppmtol: 20.0
+    spectra_maxfragcharge: 2
+    iontype_a: false
+    iontype_b: true
+    iontype_c: false
+    iontype_x: false
+    iontype_y: true
+    iontype_z: false
+    varmod_masses: ''
+    output_extended: false
+    run_diagmine_mode: false
+edges:
+- from: convert
+  to: search
+- from: search
+  to: validate
+- from: database
+  to: validate
+- from: validate
+  to: report
+- from: database
+  to: report
+- from: report
+  to: ptm_summary
+- from: convert
+  to: ptm_summary

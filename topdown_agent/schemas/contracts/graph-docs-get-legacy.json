@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/graph-docs-get-legacy.json",
+  "title": "GET /graph-docs (older back ends)",
+  "description": "Before versions: `doc` only. The client reads a missing version as 0.",
+  "type": "object",
+  "required": [
+    "doc"
+  ],
+  "properties": {
+    "doc": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  }
+}

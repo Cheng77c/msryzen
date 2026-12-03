@@ -1,0 +1,38 @@
+{
+  "interface": "dag-tab-runs-steps",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-runs/steps/convert[A]",
+    "query": {
+      "limit": "1",
+      "panel": "bottom-up",
+      "shards": "all",
+      "tab_id": "tab-c",
+      "thread_id": "t-c"
+    }
+  },
+  "response": {
+    "next_cursor": "[3,\"2026-05-18T11:00:01Z\",\"2026-05-18T11:00:01Z\",\"n-b\",\"n-b\"]",
+    "next_offset": 1,
+    "runs": [
+      {
+        "duration_seconds": 12.5,
+        "finished_at": "2026-01-01T00:00:00+00:00",
+        "node_id": "n-b",
+        "output_files": [
+          "/out/A.mzML"
+        ],
+        "params": {
+          "filter": "peakPicking"
+        },
+        "status": "COMPLETED",
+        "step_key": "convert[A]",
+        "submitted_at": "2026-05-18T11:00:01Z",
+        "via": "own"
+      }
+    ],
+    "total": 2
+  },
+  "schema": "dag-tab-runs-steps.json",
+  "status": 200
+}

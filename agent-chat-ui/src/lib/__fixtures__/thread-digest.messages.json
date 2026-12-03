@@ -1,0 +1,884 @@
+{
+ "messages": [
+  {
+   "type": "human",
+   "id": "sys-run_wake-0",
+   "content": "[Automatic notice] internal wake facts",
+   "additional_kwargs": {
+    "system_event": {
+     "v": 1,
+     "kind": "run_wake",
+     "event": "final",
+     "status": "COMPLETED"
+    }
+   }
+  },
+  {
+   "type": "human",
+   "id": "skill-0",
+   "content": "# TopPIC skill card",
+   "additional_kwargs": {
+    "skill_invocation": "toppic"
+   }
+  },
+  {
+   "type": "human",
+   "id": "ctx-0",
+   "content": "[平台上下文，非用户输入]\nTurn context block",
+   "additional_kwargs": {
+    "platform_context": {
+     "v": 1,
+     "items": [
+      "goal"
+     ]
+    }
+   }
+  },
+  {
+   "type": "human",
+   "id": "h-0",
+   "content": [
+    {
+     "type": "text",
+     "text": "I've uploaded a file to the server.\nFilename: a.mzML\n"
+    },
+    {
+     "type": "text",
+     "text": "  分析这个文件 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 很长很长很长很长很长很长很长\nsecond line"
+    },
+    {
+     "type": "image_url",
+     "image_url": {
+      "url": "x"
+     }
+    }
+   ],
+   "additional_kwargs": {
+    "upload_refs": [
+     {
+      "filename": "a.mzML",
+      "rel_path": "a.mzML"
+     }
+    ],
+    "display_text": "  分析这个文件 😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀 很长很长很长很长很长很长很长\nsecond line"
+   }
+  },
+  {
+   "type": "human",
+   "id": "h-1",
+   "content": "later human",
+   "additional_kwargs": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-1",
+   "name": "submit_job",
+   "tool_call_id": "call-1",
+   "content": "{\"kind\": \"submission\", \"status\": \"queued\", \"job_ref\": {\"node_id\": \"n1\", \"root_id\": \"r1\", \"tool\": \"toppic\"}, \"data\": {\"job_group_id\": \"g1\", \"output_dir\": \"/o/1\", \"submitted_at\": \"2026-01-01T00:00:00\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-2",
+   "name": "submit_job",
+   "tool_call_id": "call-2",
+   "content": "{\"kind\": \"submission\", \"status\": \"running\", \"job_ref\": {\"node_id\": \"n1\"}, \"data\": {\"job_group_id\": null, \"output_dir\": null}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-3",
+   "name": "submit_job",
+   "tool_call_id": "call-3",
+   "content": "{\"kind\": \"submission\", \"job_ref\": {\"node_id\": \"n2\", \"root_id\": null, \"tool\": \"msfragger\"}, \"data\": {\"job_group_id\": null}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-4",
+   "name": "job_status",
+   "tool_call_id": "call-4",
+   "content": "{\"kind\": \"status\", \"status\": \"done\", \"job_ref\": {\"node_id\": \"n3\"}, \"data\": {}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-5",
+   "name": "submit_job",
+   "tool_call_id": "call-5",
+   "content": "{\"kind\": \"submission\", \"status\": \"queued\", \"job_ref\": {\"root_id\": \"x\"}, \"data\": {}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-6",
+   "name": "submit_job",
+   "tool_call_id": "call-6",
+   "content": "{\"kind\": \"submission\", \"status\": \"queued\", \"job_ref\": {\"node_id\": \"n5\"}, \"data\": \"oops\"}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-7",
+   "name": "submit_job",
+   "tool_call_id": "call-7",
+   "content": "{\"kind\": \"submission\", \"job_ref\": {\"node_id\": \"\"}, \"data\": {}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-8",
+   "name": "submit_job",
+   "tool_call_id": "call-8",
+   "content": "not json at all",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-9",
+   "name": "submit_job",
+   "tool_call_id": "call-9",
+   "content": "[1, 2, 3]",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-10",
+   "name": "submit_job",
+   "tool_call_id": "call-10",
+   "content": "null",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-11",
+   "name": "submit_job",
+   "tool_call_id": "call-11",
+   "content": [
+    {
+     "type": "text",
+     "text": "list content"
+    }
+   ],
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-12",
+   "name": "publish_artifact",
+   "tool_call_id": "call-12",
+   "content": "{\"kind\": \"artifact\", \"data\": {\"artifact_id\": \"a1\", \"version\": 1, \"title\": \"first\", \"kind\": \"report\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-13",
+   "name": "publish_artifact",
+   "tool_call_id": "call-13",
+   "content": "{\"kind\": \"artifact\", \"data\": {\"artifact_id\": \"a2\", \"version\": 1, \"title\": \"other\", \"kind\": \"report\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-14",
+   "name": "publish_artifact",
+   "tool_call_id": "call-14",
+   "content": "{\"kind\": \"artifact\", \"data\": {\"artifact_id\": \"a1\", \"version\": 2, \"title\": \"second\", \"kind\": \"report\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-15",
+   "name": "publish_artifact",
+   "tool_call_id": "call-15",
+   "content": "{\"kind\": \"artifact\", \"data\": {\"artifact_id\": \"a1\", \"version\": 1, \"title\": \"stale\", \"kind\": \"report\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-16",
+   "name": "publish_artifact",
+   "tool_call_id": "call-16",
+   "content": "{\"kind\": \"artifact\", \"data\": {\"artifact_id\": \"a2\", \"version\": 1, \"title\": \"same-version-replaces\", \"kind\": \"report\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-17",
+   "name": "x",
+   "tool_call_id": "call-17",
+   "content": "{\"data\": {\"artifact_id\": \"a3\", \"title\": \"no version\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-18",
+   "name": "x",
+   "tool_call_id": "call-18",
+   "content": "{\"data\": {\"artifact_id\": \"a3\", \"title\": \"no version again\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-19",
+   "name": "x",
+   "tool_call_id": "call-19",
+   "content": "{\"data\": {\"title\": \"no id\"}}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-20",
+   "name": "register_toolpack",
+   "tool_call_id": "call-20",
+   "content": "{\"kind\": \"registration\"}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-21",
+   "name": "register_toolpack",
+   "tool_call_id": "call-21",
+   "content": "{\"kind\": \"registration\"}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-22",
+   "name": "terminal",
+   "tool_call_id": "call-22",
+   "content": "[terminal t-0123abcd open]\n$ ls",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "tool",
+   "id": "tool-23",
+   "name": "update_plan",
+   "tool_call_id": "call-23",
+   "content": "{\"kind\": \"plan\"}",
+   "status": "success",
+   "additional_kwargs": {},
+   "response_metadata": {}
+  },
+  {
+   "type": "ai",
+   "id": "ai-x",
+   "name": "register_toolpack",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {}
+  },
+  {
+   "type": "ai",
+   "id": "ai-0",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1000,
+    "output_tokens": 10,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 500
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-1",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1001,
+    "output_tokens": 11,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 501
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-2",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1002,
+    "output_tokens": 12,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 502
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-3",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1003,
+    "output_tokens": 13,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 503
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-4",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1004,
+    "output_tokens": 14,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 504
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-5",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1005,
+    "output_tokens": 15,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 505
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-6",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1006,
+    "output_tokens": 16,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 506
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-7",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1007,
+    "output_tokens": 17,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 507
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-8",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1008,
+    "output_tokens": 18,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 508
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-9",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1009,
+    "output_tokens": 19,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 509
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-10",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1010,
+    "output_tokens": 20,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 510
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-11",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1011,
+    "output_tokens": 21,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 511
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-12",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1012,
+    "output_tokens": 22,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 512
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-13",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1013,
+    "output_tokens": 23,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 513
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-14",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1014,
+    "output_tokens": 24,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 514
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-15",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1015,
+    "output_tokens": 25,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 515
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-16",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1016,
+    "output_tokens": 26,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 516
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-17",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1017,
+    "output_tokens": 27,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 517
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-18",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1018,
+    "output_tokens": 28,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 518
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-19",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1019,
+    "output_tokens": 29,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 519
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-20",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1020,
+    "output_tokens": 30,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 520
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-21",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1021,
+    "output_tokens": 31,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 521
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-22",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1022,
+    "output_tokens": 32,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 522
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-23",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1023,
+    "output_tokens": 33,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 523
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-24",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 1024,
+    "output_tokens": 34,
+    "total_tokens": 0,
+    "input_token_details": {
+     "cache_read": 524
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-100",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 100,
+    "output_tokens": 5,
+    "input_token_details": {
+     "cache_read": 900
+    }
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-101",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 0,
+    "output_tokens": 0
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-102",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": -5,
+    "output_tokens": 7
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-103",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": "12",
+    "output_tokens": true
+   }
+  },
+  {
+   "type": "ai",
+   "id": "ai-104",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": []
+  },
+  {
+   "type": "ai",
+   "id": "ai-105",
+   "content": "",
+   "tool_calls": [],
+   "additional_kwargs": {},
+   "response_metadata": {},
+   "invalid_tool_calls": [],
+   "usage_metadata": {
+    "input_tokens": 50,
+    "output_tokens": 0,
+    "input_token_details": null
+   }
+  },
+  {
+   "type": "human",
+   "id": "h-2",
+   "content": "x",
+   "usage_metadata": {
+    "input_tokens": 999
+   }
+  },
+  {
+   "type": "human",
+   "id": "pa-1",
+   "content": "[User action] Analyze button on node n1 (toppic, COMPLETED). Analyze this node's results.",
+   "additional_kwargs": {
+    "platform_action": {
+     "kind": "analyze_node",
+     "node_id": "n1",
+     "tool": "toppic",
+     "status": "COMPLETED"
+    },
+    "display_text": "分析节点结果",
+    "origin": "user_action"
+   }
+  },
+  {
+   "type": "human",
+   "id": "pa-dup",
+   "content": "[User action] Analyze button on node n1 (toppic, COMPLETED). Analyze this node's results.",
+   "additional_kwargs": {
+    "platform_action": {
+     "kind": "analyze_node",
+     "node_id": "n1",
+     "tool": "toppic",
+     "status": "COMPLETED"
+    },
+    "display_text": "分析节点结果",
+    "origin": "user_action"
+   }
+  },
+  {
+   "type": "human",
+   "id": "pa-other",
+   "content": "[User action] Inspect node n9.",
+   "additional_kwargs": {
+    "platform_action": {
+     "kind": "inspect_node",
+     "node_id": "n9"
+    },
+    "origin": "user_action"
+   }
+  },
+  {
+   "type": "human",
+   "id": "pa-2",
+   "content": "[User action] Analyze button on node n2 (msfragger, COMPLETED). Analyze this node's results.",
+   "additional_kwargs": {
+    "platform_action": {
+     "kind": "analyze_node",
+     "node_id": "n2",
+     "tool": "msfragger",
+     "status": "COMPLETED"
+    },
+    "display_text": "分析节点结果",
+    "origin": "user_action"
+   }
+  }
+ ]
+}

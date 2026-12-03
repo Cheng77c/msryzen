@@ -1,0 +1,202 @@
+schema_version: 2
+name: mspathfindert
+version: 1.1.7867
+label: MSPathFinderT
+summary: InformedProteomics top-down database search
+family: [top-down, search-engine]
+binary:
+  under: {root: informed_proteomics, path: MSPathFinderT.exe}
+  launcher: wine
+wine:
+  path_limit: 259
+# Spectra only was never the whole story: _validate_mspathfindert_inputs
+# requires (spec, fasta[, ms1ft]), so the search database and ProMex's
+# feature table have to be declared here too — otherwise dag_runner drops
+# ProMex's .ms1ft as "unsupported" and semantic_preflight rejects a
+# workflow.fasta binding outright. ProMex's .csv is deliberately left out
+# so the filter can't hand the wrong artifact over as the feature file.
+supported_input_extensions: [.pbf, .mzML, .raw, .fasta, .fa, .fas, .ms1ft]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: spectra, extensions: [.pbf], required: false, type: pbf, derive: {name: spectrum, match: [[.pbf]], from: ancestors, missing: feature}}
+  - {role: spectra_mzml, extensions: [.mzML], required: false, type: mzml}
+  - {role: spectra_raw, extensions: [.raw], required: false, type: raw}
+  - {role: database, extensions: [.fasta, .fa, .fas], type: fasta, derive: {name: fasta, from: external, missing: fasta}}
+  - {role: feature, extensions: [.ms1ft], required: false, type: ms1ft, derive: {name: feature, match: [[.ms1ft]], from: ancestors, external: true, missing: ms1ft}}
+# Slot groups validate_inputs refuses to run without (binding: an unresolved group fails).
+required_groups: [spectra]
+positional_roles: [spectra, database, feature]
+outputs:
+  - {pattern: '*_IcTarget.tsv', type: ic_tsv, required: true}
+  - {pattern: '*_IcDecoy.tsv', type: ic_tsv}
+  - {pattern: '*_IcTda.tsv', type: ic_tsv}
+  - {pattern: '*.mzid', type: mzid}
+params:
+  - name: ic_mode
+    type: enum
+    core: true
+    enum_values: [NoInternalCleavage, SingleInternalCleavage, MultipleInternalCleavages]
+    description: Internal cleavage mode
+  - name: tda
+    type: int
+    default: 1
+    core: true
+    min: -1
+    max: 1
+    description: 'Decoy mode: 0=target only, 1=target+shuffled decoy'
+  - name: pm_tolerance
+    report: true
+    type: float
+    default: 10.0
+    core: true
+    description: Precursor tolerance (ppm)
+  - name: frag_tolerance
+    report: true
+    type: float
+    default: 10.0
+    core: true
+    description: Fragment tolerance (ppm)
+  - name: min_length
+    type: int
+    default: 21
+    core: true
+    min: 0
+    description: Min sequence length
+  - name: max_length
+    type: int
+    default: 500
+    min: 0
+    description: Max sequence length
+  - name: min_mass
+    type: float
+    default: 3000.0
+    core: true
+    description: Min sequence mass (Da)
+  - name: max_mass
+    type: float
+    default: 50000.0
+    description: Max sequence mass (Da)
+  - name: min_charge
+    type: int
+    default: 2
+    min: 1
+    description: Min precursor charge
+  - name: max_charge
+    type: int
+    default: 50
+    min: 1
+    description: Max precursor charge
+  - name: min_frag_charge
+    type: int
+    default: 1
+    min: 1
+    description: Min fragment ion charge
+  - name: max_frag_charge
+    type: int
+    default: 20
+    min: 1
+    description: Max fragment ion charge
+  - name: activation
+    type: enum
+    enum_values: [CID, ETD, HCD, ECD, PQD, UVPD, Unknown]
+    description: Activation method (Unknown if absent)
+  - name: tag_search
+    type: bool
+    description: Enable tag-based search (default true)
+  - name: include_decoys
+    type: bool
+    description: Include decoy rows in _IcTda.tsv
+  - name: num_matches
+    type: int
+    description: Matches per spectrum
+  - name: mem_matches
+    type: int
+    description: Matches kept in memory for E-value calc
+  - name: mod_file
+    type: str
+    description: Path to PNNL modification definition file
+  - name: scans_file
+    type: str
+    description: Optional file restricting MS2 scans to process
+  # Default True: MSPathFinderT otherwise prints "Target results file '…' exists;
+  # skipping target search" and exits 0, so a rerun in a reused directory would keep
+  # results made with other parameters (and be judged by a file it did not write).
+  - name: overwrite
+    type: bool
+    default: true
+    description: 'Overwrite existing _IcTarget/_IcDecoy.tsv (default true: a rerun in the same directory searches again with the current parameters)'
+  - name: flip_scoring
+    type: bool
+    description: Use FLIP scoring (UVPD support)
+  - name: threads
+    type: int
+    default: null
+    core: true
+    effect: resource
+    min: 1
+    description: Thread count
+  - name: param_file
+    type: str
+    description: 'Optional PRISM INI parameter file. NOTE: any value we send on the command line overrides the same key in this file, and the defaults above are always sent — so the file only takes effect for keys we do not emit.'
+  - name: extra_cmdline
+    type: str
+    default: ''
+    description: 'Escape hatch: extra MSPathFinderT arguments appended verbatim (shell-quoted). Use the ''key=value'' form for any absolute path — PRISM parses a leading ''/'' as a flag.'
+run:
+  kind: hooks
+# Every input (spec + fasta [+ ms1ft]) must sit together in this
+# node's own output_dir so build_command can pass bare
+# relative names — see the comment there. Same as toppic:
+# MSPathFinderT writes a suffix-array cache beside the FASTA, and
+# deployment datasets are mounted read-only.
+staging:
+  copy_reason: writes_beside_inputs
+fanout:
+  with_upstream: true
+reuse:
+  completed_runs: true
+  blocked_by_params: [mod_file, scans_file, param_file, extra_cmdline]
+# MSPathFinderT raises (non-zero exit under wine) when the FDR-merge step
+# finds an empty decoy results file, but it has already written
+# _IcTarget.tsv. Opt in so the runner weighs the required outputs before
+# declaring failure — the run then completes with a warning carrying the
+# exit code instead of hard-failing.
+# MSPathFinderT: -|"Error processing <file>: <error>".GetHashCode()|
+success:
+  # Failures of the runtime the tool runs on, not of its inputs or parameters.
+  known_failures:
+    - pattern: 'mono-mmap-windows\.c:\d+, condition `aligned'' not met'
+      note: 'Wine''s Mono runtime cannot map memory this large (reproduced outside the service: a 99 MB .pbf runs, a 4.9 GB .pbf from a 1.6 GB mzML asserts while caching MS1 peaks). This is a runtime limit, not a data or parameter problem; FLASHDeconv deconvolutes the same MS1 data natively.'
+    - pattern: 'LcMsFeatureMap\.SaveImage|OxyPlot\.Wpf\.PngExporter'
+      note: 'Drawing the LC-MS feature map (PNG) crashes under Wine (no fonts for OxyPlot); this is a runtime limit, not a data or parameter problem. The features themselves were written: run promex with feature_map=false and give its .ms1ft to mspathfindert as the third input (feature file), or identify with topfd then toppic instead.'
+  accept_nonzero_if_outputs: true
+  exit_code_is_hash: true
+# wine/.NET: block-buffers stdout on a pipe — see ToolSpec
+progress:
+  tty: true
+  patterns:
+  - regex: 'Processing,\s*\d+\s+\w+\s+done,\s*(?P<percent>\d+(?:\.\d+)?)\s*%\s+complete'
+facts:
+  identifications:
+    output_type: ic_tsv
+    parser: ic_tsv
+    pattern: '*_IcTarget.tsv'
+    basis: 'MSPathFinderT target 表（*_IcTarget.tsv）的数据行数（每行一条谱图匹配，不含表头与空行）；蛋白数为各表蛋白登录号的并集'
+hooks: [build_command, validate_inputs]
+# What a completed run's products are analysed with (runner).
+analysis:
+  analyzers:
+    - {analyzer: ic_identification_tables, file: [_IcTda.tsv, _IcTarget.tsv]}
+# How the external viewer shows this tool's products (service/viewer_client.py).
+viewer:
+  no_view_hint: 'Informed Proteomics 的 mzid / tsv 结果暂无交互可视化。'
+  recipe_aliases: [mspathfindert, mspathfinder, informedproteomics]
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_cmdline
+  style: argv
+# The modification settings recorded for a run, and the consistency hints (service/modification_contract.py).
+modifications:
+  params: [mod_file, param_file]
+  # Workspace files checked before the run.
+  files: [mod_file]

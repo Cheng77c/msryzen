@@ -1,0 +1,36 @@
+sa 36
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"role":"assistant"},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"reasoning_content":"**Preparing DIA-NN run and analysis setup**"},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"reasoning_content":"**Parallel loading DIA tools and templates**"},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_1D5J1huPoObNwkuICA74nGXE","type":"function","function":{"name":"find_tools","arguments":""}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"op\":\"templates\",\"query\":\"DIA directDIA library-free protein quantification\",\"input_extension\":\".mzML\"}"}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"id":"call_RDPccKuEEGFPO9NiafsYmy31","type":"function","function":{"name":"find_tools","arguments":""}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"op\":\"search\",\"query\":\"DIA library-free directDIA protein quantification mzML FASTA\",\"family\":\"bottom-up\",\"input_extension\":\".mzML\"}"}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"id":"call_pWpnKTHbf4VU6GDtF1PGtZjU","type":"function","function":{"name":"load_skill","arguments":""}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"function":{"arguments":"{\"name\":\"bio-proteomics-dia-analysis\"}"}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":3,"id":"call_UKfeaatmdxB3iXiuOxByWEr9","type":"function","function":{"name":"load_skill","arguments":""}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":3,"function":{"arguments":"{\"name\":\"bio-proteomics-protein-inference\"}"}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":4,"id":"call_6ARRUBwjFUZetLlgeNZRRdGZ","type":"function","function":{"name":"load_skill","arguments":""}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":4,"function":{"arguments":"{\"name\":\"visualization\"}"}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":5,"id":"call_EDLK6hFYDGHKfxho2Ag4VfrE","type":"function","function":{"name":"load_skill","arguments":""}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":5,"function":{"arguments":"{\"name\":\"result-analysis\"}"}}]},"finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[{"index":0,"delta":{"content":""},"finish_reason":"tool_calls"}],"service_tier":"default"}
+
+data: {"id":"resp_0625d10584eef418016acc7c8bc3e087d09f234692ad181c16","object":"chat.completion.chunk","created":1791786124,"model":"gpt-5.6-luna","choices":[],"usage":{"prompt_tokens":27379,"completion_tokens":530,"total_tokens":27909,"prompt_tokens_details":{"cached_tokens":27136},"completion_tokens_details":{"reasoning_tokens":361}},"service_tier":"default"}
+
+data: [DONE]

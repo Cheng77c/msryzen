@@ -1,0 +1,158 @@
+# Hand-maintained: FragPipe ships no TMT18-phospho workflow, so the migrator
+# never regenerates this file and migrator fixes do NOT reach it. Keep it in
+# step with the generated templates by hand — tests/templates/
+# test_template_data_dependencies.py holds the invariants that matter.
+schema_version: 1
+id: fp-tmt18-phospho
+label: FragPipe — fp-tmt18-phospho (TMTpro-18, real phospho data PXD067812)
+description: 'Custom TMTpro-18 phospho workflow derived by hand from FragPipe ''TMT16-phospho.workflow''
+  (channel_num bumped 16→18); FragPipe ships no official TMT18-phospho. Original TMT16
+  workflow also enabled: [''skyline''] (dropped — non-critical layers; downstream
+  FDR still valid). Requires user-supplied target FASTA (the `database` step builds
+  the decoy variant). Isobaric labeling: TMTpro 18-plex (18 channels).'
+metadata:
+  author: hand-authored (derived from migration output)
+  source: custom (derived from FragPipe/workflows/TMT16-phospho.workflow; no official
+    TMT18-phospho)
+  created_at: '2026-05-12'
+  raw_types:
+  - .raw
+  - .mzML
+steps:
+- step_id: convert
+  tool: msconvert
+  params:
+    output_format: mzML
+- step_id: database
+  tool: philosopher-database
+  params:
+    decoy_prefix: rev_
+    add_contam: true
+- step_id: search
+  tool: msfragger-closed
+  params:
+    precursor_tolerance_ppm: 20.0
+    fragment_tolerance_ppm: 20.0
+    isotope_error: 0/1/2/3
+    calibrate_mass: 2
+    enzyme_name: stricttrypsin
+    enzyme_cut: KR
+    enzyme_nocut: ''
+    num_enzyme_termini: 2
+    allowed_missed_cleavage: 2
+    digest_min_length: 7
+    digest_max_length: 50
+    digest_min_mass: 500.0
+    tmt_label_mass: 304.20715
+    max_variable_mods_per_peptide: 3
+    variable_mods: 79.96633 STY 3
+    decoy_prefix: rev_
+    threads: 8
+    database_path: ''
+- step_id: rescore
+  tool: percolator
+  params:
+    decoy_prefix: rev_
+    only_psms: true
+    no_terminate: true
+    post_processing_tdc: true
+  map_over: convert
+- step_id: to_pepxml
+  tool: percolator-to-pepxml
+  params:
+    data_type: DDA
+    min_prob: 0.5
+  map_over: convert
+- step_id: localize
+  tool: ptmprophet
+  params:
+    keepold: true
+    static: true
+    nostack: true
+    em: 1
+    fragppmtol: 10.0
+    nions: b
+    minprob: 0.5
+    mods: M:15.9949,n:42.0106,STY:79.96633
+- step_id: report
+  tool: philosopher-report
+  params:
+    decoy_prefix: rev_
+    psm_fdr: 0.01
+    peptide_fdr: 0.01
+    ion_fdr: 0.01
+    protein_fdr: 0.01
+    razor: true
+    picked: true
+    sequential: true
+    report_decoys: false
+    report_msstats: false
+    inference: true
+    inference_max_ppm_diff: 2000000
+    inference_min_prob: 0.5
+- step_id: quant
+  tool: ionquant
+  params:
+    mztol_ppm: 10.0
+    rttol_min: 0.4
+    minisotopes: 2
+    minscans: 3
+    mbr: false
+    maxlfq: true
+    normalization: true
+    msstats: false
+    perform_isoquant: true
+    isotype: TMT-18
+    isolevel: 2
+    annotation_file: ''
+- step_id: tmtquant
+  tool: tmtintegrator
+  params:
+    annotation_file: ''
+    channel_num: 18
+    ref_tag: Bridge
+    add_Ref: 1
+    groupby: -1
+    prot_norm: 1
+    aggregation_method: 0
+    log2transformed: true
+    allow_overlabel: true
+    allow_unlabeled: false
+    best_psm: true
+    outlier_removal: true
+    psm_norm: false
+    ms1_int: true
+    min_pep_prob: 0.5
+    min_purity: 0.5
+    min_percent: 0.025
+    min_site_prob: 0.75
+    min_snr: 0.0
+    unique_pep: false
+    unique_gene: 0
+    mod_tag: S(79.9663),T(79.9663),Y(79.9663)
+    prot_exclude: none
+edges:
+- from: convert
+  to: search
+- from: search
+  to: rescore
+- from: search
+  to: to_pepxml
+- from: rescore
+  to: to_pepxml
+- from: convert
+  to: to_pepxml
+- from: to_pepxml
+  to: localize
+- from: convert
+  to: localize
+- from: localize
+  to: report
+- from: database
+  to: report
+- from: report
+  to: quant
+- from: convert
+  to: quant
+- from: quant
+  to: tmtquant

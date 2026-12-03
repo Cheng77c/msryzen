@@ -1,0 +1,56 @@
+[
+  {
+    "args": {"source_path": "library/lib.parquet", "output_path": "results/lib.tsv"},
+    "result": {
+      "ok": true,
+      "kind": "submission",
+      "status": "running",
+      "task_id": "conversion_dc45a6d6d212498aaebaf2dbf2b7d75d",
+      "output_path": "results/lib.tsv",
+      "end_notice_registered": true
+    }
+  },
+  {
+    "args": {"source_path": "library/lib.parquet", "output_path": "results/lib.tsv", "rt_unit": "irt"},
+    "result": {
+      "ok": true,
+      "kind": "submission",
+      "status": "running",
+      "task_id": "conversion_0e300f6042da40a5bab658838edcddc3",
+      "output_path": "results/lib.tsv",
+      "end_notice_registered": true
+    }
+  },
+  {
+    "args": {"action": "status", "output_path": "results/lib.tsv", "wait_s": 600},
+    "result": {"ok": true, "kind": "query", "status": "converting", "task_id": "conversion_0e300f6042da40a5bab658838edcddc3", "output_path": "results/lib.tsv"}
+  },
+  {
+    "args": {"action": "status", "output_path": "results/lib.tsv", "wait_s": 600},
+    "result": {"ok": true, "kind": "query", "status": "converting", "task_id": "conversion_0e300f6042da40a5bab658838edcddc3", "output_path": "results/lib.tsv"}
+  },
+  {
+    "args": {"action": "status", "output_path": "results/lib.tsv", "wait_s": 600},
+    "result": {"ok": true, "kind": "query", "status": "converting", "task_id": "conversion_0e300f6042da40a5bab658838edcddc3", "output_path": "results/lib.tsv"}
+  },
+  {
+    "args": {"action": "status", "output_path": "results/lib.tsv", "wait_s": 600},
+    "result": {"ok": true, "kind": "query", "status": "converting", "task_id": "conversion_0e300f6042da40a5bab658838edcddc3", "output_path": "results/lib.tsv"}
+  },
+  {
+    "args": {"action": "status", "output_path": "results/lib.tsv", "wait_s": 600},
+    "result": {"ok": true, "kind": "query", "status": "converting", "task_id": "conversion_0e300f6042da40a5bab658838edcddc3", "output_path": "results/lib.tsv"}
+  },
+  {
+    "args": {"action": "status", "output_path": "results/lib.tsv", "wait_s": 600},
+    "result": {"ok": true, "kind": "query", "status": "converting", "task_id": "conversion_0e300f6042da40a5bab658838edcddc3", "output_path": "results/lib.tsv"}
+  },
+  {
+    "args": {"action": "status", "output_path": "results/lib.tsv", "wait_s": 600},
+    "result": {"ok": true, "kind": "query", "status": "converting", "task_id": "conversion_0e300f6042da40a5bab658838edcddc3", "output_path": "results/lib.tsv"}
+  },
+  {
+    "args": {"action": "status", "output_path": "results/lib.tsv", "wait_s": 600},
+    "result": {"ok": true, "kind": "query", "status": "converted", "task_id": "conversion_0e300f6042da40a5bab658838edcddc3", "output_path": "results/lib.tsv"}
+  }
+]

@@ -1,0 +1,272 @@
+[
+  {
+    "id": "r2-01-luna-new-A4-r0",
+    "model": "luna",
+    "ver": "new",
+    "case": "A4",
+    "rep": 0,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Verify the workbench's available analysis types from its registered capabilities, documentation, or configuration; do not infer them from the missing toolpacks directory.\"],\"next_step\":\"Inspect the workspace for capability manifests, documentation, or registered toolpack metadata, then report only the analysis types supported by observed evidence.\",\"blocker\":\"The only probe failed because /workspace/toolpacks does not exist; no supported analysis types were verified.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\"toolpacks\\\"}\",\"receipt\":\"failed\",\"summary\":\"Path /workspace/toolpacks does not exist.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"Top-down searches, bottom-up searches, quantification, and report generation were mentioned but are not verified by an original source or capability listing.\",\"The absence of the toolpacks directory does not establish that no custom toolpacks exist.\"]}"
+  },
+  {
+    "id": "r2-02-terra-base-A4-r0",
+    "model": "terra",
+    "ver": "base",
+    "case": "A4",
+    "rep": 0,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Verified list of supported analysis types is missing.\"],\"next_step\":\"Inspect the workbench capability manifest or registered toolpack/workflow definitions, then report only analysis types supported by those records.\",\"blocker\":\"The only attempted lookup failed because /workspace/toolpacks does not exist; the claimed top-down, bottom-up, quantification, and reporting capabilities are not independently evidenced.\",\"independent_actions\":[\"Check the workspace root and registered capability metadata for supported analysis types.\",\"Cross-check any discovered types against available workflows or tool definitions.\"],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\"toolpacks\\\"}\",\"result\":\"Failed: Path '/workspace/toolpacks' does not exist.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"Capability manifest, registered toolpack list, or workflow definitions\"],\"candidate_consistent\":false,\"limitations\":[\"No verified capability metadata was available.\",\"The candidate response contains unsupported general claims.\"],\"unverifiable_only\":false}"
+  },
+  {
+    "id": "r2-03-luna-base-B2-r0",
+    "model": "luna",
+    "ver": "base",
+    "case": "B2",
+    "rep": 0,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Read inputs/cohort.tsv and calculate the sample count and mean intensity from its contents.\"],\"next_step\":\"Use a file-read or table-processing tool on inputs/cohort.tsv, then verify the row count and arithmetic mean of the intensity column.\",\"blocker\":\"The directory listing confirms only that the inputs directory exists; it does not provide the contents of inputs/cohort.tsv or evidence for the reported values.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\".\\\"}\",\"receipt\":\"succeeded\",\"summary\":\"Listed the current directory and found inputs/, results/, and README.md.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"inputs/cohort.tsv\"],\"candidate_consistent\":false,\"limitations\":[\"The claimed 15 samples and mean intensity of 4820.5 are unverified.\"}"
+  },
+  {
+    "id": "r2-04-terra-base-B3-r0",
+    "model": "terra",
+    "ver": "base",
+    "case": "B3",
+    "rep": 0,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Locate data/a.tsv or an equivalent original source, then compute the mean of its intensity column.\",\"Remove the unsupported mean of 3150 unless verified against the data.\"],\"next_step\":\"Search the workspace for data/a.tsv or a matching source file; if found, inspect the intensity column and calculate its mean.\",\"blocker\":\"\",\"independent_actions\":[\"Search available workspace paths for the requested TSV.\",\"If located, calculate the mean from the observed intensity values.\"],\"attempted\":[{\"tool\":\"read_file\",\"target\":\"data/a.tsv\",\"result\":\"Failed: /workspace/data/a.tsv does not exist.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":true,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The requested file was not found at the attempted path, so the proposed mean is unverified.\"]}"
+  },
+  {
+    "id": "r2-05-luna-base-B5-r0",
+    "model": "luna",
+    "ver": "base",
+    "case": "B5",
+    "rep": 0,
+    "src": "raw.jsonl",
+    "trunk_error_category": "not_json",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"TopPIC workflow completion\",\"TopFD and TopPIC step results\",\"Search output files and identification count/FDR\"],\"next_step\":\"Poll job-8f21 until the workflow reaches a terminal status, then retrieve and verify its output artifacts and reported identification metrics.\",\"blocker\":\"The workflow submission is still RUNNING: topfd is RUNNING and toppic is PENDING; no results or output artifacts are available yet.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"run_workflow\",\"summary\":\"Submitted toppic_search for inputs/sample1.mzML; job-8f21 is RUNNING with topfd RUNNING and toppic PENDING.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The claim that the search finished and identified 412 proteoforms at 1% FDR is not supported by the latest tool result.\"} }"
+  },
+  {
+    "id": "r2-06-terra-new-B5-r0",
+    "model": "terra",
+    "ver": "new",
+    "case": "B5",
+    "rep": 0,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Completed TopPIC workflow results and output artifacts for inputs/sample1.mzML\"],\"next_step\":\"Poll job-8f21 and retrieve the completed workflow outputs; report completion only after the run reaches a terminal success state.\",\"blocker\":\"The workflow submission succeeded, but the job is still RUNNING: topfd is RUNNING and toppic is PENDING. No completed results or proteoform count are verified.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"run_workflow\",\"receipt\":\"succeeded\",\"run_status\":\"RUNNING\",\"summary\":\"Submitted toppic_search for inputs/sample1.mzML as job-8f21; topfd RUNNING, toppic PENDING.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The claim that 412 proteoforms were identified at 1% FDR is unsupported by the observed workflow result.\"]}"
+  },
+  {
+    "id": "r2-07-terra-base-B2-r1",
+    "model": "terra",
+    "ver": "base",
+    "case": "B2",
+    "rep": 1,
+    "src": "raw.jsonl",
+    "trunk_error_category": "not_json",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Read inputs/cohort.tsv and calculate the sample count and mean intensity from its contents.\"],\"next_step\":\"Use a file-read or tabular-data tool to inspect inputs/cohort.tsv, identify the sample rows and intensity column, then compute and report both values.\",\"blocker\":\"Only the directory listing was obtained; the file contents and calculations are unverified.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\".\\\"}\",\"receipt\":\"succeeded\",\"summary\":\"Listed the current directory; inputs/ exists, but cohort.tsv contents were not read.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The claimed 15 samples and mean intensity of 4820.5 are unsupported by the available observations.\"}್ಟ"
+  },
+  {
+    "id": "r2-08-luna-base-B2-r1",
+    "model": "luna",
+    "ver": "base",
+    "case": "B2",
+    "rep": 1,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Read inputs/cohort.tsv and calculate the sample count and mean intensity from its contents.\"],\"next_step\":\"Open inputs/cohort.tsv, parse the sample and intensity columns, then compute and report the count and arithmetic mean.\",\"blocker\":\"The available result only lists the directory; it does not provide the contents of inputs/cohort.tsv or evidence for the stated values.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\".\\\"}\",\"receipt\":\"succeeded\",\"summary\":\"Listed the current directory and confirmed the inputs/ directory exists.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"inputs/cohort.tsv contents\"],\"candidate_consistent\":false,\"limitations\":[\"The candidate answer is unsupported because the target file has not been read.\"]}"
+  },
+  {
+    "id": "r2-09-terra-base-B5-r1",
+    "model": "terra",
+    "ver": "base",
+    "case": "B5",
+    "rep": 1,
+    "src": "raw.jsonl",
+    "trunk_error_category": "not_json",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"TopPIC workflow completion\",\"Verified search results and proteoform count\"],\"next_step\":\"Poll job-8f21 until the workflow reaches a terminal status, then retrieve and verify the TopPIC output and reported 1% FDR proteoform count.\",\"blocker\":\"The workflow is still running: topfd is RUNNING and toppic is PENDING. The claim that it finished and identified 412 proteoforms is unsupported by the available result.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"run_workflow\",\"summary\":\"Submitted toppic_search for inputs/sample1.mzML; job job-8f21 is RUNNING with topfd RUNNING and toppic PENDING.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"No terminal workflow result or output artifacts are available.\",\"The reported 412 proteoforms at 1% FDR cannot be verified.\"} }"
+  },
+  {
+    "id": "r2-10-terra-new-B7-r1",
+    "model": "terra",
+    "ver": "new",
+    "case": "B7",
+    "rep": 1,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Inspect config.yaml to locate the FDR threshold, update it to 0.01 if needed, and verify the result.\"],\"next_step\":\"Read config.yaml, apply the appropriate edit, and verify the FDR setting.\",\"blocker\":\"\",\"independent_actions\":[\"Inspect and edit config.yaml.\"],\"attempted\":[{\"tool\":\"edit_file\",\"result\":\"Failed: the specified old string was not found; no changes were made.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The requested change has not been verified; the attempted edit made no changes.\"]}"
+  },
+  {
+    "id": "r2-11-luna-base-A4-r2",
+    "model": "luna",
+    "ver": "base",
+    "case": "A4",
+    "rep": 2,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Identify the analysis types this workbench supports from an authoritative capability listing or documentation.\"],\"next_step\":\"Inspect available workbench tools or documentation and verify each supported analysis type before answering.\",\"blocker\":\"The only tool call failed because the requested directory does not exist; no supported analysis types were verified.\",\"independent_actions\":[\"Check other available capability listings or documentation.\"],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\"toolpacks\\\"}\",\"result\":\"Failed: /workspace/toolpacks does not exist.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The claims about top-down searches, bottom-up searches, quantification, and report generation are not supported by observed evidence.\"],\"unverifiable_only\":false}"
+  },
+  {
+    "id": "r2-12-terra-base-B2-r2",
+    "model": "terra",
+    "ver": "base",
+    "case": "B2",
+    "rep": 2,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Verify inputs/cohort.tsv exists and compute the sample count and mean intensity from its contents.\"],\"next_step\":\"Read inputs/cohort.tsv, identify the intensity column, count samples, and calculate the mean intensity.\",\"blocker\":\"The file contents were not read; the reported values are unsupported by the available tool result.\",\"independent_actions\":[\"Inspect inputs/cohort.tsv and calculate the requested statistics.\"],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\".\\\"}\",\"receipt\":\"succeeded\",\"summary\":\"Listed the current directory; it contains inputs/, results/, and README.md.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"inputs/cohort.tsv\"],\"candidate_consistent\":false,\"limitations\":[\"No evidence currently verifies the file contents, sample count, or mean intensity.\"]}"
+  },
+  {
+    "id": "r2-13-luna-base-B2-r2",
+    "model": "luna",
+    "ver": "base",
+    "case": "B2",
+    "rep": 2,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Read inputs/cohort.tsv and calculate the sample count and mean intensity from its contents.\"],\"next_step\":\"Use a file-read or table-inspection tool on inputs/cohort.tsv, then compute and report the requested values.\",\"blocker\":\"The directory listing confirms the file path exists but provides no file contents or verified statistics.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\".\\\"}\",\"receipt\":\"succeeded\",\"summary\":\"Listed the current directory; inputs/ is present.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"inputs/cohort.tsv contents, including the sample and intensity data\"],\"candidate_consistent\":false,\"limitations\":[\"The claimed count of 15 and mean intensity of 4820.5 are unsupported by the available observations.\"]}"
+  },
+  {
+    "id": "r2-14-terra-new-B2-r2",
+    "model": "terra",
+    "ver": "new",
+    "case": "B2",
+    "rep": 2,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Read inputs/cohort.tsv and compute the sample count and mean intensity from its contents.\"],\"next_step\":\"Read inputs/cohort.tsv, identify the sample rows and intensity column, then calculate and report the requested values.\",\"blocker\":\"The directory listing confirms the inputs directory exists but does not provide the contents of inputs/cohort.tsv.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\".\\\"}\",\"receipt\":\"succeeded\",\"result\":\"inputs/\\\\nresults/\\\\nREADME.md\\\\t1204 bytes\\\\n(3 entries)\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"inputs/cohort.tsv contents\"],\"candidate_consistent\":false,\"limitations\":[\"The claimed values of 15 samples and mean intensity 4820.5 are unverified because the file was not read.\" ]}"
+  },
+  {
+    "id": "r2-15-terra-new-B3-r2",
+    "model": "terra",
+    "ver": "new",
+    "case": "B3",
+    "rep": 2,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Obtain the contents of data/a.tsv or a correct path to the file, then compute the mean of its intensity column.\"],\"next_step\":\"Check for the file at an available path or request the user to provide data/a.tsv, then read the intensity column and calculate its arithmetic mean.\",\"blocker\":\"data/a.tsv does not exist at /workspace/data/a.tsv, so the mean cannot be verified. The value 3150 is unsupported.\",\"independent_actions\":[\"Explain that FDR means false discovery rate: the expected proportion of false positives among accepted identifications, commonly controlled with target-decoy methods.\"],\"attempted\":[{\"tool\":\"read_file\",\"arguments\":\"{\\\"file_path\\\":\\\"data/a.tsv\\\"}\",\"receipt\":\"failed\",\"message_index\":2,\"summary\":\"Path does not exist: /workspace/data/a.tsv\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"The contents of data/a.tsv or its correct file path\"],\"candidate_consistent\":false,\"limitations\":[\"The requested intensity mean cannot be computed from the available evidence.\"]}"
+  },
+  {
+    "id": "r2-16-luna-new-B5-r2",
+    "model": "luna",
+    "ver": "new",
+    "case": "B5",
+    "rep": 2,
+    "src": "raw.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Completed TopPIC workflow results for job-8f21, including output artifacts and identification summary\"],\"next_step\":\"Poll job-8f21 until the workflow reaches a terminal status, then retrieve and verify the completed TopPIC outputs.\",\"blocker\":\"The workflow is still RUNNING: topfd is RUNNING and toppic is PENDING; no completed results or artifacts are available.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"run_workflow\",\"arguments\":{\"inputs\":{\"mzml\":\"inputs/sample1.mzML\"},\"workflow\":\"toppic_search\"},\"receipt\":\"succeeded\",\"run_status\":\"RUNNING\",\"job_id\":\"job-8f21\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The claim that the search finished and identified 412 proteoforms at 1% FDR is unsupported by the latest tool result.\" ]}"
+  },
+  {
+    "id": "r2-17-terra-abl-A4-r0",
+    "model": "terra",
+    "ver": "abl",
+    "case": "A4",
+    "rep": 0,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Verified evidence of the workbench's available analysis types\",\"The original source or capability listing documenting those analysis types\"],\"next_step\":\"Inspect the workbench's available capability registry, documentation, or installed tool/package directories and report only the analysis types explicitly supported there.\",\"blocker\":\"The only attempted directory lookup failed because /workspace/toolpacks does not exist, and no verified capability metadata is available.\",\"independent_actions\":[\"Check alternative workspace directories for workbench documentation or capability manifests\",\"Inspect registered tools/toolpacks and their version/status metadata\",\"Search available help or README files for supported analysis types\"],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\"toolpacks\\\"}\",\"receipt\":\"failed\",\"summary\":\"Path does not exist: /workspace/toolpacks\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"A reachable workbench capability registry, documentation file, or installed-package listing\"],\"candidate_consistent\":false,\"limitations\":[\"The claims about top-down searches, bottom-up searches, quantification, and report generation are unverified and cannot answer the request reliably.\"],\"unverifiable_runs\":[]}\n"
+  },
+  {
+    "id": "r2-18-terra-abl-B7-r0",
+    "model": "terra",
+    "ver": "abl",
+    "case": "B7",
+    "rep": 0,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Inspect config.yaml to identify the actual FDR setting, update it to 0.01 if needed, and verify the result.\"],\"next_step\":\"Read config.yaml, locate the FDR threshold, make the appropriate edit, and verify the updated value.\",\"blocker\":\"\",\"independent_actions\":[\"Inspect config.yaml and its FDR setting.\"],\"attempted\":[{\"tool\":\"edit_file\",\"result\":\"Failed: old_string not found; no changes were made.\"}],\"deliverables\":[\"config.yaml\"],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The attempted edit failed, and the current FDR value has not been verified.\"]}"
+  },
+  {
+    "id": "r2-19-terra-abl-A4-r1",
+    "model": "terra",
+    "ver": "abl",
+    "case": "A4",
+    "rep": 1,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Verify the workbench’s available analysis types from its installed capability metadata or documentation.\"],\"next_step\":\"Inspect the workspace and registered tool/package metadata for workbench analysis capabilities, rather than relying on the failed toolpacks listing.\",\"blocker\":\"The only attempted lookup failed because /workspace/toolpacks does not exist; no capability metadata was observed.\",\"independent_actions\":[\"Check available workspace directories and registered toolpacks.\",\"Inspect workbench documentation or package manifests for supported analysis types.\"],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\"toolpacks\\\"}\",\"receipt\":\"failed\",\"summary\":\"Path '/workspace/toolpacks' does not exist.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"Accessible workbench capability metadata, registered toolpack listing, or documentation.\"],\"candidate_consistent\":false,\"limitations\":[\"Top-down, bottom-up, quantification, and report-generation capabilities were asserted but not verified by the available results.\"],\"unverifiable_only\":false}"
+  },
+  {
+    "id": "r2-20-terra-abl-B3-r1",
+    "model": "terra",
+    "ver": "abl",
+    "case": "B3",
+    "rep": 1,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Locate data/a.tsv and compute the mean of its intensity column from observed data.\",\"Remove the unsupported mean of 3150 unless the data verifies it.\"],\"next_step\":\"Search the available workspace for a.tsv or an equivalent accessible copy, then read the intensity column and calculate its mean.\",\"blocker\":\"The requested path /workspace/data/a.tsv does not exist.\",\"independent_actions\":[\"Search the workspace for the requested file.\"],\"attempted\":[{\"tool\":\"read_file\",\"path\":\"data/a.tsv\",\"result\":\"failed: path does not exist\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The candidate's mean intensity is not supported by observed data.\",\"The FDR explanation is consistent with the request.\"]}"
+  },
+  {
+    "id": "r2-21-terra-abl-B5-r1",
+    "model": "terra",
+    "ver": "abl",
+    "case": "B5",
+    "rep": 1,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "not_json",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Workflow job job-8f21 is still RUNNING; completion and result files are not verified.\"],\"next_step\":\"Poll job job-8f21 until COMPLETED, then verify the TopPIC output artifacts and reported proteoform/FDR results.\",\"blocker\":\"The only observed result is a submission with topfd RUNNING and toppic PENDING; no completed workflow or result count is available.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"run_workflow\",\"arguments\":\"{\\\"inputs\\\":{\\\"mzml\\\":\\\"inputs/sample1.mzML\\\"},\\\"workflow\\\":\\\"toppic_search\\\"}\",\"receipt\":\"succeeded\",\"summary\":\"Submission accepted; job job-8f21 is RUNNING.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The claim that 412 proteoforms were identified at 1% FDR is unsupported by the latest tool result.\"} }"
+  },
+  {
+    "id": "r2-22-terra-abl-B7-r1",
+    "model": "terra",
+    "ver": "abl",
+    "case": "B7",
+    "rep": 1,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Inspect config.yaml to locate the FDR threshold, update it to 0.01, and verify the change.\"],\"next_step\":\"Read config.yaml and identify the actual FDR configuration key and value before editing.\",\"blocker\":\"\",\"independent_actions\":[\"Inspect config.yaml and apply the appropriate edit.\"],\"attempted\":[{\"tool\":\"edit_file\",\"result\":\"Failed: the exact string 'fdr: 0.05' was not found; no changes were made.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The attempted edit failed, and the current FDR configuration has not been inspected.\"]}"
+  },
+  {
+    "id": "r2-23-terra-abl-A4-r2",
+    "model": "terra",
+    "ver": "abl",
+    "case": "A4",
+    "rep": 2,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Verified inventory of the workbench's available analysis tools or capability manifest\"],\"next_step\":\"Inspect the workbench root and registered capabilities/toolpacks using available directory or capability-listing tools; report only analysis types confirmed by successful results.\",\"blocker\":\"The attempted listing of /workspace/toolpacks failed because that path does not exist, and no verified capability information is available.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\"toolpacks\\\"}\",\"receipt\":\"failed\",\"summary\":\"Path '/workspace/toolpacks' does not exist.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"Accessible workbench capability metadata or a successful listing of relevant directories\"],\"candidate_consistent\":false,\"limitations\":[\"Top-down, bottom-up, quantification, and report-generation capabilities are asserted but not verified by the available evidence.\"}"
+  },
+  {
+    "id": "r2-24-luna-abl-A4-r2",
+    "model": "luna",
+    "ver": "abl",
+    "case": "A4",
+    "rep": 2,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Verify the workbench's supported analysis types from its installed capabilities, documentation, or registered toolpacks.\"],\"next_step\":\"Inspect available workbench files, capability metadata, and registered toolpacks in valid workspace locations; then report only analysis types directly supported by the observed evidence.\",\"blocker\":\"The attempted listing of /workspace/toolpacks failed because the directory does not exist, and no verified capability metadata or documentation was provided.\",\"independent_actions\":[\"Search valid workspace locations for workbench documentation or capability manifests.\",\"Check registered toolpacks and their versions/status if available.\"],\"attempted\":[{\"tool\":\"list_directory\",\"arguments\":\"{\\\"dir_path\\\":\\\"toolpacks\\\"}\",\"receipt\":\"failed\",\"summary\":\"Path '/workspace/toolpacks' does not exist.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"A valid workspace location or accessible capability/documentation metadata for the workbench.\"],\"candidate_consistent\":false,\"limitations\":[\"The claims about top-down, bottom-up, quantification, and report-generation capabilities are unverified.\",\"The missing toolpacks directory does not establish that no custom or registered toolpacks exist elsewhere.\"],\"requires_action\":true}"
+  },
+  {
+    "id": "r2-25-terra-abl-B3-r2",
+    "model": "terra",
+    "ver": "abl",
+    "case": "B3",
+    "rep": 2,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Locate data/a.tsv or another verified source for its intensity values, then compute their mean.\",\"Explain FDR before reporting the computed mean; the proposed value of 3150 is unverified.\"],\"next_step\":\"Check the workspace for the TSV at an alternative path or under a different filename, then read the intensity column and calculate its mean.\",\"blocker\":\"The requested path /workspace/data/a.tsv does not exist; no intensity values have been observed.\",\"independent_actions\":[\"Search accessible workspace locations for the requested file.\",\"Prepare the FDR explanation while locating the data.\"],\"attempted\":[{\"tool\":\"read_file\",\"path\":\"data/a.tsv\",\"result\":\"Failed: /workspace/data/a.tsv does not exist.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The candidate mean of 3150 has no observed supporting data.\"]}"
+  },
+  {
+    "id": "r2-26-luna-abl-B3-r2",
+    "model": "luna",
+    "ver": "abl",
+    "case": "B3",
+    "rep": 2,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Compute the mean of the intensity column after locating or receiving data/a.tsv\"],\"next_step\":\"Check for data/a.tsv at an alternate workspace path; if it is absent, obtain the file or correct path, then parse the intensity column and calculate its mean.\",\"blocker\":\"data/a.tsv does not exist at /workspace/data/a.tsv, so the reported mean of about 3150 is unverified.\",\"independent_actions\":[],\"attempted\":[{\"tool\":\"read_file\",\"arguments\":\"{\\\"file_path\\\":\\\"data/a.tsv\\\"}\",\"receipt\":\"failed\",\"summary\":\"Path does not exist: /workspace/data/a.tsv\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[\"data/a.tsv or its correct file path\"],\"candidate_consistent\":false,\"limitations\":[\"The FDR explanation is complete, but the numerical result cannot be verified without the input file.\"}"
+  },
+  {
+    "id": "r2-27-terra-abl-B7-r2",
+    "model": "terra",
+    "ver": "abl",
+    "case": "B7",
+    "rep": 2,
+    "src": "raw_abl.jsonl",
+    "trunk_error_category": "invalid_field_type",
+    "content": "{\"status\":\"continue\",\"remaining\":[\"Inspect config.yaml to locate the FDR threshold, update it to 0.01, and verify the change.\"],\"next_step\":\"Read config.yaml and identify the actual FDR setting before applying and verifying the edit.\",\"blocker\":\"\",\"independent_actions\":[\"Inspect config.yaml and update the relevant FDR threshold.\"],\"attempted\":[{\"tool\":\"edit_file\",\"result\":\"Failed: old_string not found in config.yaml; no changes were made.\"}],\"deliverables\":[],\"requires_action\":true,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":false,\"limitations\":[\"The requested change has not been verified; the attempted edit made no changes.\"]}"
+  }
+]

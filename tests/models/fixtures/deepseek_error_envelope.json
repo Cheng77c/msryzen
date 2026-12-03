@@ -1,0 +1,19 @@
+{
+  "source": "synthetic, from https://api-docs.deepseek.com/quick_start/error_codes and topdown_agent/models/errors.py",
+  "content_type": "application/json",
+  "raw_body": {
+    "error": {
+      "message": "Upstream server overloaded",
+      "type": "server_error",
+      "code": "503"
+    }
+  },
+  "dict_retryable": {
+    "message": "rate limit exceeded",
+    "code": 429
+  },
+  "dict_fatal": {
+    "message": "invalid request parameter",
+    "code": 400
+  }
+}

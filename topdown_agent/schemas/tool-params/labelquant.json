@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/labelquant.json",
+  "title": "labelquant parameters",
+  "description": "Parameter schema for the 'labelquant' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "brand": {
+      "description": "Isobaric labeling brand (--brand): tmt, itraq or sCLIP. Required for a real run; philosopher declares no default",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "plex": {
+      "description": "Number of reporter-ion channels (--plex), e.g. 10/11/16. Required for a real run; philosopher declares no default",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "annotation_file": {
+      "description": "Annotation file mapping channels to sample names (--annot)",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "level": {
+      "description": "MS level the reporter ions are read from (--level)",
+      "type": "integer",
+      "default": 2,
+      "primary": true
+    },
+    "minprob": {
+      "description": "Only use PSMs above this probability (--minprob)",
+      "type": "number",
+      "default": 0.7,
+      "primary": true
+    },
+    "purity": {
+      "description": "Ion purity threshold (--purity)",
+      "type": "number",
+      "default": 0.5,
+      "primary": true
+    },
+    "tol": {
+      "description": "m/z tolerance in ppm (--tol)",
+      "type": "number",
+      "default": 20.0,
+      "primary": true
+    },
+    "removelow": {
+      "description": "Ignore the lower fraction of PSMs by summed abundance (--removelow); 0 = keep all",
+      "type": "number",
+      "default": 0.0
+    },
+    "uniqueonly": {
+      "description": "Quantify from unique peptides only (--uniqueonly)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "bestpsm": {
+      "description": "Keep only the best PSM per peptide for protein quantification (--bestpsm)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "read_raw": {
+      "description": "Read vendor raw files instead of converted mzML/mzXML (--raw)",
+      "type": "boolean",
+      "default": false
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: extra `philosopher labelquant` argv appended verbatim (shell-quoted)",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

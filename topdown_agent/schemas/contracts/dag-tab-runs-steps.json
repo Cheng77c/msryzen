@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/dag-tab-runs-steps.json",
+  "title": "GET /dag-tab-runs/steps/{step_id}",
+  "description": "One step's version history, newest first. Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add. With shards=all (what the history panel always sends) the page also carries total, next_cursor (the only thing that decides whether 'load more' shows) and next_offset, and each run its step_key; all optional here, pinned by the shards-all golden.",
+  "type": "object",
+  "required": [
+    "runs"
+  ],
+  "properties": {
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "node_id",
+          "status",
+          "submitted_at",
+          "finished_at",
+          "duration_seconds",
+          "output_files",
+          "params",
+          "via"
+        ],
+        "properties": {
+          "node_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "output_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "params": {
+            "type": "object"
+          },
+          "via": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "object"
+          },
+          "step_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "total": {
+      "type": "integer"
+    },
+    "next_cursor": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "next_offset": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  }
+}

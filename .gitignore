@@ -1,0 +1,155 @@
+# Python build artifacts
+*.egg-info/
+dist/
+build/
+!desktop/build/
+*.egg
+
+# Caches
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+
+# OS
+.DS_Store
+
+# Environment & secrets
+.env
+.env.studio
+.env.local
+.env.production
+models.yaml
+
+# Data & runtime artifacts (large binary/data files, not source code)
+topdown_demo/
+.conda-env/
+.worktrees/
+tools/
+!topdown_agent/agent/tools/
+!tests/agent/tools/
+!scripts/golden/tools/
+dataset/
+*.db
+*.mzML
+*.mzml
+*.msalign
+*.raw
+
+# Coding-agent / MCP local state (project-scoped, never committed)
+.claude/
+.serena/
+.superpowers/
+.codex
+.agents/
+.augment/
+claudedocs/
+skills-lock.json
+
+# LangGraph dev runtime artifacts (no trailing slash: e2e clones make it a
+# symlink into the instance state dir, and "dir/" does not match a symlink)
+.langgraph_api
+.langgraph_api.bak-*
+
+# Frontend build / incremental caches
+*.tsbuildinfo
+agent-chat-ui/.next/
+agent-chat-ui/node-compile-cache/
+
+# Frontend test outputs (Playwright)
+agent-chat-ui/test-results/
+agent-chat-ui/playwright-report/
+/test-results/
+agent-chat-ui/.qt
+
+# Root-level verification screenshots dropped by e2e runs
+/*.png
+
+# Runtime-generated template assets (thumbnails)
+/templates/*.png
+/templates/openapi-devtools-spec.json
+
+# Docs scratch (already-tracked files unaffected)
+/docs/*
+!/docs/CODE-TOUR.md
+!/docs/INTERVIEW-GUIDE.md
+!/docs/cicd/
+/docs/cicd/*
+!/docs/cicd/BOHRIUM-AGENT-E2E-TEST-RUNBOOK.md
+!/docs/cicd/BOHRIUM-V2-FULL-CAMPAIGN.md
+!/docs/cicd/BOHRIUM-LOW-COST-AGENT-E2E-GUIDE.md
+!/docs/cicd/BOHRIUM-LOW-COST-AGENT-TASKS.md
+!/docs/cicd/BOHRIUM-LOW-COST-AGENT-ISSUES.md
+!/docs/cicd/bohrium-e2e-testing/
+!/docs/cicd/bohrium-e2e-testing/*.md
+
+.docs/
+.CC-Source/
+
+.dataset/
+
+# External data symlinks (absolute paths, machine-specific)
+/experiments
+/run_experiments
+
+# Root-level scratch / personal notes (kept out of VCS)
+/DESIGN.md
+/TopFD_TopPIC_*.md
+# Playwright MCP runtime artifacts (auto-generated, not source)
+.playwright-mcp/
+
+# Stray tool example outputs
+exampleParams.txt
+
+# Node modules anywhere (including slides/*/node_modules)
+**/node_modules/
+
+# NFS stale-handle dotfiles
+.nfs*
+
+
+.blog
+
+# Coding-agent local state
+/.claire/
+
+# Deploy build artifacts + throwaway test dirs (sources next to them are tracked)
+/deploy/*.zip
+/deploy/bu-agent-test/
+/deploy/skills-test-*/
+/deploy/reference/
+
+# Generated artifacts / data / blog assets — kept on disk, never tracked.
+# No trailing slash: these are symlinks into /share, which a dir pattern misses.
+/outputs
+/blog
+/reference
+/outputs/
+/blog/
+/dataset
+/AISI_Proteomics_Agent_blog.html
+/.antigravitycli/
+topdown_agent/observations/topfd/
+
+# Legacy preferences.md written at runtime before S3a relocation (now lives at
+# memory_root()/preferences.md; kept on disk as migration source for
+# _ensure_migrated but must not be committed into the package seed).
+topdown_agent/user_memory/preferences.md
+
+# 上架/运营商务资料（本地保留，不进版本控制）
+/deploy/online/
+
+# micro test data (P0-10): real, small, committed on purpose
+!tests/data/micro/**

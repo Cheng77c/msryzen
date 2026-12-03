@@ -1,0 +1,12 @@
+# `java -jar diaTracer-2.2.1.jar --help` (2026-07-24)
+--RFMax
+--dFilePath
+--deltaApexIM
+--deltaApexRT
+--help
+--massDefectFilter
+--massDefectOffset
+--ms1MS2Corr
+--threadNum
+--workDir
+--writeInter

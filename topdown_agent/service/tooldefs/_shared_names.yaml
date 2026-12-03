@@ -1,0 +1,163 @@
+# Registry contract for shared parameter names across builtin tools and §8.4 description lint.
+# Enforced by tests/service/test_shared_names_and_description_lint.py.
+# Note: `threads` is intentionally ABSENT from `shared_params` because all 19 thread tools now
+# declare `type: int, default: null` uniformly.
+
+shared_params:
+  activation:
+    rationale: "TopFD/TopPIC default to 'FILE' (auto-read from spectra header); mspathfindert defaults to null (skip -ActivationMethod unless specified)."
+    tools:
+      mspathfindert: [enum, null]
+      topfd: [enum, FILE]
+      toppic: [enum, FILE]
+  data_type:
+    rationale: "msfragger-closed encodes MSFragger integer data_type (0=DDA, 1=DIA, 2=DIA-narrow); percolator-to-pepxml takes Philosopher enum ('DDA'/'DIA')."
+    tools:
+      msfragger-closed: [int, 0]
+      percolator-to-pepxml: [enum, DDA]
+  enzyme:
+    rationale: "Each engine uses its own enzyme vocabulary/default; peptideprophet uses free-text str defaulting to '' so Philosopher infers enzyme from pepXML."
+    tools:
+      decoy-database: [enum, Trypsin]
+      maxquant: [enum, Trypsin/P]
+      peptideprophet: [str, '']
+      philosopher-database: [enum, trypsin]
+  fasta_path:
+    rationale: "diann passes fasta_path as str defaulting to ''; maxquant uses str defaulting to null (required at runtime)."
+    tools:
+      diann: [str, '']
+      maxquant: [str, null]
+  fixed_mods:
+    rationale: "MaxQuant defaults to 'Carbamidomethyl (C)'; msfragger-closed keeps '' because Carbamidomethyl (C) is controlled by fixed_mod_C_carbamidomethyl."
+    tools:
+      maxquant: [str, "Carbamidomethyl (C)"]
+      msfragger-closed: [str, '']
+  ibaq:
+    rationale: "ionquant explicitly sets bool false; maxquant leaves null to preserve mqpar.xml template default unless requested."
+    tools:
+      ionquant: [bool, false]
+      maxquant: [bool, null]
+  isotope_error:
+    rationale: "msfragger-closed defaults to '0/1/2' for closed search; ptmshepherd defaults to '0' to avoid shifting open-search delta mass binning."
+    tools:
+      msfragger-closed: [str, "0/1/2"]
+      ptmshepherd: [str, "0"]
+  localize_delta_mass:
+    rationale: "msfragger-closed encodes native integer (0/1) in fragger.params; ptmshepherd uses bool True in shepherd.config (written as 1/0)."
+    tools:
+      msfragger-closed: [int, 0]
+      ptmshepherd: [bool, true]
+  mass_offsets:
+    rationale: "msfragger-closed defaults to '0'; ptmshepherd defaults to '' (none specified unless mass-offset workflow enables it)."
+    tools:
+      msfragger-closed: [str, "0"]
+      ptmshepherd: [str, '']
+  max_charge:
+    rationale: "Different engines have distinct native max charge defaults (topfd=30, mspathfindert=50) or omit flag when null (maxquant, promex)."
+    tools:
+      maxquant: [int, null]
+      mspathfindert: [int, 50]
+      promex: [int, null]
+      topfd: [int, 30]
+  max_mass:
+    rationale: "topfd defaults to 70000.0 Da; mspathfindert defaults to 50000.0 Da; promex leaves null to use engine default."
+    tools:
+      mspathfindert: [float, 50000.0]
+      promex: [float, null]
+      topfd: [float, 70000.0]
+  min_charge:
+    rationale: "mspathfindert defaults to 2; promex leaves null to use engine default."
+    tools:
+      mspathfindert: [int, 2]
+      promex: [int, null]
+  min_mass:
+    rationale: "mspathfindert defaults to 3000.0 Da; promex leaves null to use engine default."
+    tools:
+      mspathfindert: [float, 3000.0]
+      promex: [float, null]
+  min_prob:
+    rationale: "Tool-specific FDR/probability defaults: iprophet=0.0, percolator-to-pepxml=0.0, proteinprophet=0.05, peptideprophet=null (--minprob omitted unless set)."
+    tools:
+      iprophet: [float, 0.0]
+      peptideprophet: [float, null]
+      percolator-to-pepxml: [float, 0.0]
+      proteinprophet: [float, 0.05]
+  minprob:
+    rationale: "Philosopher labelquant defaults to 0.7; PTMProphet defaults to 0.5 per upstream engine conventions."
+    tools:
+      labelquant: [float, 0.7]
+      ptmprophet: [float, 0.5]
+  missed_cleavages:
+    rationale: "diann leaves null (only used in library-free FASTA mode); sage defaults to 1."
+    tools:
+      diann: [int, null]
+      sage: [int, 1]
+  output_format:
+    rationale: "msconvert produces spectrum formats (default 'mzML'); msfragger-closed produces search outputs (default 'pepXML_pin'). Both use enum."
+    tools:
+      msconvert: [enum, mzML]
+      msfragger-closed: [enum, pepXML_pin]
+  output_prefix:
+    rationale: "Philosopher subcommands write distinct default prefixes: peptideprophet='interact', iprophet='interact.iproph', proteinprophet='combined'."
+    tools:
+      iprophet: [str, interact.iproph]
+      peptideprophet: [str, interact]
+      proteinprophet: [str, combined]
+  pep_prob:
+    rationale: "abacus defaults to 0.5; philosopher-report leaves null (filter threshold omitted when unset)."
+    tools:
+      abacus: [float, 0.5]
+      philosopher-report: [float, null]
+  plex:
+    rationale: "abacus defaults to '10' TMT channels; labelquant defaults to '' so plex is supplied explicitly when quantifying."
+    tools:
+      abacus: [str, "10"]
+      labelquant: [str, '']
+  prot_prob:
+    rationale: "abacus defaults to 0.9; philosopher-report leaves null."
+    tools:
+      abacus: [float, 0.9]
+      philosopher-report: [float, null]
+  razor:
+    rationale: "philosopher-report enables razor peptide assignment by default (true); abacus keeps false by default."
+    tools:
+      abacus: [bool, false]
+      philosopher-report: [bool, true]
+  seed:
+    rationale: "decoy-database (TOPP OpenMS -seed) takes str ('1' or 'random'); percolator (--seed) takes int >= 0 (default 1)."
+    tools:
+      decoy-database: [str, "1"]
+      percolator: [int, 1]
+  tol:
+    rationale: "freequant uses 10.0 ppm MS1 tolerance; labelquant uses 20.0 ppm reporter-ion tolerance."
+    tools:
+      freequant: [float, 10.0]
+      labelquant: [float, 20.0]
+  variable_mods:
+    rationale: "MaxQuant defaults to 'Oxidation (M);Acetyl (Protein N-term)'; msfragger-closed uses var_mod_oxidation_M/var_mod_acetyl_nterm plus empty extra list ''."
+    tools:
+      maxquant: [str, "Oxidation (M);Acetyl (Protein N-term)"]
+      msfragger-closed: [str, '']
+  verbose:
+    rationale: "msconvert uses bool true (--verbose); percolator uses int null (-v verbosity level); ptmprophet uses bool false."
+    tools:
+      msconvert: [bool, true]
+      percolator: [int, null]
+      ptmprophet: [bool, false]
+
+description_allowlist:
+  abacus.decoy_prefix: "Technical upstream pairing constraint (--tag must match upstream filter/database), not an interactive user prompt."
+  diann.library_path: "Technical conversion helper note (conversion helper must preserve source mapping/counts), not a workflow instruction."
+  ionquant.minexps: "Technical CLI semantics (--minexps minimum experiments an ion must appear in)."
+  maxquant.isobaric_labels: "Technical schema invariant (required for reporter modes, must be empty otherwise)."
+  maxquant.match_unidentified_features: "Scientific domain terminology ('features that were never identified')."
+  msfragger-closed.decoy_prefix: "Technical upstream pairing constraint (must match Philosopher database)."
+  mspathfindert.param_file: "Technical CLI precedence documentation (always sent CLI flags override INI)."
+  peptideprophet.decoy_prefix: "Technical upstream pairing constraint (must match upstream MSFragger / database setting)."
+  philosopher-database.decoy_prefix: "Technical upstream pairing constraint (must match MSFragger's decoy_prefix)."
+  philosopher-report.decoy_prefix: "Technical upstream pairing constraint (must match upstream MSFragger / philosopher-database setting)."
+  ptmprophet.extra_cmdline: "Technical CLI order sensitivity note (flags that must precede mods string)."
+  sage.static_mod_nterm: "Technical modification pairing note (TMT-labelled data must set static_mod_nterm with static_mod_K)."
+  tmtintegrator.annotation_file: "Technical file format requirement (reference channels must use value of ref_tag)."
+  tmtintegrator.max_pep_prob_thres: "Technical filter threshold semantics ('always kept')."
+  toppic.mass_error_tolerance: "Technical CLI constraint (when lookup_table=true must be 5, 10, or 15)."

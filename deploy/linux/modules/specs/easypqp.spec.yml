@@ -1,0 +1,9 @@
+name: msryzen-easypqp
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - easypqp=0.1.59
+  - scikit-learn=1.7.2
+  - pandas=2.3.3
+  - pyopenms=3.5.0

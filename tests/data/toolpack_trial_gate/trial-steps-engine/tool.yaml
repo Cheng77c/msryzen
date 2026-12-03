@@ -1,0 +1,51 @@
+schema_version: 2
+name: trial-steps-engine
+version: '1.0'
+label: Trial Steps Engine
+summary: Minimal declarative steps adapter fixture without bundled example.
+family:
+- bottom-up
+- search-engine
+binary:
+  program: python3
+supported_input_extensions:
+- .mzML
+- .fasta
+outputs:
+- pattern: '*.tsv'
+  type: tsv
+  required: true
+params:
+- name: threads
+  type: int
+  default: 1
+  core: true
+  description: Worker threads
+run:
+  kind: steps
+  steps:
+    inputs:
+      spectra:
+        suffixes:
+        - .mzML
+      database:
+        suffixes:
+        - .fasta
+    steps:
+    - args:
+      - binary
+      - script:scripts/search.py
+      - const:--threads
+      - param:threads
+      - input:spectra
+      - input:database
+      - output_file:{stem}.tsv
+inputs:
+- role: spectra
+  type: mzml
+  extensions:
+  - .mzML
+- role: database
+  type: fasta
+  extensions:
+  - .fasta

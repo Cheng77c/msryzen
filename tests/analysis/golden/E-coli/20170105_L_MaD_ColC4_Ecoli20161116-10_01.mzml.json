@@ -1,0 +1,17 @@
+{
+  "file_type": "mzml",
+  "metrics": {
+    "activation_methods": {
+      "ETD": 0.5,
+      "HCD": 0.5
+    },
+    "gradient_minutes": 149.9947,
+    "ms1_count": 4666,
+    "ms1_ms2_ratio": 0.3809,
+    "ms2_count": 7585,
+    "total_spectra": 12251
+  },
+  "profile": "orbitrap",
+  "summary": "12251 total spectra (4666 MS1, 7585 MS2). Gradient: 150.0 min. Activation: ETD 50%, HCD 50%.",
+  "warnings": []
+}

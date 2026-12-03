@@ -1,0 +1,232 @@
+# Auto-generated from FragPipe workflow. Do not edit by hand —
+# regenerate via scripts/migrate_fragpipe_workflows.py.
+schema_version: 1
+id: fp-tmt10-phospho-bridge
+label: FragPipe — fp-tmt10-phospho-bridge
+description: 'Migrated from FragPipe ''TMT10-phospho-bridge.workflow''. Requires user-supplied
+  target FASTA (the `database` step builds the decoy variant). Isobaric labeling:
+  TMT 10-plex (10 channels).'
+metadata:
+  author: fragpipe-migration-script
+  source: FragPipe/workflows/TMT10-phospho-bridge.workflow
+  created_at: '2026-07-28'
+  raw_types:
+  - .raw
+  - .mzML
+steps:
+- step_id: convert
+  tool: msconvert
+  params:
+    output_format: mzML
+- step_id: database
+  tool: philosopher-database
+  params:
+    decoy_prefix: rev_
+    add_contam: true
+- step_id: search
+  tool: msfragger-closed
+  params:
+    fragment_tolerance_ppm: 20.0
+    isotope_error: 0/1/2/3
+    calibrate_mass: 2
+    enzyme_name: stricttrypsin
+    enzyme_cut: KR
+    enzyme_nocut: ''
+    num_enzyme_termini: 2
+    allowed_missed_cleavage: 2
+    digest_min_length: 7
+    digest_max_length: 50
+    max_variable_mods_per_peptide: 3
+    decoy_prefix: rev_
+    threads: 8
+    database_path: ''
+    Y_type_masses: ''
+    activation_types: all
+    analyzer_types: all
+    delta_mass_exclude_ranges: (-1.5,3.5)
+    diagnostic_fragments: ''
+    fragment_ion_series: b,y
+    ion_series_definitions: ''
+    labile_fragment_ion_series: b,y
+    labile_search_mode: 'off'
+    mass_offsets: '0'
+    mass_offsets_detailed: ''
+    remainder_fragment_masses: -18.01056 79.96633
+    restrict_deltamass_to: all
+    precursor_mass_mode: selected
+    output_format: pepXML_pin
+    allowed_missed_cleavage_2: 2
+    check_spectral_files: 1
+    clip_nTerm_M: 1
+    deisotope: 1
+    deneutralloss: 1
+    group_variable: 0
+    intensity_transform: 0
+    localize_delta_mass: 0
+    mass_diff_to_variable_mod: 0
+    max_fragment_charge: 2
+    max_variable_mods_combinations: 10000
+    min_fragments_modelling: 2
+    min_matched_fragments: 4
+    min_sequence_matches: 2
+    minimum_peaks: 15
+    output_report_topN: 1
+    override_charge: 0
+    remove_precursor_peak: 1
+    report_alternative_proteins: 1
+    require_precursor: 1
+    reuse_dia_fragment_peaks: 0
+    track_zero_topN: 0
+    use_all_mods_in_first_search: 0
+    use_topN_peaks: 150
+    write_calibrated_mzml: 1
+    diagnostic_intensity_filter: 0.0
+    minimum_ratio: 0.01
+    output_max_expect: 50.0
+    zero_bin_accept_expect: 0.0
+    zero_bin_mult_expect: 1.0
+    precursor_tolerance_ppm: 20.0
+    precursor_charge: 1 4
+    digest_min_mass: 200.0
+    digest_max_mass: 5000.0
+    clear_mz_range: 125.5 131.5
+    remove_precursor_range: -1.5,1.5
+    enzyme_cut_2: ''
+    enzyme_nocut_2: ''
+    var_mod_oxidation_M: false
+    var_mod_acetyl_nterm: false
+    variable_mods: 15.9949 M 3; 79.96633 STY 3
+    fixed_mod_C_carbamidomethyl: true
+    tmt_label_mass: 229.16293
+    extra_params: 'precursor_true_tolerance = 15
+
+      precursor_true_units = 1
+
+      fragment_mass_units = 1'
+- step_id: rescore
+  tool: percolator
+  params:
+    decoy_prefix: rev_
+    only_psms: true
+    no_terminate: true
+    post_processing_tdc: true
+  map_over: convert
+- step_id: to_pepxml
+  tool: percolator-to-pepxml
+  params:
+    data_type: DDA
+    min_prob: 0.5
+  map_over: convert
+- step_id: localize
+  tool: ptmprophet
+  params:
+    keepold: true
+    static: true
+    nostack: true
+    em: 1
+    fragppmtol: 10.0
+    nions: b
+    minprob: 0.5
+    mods: M:15.9949,STY:79.96633
+- step_id: report
+  tool: philosopher-report
+  params:
+    decoy_prefix: rev_
+    psm_fdr: 0.01
+    peptide_fdr: 0.01
+    ion_fdr: 0.01
+    protein_fdr: 0.01
+    razor: true
+    picked: true
+    sequential: true
+    report_decoys: false
+    report_msstats: false
+    map_mods: true
+    group_filter: false
+    two_dimensional: false
+    filter_mods: ''
+    delta_mass_stratify: false
+    inference: true
+    inference_max_ppm_diff: 2000000
+    inference_min_prob: 0.5
+- step_id: quant
+  tool: ionquant
+  params:
+    mztol_ppm: 10.0
+    rttol_min: 1.0
+    minisotopes: 1
+    minscans: 1
+    mbr: false
+    maxlfq: false
+    normalization: false
+    msstats: false
+    site_reports: false
+    imtol: 0.05
+    minions: 1
+    minexps: 1
+    minfreq: 0.0
+    topn_ions: 0
+    uniqueness: 0
+    locprob: 0.0
+    writeindex: false
+    requantify: false
+    perform_isoquant: true
+    isotype: TMT-10
+    isolevel: 2
+    isotol_ppm: 20.0
+    annotation_file: ''
+- step_id: tmtquant
+  tool: tmtintegrator
+  params:
+    annotation_file: ''
+    channel_num: 10
+    ref_tag: pool
+    add_Ref: -1
+    groupby: -1
+    prot_norm: 1
+    aggregation_method: 0
+    log2transformed: true
+    allow_overlabel: true
+    allow_unlabeled: false
+    best_psm: true
+    outlier_removal: true
+    psm_norm: false
+    ms1_int: true
+    min_pep_prob: 0.5
+    min_purity: 0.5
+    min_percent: 0.025
+    min_site_prob: 0.75
+    min_snr: 0.0
+    unique_pep: false
+    unique_gene: 0
+    mod_tag: S(79.9663),T(79.9663),Y(79.9663)
+    prot_exclude: none
+    use_glycan_composition: false
+    glyco_qval: -1.0
+    max_pep_prob_thres: 0.9
+    min_resolution: 0
+edges:
+- from: convert
+  to: search
+- from: search
+  to: rescore
+- from: search
+  to: to_pepxml
+- from: rescore
+  to: to_pepxml
+- from: convert
+  to: to_pepxml
+- from: to_pepxml
+  to: localize
+- from: convert
+  to: localize
+- from: localize
+  to: report
+- from: database
+  to: report
+- from: report
+  to: quant
+- from: convert
+  to: quant
+- from: quant
+  to: tmtquant

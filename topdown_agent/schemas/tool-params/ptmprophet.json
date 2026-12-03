@@ -1,0 +1,147 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/ptmprophet.json",
+  "title": "ptmprophet parameters",
+  "description": "Parameter schema for the 'ptmprophet' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "mods": {
+      "description": "Modification sites + masses (PTMProphet positional arg). Format: `<residues>:<mass>` items joined by commas, e.g. `STY:79.966331,M:15.9949,n:42.0106` (n = peptide N-term).",
+      "type": "string",
+      "default": "STY:79.966331,M:15.9949,n:42.0106",
+      "primary": true
+    },
+    "minprob": {
+      "description": "Minimum PeptideProphet probability for a PSM to be evaluated (MINPROB=)",
+      "type": "number",
+      "default": 0.5,
+      "primary": true
+    },
+    "em": {
+      "description": "EM model: 0 none, 1 intensity, 2 intensity+matched-peaks (default), 3 matched-peaks",
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "default": 1,
+      "primary": true
+    },
+    "keepold": {
+      "description": "Retain prior PTMProphet results in the pepXML (KEEPOLD)",
+      "type": "boolean",
+      "default": true
+    },
+    "static": {
+      "description": "Use a single fragppmtol for all PSMs (STATIC) instead of per-PSM estimation",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "fragppmtol": {
+      "description": "MS2 fragment ppm tolerance (FRAGPPMTOL=)",
+      "type": "number",
+      "default": 10.0,
+      "primary": true
+    },
+    "nions": {
+      "description": "Comma-separated N-term ion types (NIONS=); defaults to b for CID",
+      "type": "string",
+      "default": "b",
+      "primary": true
+    },
+    "nostack": {
+      "description": "Disallow stacking multiple PTMs at the same residue (NOSTACK)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "threads": {
+      "description": "Worker threads (MAXTHREADS=)",
+      "type": "integer",
+      "primary": true
+    },
+    "cions": {
+      "description": "Comma-separated C-term ion types (CIONS=); empty = y for CID, z for ETD",
+      "type": "string",
+      "default": ""
+    },
+    "ppmtol": {
+      "description": "MS1 precursor ppm tolerance (PPMTOL=); unset = 1 ppm",
+      "type": "number"
+    },
+    "daltontol": {
+      "description": "MS2 fragment tolerance in Da (DALTONTOL=); overrides fragppmtol when set",
+      "type": "number"
+    },
+    "maxfragz": {
+      "description": "Maximum fragment charge (MAXFRAGZ=); negative values subtract from the precursor charge",
+      "type": "integer"
+    },
+    "modprec": {
+      "description": "Decimal digits used when writing PTM masses (MODPREC=)",
+      "type": "integer"
+    },
+    "massoffset": {
+      "description": "Adjust the massdiff by this offset (MASSOFFSET=)",
+      "type": "number"
+    },
+    "massdiffmode": {
+      "description": "Treat the measured−theoretical mass difference as the modification and localize it (MASSDIFFMODE)",
+      "type": "boolean",
+      "default": false
+    },
+    "exclude_massdiff_min": {
+      "description": "Lower bound of the mass-difference range excluded in MASSDIFFMODE (EXCLUDEMASSDIFFMIN=)",
+      "type": "number"
+    },
+    "exclude_massdiff_max": {
+      "description": "Upper bound of the mass-difference range excluded in MASSDIFFMODE (EXCLUDEMASSDIFFMAX=)",
+      "type": "number"
+    },
+    "lability": {
+      "description": "Compute PTM lability (LABILITY) — glyco / labile PTMs",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "direct": {
+      "description": "Use only direct evidence for site probabilities (DIRECT)",
+      "type": "boolean",
+      "default": false
+    },
+    "autodirect": {
+      "description": "Use direct evidence when lability is high (AUTODIRECT; pair with lability)",
+      "type": "boolean",
+      "default": false
+    },
+    "denoise": {
+      "description": "Remove presumed noise peaks before localization (DENOISE)",
+      "type": "boolean",
+      "default": false
+    },
+    "ifrags": {
+      "description": "Use internal fragments for localization (IFRAGS)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_update": {
+      "description": "Don't rewrite modification_info tags in the pepXML (NOUPDATE)",
+      "type": "boolean",
+      "default": false
+    },
+    "verbose": {
+      "description": "Emit troubleshooting warnings (VERBOSE)",
+      "type": "boolean",
+      "default": false
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: extra flags appended verbatim (e.g. OSCOREMODE, QUANTMODE, MINO=2). NOTE: PTMProphet is order-sensitive — flags that must precede the mods string (NOSTACK-style) have first-class params above; use this for the trailing long tail.",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,103 @@
+{
+  "source": "synthetic, from https://api-docs.deepseek.com/api/create-chat-completion and langchain_deepseek/chat_models.py:_convert_chunk_to_generation_chunk",
+  "chunks": [
+    {
+      "offset_s": 0.0,
+      "event": {
+        "id": "ds_chunk_1",
+        "object": "chat.completion.chunk",
+        "created": 1730000000,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "role": "assistant",
+              "content": null,
+              "reasoning_content": "Need to search first. "
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "offset_s": 1.35,
+      "event": {
+        "id": "ds_chunk_1",
+        "object": "chat.completion.chunk",
+        "created": 1730000000,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "reasoning_content": "Calling search.",
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "id": "call_ds_1",
+                  "type": "function",
+                  "function": {
+                    "name": "search",
+                    "arguments": "{\"query\": "
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "offset_s": 1.4,
+      "event": {
+        "id": "ds_chunk_1",
+        "object": "chat.completion.chunk",
+        "created": 1730000000,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {
+              "tool_calls": [
+                {
+                  "index": 0,
+                  "function": {
+                    "arguments": "\"mass spectrometry\"}"
+                  }
+                }
+              ]
+            },
+            "finish_reason": null
+          }
+        ]
+      }
+    },
+    {
+      "offset_s": 1.45,
+      "event": {
+        "id": "ds_chunk_1",
+        "object": "chat.completion.chunk",
+        "created": 1730000000,
+        "model": "deepseek-reasoner",
+        "choices": [
+          {
+            "index": 0,
+            "delta": {},
+            "finish_reason": "tool_calls"
+          }
+        ],
+        "usage": {
+          "prompt_tokens": 120,
+          "completion_tokens": 35,
+          "total_tokens": 155,
+          "prompt_tokens_details": {
+            "cached_tokens": 64
+          }
+        }
+      }
+    }
+  ]
+}

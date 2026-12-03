@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/graph-docs-put-400.json",
+  "title": "PUT /graph-docs 400",
+  "description": "The document was refused; `detail` is the reason shown to the user. Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "detail"
+  ],
+  "properties": {
+    "detail": {
+      "type": "string"
+    },
+    "code": {
+      "type": "string"
+    }
+  }
+}

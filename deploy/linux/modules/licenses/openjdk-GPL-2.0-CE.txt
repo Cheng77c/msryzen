@@ -1,0 +1,5 @@
+OpenJDK 21.0.9 — GNU General Public License v2 with Classpath Exception
+Upstream: https://openjdk.org/legal/gplv2+ce.html
+
+OpenJDK is licensed under GPL-2.0-only WITH Classpath-exception-2.0.
+Source code: https://github.com/openjdk/jdk21u

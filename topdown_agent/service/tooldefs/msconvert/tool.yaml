@@ -1,0 +1,242 @@
+schema_version: 2
+name: msconvert
+version: 3.0.26058
+label: msconvert
+summary: Convert vendor raw formats (.raw/.wiff/.d) to mzML and other open formats
+family: [convert, top-down, bottom-up]
+capabilities: [spectra_producer, format_converter]
+binary:
+  under: {root: proteowizard, path: msconvert.exe}
+  launcher: wine
+wine:
+  path_limit: 250
+  display: true
+supported_input_extensions: [.raw, .wiff, .d, .mzML, .mzXML]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: spectra, extensions: [.raw], required: false, multiple: true, type: raw, derive: {name: input_0, match: [[.raw], [.mzml, .mzxml]], missing: feature}}
+  - {role: spectra_bruker_d, extensions: [.d], required: false, multiple: true, type: bruker_d}
+  - {role: spectra_wiff, extensions: [.wiff], required: false, multiple: true, type: wiff}
+  # Open-format inputs keep original paths so --outfile does not collide with a symlink in output_dir.
+  - {role: spectra_mzml, extensions: [.mzML], required: false, multiple: true, type: mzml, place: path}
+  - {role: spectra_mzxml, extensions: [.mzXML], required: false, multiple: true, type: mzxml, place: path}
+# Slot groups validate_inputs refuses to run without (binding: an unresolved group fails).
+required_groups: [spectra]
+outputs:
+  - {pattern: '*.mzML', type: mzml}
+  - {pattern: '*.mzXML', type: mzxml}
+  - {pattern: '*.mz5'}
+  - {pattern: '*.mzMLb'}
+  - {pattern: '*.mgf', type: mgf}
+  - {pattern: '*.txt'}
+  - {pattern: '*.ms1'}
+  - {pattern: '*.ms2'}
+  - {pattern: '*.cms1'}
+  - {pattern: '*.cms2'}
+# Required: at least one converted file, in whichever format `output_format`
+# asked for. msconvert exits 0 on a failed conversion (the log says so,
+# `verify_run` reads it); an empty or absent output is the other half.
+required_any: [['*.mzML', '*.mzXML', '*.mz5', '*.mzMLb', '*.mgf', '*.txt', '*.ms1', '*.ms2', '*.cms1', '*.cms2']]
+# Deliberately omit staged_input_indexes: msconvert outputs share *.mzML/*.mzXML
+# extensions with its inputs, so staging inputs into output_dir makes msconvert
+# target the file it is reading and exit 0 with zero outputs written.
+# Note: .d conversion is handled by diaTracer, not msconvert.
+# ── shared / conversion ──────────────────────────────────────────────
+params:
+  - name: output_format
+    type: enum
+    default: mzML
+    core: true
+    enum_values: [mzML, mzXML, mz5, mzMLb, mgf, text, ms1, ms2, cms1, cms2]
+    description: Output format
+  - name: precision
+    type: int
+    default: 64
+    core: true
+    enum_values: [32, 64]
+    description: Binary precision (bits)
+  - name: zlib
+    type: bool
+    default: true
+    core: true
+    description: Enable zlib compression
+  - name: filters
+    type: str_list
+    default: [peakPicking true 1-]
+    core: true
+    description: Spectrum list filters, one per entry; the default includes the centroiding (peakPicking) filter
+  - name: chromatogram_filters
+    type: str_list
+    default: []
+    description: Repeated chromatogram filters
+  - name: extension
+    type: str
+    description: Output extension override (e.g. .mgf); usually unnecessary — output_format already sets it
+  - name: mz_precision
+    type: int
+    description: m/z precision
+  - name: inten_precision
+    type: int
+    description: Intensity precision
+  - name: mz_truncation
+    type: int
+    description: m/z truncation bits
+  - name: inten_truncation
+    type: int
+    description: Intensity truncation bits
+  - name: mz_delta
+    type: bool
+    default: false
+    description: Enable m/z delta prediction
+  - name: inten_delta
+    type: bool
+    default: false
+    description: Enable intensity delta prediction
+  - name: mz_linear
+    type: bool
+    default: false
+    description: Enable m/z linear prediction
+  - name: inten_linear
+    type: bool
+    default: false
+    description: Enable intensity linear prediction
+  - name: noindex
+    type: bool
+    default: false
+    description: Disable index generation
+  - name: numpress_linear
+    type: bool
+    default: false
+    description: Enable numpress linear prediction compression for m/z and RT
+  - name: numpress_linear_abs_tol
+    type: float
+    description: Numpress linear absolute tolerance
+  - name: numpress_pic
+    type: bool
+    default: false
+    description: Enable numpress pic
+  - name: numpress_slof
+    type: bool
+    default: false
+    description: Enable numpress slof
+  - name: numpress_all
+    type: bool
+    default: false
+    description: Enable all numpress codecs
+  - name: outfile
+    type: str
+    description: Output file name
+  - name: contact_info
+    type: str
+    description: Contact info file
+  - name: filelist
+    type: str
+    description: Input file list
+  - name: config_file
+    type: str
+    description: msconvert config file
+  - name: verbose
+    type: bool
+    default: true
+    description: Verbose logging
+  - name: single_threaded
+    type: bool
+    default: false
+    description: Single-threaded conversion
+  - name: continue_on_error
+    type: bool
+    default: false
+    description: Continue on error
+  - name: merge
+    type: bool
+    default: false
+    description: Merge multiple inputs
+  - name: combine_ion_mobility_spectra
+    type: bool
+    default: false
+    description: Combine ion mobility spectra
+  - name: dda_processing
+    type: bool
+    default: false
+    description: Enable DDA processing
+  - name: gzip
+    type: bool
+    default: false
+    description: Gzip output
+  - name: sim_as_spectra
+    type: bool
+    default: false
+    description: Write SIM as spectra
+  - name: srm_as_spectra
+    type: bool
+    default: false
+    description: Write SRM as spectra
+  - name: ignore_calibration_scans
+    type: bool
+    default: false
+    description: Ignore calibration scans
+  - name: accept_zero_length_spectra
+    type: bool
+    default: false
+    description: Accept zero-length spectra
+  - name: ignore_missing_zero_samples
+    type: bool
+    default: false
+    description: Ignore missing zero samples
+  - name: ignore_unknown_instrument_error
+    type: bool
+    default: false
+    description: Ignore unknown instrument errors
+  - name: strip_location_from_source_files
+    type: bool
+    default: false
+    description: Strip source file location
+  - name: strip_version_from_software
+    type: bool
+    default: false
+    description: Strip software version
+  - name: mzmlb_chunk_size
+    type: int
+    description: mzMLb chunk size
+  - name: mzmlb_compression_level
+    type: int
+    description: mzMLb compression level
+  - name: run_index_set
+    type: str
+    description: Run index set
+run:
+  kind: hooks
+# One mzML/mzXML converts with `--outfile <input name>`; before, the
+# output carried the file's internal source name. Bump when the rule changes.
+identity_policy: outfile-input-name:2
+# One run per raw file, and a rerun converts only what changed: as one
+# batch, a single damaged file would fail all conversions and force retries
+# to reconvert everything.
+# --filelist adds inputs the fan-out cannot see: every run would convert them.
+fanout:
+  auto_inputs: true
+  blocked_by_params: [merge, outfile, filelist]
+reuse:
+  completed_runs: true
+  blocked_by_params: [config_file, filelist, contact_info]
+# ProteoWizard msconvert.exe runs under wine and block-buffers stdout on a
+# pipe (like the .NET IP suite), so the Logs panel only fills at exit.
+# Capture via PTY for live line flushing.
+progress:
+  tty: true
+  patterns:
+  - regex: 'writing spectra:\s+(?P<current>\d+)/(?P<total>\d+)'
+# Conversion spectrum counts (handles both mzML and mzXML header layouts).
+facts:
+  spectra:
+    kind: mzml_spectra
+    output_type: [mzml, mzxml]
+hooks: [build_command, validate_inputs, verify_params, verify_run]
+# What a completed run's products are analysed with (runner).
+analysis:
+  analyzers:
+    - {analyzer: mzml_quality, file: [.mzml, .mzxml], ignore_case: true}
+# How the external viewer shows this tool's products (service/viewer_client.py).
+viewer:
+  imports:
+    - {root: self, type: MZML_ONLY}

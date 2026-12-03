@@ -1,0 +1,87 @@
+{
+  "interface": "dag-tab-status",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-status",
+    "query": {
+      "panel": "bottom-up",
+      "tab_id": "tab-c",
+      "thread_id": "t-c"
+    }
+  },
+  "response": {
+    "registry_rev": "0123456789abcdef",
+    "rev": "0123456789abcdef",
+    "run": null,
+    "run_summary": {
+      "finished_at": null,
+      "first_failure": null,
+      "modified_since_run": null,
+      "run_count": 0,
+      "run_index": 0,
+      "status": "running",
+      "steps_completed": 1,
+      "steps_failed": 0,
+      "steps_total": 2
+    },
+    "source": "nodes",
+    "state_rev": "9644e8c0ef7ae16d",
+    "steps": {
+      "convert[B]": {
+        "error_code": null,
+        "error_message": null,
+        "node_id": "n-q",
+        "output_files": [],
+        "queued": true,
+        "resolved_inputs": [
+          {
+            "files": [
+              "/data/b.raw"
+            ],
+            "role": "raw",
+            "source_step_id": null,
+            "source_tool": null,
+            "wiring": "exposure"
+          }
+        ],
+        "reused": false,
+        "shards": {
+          "cancelled": 0,
+          "completed": 0,
+          "failed": 0,
+          "queued": 1,
+          "running": 0,
+          "total": 1,
+          "total_known": false
+        },
+        "state": "running",
+        "status": "PENDING"
+      },
+      "search": {
+        "error_code": null,
+        "error_message": null,
+        "node_id": "n-s",
+        "output_files": [
+          "/out/s.tsv"
+        ],
+        "resolved_inputs": [],
+        "reused": false,
+        "stale": true,
+        "stale_reasons": [
+          {
+            "code": "param_changed",
+            "message": "tolerance differs",
+            "param": "tol",
+            "run_id": "run-1"
+          }
+        ],
+        "state": "completed",
+        "status": "COMPLETED"
+      }
+    },
+    "tab_closed": false,
+    "tab_state": "running"
+  },
+  "schema": "dag-tab-status.json",
+  "status": 200
+}

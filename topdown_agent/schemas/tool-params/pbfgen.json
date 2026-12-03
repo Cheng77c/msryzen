@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/pbfgen.json",
+  "title": "pbfgen parameters",
+  "description": "Parameter schema for the 'pbfgen' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "start_scan": {
+      "description": "Start scan number (negative or omitted = no limit)",
+      "type": "integer",
+      "primary": true
+    },
+    "end_scan": {
+      "description": "End scan number (negative or omitted = no limit)",
+      "type": "integer",
+      "primary": true
+    },
+    "param_file": {
+      "description": "Optional PRISM-style INI parameter file",
+      "type": "string"
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: extra PbfGen arguments appended verbatim (shell-quoted). Use the 'key=value' form for any absolute path — PRISM parses a leading '/' as a flag.",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/dag-tab-runs.json",
+  "title": "GET /dag-tab-runs",
+  "description": "A tab's run history, newest first. Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "runs"
+  ],
+  "properties": {
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "run_id",
+          "thread_id",
+          "panel",
+          "tab_id",
+          "job_group_id",
+          "submitted_at"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "thread_id": {
+            "type": "string"
+          },
+          "panel": {
+            "type": "string"
+          },
+          "tab_id": {
+            "type": "string"
+          },
+          "job_group_id": {
+            "type": "string"
+          },
+          "submitted_at": {
+            "type": "string"
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "aggregate_status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "metadata": {},
+          "steps_total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "steps_completed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "steps_failed": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "first_failure": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "step_id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "error_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

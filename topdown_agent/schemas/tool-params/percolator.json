@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/percolator.json",
+  "title": "percolator parameters",
+  "description": "Parameter schema for the 'percolator' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "test_fdr": {
+      "description": "FDR threshold used to evaluate end results (--testFDR). It does not cut the result tables: every scored row is listed with its q-value. The count at this error rate is the number of rows with q-value <= it in a PSM-level table (psm_level_target.tsv, or target_psms.tsv with only_psms); a score or probability column of another table is not an error rate",
+      "type": "number",
+      "default": 0.01,
+      "primary": true
+    },
+    "train_fdr": {
+      "description": "FDR threshold for training positives (--trainFDR)",
+      "type": "number",
+      "default": 0.01,
+      "primary": true
+    },
+    "max_iter": {
+      "description": "Maximum SVM iterations (--maxiter)",
+      "type": "integer",
+      "default": 10
+    },
+    "threads": {
+      "description": "Worker threads",
+      "type": "integer",
+      "primary": true
+    },
+    "seed": {
+      "description": "RNG seed for reproducible runs",
+      "type": "integer",
+      "default": 1,
+      "primary": true
+    },
+    "subset_max_train": {
+      "description": "Train on a subset of N PSMs (0 = use all). Recommended >0 for >1M PSMs.",
+      "type": "integer",
+      "default": 0,
+      "primary": true
+    },
+    "only_psms": {
+      "description": "Skip peptide-level aggregation (--only-psms). Off (default): target_psms.tsv / decoy_psms.tsv hold one row per PEPTIDE (FragPipe file names) and the PSM-level tables are psm_level_target.tsv / psm_level_decoy.tsv. On: target_psms.tsv is PSM-level",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "post_processing_tdc": {
+      "description": "Use target-decoy competition instead of mix-max (--post-processing-tdc)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "decoy_prefix": {
+      "description": "Decoy protein-id prefix; only used when picked_protein_fasta is set",
+      "type": "string",
+      "default": "rev_",
+      "primary": true
+    },
+    "picked_protein_fasta": {
+      "description": "If set, enable picked-protein FDR using this FASTA (--picked-protein). Leave empty for PSM/peptide-only output.",
+      "type": "string"
+    },
+    "post_processing_mix_max": {
+      "description": "Explicitly use the mix-max method (--post-processing-mix-max); mutually exclusive with post_processing_tdc",
+      "type": "boolean",
+      "default": false
+    },
+    "quick_validation": {
+      "description": "Faster run with reduced internal cross-validation (--quick-validation)",
+      "type": "boolean",
+      "default": false
+    },
+    "nested_xval_bins": {
+      "description": "Number of nested cross-validation bins (--nested-xval-bins)",
+      "type": "integer"
+    },
+    "train_fdr_initial": {
+      "description": "FDR threshold for the first SVM iteration (--train-fdr-initial)",
+      "type": "number"
+    },
+    "train_best_positive": {
+      "description": "At most one PSM per spectrum may be a training positive (--train-best-positive)",
+      "type": "boolean",
+      "default": false
+    },
+    "default_direction": {
+      "description": "Feature used as the initial search direction (--default-direction), e.g. `hyperscore`",
+      "type": "string",
+      "default": ""
+    },
+    "init_weights": {
+      "description": "Path to a weights file used to seed the SVM (--init-weights)",
+      "type": "string",
+      "default": ""
+    },
+    "static_weights": {
+      "description": "Use init_weights as a fixed scoring vector, no training (--static). Requires init_weights",
+      "type": "boolean",
+      "default": false
+    },
+    "unit_norm": {
+      "description": "Unit [0-1] feature normalization instead of standard deviation (--unitnorm)",
+      "type": "boolean",
+      "default": false
+    },
+    "test_each_iteration": {
+      "description": "Report test-set performance every iteration (--test-each-iteration)",
+      "type": "boolean",
+      "default": false
+    },
+    "pep_algorithm": {
+      "description": "Posterior-error-probability estimator: default, cubic-spline (--irls-pep), isotonic PAVA (--pava-pep) or score-based (--ip-pep)",
+      "type": "string",
+      "enum": [
+        "default",
+        "irls",
+        "pava",
+        "ip"
+      ],
+      "default": "default"
+    },
+    "output_retention_time": {
+      "description": "Add a retention-time column to the outputs (--output-retention-time)",
+      "type": "boolean",
+      "default": false
+    },
+    "pepxml_output": {
+      "description": "Also write a rudimentary pepXML to this path (--pepxml-output)",
+      "type": "string",
+      "default": ""
+    },
+    "protein_enzyme": {
+      "description": "Enzyme used for in-silico protein digestion in picked-protein mode (--protein-enzyme)",
+      "type": "string",
+      "default": ""
+    },
+    "protein_report_fragments": {
+      "description": "Report protein fragments separately (--protein-report-fragments)",
+      "type": "boolean",
+      "default": false
+    },
+    "protein_report_duplicates": {
+      "description": "Report duplicate protein groups (--protein-report-duplicates)",
+      "type": "boolean",
+      "default": false
+    },
+    "spectral_counting_fdr": {
+      "description": "Enable protein spectral counting at this FDR (--spectral-counting-fdr)",
+      "type": "number"
+    },
+    "no_terminate": {
+      "description": "Keep going on recoverable input errors (--no-terminate)",
+      "type": "boolean",
+      "default": false
+    },
+    "verbose": {
+      "description": "Output verbosity (--verbose); unset = Percolator default 2",
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: extra Percolator flags appended verbatim (e.g. `--search-input concatenated`)",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

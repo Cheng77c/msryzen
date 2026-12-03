@@ -1,0 +1,32 @@
+{
+  "file_type": "topfd_feature",
+  "metrics": {
+    "dynamic_range": 24748.79,
+    "feature_linked": 297,
+    "feature_linked_ratio": 0.851,
+    "feature_scored": 172,
+    "feature_scored_ratio": 0.4928,
+    "intensity_stats": {
+      "max": 4260505.0,
+      "median": 131919.19,
+      "min": 172.15,
+      "p5": 2062.538,
+      "p95": 2203120.272
+    },
+    "linked_spectrum_count": 297,
+    "rt_span_minutes": 2070.51,
+    "scored_spectrum_count": 172,
+    "total_ms2": 349,
+    "unique_spectrum_count": 349
+  },
+  "profile": "unknown",
+  "summary": "349 MS2 spectra: 85.1% feature-linked, 49.3% high-quality. Intensity dynamic range: 2.47e+04x. Feature RT span: 2070.5 min. 1 warning(s) detected.",
+  "warnings": [
+    {
+      "code": "LOW_DYNAMIC_RANGE",
+      "message": "Intensity dynamic range 24749x is low (threshold: 100000x)",
+      "severity": "warning",
+      "suggestion": "Check instrument AGC target settings and sample complexity."
+    }
+  ]
+}

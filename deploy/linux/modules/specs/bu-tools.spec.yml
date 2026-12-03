@@ -1,0 +1,7 @@
+name: msryzen-bu-tools
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - sage-proteomics=0.14.7
+  - philosopher=5.1.0

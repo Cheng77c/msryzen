@@ -1,0 +1,373 @@
+@import "tailwindcss";
+
+@plugin "tailwindcss-animate";
+
+/*
+ * 工作台设计令牌（docs/design/ui-workbench-redesign.md §2 与 §12）：中性黑白灰、无彩色强调，系统字体。
+ * 浅色为默认；深色由 html[data-theme="dark"] 覆盖同名令牌（设置 → 外观，lib/theme.ts）。
+ * 桌面标题栏颜色与 desktop/src/main/theme.ts 同值。
+ */
+
+:root {
+  color-scheme: light;
+  /* 语义令牌（shadcn 组件读这些名字） */
+  --background: #ffffff;
+  --foreground: #0d0d0d;
+  --card: #ffffff;
+  --card-foreground: #0d0d0d;
+  --popover: #ffffff;
+  --popover-foreground: #0d0d0d;
+
+  --primary: #0d0d0d;               /* 近黑：主按钮、发送按钮、开关开启态 */
+  --primary-foreground: #ffffff;
+
+  --secondary: #f4f4f4;
+  --secondary-foreground: #3a3a3a;
+
+  --muted: #f4f4f4;
+  --muted-foreground: #5d5d5d;
+
+  /* shadcn 的 accent 是「悬停底色」 */
+  --accent: #ececec;
+  --accent-foreground: #0d0d0d;
+
+  --destructive: #c42b1c;
+  --destructive-foreground: #c42b1c;
+
+  --border: #e5e5e5;
+  --input: #d4d4d4;
+  --ring: #0d0d0d;
+
+  /* 强调：与主色同为近黑（§12 不再有彩色强调）。仅保留令牌名，避免逐处改类名 */
+  --brand: #0d0d0d;
+  --brand-foreground: #ffffff;
+  --brand-hover: #2b2b2b;
+  --accent-soft: #f4f4f4;           /* 标签 / chip 底 */
+
+  --surface-2: #f9f9f9;             /* 表头、卡片内浅底 */
+  --selected: #e8e8e8;              /* 侧栏选中底 */
+  --hover: #ececec;                 /* 悬停底 */
+  --line: #e5e5e5;
+  --line-strong: #d4d4d4;
+  --fg-muted: #5d5d5d;
+  --fg-subtle: #6b6b6b;               /* 小字在白底 / 灰底上须 ≥4.5:1 */
+  --success: #1a7f4b;
+  --warning: #b26a00;
+  --danger: #c42b1c;
+
+  --chart-1: #0d0d0d;
+  --chart-2: #6b6b6b;
+  --chart-3: #5d5d5d;
+  --chart-4: #9a9a9a;
+  --chart-5: #3a3a3a;
+
+  --radius: 0.75rem;                /* lg = 12px；sm / md 见 @theme */
+
+  /* Sidebar */
+  --sidebar: #f9f9f9;
+  --sidebar-foreground: #0d0d0d;
+  --sidebar-primary: #0d0d0d;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ececec;
+  --sidebar-accent-foreground: #0d0d0d;
+  --sidebar-border: #e5e5e5;
+  --sidebar-ring: #0d0d0d;
+
+  /* 字体：系统字体，不再下载网页字体 */
+  /* 浮层阴影：仅菜单 / 对话框；卡片用 1px 边框 */
+  --shadow-float: 0 8px 30px rgba(0, 0, 0, 0.14);
+
+  /* 桌面版融合标题栏（仅 html[data-desktop] 时显示）；与 desktop/src/main/theme.ts 同值 */
+  --titlebar-h: 36px;
+  --titlebar-bg: #ffffff;
+  --titlebar-fg: #0d0d0d;
+  --titlebar-border: #e5e5e5;
+}
+
+/* 深色：中性灰阶（ChatGPT 式），不引入彩色强调；只覆盖令牌值，组件类名不变 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #212121;
+  --foreground: #ececec;
+  --card: #212121;
+  --card-foreground: #ececec;
+  --popover: #2a2a2a;
+  --popover-foreground: #ececec;
+
+  --primary: #ececec;               /* 反相：浅底深字 */
+  --primary-foreground: #0d0d0d;
+
+  --secondary: #2f2f2f;
+  --secondary-foreground: #d4d4d4;
+
+  --muted: #2f2f2f;
+  --muted-foreground: #b4b4b4;
+
+  --accent: #2f2f2f;
+  --accent-foreground: #ececec;
+
+  --destructive: #f26b5e;
+  --destructive-foreground: #f26b5e;
+
+  --border: #363636;
+  --input: #474747;
+  --ring: #ececec;
+
+  --brand: #ececec;
+  --brand-foreground: #0d0d0d;
+  --brand-hover: #d4d4d4;
+  --accent-soft: #2f2f2f;
+
+  --surface-2: #262626;
+  --selected: #343434;
+  --hover: #2f2f2f;
+  --line: #363636;
+  --line-strong: #474747;
+  --fg-muted: #b4b4b4;
+  --fg-subtle: #9a9a9a;
+  --success: #4cc38a;
+  --warning: #e0a458;
+  --danger: #f26b5e;
+
+  --chart-1: #ececec;
+  --chart-2: #9a9a9a;
+  --chart-3: #b4b4b4;
+  --chart-4: #6b6b6b;
+  --chart-5: #d4d4d4;
+
+  --sidebar: #171717;
+  --sidebar-foreground: #ececec;
+  --sidebar-primary: #ececec;
+  --sidebar-primary-foreground: #0d0d0d;
+  --sidebar-accent: #2f2f2f;
+  --sidebar-accent-foreground: #ececec;
+  --sidebar-border: #2a2a2a;
+  --sidebar-ring: #ececec;
+
+  --shadow-float: 0 8px 30px rgba(0, 0, 0, 0.5);
+
+  --titlebar-bg: #212121;
+  --titlebar-fg: #ececec;
+  --titlebar-border: rgba(244, 244, 244, 0.14);
+}
+
+/* 仅当外壳开启「标题栏跟随系统深浅色」（preload 设 data-follow-theme）；默认关闭，标题栏固定浅色 */
+@media (prefers-color-scheme: dark) {
+  :root[data-follow-theme] {
+    --titlebar-bg: #0d0d0d;
+    --titlebar-fg: #f4f4f4;
+    --titlebar-border: rgba(244, 244, 244, 0.14);
+  }
+}
+
+/* 字体：系统字体栈，不再下载网页字体（Inter / JetBrains Mono 已移除） */
+@theme {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-serif: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, "JetBrains Mono", "Microsoft YaHei UI", monospace;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-hover: var(--brand-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-selected: var(--selected);
+  --color-hover: var(--hover);
+  --color-surface-2: var(--surface-2);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  a,
+  summary {
+    touch-action: manipulation;
+  }
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-sans);
+    font-weight: 600;
+  }
+}
+
+@layer utilities {
+  .shadow-inner-right {
+    box-shadow: none;
+  }
+
+  .shadow-inner-left {
+    box-shadow: none;
+  }
+
+  /* Ring-based shadow system from DESIGN.md §6 */
+  .shadow-ring {
+    box-shadow: 0px 0px 0px 1px var(--ring);
+  }
+
+  .shadow-whisper {
+    box-shadow: rgba(0, 0, 0, 0.14) 0px 8px 30px;
+  }
+
+}
+
+/*
+ * 桌面外壳（html[data-desktop]，由 preload 与 DesktopChrome 设置）：浏览器直接访问时以下全部不生效。
+ */
+html[data-desktop] body {
+  padding-top: var(--titlebar-h);
+}
+/* 整屏高度让出标题栏那一条 */
+html[data-desktop] .h-screen {
+  height: calc(100vh - var(--titlebar-h));
+}
+html[data-desktop] .min-h-screen {
+  min-height: calc(100vh - var(--titlebar-h));
+}
+html[data-desktop] .fixed.h-screen {
+  top: var(--titlebar-h);
+}
+/* 完整标题栏在场时，全局的窄条让位 */
+html[data-titlebar-full] .desktop-strip {
+  display: none;
+}
+/*
+ * 融合标题栏（主界面，DesktopTitleBar 挂载时设 data-titlebar-full）：页面占满整个窗口，
+ * 顶部 titlebar-h 高的一条是透明的拖拽层，横跨侧栏与对话区；其下方内容里所有可点击控件
+ * 设 no-drag（拖拽层在 DOM 里先于内容，后出现的 no-drag 会在其上挖洞）。
+ * --titlebar-inset 是右侧让给系统窗口按钮（titleBarOverlay）的宽度，取不到时按 138px 估。
+ */
+html[data-desktop][data-titlebar-full] {
+  --titlebar-inset: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)));
+}
+html[data-titlebar-full] body {
+  padding-top: 0;
+}
+html[data-titlebar-full] .h-screen {
+  height: 100vh;
+}
+html[data-titlebar-full] .min-h-screen {
+  min-height: 100vh;
+}
+html[data-titlebar-full] .fixed.h-screen {
+  top: 0;
+}
+html[data-titlebar-full] :is(button, a, input, select, textarea, summary, label, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [data-no-drag]) {
+  -webkit-app-region: no-drag;
+}
+
+.desktop-titlebar {
+  -webkit-app-region: drag;
+  background: var(--titlebar-bg);
+  color: var(--titlebar-fg);
+  border-bottom: 1px solid var(--titlebar-border);
+}
+.desktop-titlebar-full {
+  background: transparent;
+  border-bottom: 0;
+}
+/* Windows 11 Mica：标题栏与页面顶部这一条透明，露出系统材质 */
+html[data-mica] .desktop-titlebar {
+  -webkit-app-region: drag;
+  background: transparent;
+  border-bottom-color: transparent;
+}
+html[data-mica] body {
+  background: linear-gradient(to bottom, transparent var(--titlebar-h), var(--background) var(--titlebar-h));
+}
+/* 融合模式下只有侧栏露出 Mica：body 全透明，侧栏半透明，对话区自带白底 */
+html[data-mica][data-titlebar-full] body {
+  background: transparent;
+}
+html[data-mica] .app-sidebar {
+  background: rgba(249, 249, 249, 0.72);
+}
+
+/* 控件文字不可选中；正文、消息、结果、代码块、输入框不在此列，照常可选 */
+html[data-desktop] :is(button, [role="button"], [role="menuitem"], [role="tab"], [role="option"], select, summary, label, nav) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* 按钮里若嵌着输入类元素，仍可选 */
+html[data-desktop] :is(input, textarea, [contenteditable="true"], pre, code, .select-text) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* 细而低对比的滚动条 */
+html[data-desktop] * {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(93, 93, 93, 0.28) transparent;
+}
+
+/* 思考中指示：文字上扫过一道柔光。减少动效偏好下退化为静态文字。 */
+@keyframes thinking-shimmer {
+  from { background-position: 150% 0; }
+  to { background-position: -50% 0; }
+}
+.thinking-shimmer {
+  background-image: linear-gradient(90deg, var(--color-fg-subtle, #888) 0%, var(--color-fg-subtle, #888) 40%, var(--color-foreground, #111) 50%, var(--color-fg-subtle, #888) 60%, var(--color-fg-subtle, #888) 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: thinking-shimmer 2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .thinking-shimmer { animation: none; color: var(--color-fg-subtle, #888); background: none; }
+}

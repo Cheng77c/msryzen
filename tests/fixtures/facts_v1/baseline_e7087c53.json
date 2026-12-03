@@ -1,0 +1,326 @@
+{
+ "abacus": {
+  "facts_status": "ok",
+  "proteins": {
+   "count": 2,
+   "files": {
+    "<T>/out/combined_protein.tsv": 2
+   }
+  }
+ },
+ "crystalc": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 2,
+   "files": {
+    "<T>/out/s_c.pepXML": 2
+   },
+   "scope": "all_hits"
+  }
+ },
+ "diann": {
+  "facts_status": "ok",
+  "precursors": {
+   "count": 3,
+   "files": {
+    "<T>/out/report.tsv": 3
+   }
+  },
+  "protein_groups": {
+   "count": 0,
+   "files": {
+    "<T>/out/report.pg_matrix.tsv": 0
+   }
+  }
+ },
+ "diatracer": {
+  "facts_status": "ok",
+  "spectra": {
+   "count": 1200,
+   "files": {
+    "<T>/out/s_diatracer.mzML": 1200
+   }
+  }
+ },
+ "diaumpire": {
+  "facts_status": "ok",
+  "spectra": {
+   "count": 1420,
+   "files": {
+    "<T>/out/s_Q1.mzML": 900,
+    "<T>/out/s_Q2.mzML": 400,
+    "<T>/out/s_Q3.mzML": 120
+   }
+  }
+ },
+ "easypqp": {
+  "facts_status": "ok",
+  "transitions": {
+   "count": 1,
+   "files": {
+    "<T>/out/library.tsv": 1
+   }
+  }
+ },
+ "flashdeconv": {
+  "facts_status": "ok",
+  "features": {
+   "count": 0,
+   "file": "<T>/out/s_ms1.feature"
+  },
+  "spectra": {
+   "count": 2,
+   "file": "<T>/out/s_ms2.msalign"
+  }
+ },
+ "freequant": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 3,
+   "files": {
+    "<T>/out/psm.tsv": 3
+   },
+   "nonzero": 2
+  }
+ },
+ "ionquant": {
+  "facts_status": "ok",
+  "ions": {
+   "count": 2,
+   "files": {
+    "<T>/out/combined_ion.tsv": 2
+   }
+  }
+ },
+ "iprophet": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 2,
+   "files": {
+    "<T>/out/interact.iproph.pep.xml": 2
+   },
+   "scope": "all_hits"
+  }
+ },
+ "labelquant": {
+  "facts_status": "ok",
+  "psm": {
+   "columns": 2,
+   "count": 1,
+   "files": {
+    "<T>/out/psm.tsv": 1
+   }
+  }
+ },
+ "maxquant": {
+  "facts_status": "ok",
+  "peptides": {
+   "count": 7,
+   "files": {
+    "<T>/out/combined/txt/evidence.txt": 7
+   }
+  },
+  "protein_groups": {
+   "count": 5,
+   "files": {
+    "<T>/out/combined/txt/proteinGroups.txt": 5
+   }
+  }
+ },
+ "msbooster": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 0,
+   "files": {
+    "<T>/out/s_edited.pin": 0
+   }
+  }
+ },
+ "msconvert": {
+  "facts_status": "ok",
+  "spectra": {
+   "count": 123,
+   "files": {
+    "<T>/out/sample.mzML": 123
+   }
+  }
+ },
+ "msfragger-closed": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 0,
+   "files": {
+    "<T>/out/s.pepXML": 0
+   },
+   "scope": "all_hits"
+  }
+ },
+ "mspathfindert": {
+  "facts_status": "ok",
+  "identifications": {
+   "count": 3,
+   "file": "<T>/out/s_IcTarget.tsv",
+   "proteins": 3
+  }
+ },
+ "opair": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 0,
+   "files": {
+    "<T>/out/psm.tsv": 0
+   }
+  }
+ },
+ "peptideprophet": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 2,
+   "files": {
+    "<T>/out/interact-PXD.pep.xml": 2
+   },
+   "scope": "all_hits"
+  }
+ },
+ "percolator": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 2,
+   "files": {
+    "<T>/out/target_psms.tsv": 2
+   },
+   "scope": "all_hits"
+  },
+  "psm_fdr": {
+   "decoy": 0,
+   "file": "<T>/out/target_psms.tsv",
+   "method": "percolator",
+   "q_in_range": true,
+   "q_threshold": 0.01,
+   "rows": 2,
+   "scope": "fdr_filtered",
+   "target": 2,
+   "target_at_q": 2
+  }
+ },
+ "percolator-to-pepxml": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 2,
+   "files": {
+    "<T>/out/interact-s.pep.xml": 2
+   },
+   "scope": "all_hits"
+  }
+ },
+ "philosopher-database": {
+  "facts_status": "ok",
+  "fasta": {
+   "decoy": 0,
+   "decoy_position": "prefix",
+   "decoy_tag": "",
+   "file": "<T>/out/2026-05-12-decoys-mydb.fas",
+   "records": 2,
+   "target": 2
+  }
+ },
+ "philosopher-report": {
+  "facts_status": "ok",
+  "peptides": {
+   "count": 2,
+   "fdr": 0.01,
+   "files": {
+    "<T>/out/peptide.tsv": 2
+   },
+   "scope": "fdr_filtered"
+  },
+  "proteins": {
+   "count": 2,
+   "fdr": 0.01,
+   "files": {
+    "<T>/out/protein.tsv": 2
+   },
+   "scope": "fdr_filtered"
+  },
+  "psm": {
+   "count": 2,
+   "fdr": 0.01,
+   "files": {
+    "<T>/out/psm.tsv": 2
+   },
+   "method": "philosopher filter",
+   "scope": "fdr_filtered"
+  }
+ },
+ "promex": {
+  "facts_status": "ok",
+  "features": {
+   "count": 3,
+   "file": "<T>/out/s.ms1ft"
+  }
+ },
+ "proteinprophet": {
+  "facts_status": "ok",
+  "proteins": {
+   "count": 2,
+   "files": {
+    "<T>/out/combined.prot.xml": 2
+   }
+  }
+ },
+ "ptmprophet": {
+  "facts_status": "ok",
+  "psm": {
+   "count": 2,
+   "files": {
+    "<T>/out/interact-S.mod.pep.xml": 2
+   },
+   "scope": "all_hits"
+  }
+ },
+ "ptmshepherd": {
+  "facts_status": "ok",
+  "reports": {
+   "count": 3,
+   "files": {
+    "<T>/out/global.modsummary.tsv": 1,
+    "<T>/out/global.peakpicking.tsv": 1,
+    "<T>/out/global.profile.tsv": 1
+   }
+  }
+ },
+ "tmtintegrator": {
+  "abundance": {
+   "count": 2,
+   "files": {
+    "<T>/out/abundance_gene_MC.tsv": 1,
+    "<T>/out/abundance_protein_None.tsv": 1
+   }
+  },
+  "facts_status": "ok"
+ },
+ "topfd": {
+  "facts_status": "ok",
+  "features": {
+   "count": 0,
+   "file": "<T>/out/s_ms1.feature"
+  },
+  "spectra": {
+   "count": 2,
+   "file": "<T>/out/s_ms2.msalign"
+  }
+ },
+ "toppic": {
+  "facts_status": "ok",
+  "identifications": {
+   "count": 2,
+   "file": "<T>/out/s_toppic_prsm.tsv",
+   "proteins": 2
+  },
+  "proteoforms": {
+   "count": 1,
+   "file": "<T>/out/s_toppic_proteoform_single.tsv",
+   "proteins": 1
+  }
+ }
+}

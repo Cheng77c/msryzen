@@ -1,0 +1,5 @@
+<job dir="{{output_dir}}" bad="{{bad-placeholder}}">
+  <spectra>{{spectrum, path}}</spectra>
+  <db>{{search_db}}</db>
+  <threads>{{worker_count}}</threads>
+</job>

@@ -1,0 +1,169 @@
+# ============================================================================
+# PTMProphet — site-localization probabilities for PTM-containing peptides
+# Binary: TPP's PTMProphetParser (separate from Philosopher).
+#
+# Inputs : 1 interact-*.pep.xml (from peptideprophet OR percolator-to-pepxml).
+# Outputs: <stem>.mod.pep.xml (PTMProphet's convention).
+#
+# Slots between the validator (peptide-prophet / percolator-to-pepxml) and
+# philosopher-report. FragPipe encodes options as a free-form KEY=value
+# string under `ptmprophet.cmdline`; we expose the most common flags as
+# first-class params and a `cmdline` passthrough for the long tail.
+# ============================================================================
+schema_version: 2
+name: ptmprophet
+version: 6.3.2
+label: PTMProphet
+summary: Modification site localization
+family: [bottom-up, ptm]
+capabilities: [ptm_localization]
+binary:
+  under: {root: fragpipe, path: ptmprophet/PTMProphetParser}
+# PTMProphet opens the spectra named by the pepXML's base_name (C++, narrow
+# characters): a non-ASCII workspace needs the staged work directory, which
+# also rewrites base_name.
+supported_input_extensions: [.pepXML, .pep.xml, .mzML, .mzXML]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: psms, extensions: [.pepXML, .pep.xml], multiple: true, type: pepxml.interact}
+  - {role: spectra, extensions: [.mzML], required: false, multiple: true, type: mzml}
+  - {role: spectra_mzxml, extensions: [.mzXML], required: false, multiple: true, type: mzxml}
+outputs:
+  - {pattern: '*.mod.pep.xml', type: pepxml.mod, required: true}
+params:
+  - name: mods
+    type: str
+    default: STY:79.966331,M:15.9949,n:42.0106
+    core: true
+    description: 'Modification sites + masses (PTMProphet positional arg). Format: `<residues>:<mass>` items joined by commas, e.g. `STY:79.966331,M:15.9949,n:42.0106` (n = peptide N-term).'
+  - name: minprob
+    type: float
+    default: 0.5
+    core: true
+    min: 0
+    max: 1
+    description: Minimum PeptideProphet probability for a PSM to be evaluated (MINPROB=)
+  - name: em
+    type: int
+    default: 1
+    core: true
+    enum_values: [0, 1, 2, 3]
+    description: 'EM model: 0 none, 1 intensity, 2 intensity+matched-peaks (default), 3 matched-peaks'
+  - name: keepold
+    type: bool
+    default: true
+    description: Retain prior PTMProphet results in the pepXML (KEEPOLD)
+  - name: static
+    type: bool
+    default: true
+    core: true
+    description: Use a single fragppmtol for all PSMs (STATIC) instead of per-PSM estimation
+  - name: fragppmtol
+    type: float
+    default: 10.0
+    core: true
+    min: 0
+    description: MS2 fragment ppm tolerance (FRAGPPMTOL=)
+  - name: nions
+    type: str
+    default: b
+    core: true
+    description: Comma-separated N-term ion types (NIONS=); defaults to b for CID
+  - name: nostack
+    type: bool
+    default: false
+    core: true
+    description: Disallow stacking multiple PTMs at the same residue (NOSTACK)
+  - name: threads
+    type: int
+    default: null
+    core: true
+    effect: resource
+    min: 1
+    description: Worker threads (MAXTHREADS=)
+  - name: cions
+    type: str
+    default: ''
+    description: Comma-separated C-term ion types (CIONS=); empty = y for CID, z for ETD
+  - name: ppmtol
+    type: float
+    min: 0
+    description: MS1 precursor ppm tolerance (PPMTOL=); unset = 1 ppm
+  - name: daltontol
+    type: float
+    min: 0
+    description: MS2 fragment tolerance in Da (DALTONTOL=); overrides fragppmtol when set
+  - name: maxfragz
+    type: int
+    description: Maximum fragment charge (MAXFRAGZ=); negative values subtract from the precursor charge
+  - name: modprec
+    type: int
+    min: 0
+    description: Decimal digits used when writing PTM masses (MODPREC=)
+  - name: massoffset
+    type: float
+    description: Adjust the massdiff by this offset (MASSOFFSET=)
+  - name: massdiffmode
+    type: bool
+    default: false
+    description: Treat the measured−theoretical mass difference as the modification and localize it (MASSDIFFMODE)
+  - name: exclude_massdiff_min
+    type: float
+    description: Lower bound of the mass-difference range excluded in MASSDIFFMODE (EXCLUDEMASSDIFFMIN=)
+  - name: exclude_massdiff_max
+    type: float
+    description: Upper bound of the mass-difference range excluded in MASSDIFFMODE (EXCLUDEMASSDIFFMAX=)
+  - name: lability
+    type: bool
+    default: false
+    core: true
+    description: Compute PTM lability (LABILITY) — glyco / labile PTMs
+  - name: direct
+    type: bool
+    default: false
+    description: Use only direct evidence for site probabilities (DIRECT)
+  - name: autodirect
+    type: bool
+    default: false
+    description: Use direct evidence when lability is high (AUTODIRECT; pair with lability)
+  - name: denoise
+    type: bool
+    default: false
+    description: Remove presumed noise peaks before localization (DENOISE)
+  - name: ifrags
+    type: bool
+    default: false
+    description: Use internal fragments for localization (IFRAGS)
+  - name: no_update
+    type: bool
+    default: false
+    description: Don't rewrite modification_info tags in the pepXML (NOUPDATE)
+  - name: verbose
+    type: bool
+    default: false
+    description: Emit troubleshooting warnings (VERBOSE)
+  - name: extra_cmdline
+    type: str
+    default: ''
+    description: 'Escape hatch: extra flags appended verbatim (e.g. OSCOREMODE, QUANTMODE, MINO=2). NOTE: PTMProphet is order-sensitive — flags that must precede the mods string (NOSTACK-style) have first-class params above; use this for the trailing long tail.'
+run:
+  kind: hooks
+multi_parent: optional
+facts:
+  psm:
+    kind: xml_tag
+    output_type: pepxml.mod
+    tag: <spectrum_query
+    scope: all_hits
+hooks: [build_command, parse_progress, validate_inputs]
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_cmdline
+  style: argv
+# The modification settings recorded for a run, and the consistency hints (service/modification_contract.py).
+modifications:
+  params: [mods, massdiffmode, modprec]
+# Result counts the compare view reads from the facts, each with its definition (runtime/compare.py).
+compare:
+  metrics:
+    - {metric: 'psm@all_hits', level: psm, fact: psm, value: count, definition: '工具写出的全部命中（未做 FDR 截断）'}

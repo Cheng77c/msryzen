@@ -1,0 +1,4293 @@
+{
+"source": "bu_agent_e2e_results/records_v11.json [removed in X-TIDY1; see git history] (BU agent paper loop, protocol v1.1, phase B): runs of cases B1 and B4; 'mismatches' is each run's full_parameter_mismatches (expected = gold template value, actual = value on the agent's canvas). 18 of the 30 runs differ.",
+"templates": {
+"B1": "fp-itraq4",
+"B4": "fp-tmt10-phospho"
+},
+"runs": [
+{
+"run_id": "BU-V11-B1-P1-R01",
+"case": "B1",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B1-P1-R02",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "-1/0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "113.5 117.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 42.0106 [^ 1; 144.10207 n^ 1",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "fixed_mods",
+"expected": "add_K_lysine = 144.10207",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 20\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "channel_num",
+"expected": 4,
+"actual": 10
+},
+{
+"step_id": "tmtquant",
+"parameter": "ref_tag",
+"expected": "Bridge",
+"actual": "pool"
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P1-R03",
+"case": "B1",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B1-P1-R04",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "-1/0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "113.5 117.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 42.0106 [^ 1; 144.10207 n^ 1",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "fixed_mods",
+"expected": "add_K_lysine = 144.10207",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 20\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "ref_tag",
+"expected": "Bridge",
+"actual": "pool"
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P1-R05",
+"case": "B1",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B1-P2-R01",
+"case": "B1",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B1-P2-R02",
+"case": "B1",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B1-P2-R03",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "-1/0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "113.5 117.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 42.0106 [^ 1; 144.10207 n^ 1",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "fixed_mods",
+"expected": "add_K_lysine = 144.10207",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 20\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "ref_tag",
+"expected": "Bridge",
+"actual": "pool"
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P2-R04",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "-1/0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "113.5 117.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 42.0106 [^ 1; 144.10207 n^ 1",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "fixed_mods",
+"expected": "add_K_lysine = 144.10207",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 20\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "ref_tag",
+"expected": "Bridge",
+"actual": "114"
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P2-R05",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "-1/0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "113.5 117.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 42.0106 [^ 1; 144.10207 n^ 1",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "fixed_mods",
+"expected": "add_K_lysine = 144.10207",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 20\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "channel_num",
+"expected": 4,
+"actual": 10
+},
+{
+"step_id": "tmtquant",
+"parameter": "ref_tag",
+"expected": "Bridge",
+"actual": "pool"
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P3-R01",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P3-R02",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "-1/0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "113.5 117.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 42.0106 [^ 1; 144.10207 n^ 1",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "fixed_mods",
+"expected": "add_K_lysine = 144.10207",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 20\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "channel_num",
+"expected": 4,
+"actual": 10
+},
+{
+"step_id": "tmtquant",
+"parameter": "ref_tag",
+"expected": "Bridge",
+"actual": "pool"
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P3-R03",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "-1/0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "113.5 117.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 42.0106 [^ 1; 144.10207 n^ 1",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "fixed_mods",
+"expected": "add_K_lysine = 144.10207",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 20\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "channel_num",
+"expected": 4,
+"actual": 10
+},
+{
+"step_id": "tmtquant",
+"parameter": "ref_tag",
+"expected": "Bridge",
+"actual": "pool"
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P3-R04",
+"case": "B1",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "-1/0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "113.5 117.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 42.0106 [^ 1; 144.10207 n^ 1",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "fixed_mods",
+"expected": "add_K_lysine = 144.10207",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 20\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotype",
+"expected": "iTRAQ-4",
+"actual": "TMT-10"
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "channel_num",
+"expected": 4,
+"actual": 10
+},
+{
+"step_id": "tmtquant",
+"parameter": "ref_tag",
+"expected": "Bridge",
+"actual": "pool"
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B1-P3-R05",
+"case": "B1",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B4-P1-R01",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "max_variable_mods_combinations",
+"expected": 10000,
+"actual": 5000
+},
+{
+"step_id": "search",
+"parameter": "write_calibrated_mzml",
+"expected": 1,
+"actual": 0
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "125.5 131.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 79.96633 STY 3",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "tmt_label_mass",
+"expected": 229.16293,
+"actual": null
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "localize",
+"parameter": "nostack",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "localize",
+"parameter": "mods",
+"expected": "M:15.9949,STY:79.96633",
+"actual": "STY:79.966331,M:15.9949,n:42.0106"
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_pep_prob",
+"expected": 0.5,
+"actual": 0.9
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_percent",
+"expected": 0.025,
+"actual": 0.05
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_site_prob",
+"expected": 0.75,
+"actual": -1.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "mod_tag",
+"expected": "S(79.9663),T(79.9663),Y(79.9663)",
+"actual": "none"
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B4-P1-R02",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "max_variable_mods_combinations",
+"expected": 10000,
+"actual": 5000
+},
+{
+"step_id": "search",
+"parameter": "write_calibrated_mzml",
+"expected": 1,
+"actual": 0
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "125.5 131.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 79.96633 STY 3",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "tmt_label_mass",
+"expected": 229.16293,
+"actual": null
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "localize",
+"parameter": "nostack",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "localize",
+"parameter": "mods",
+"expected": "M:15.9949,STY:79.96633",
+"actual": "STY:79.966331,M:15.9949,n:42.0106"
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_pep_prob",
+"expected": 0.5,
+"actual": 0.9
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_percent",
+"expected": 0.025,
+"actual": 0.05
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_site_prob",
+"expected": 0.75,
+"actual": -1.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "mod_tag",
+"expected": "S(79.9663),T(79.9663),Y(79.9663)",
+"actual": "none"
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B4-P1-R03",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "max_variable_mods_combinations",
+"expected": 10000,
+"actual": 5000
+},
+{
+"step_id": "search",
+"parameter": "write_calibrated_mzml",
+"expected": 1,
+"actual": 0
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "125.5 131.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 79.96633 STY 3",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "tmt_label_mass",
+"expected": 229.16293,
+"actual": null
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "localize",
+"parameter": "nostack",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "localize",
+"parameter": "mods",
+"expected": "M:15.9949,STY:79.96633",
+"actual": "STY:79.966331,M:15.9949,n:42.0106"
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_pep_prob",
+"expected": 0.5,
+"actual": 0.9
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_percent",
+"expected": 0.025,
+"actual": 0.05
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_site_prob",
+"expected": 0.75,
+"actual": -1.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "mod_tag",
+"expected": "S(79.9663),T(79.9663),Y(79.9663)",
+"actual": "none"
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B4-P1-R04",
+"case": "B4",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B4-P1-R05",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "max_variable_mods_combinations",
+"expected": 10000,
+"actual": 5000
+},
+{
+"step_id": "search",
+"parameter": "write_calibrated_mzml",
+"expected": 1,
+"actual": 0
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "125.5 131.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 79.96633 STY 3",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "tmt_label_mass",
+"expected": 229.16293,
+"actual": null
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "localize",
+"parameter": "nostack",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "localize",
+"parameter": "mods",
+"expected": "M:15.9949,STY:79.96633",
+"actual": "STY:79.966331,M:15.9949,n:42.0106"
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_pep_prob",
+"expected": 0.5,
+"actual": 0.9
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_percent",
+"expected": 0.025,
+"actual": 0.05
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_site_prob",
+"expected": 0.75,
+"actual": -1.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "mod_tag",
+"expected": "S(79.9663),T(79.9663),Y(79.9663)",
+"actual": "none"
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B4-P2-R01",
+"case": "B4",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B4-P2-R02",
+"case": "B4",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B4-P2-R03",
+"case": "B4",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B4-P2-R04",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "fragment_tolerance_ppm",
+"expected": 20.0,
+"actual": 0.6
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 0"
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isolevel",
+"expected": 2,
+"actual": 3
+}
+]
+},
+{
+"run_id": "BU-V11-B4-P2-R05",
+"case": "B4",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B4-P3-R01",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "max_variable_mods_combinations",
+"expected": 10000,
+"actual": 5000
+},
+{
+"step_id": "search",
+"parameter": "write_calibrated_mzml",
+"expected": 1,
+"actual": 0
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "125.5 131.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 79.96633 STY 3",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "tmt_label_mass",
+"expected": 229.16293,
+"actual": null
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "localize",
+"parameter": "nostack",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "localize",
+"parameter": "mods",
+"expected": "M:15.9949,STY:79.96633",
+"actual": "STY:79.966331,M:15.9949,n:42.0106"
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_pep_prob",
+"expected": 0.5,
+"actual": 0.9
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_percent",
+"expected": 0.025,
+"actual": 0.05
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_site_prob",
+"expected": 0.75,
+"actual": -1.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "mod_tag",
+"expected": "S(79.9663),T(79.9663),Y(79.9663)",
+"actual": "none"
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B4-P3-R02",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "max_variable_mods_combinations",
+"expected": 10000,
+"actual": 5000
+},
+{
+"step_id": "search",
+"parameter": "write_calibrated_mzml",
+"expected": 1,
+"actual": 0
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "125.5 131.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 79.96633 STY 3",
+"actual": "79.966331 STY 3"
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "localize",
+"parameter": "nostack",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "localize",
+"parameter": "mods",
+"expected": "M:15.9949,STY:79.96633",
+"actual": "STY:79.966331,M:15.9949,n:42.0106"
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_pep_prob",
+"expected": 0.5,
+"actual": 0.9
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_percent",
+"expected": 0.025,
+"actual": 0.05
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_site_prob",
+"expected": 0.75,
+"actual": -1.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "mod_tag",
+"expected": "S(79.9663),T(79.9663),Y(79.9663)",
+"actual": "none"
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+},
+{
+"run_id": "BU-V11-B4-P3-R03",
+"case": "B4",
+"mismatches": []
+},
+{
+"run_id": "BU-V11-B4-P3-R04",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "fragment_tolerance_ppm",
+"expected": 20.0,
+"actual": 0.6
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 0"
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isolevel",
+"expected": 2,
+"actual": 3
+}
+]
+},
+{
+"run_id": "BU-V11-B4-P3-R05",
+"case": "B4",
+"mismatches": [
+{
+"step_id": "search",
+"parameter": "isotope_error",
+"expected": "0/1/2/3",
+"actual": "0/1/2"
+},
+{
+"step_id": "search",
+"parameter": "delta_mass_exclude_ranges",
+"expected": "(-1.5,3.5)",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "remainder_fragment_masses",
+"expected": "-18.01056 79.96633",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "precursor_mass_mode",
+"expected": "selected",
+"actual": "corrected"
+},
+{
+"step_id": "search",
+"parameter": "max_variable_mods_combinations",
+"expected": 10000,
+"actual": 5000
+},
+{
+"step_id": "search",
+"parameter": "write_calibrated_mzml",
+"expected": 1,
+"actual": 0
+},
+{
+"step_id": "search",
+"parameter": "digest_min_mass",
+"expected": 200.0,
+"actual": 500.0
+},
+{
+"step_id": "search",
+"parameter": "clear_mz_range",
+"expected": "125.5 131.5",
+"actual": "0.0 0.0"
+},
+{
+"step_id": "search",
+"parameter": "var_mod_oxidation_M",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "var_mod_acetyl_nterm",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "search",
+"parameter": "variable_mods",
+"expected": "15.9949 M 3; 79.96633 STY 3",
+"actual": ""
+},
+{
+"step_id": "search",
+"parameter": "tmt_label_mass",
+"expected": 229.16293,
+"actual": null
+},
+{
+"step_id": "search",
+"parameter": "extra_params",
+"expected": "precursor_true_tolerance = 15\nprecursor_true_units = 1\nfragment_mass_units = 1",
+"actual": ""
+},
+{
+"step_id": "rescore",
+"parameter": "only_psms",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "no_terminate",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "rescore",
+"parameter": "post_processing_tdc",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "to_pepxml",
+"parameter": "min_prob",
+"expected": 0.5,
+"actual": 0.0
+},
+{
+"step_id": "localize",
+"parameter": "nostack",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "localize",
+"parameter": "mods",
+"expected": "M:15.9949,STY:79.96633",
+"actual": "STY:79.966331,M:15.9949,n:42.0106"
+},
+{
+"step_id": "report",
+"parameter": "picked",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "sequential",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "map_mods",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "report",
+"parameter": "inference_min_prob",
+"expected": 0.5,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "rttol_min",
+"expected": 1.0,
+"actual": 0.4
+},
+{
+"step_id": "quant",
+"parameter": "minisotopes",
+"expected": 1,
+"actual": 2
+},
+{
+"step_id": "quant",
+"parameter": "minscans",
+"expected": 1,
+"actual": 3
+},
+{
+"step_id": "quant",
+"parameter": "maxlfq",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "normalization",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "site_reports",
+"expected": false,
+"actual": true
+},
+{
+"step_id": "quant",
+"parameter": "imtol",
+"expected": 0.05,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minions",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minexps",
+"expected": 1,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "minfreq",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "topn_ions",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "uniqueness",
+"expected": 0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "locprob",
+"expected": 0.0,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "requantify",
+"expected": false,
+"actual": null
+},
+{
+"step_id": "quant",
+"parameter": "perform_isoquant",
+"expected": true,
+"actual": false
+},
+{
+"step_id": "quant",
+"parameter": "isotol_ppm",
+"expected": 20.0,
+"actual": null
+},
+{
+"step_id": "tmtquant",
+"parameter": "add_Ref",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "prot_norm",
+"expected": 1,
+"actual": -1
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_pep_prob",
+"expected": 0.5,
+"actual": 0.9
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_percent",
+"expected": 0.025,
+"actual": 0.05
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_site_prob",
+"expected": 0.75,
+"actual": -1.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "mod_tag",
+"expected": "S(79.9663),T(79.9663),Y(79.9663)",
+"actual": "none"
+},
+{
+"step_id": "tmtquant",
+"parameter": "max_pep_prob_thres",
+"expected": 0.9,
+"actual": 0.0
+},
+{
+"step_id": "tmtquant",
+"parameter": "min_resolution",
+"expected": 0,
+"actual": null
+}
+]
+}
+]
+}

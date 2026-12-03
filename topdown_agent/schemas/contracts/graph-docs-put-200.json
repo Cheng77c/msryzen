@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/graph-docs-put-200.json",
+  "title": "PUT /graph-docs 200",
+  "description": "The write was stored. Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "ok",
+    "updated_at",
+    "version"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    }
+  }
+}

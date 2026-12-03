@@ -1,0 +1,2183 @@
+{
+  "src/app/api/thread-list/route.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/app/api/upload/route.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 3
+    }
+  },
+  "src/app/layout.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/app/playground/cytoscape-demo/page.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/app/playground/dag-comparison/page.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/app/playground/dag-editor/page.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/app/playground/rf-bu-spike/page.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/brand.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/icons/langgraph.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/models/ProviderPanel.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/settings/InstalledPrograms.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "src/components/settings/NotifySettings.tsx": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/settings/RegisterToolPack.test.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/components/settings/RegisterToolPack.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/settings/SettingsView.tsx": {
+    "no-nested-ternary": {
+      "count": 7
+    }
+  },
+  "src/components/settings/ToolManagement.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/settings/ToolSupplyDialogs.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/settings/extensions/ExtensionsManagement.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/settings/language-switch.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/settings/shared/index.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/settings/shared/index.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/settings/shared/rows.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/settings/skills/SkillsManagement.tsx": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "src/components/settings/ui-scale.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/settings/ui-scale.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 4
+    }
+  },
+  "src/components/settings/useSupplyState.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/MultimodalPreview.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/thread/agent-inbox/components/inbox-item-input.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/agent-inbox/components/state-view.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/agent-inbox/components/thread-actions-view.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 2
+    }
+  },
+  "src/components/thread/agent-inbox/components/thread-id.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/agent-inbox/components/tool-call-table.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/agent-inbox/hooks/use-interrupted-actions.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/agent-inbox/index.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/agent-inbox/types.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/components/thread/agent-inbox/utils.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/artifact.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 4
+    }
+  },
+  "src/components/thread/chat/ChatColumn.emptyLayout.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/ChatColumn.examples.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/ChatColumn.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/Composer.demo-upload.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/Composer.engine.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/Composer.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/Composer.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 6
+    }
+  },
+  "src/components/thread/chat/DemoPresets.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/MessageList.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/MessageList.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/ProjectPicker.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/TokenMeter.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/ViewerHubButton.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/file-open-context.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 4
+    }
+  },
+  "src/components/thread/chat/stop-state.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/useChatSubmit.hint.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/useChatSubmit.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/useChatSubmit.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/useDefaultProject.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/useDefaultProject.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/useThreadGoal.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/chat/useThreadGoal.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/file-tree-browser.demo.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/file-tree-browser.demo503.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/file-tree-browser.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/file-tree-browser.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 5
+    }
+  },
+  "src/components/thread/history/DeleteSessionDialog.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/history/activity-indicator.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    },
+    "react-refresh/only-export-components": {
+      "count": 2
+    }
+  },
+  "src/components/thread/history/history.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/history/index.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 3
+    },
+    "no-nested-ternary": {
+      "count": 4
+    }
+  },
+  "src/components/thread/history/session-delete.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/history/session-deletion.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/history/session-title.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/index.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/jobs-panel/log-search-bar.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/jobs-panel/log-terminal.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/jobs-panel/metadata-table.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/markdown-text.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/markdown-text.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/activity-segment.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/activity-segment.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 5
+    },
+    "react-refresh/only-export-components": {
+      "count": 3
+    }
+  },
+  "src/components/thread/messages/ai.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 4
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/approval-form.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/approval-form.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/thread/messages/approval/delete-body.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/permission-body.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/permission-body.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/register-toolpack-body.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/step-list-body.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/step-list-body.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/submit-body.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/approval/tool-param-row.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/artifacts/ArtifactPanel.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 2
+    }
+  },
+  "src/components/thread/messages/artifacts/ArtifactViewer.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/artifacts/lib/artifact-labels.ts": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "src/components/thread/messages/artifacts/viewers/DataTable.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    },
+    "react-refresh/only-export-components": {
+      "count": 2
+    }
+  },
+  "src/components/thread/messages/artifacts/viewers/JsonTree.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/artifacts/viewers/TableViewer.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 2
+    }
+  },
+  "src/components/thread/messages/artifacts/viewers/useArtifactText.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/demo-confirmation.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/generic-interrupt.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 8
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/human.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/human.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/rc25-reasoning.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/reasoning-bubble.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/shared.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/tool-calls.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/messages/tool-calls.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 3
+    },
+    "react-refresh/only-export-components": {
+      "count": 5
+    }
+  },
+  "src/components/thread/messages/wake-divider.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/ms-file-preview.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "src/components/thread/ms-file-upload.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/base/BasePanel.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/thread/panels/base/Palette.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/base/TabBar.test.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/base/lib/familyIcon.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/base/lib/params-form/params-form-field.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/base/lib/params-form/params-form.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/base/lib/useFamilyLabel.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/base/lib/useFlowDrop.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/hooks/useDagTabStatus.stale.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/hooks/useDagTabStatus.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/hooks/useDagTabStatus.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/lib/nodeFromTool.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/lib/nodeFromTool.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/plugins/connectionRules.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/plugins/connectionRules.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/plugins/dataReqs.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/plugins/dataReqs.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/bottom-up/plugins/inspectorTabs.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 3
+    }
+  },
+  "src/components/thread/panels/workbench/DecisionPanel.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/GraphCanvas.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 2
+    }
+  },
+  "src/components/thread/panels/workbench/GraphSwitcher.test.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/GraphSwitcher.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/thread/panels/workbench/SamplesDialog.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/TemplateGallery.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 3
+    },
+    "no-nested-ternary": {
+      "count": 2
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/WorkbenchCompare.test.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/WorkbenchPaletteSearch.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/WorkbenchPanel.tsx": {
+    "complexity": {
+      "count": 6
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "no-nested-ternary": {
+      "count": 17
+    },
+    "react-refresh/only-export-components": {
+      "count": 3
+    }
+  },
+  "src/components/thread/panels/workbench/hooks/useDagCompare.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/hooks/useDagCompare.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/hooks/useOtherTabRunStates.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/hooks/useOtherTabRunStates.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/hooks/useTabSamples.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/hooks/useThreadOutcomes.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/inspector/ComparePane.tsx": {
+    "no-nested-ternary": {
+      "count": 5
+    }
+  },
+  "src/components/thread/panels/workbench/inspector/FactsSection.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/inspector/InputsSection.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/inspector/LineageSection.tsx": {
+    "max-depth": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/inspector/NodeSummary.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 3
+    }
+  },
+  "src/components/thread/panels/workbench/inspector/OutputsSection.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/inspector/RunsSection.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    },
+    "react-hooks/exhaustive-deps": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/compareSel.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/compareSel.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/dataSlots.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/dataSlots.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/editedKeys.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/editedKeys.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/forkStep.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/forkStep.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/graphTabs.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/graphTabs.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/reveal.ts": {
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "src/components/thread/panels/workbench/lib/runOverview.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/runOverview.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/runStatus.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/runStatus.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/shards.test.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/shards.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/staleness.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/typeCompat.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/lib/typeCompat.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/components/thread/panels/workbench/node/NodeCard.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "src/components/thread/panels/workbench/viewers/OpenInViewer.tsx": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/components/thread/shell/DesktopTitleBar.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/WorkspaceDock.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/blocks/components/charts.polish.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/blocks/components/charts.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/blocks/components/primitives.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/blocks/components/tables.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/thread/shell/blocks/components/viewer-link.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/blocks/producer-render.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/blocks/renderBlock.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/blocks/renderBlock.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/running-indicator.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/tabs/FilesTab.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/tabs/files/FilePreview.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "src/components/thread/shell/tabs/files/FileTree.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 4
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/tabs/lib/terminal-sessions.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/tabs/lib/useFileTree.samepath.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/tabs/lib/useFileTree.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/tabs/lib/useTerminalHistory.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/tabs/lib/useWorkspaceFile.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useDockAutoFocus.digest.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useDockAutoFocus.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useDockSplitter.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useMessageWindow.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useMessageWindow.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/usePlan.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useRegisteredThreadId.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useRegisteredThreadId.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useShellLayout.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useShellLayout.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useThreadSignals.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useWorkspaceDock.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/shell/useWorkspaceDock.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/skill-picker-menu.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/index.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/cycle-detail.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/thread/sweeps-panel/run/findings-drawer.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/findings-drawer.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/log-viewer.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/optimization-chart.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/outcome-card.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/components/thread/sweeps-panel/run/progress-model.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "src/components/thread/sweeps-panel/run/round-list.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/round-list.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 6
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-detail.progress.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-detail.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-progress.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    },
+    "react-refresh/only-export-components": {
+      "count": 2
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-status.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-status.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 4
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-summary.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-summary.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-view.test.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/run/run-view.ts": {
+    "complexity": {
+      "count": 5
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/components/thread/sweeps-panel/run/trial-line.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/start-sweep-form.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/sweep-card.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/sweep-card.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/sweeps-panel/sweep-list-view.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/tooltip-icon-button.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/utils.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/components/thread/workspace-badge.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 3
+    }
+  },
+  "src/components/thread/workspace-gate.demo.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/workspace-gate.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/thread/workspace-gate.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 2
+    }
+  },
+  "src/components/ui/button.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/components/ui/dialog.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/empty-state.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/input.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/label.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/menu.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/menu.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/ui/password-input.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/separator.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/sheet.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/skeleton.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/sonner.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/switch.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/textarea.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/components/ui/tooltip.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/dec103/e2.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/dec103/e3.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/dec103/e4e5.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/dec103/x1.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/dec103/x3.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/dec103/x5.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/p5w2/fake-server.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "complexity": {
+      "count": 3
+    },
+    "max-depth": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/hooks/p5w2/fold.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/p5w2/harness.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/p5w2/local-shared.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/p5w2/put-fallback.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/p5w2/review-fixes.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/p5w2/state-machine.test.tsx": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/hooks/p5w2/two-writers.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/hooks/use-file-upload.tsx": {
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/hooks/use-graph-doc-sync.ts": {
+    "complexity": {
+      "count": 4
+    },
+    "max-depth": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/hooks/useLiteThreadState.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useLiteThreadState.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useMediaQuery.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useServerHistory.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useStoppedHistory.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useThreadConfig.demo.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/hooks/useThreadConfig.switch.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useThreadConfig.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useThreadDigest.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useThreadDigest.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/useTreePoller.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/hooks/workspace-upload.test.tsx": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/i18n/en.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/i18n/index.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 6
+    }
+  },
+  "src/i18n/tool-names.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/i18n/tool-supply.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/i18n/zh.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/lib/background-tasks.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 4
+    }
+  },
+  "src/lib/dag-compare.ts": {
+    "max-params": {
+      "count": 1
+    }
+  },
+  "src/lib/engine-ready.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    },
+    "react-refresh/only-export-components": {
+      "count": 3
+    }
+  },
+  "src/lib/graph-doc-ops.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/lib/graph-doc.ts": {
+    "complexity": {
+      "count": 3
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/lib/lite-thread-flag.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/lib/run-decision.ts": {
+    "max-params": {
+      "count": 2
+    }
+  },
+  "src/lib/session-delete.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/lib/skill-mentions.ts": {
+    "no-nested-ternary": {
+      "count": 2
+    }
+  },
+  "src/lib/theme.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/lib/thread-digest-parity.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 5
+    }
+  },
+  "src/lib/thread-digest.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/lib/thread-outcomes.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/lib/token-usage.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/lib/tool-registry/registry.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/lib/tool-registry/useRefreshOnRegistration.test.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/lib/tool-registry/useRefreshOnRegistration.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/lib/tool-registry/useToolRegistry.ts": {
+    "check-file/filename-naming-convention": {
+      "count": 1
+    }
+  },
+  "src/lib/workbench-view.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/lib/workspace-upload.ts": {
+    "max-depth": {
+      "count": 1
+    }
+  },
+  "src/no-blue-colours.test.ts": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/providers/Stream.tsx": {
+    "complexity": {
+      "count": 4
+    },
+    "max-depth": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
+    "react-refresh/only-export-components": {
+      "count": 3
+    }
+  },
+  "src/providers/Thread.tsx": {
+    "react-refresh/only-export-components": {
+      "count": 1
+    }
+  },
+  "src/providers/ThreadActivity.tsx": {
+    "no-nested-ternary": {
+      "count": 1
+    }
+  },
+  "src/providers/stream-approval-guard.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "src/reviewer-regressions/rvIter1.focus.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 36
+    }
+  },
+  "src/reviewer-regressions/rvIter1.projects.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/reviewer-regressions/rvIter1.refresh-failure.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 8
+    }
+  },
+  "src/reviewer-regressions/rvIter1.retry.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "src/reviewer-regressions/rvIter1.review.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 35
+    }
+  },
+  "src/reviewer-regressions/rvIter2.concurrent.test.tsx": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 18
+    }
+  }
+}

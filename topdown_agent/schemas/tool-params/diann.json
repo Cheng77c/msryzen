@@ -1,0 +1,253 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/diann.json",
+  "title": "diann parameters",
+  "description": "Parameter schema for the 'diann' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "library_path": {
+      "description": "Path to a spectral library (text with any filename extension or version-matched native .speclib). Format inspection provides hints only and never blocks execution. Confirmed Parquet with a declared unsupported engine version gets a conversion suggestion; unknown formats or engine versions remain unverified. The conversion helper is python -m topdown_agent.service.library_conversion; preserve source mapping/counts and verify a minimal engine read. DIA-NN's --lib argument. Optional if upstream easypqp supplies library*.tsv via inputs (hybrid topology).",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "fasta_path": {
+      "description": "Optional fasta for protein inference (--fasta). Empty disables protein-level reports.",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "threads": {
+      "description": "Worker threads (--threads)",
+      "type": "integer",
+      "primary": true
+    },
+    "precursor_qvalue": {
+      "description": "Run-specific precursor q-value cutoff (--qvalue)",
+      "type": "number",
+      "default": 0.01,
+      "primary": true
+    },
+    "protein_qvalue": {
+      "description": "Run-specific protein q-value cutoff (--matrix-qvalue)",
+      "type": "number",
+      "default": 0.01,
+      "primary": true
+    },
+    "matrix_spec_qvalue": {
+      "description": "Run-specific protein spec-q for matrix reporting (--matrix-spec-q); unset = DIA-NN's default (no filter), which is what FragPipe runs with",
+      "type": "number",
+      "primary": true
+    },
+    "mbr": {
+      "description": "Match-between-runs / re-analysis pass (--reanalyse)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "matrices": {
+      "description": "Emit pr_matrix / pg_matrix abundance tables (--matrices)",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "relaxed_protein_inference": {
+      "description": "Use relaxed protein inference (--relaxed-prot-inf)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_protein_inference": {
+      "description": "Skip protein inference entirely (--no-prot-inf)",
+      "type": "boolean",
+      "default": false
+    },
+    "skip_quant": {
+      "description": "DEPRECATED / no-op: DIA-NN has no '--no-quant' option (it warns 'unrecognised option' and quantifies anyway). Kept so existing graphs still validate. Use `no_quant_files` or `quant_only` instead.",
+      "type": "boolean",
+      "default": false
+    },
+    "no_quant_files": {
+      "description": "Don't write intermediate .quant files to disk (--no-quant-files)",
+      "type": "boolean",
+      "default": false
+    },
+    "quant_only": {
+      "description": "Only run quantification using existing .quant files (--quant-only)",
+      "type": "boolean",
+      "default": false
+    },
+    "fasta_search": {
+      "description": "Library-free mode: digest the FASTA in silico (--fasta-search). Requires fasta_path (or a .fasta input); library_path becomes optional.",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "gen_spec_lib": {
+      "description": "Generate a spectral library from this run (--gen-spec-lib)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "predictor": {
+      "description": "Deep-learning prediction of spectra/RT/IM for the in-silico library (--predictor)",
+      "type": "boolean",
+      "default": false
+    },
+    "out_lib": {
+      "description": "Output spectral library path (--out-lib); empty = <output_dir>/report-lib.tsv when gen_spec_lib is on",
+      "type": "string",
+      "default": ""
+    },
+    "cut": {
+      "description": "In-silico digest rule (--cut), e.g. `K*,R*` for trypsin, `--cut` empty = DIA-NN default",
+      "type": "string",
+      "default": ""
+    },
+    "missed_cleavages": {
+      "description": "Maximum missed cleavages for the in-silico digest (--missed-cleavages)",
+      "type": "integer"
+    },
+    "min_pep_len": {
+      "description": "Minimum peptide length (--min-pep-len)",
+      "type": "integer"
+    },
+    "max_pep_len": {
+      "description": "Maximum peptide length (--max-pep-len)",
+      "type": "integer"
+    },
+    "min_pr_mz": {
+      "description": "Minimum precursor m/z (--min-pr-mz)",
+      "type": "number"
+    },
+    "max_pr_mz": {
+      "description": "Maximum precursor m/z (--max-pr-mz)",
+      "type": "number"
+    },
+    "min_pr_charge": {
+      "description": "Minimum precursor charge (--min-pr-charge)",
+      "type": "integer"
+    },
+    "max_pr_charge": {
+      "description": "Maximum precursor charge (--max-pr-charge)",
+      "type": "integer"
+    },
+    "min_fr_mz": {
+      "description": "Minimum fragment m/z (--min-fr-mz)",
+      "type": "number"
+    },
+    "max_fr_mz": {
+      "description": "Maximum fragment m/z (--max-fr-mz)",
+      "type": "number"
+    },
+    "met_excision": {
+      "description": "Consider protein N-terminal methionine excision (--met-excision)",
+      "type": "boolean",
+      "default": false
+    },
+    "unimod4": {
+      "description": "Fixed Cys carbamidomethylation (--unimod4)",
+      "type": "boolean",
+      "default": false
+    },
+    "unimod35": {
+      "description": "Variable Met oxidation (--unimod35)",
+      "type": "boolean",
+      "default": false
+    },
+    "max_var_mods": {
+      "description": "Maximum variable modifications per peptide (--var-mods)",
+      "type": "integer"
+    },
+    "var_mods": {
+      "description": "Extra variable mods, semicolon-separated `<name>,<mass>,<sites>` (each becomes a --var-mod argument), e.g. `UniMod:21,79.966331,STY`",
+      "type": "string",
+      "default": ""
+    },
+    "mass_acc": {
+      "description": "MS2 mass accuracy in ppm (--mass-acc); unset = DIA-NN auto-determines",
+      "type": "number",
+      "primary": true
+    },
+    "mass_acc_ms1": {
+      "description": "MS1 mass accuracy in ppm (--mass-acc-ms1); unset = auto",
+      "type": "number",
+      "primary": true
+    },
+    "scan_window": {
+      "description": "Scan window radius (--window); unset = auto",
+      "type": "integer"
+    },
+    "smart_profiling": {
+      "description": "Adaptive library profiling (--smart-profiling)",
+      "type": "boolean",
+      "default": false
+    },
+    "peak_center": {
+      "description": "Robust (peak-centred) quantification (--peak-center)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_ifs_removal": {
+      "description": "Disable interference removal (--no-ifs-removal)",
+      "type": "boolean",
+      "default": false
+    },
+    "report_lib_info": {
+      "description": "Add the library's own columns to report.tsv (--report-lib-info)",
+      "type": "boolean",
+      "default": false
+    },
+    "individual_mass_acc": {
+      "description": "Determine mass accuracy per run instead of once for the batch (--individual-mass-acc); FragPipe sets it for unrelated runs",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "individual_windows": {
+      "description": "Determine the scan window per run (--individual-windows); FragPipe sets it for unrelated runs",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "no_maxlfq": {
+      "description": "Disable MaxLFQ protein quantification (--no-maxlfq)",
+      "type": "boolean",
+      "default": false
+    },
+    "no_normalization": {
+      "description": "Disable cross-run normalization (--no-norm)",
+      "type": "boolean",
+      "default": false
+    },
+    "pg_level": {
+      "description": "Protein inference level (--pg-level): 0=isoform, 1=protein, 2=gene",
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2
+      ]
+    },
+    "il_eq": {
+      "description": "Treat isoleucine and leucine as equal (--il-eq)",
+      "type": "boolean",
+      "default": false
+    },
+    "reannotate": {
+      "description": "Re-annotate the library against the FASTA (--reannotate)",
+      "type": "boolean",
+      "default": false
+    },
+    "temp_dir": {
+      "description": "Directory for intermediate .quant files (--temp)",
+      "type": "string",
+      "default": ""
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: free-form extra args appended verbatim (e.g. `--no-cut-after-mod --individual-mass-acc`)",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

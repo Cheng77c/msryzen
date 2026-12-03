@@ -1,0 +1,195 @@
+# Public source snapshot allowlist for the public MSRyzen repository.
+# Every path is selected if it matches at least one `include` glob and no `exclude` rule.
+
+include = [
+  # Root license, legal notices, docs, and runtime/test configuration
+  "LICENSE",
+  "NOTICE",
+  "README.md",
+  ".gitignore",
+  ".dockerignore",
+  "conftest.py",
+  "pytest.ini",
+  "ruff.toml",
+  "requirements.txt",
+  "requirements-web.txt",
+  "requirements-dev.txt",
+  "requirements.lock",
+  "langgraph.json",
+  "langgraph.standalone.json",
+  "studio_entry.py",
+  "tool_service.toml",
+  "models.example.yaml",
+
+  # Core Python product, read-only MCP package, and official tool templates
+  "topdown_agent/**",
+  "topdown_mcp/**",
+  "templates/official/**",
+
+  # Frontend sources and config (build/test outputs excluded below)
+  "agent-chat-ui/**",
+
+  # Linux release pipeline, locks, installer, licenses, and viewer ASGI wrapper
+  "deploy/linux/**",
+  "deploy/jubao/viewer_spa.py",
+  "docs/linux/**",
+
+  # Product unit and component tests (internal-infrastructure suites excluded below)
+  "tests/**",
+]
+
+[[exclude]]
+pattern = "**/.env"
+reason = "Never export dotenv files that may carry environment secrets."
+
+[[exclude]]
+pattern = "**/.env.*"
+reason = "Exclude dotenv templates and local env overrides from public snapshots."
+
+[[exclude]]
+pattern = "**/*.auth.header"
+reason = "Never export authentication header files."
+
+[[exclude]]
+pattern = "**/providers*.yaml"
+reason = "Never export provider credential configs."
+
+[[exclude]]
+pattern = "**/providers*.yml"
+reason = "Never export provider credential configs."
+
+[[exclude]]
+pattern = "agent-chat-ui/.next/**"
+reason = "Exclude Next.js build output from source snapshot."
+
+[[exclude]]
+pattern = "agent-chat-ui/node_modules/**"
+reason = "Exclude installed Node dependencies from source snapshot."
+
+[[exclude]]
+pattern = "agent-chat-ui/out/**"
+reason = "Exclude static export build artifacts from source snapshot."
+
+[[exclude]]
+pattern = "agent-chat-ui/coverage/**"
+reason = "Exclude frontend test coverage reports from source snapshot."
+
+[[exclude]]
+pattern = "agent-chat-ui/e2e/**"
+reason = "Frontend Playwright specs depend on internal lab fixtures under shared storage."
+
+[[exclude]]
+pattern = "agent-chat-ui/playwright.config.ts"
+reason = "Playwright config hardcodes internal lab report paths and local dev lane ports."
+
+[[exclude]]
+pattern = "tests/e2e/**"
+reason = "End-to-end tests require live internal services and real external datasets."
+
+[[exclude]]
+pattern = "tests/agent_driver/**"
+reason = "Tests for internal scripts/e2e/agent_driver harness excluded from public tree."
+
+[[exclude]]
+pattern = "tests/gate/**"
+reason = "Tests for internal scripts/gate premerge infrastructure excluded from public tree."
+
+[[exclude]]
+pattern = "tests/golden/**"
+reason = "Tests for internal scripts/golden refactor snapshots excluded from public tree."
+
+[[exclude]]
+pattern = "tests/scripts/**"
+reason = "Tests for internal research/evaluation scripts excluded from public tree."
+
+[[exclude]]
+pattern = "tests/ops/**"
+reason = "Tests for internal scripts/ops tooling excluded from public tree."
+
+[[exclude]]
+pattern = "tests/BU_FUNCTIONAL_TEST_REPORT.md"
+reason = "Internal test validation report (W20 process artifact, not product code)."
+
+[[exclude]]
+pattern = "tests/test_fix_antigravity_proxy_script.py"
+reason = "Tests an internal host proxy fix script excluded from public tree."
+
+[[exclude]]
+pattern = "tests/test_reviewer_guide_alignment.py"
+reason = "Tests internal docs/reviewer-guide excluded from public tree."
+
+[[exclude]]
+pattern = "tests/deploy/test_jubao_*.py"
+reason = "Tests internal lab docker-compose stack under deploy/jubao excluded from public tree."
+
+[[exclude]]
+pattern = "tests/deploy/test_local_stack.py"
+reason = "Tests internal deploy/local_stack.sh harness excluded from public tree."
+
+[[exclude]]
+pattern = "tests/deploy/test_runtime_dependencies.py"
+reason = "Couples to excluded deploy/desktop-win and ci/windows packaging files."
+
+[[exclude]]
+pattern = "tests/data/micro/bu-dda/pxd000001.mzML"
+reason = "Raw mzML binary exceeds 5 MiB public snapshot file-size limit."
+
+[[exclude]]
+pattern = "tests/data/micro/td/**"
+reason = "Top-down micro dataset includes >5 MiB mzML and TopFD outputs with internal host paths."
+
+[[exclude]]
+pattern = "tests/data/micro/README.md"
+reason = "Documents internal lab paths used to capture the excluded micro mzML fixtures."
+
+[[exclude]]
+pattern = "tests/models/_stream_recording.py"
+reason = "Live stream recording helper tied to internal model gateway endpoint."
+
+[[exclude]]
+pattern = "tests/models/fixtures/recorded/**"
+reason = "Recorded model stream fixtures captured against internal model gateway endpoint."
+
+[[exclude]]
+pattern = "tests/models/test_stream_fixtures.py"
+reason = "Tests recorded stream fixtures captured against internal model gateway endpoint."
+
+[[exclude]]
+pattern = "tests/templates/test_*_matches_captured_runs.py"
+reason = "Template parity tests read captured FragPipe runs from internal lab storage."
+
+[[exclude]]
+pattern = "tests/templates/test_migrator_dia_profile.py"
+reason = "Template migrator fidelity test reads captured FragPipe runs from internal lab storage."
+
+[[exclude]]
+pattern = "tests/templates/test_migrator_fragger_fidelity.py"
+reason = "Template migrator fidelity test reads captured FragPipe params from internal lab storage."
+
+[[exclude]]
+pattern = "tests/templates/test_migrator_topology_fidelity.py"
+reason = "Template topology test reads captured FragPipe logs from internal lab storage."
+
+[[exclude]]
+pattern = "tests/templates/test_upstream_workflow_contradictions.py"
+reason = "Upstream workflow check reads captured FragPipe runs from internal lab storage."
+
+[[exclude]]
+pattern = "tests/fixtures/seed_cases/toppic-index-race/repro/*.sh"
+reason = "Internal reproduction shell scripts hardcode lab data-cache paths."
+
+[[exclude]]
+pattern = "tests/fixtures/trace_export/**"
+reason = "Captured real-run trace exports contain internal host workspace paths."
+
+[[exclude]]
+pattern = "tests/runtime/fixtures/fp_dryrun/**"
+reason = "Captured FragPipe dry-run fixtures contain internal lab storage paths."
+
+[[exclude]]
+pattern = "tests/specs/**"
+reason = "Internal test design note referencing local developer paths (W20 process artifact)."
+
+[[exclude]]
+pattern = "tests/api/test_dag_tab_status_fix3.py"
+reason = "Requires private dev git history (git show f3414923) unavailable in a public snapshot."

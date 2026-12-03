@@ -1,0 +1,34 @@
+{
+  "interface": "dag-tab-status",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-status",
+    "query": {
+      "panel": "bottom-up",
+      "tab_id": "tab-c",
+      "thread_id": "t-none"
+    }
+  },
+  "response": {
+    "registry_rev": "0123456789abcdef",
+    "rev": "0123456789abcdef",
+    "run": null,
+    "run_summary": {
+      "finished_at": null,
+      "first_failure": null,
+      "modified_since_run": null,
+      "run_count": 0,
+      "run_index": 0,
+      "status": "not_run",
+      "steps_completed": 0,
+      "steps_failed": 0,
+      "steps_total": 0
+    },
+    "state_rev": "fc724e249e08142e",
+    "steps": {},
+    "tab_closed": false,
+    "tab_state": "idle"
+  },
+  "schema": "dag-tab-status.json",
+  "status": 200
+}

@@ -1,0 +1,163 @@
+{
+  "file_type": "toppic",
+  "metrics": {
+    "database_protein_count": 210,
+    "evalue_distribution": {
+      "excellent": 2893,
+      "good": 185
+    },
+    "mass_error_stats": {
+      "mean_ppm": 0.0,
+      "n": 3078,
+      "std_ppm": 0.0
+    },
+    "mod_count_distribution": {
+      "0": 999,
+      "1": 2079
+    },
+    "precursor_correction_stats": {
+      "mean_ppm": 9.4112,
+      "n": 3078,
+      "std_ppm": 35.6757
+    },
+    "protein_pass_count": 210,
+    "proteoform_cutoff_type": "EVALUE",
+    "proteoform_cutoff_value": 0.01,
+    "proteoform_fdr1pct": null,
+    "proteoform_pass_count": 1041,
+    "prsm_fdr1pct": null,
+    "prsm_pass_count": 3078,
+    "prsm_total": 3078,
+    "prsm_yield_ratio": 0.404255,
+    "spectrum_cutoff_type": "EVALUE",
+    "spectrum_cutoff_value": 0.01,
+    "top_proteins": [
+      {
+        "accession": "sp|P0A7S3|RS12_ECOLI",
+        "description": "Small ribosomal subunit protein uS12 OS=Escherichia coli (strain K12) OX=83333 GN=rpsL PE=1 SV=2",
+        "prsm_count": 129
+      },
+      {
+        "accession": "sp|P68206|YJBJ_ECOLI",
+        "description": "UPF0337 protein YjbJ OS=Escherichia coli (strain K12) OX=83333 GN=yjbJ PE=1 SV=1",
+        "prsm_count": 109
+      },
+      {
+        "accession": "sp|P0ABT2|DPS_ECOLI",
+        "description": "DNA protection during starvation protein OS=Escherichia coli (strain K12) OX=83333 GN=dps PE=1 SV=2",
+        "prsm_count": 103
+      },
+      {
+        "accession": "sp|P0A7M9|RL31_ECOLI",
+        "description": "Large ribosomal subunit protein bL31 OS=Escherichia coli (strain K12) OX=83333 GN=rpmE PE=1 SV=1",
+        "prsm_count": 102
+      },
+      {
+        "accession": "sp|P0A7U7|RS20_ECOLI",
+        "description": "Small ribosomal subunit protein bS20 OS=Escherichia coli (strain K12) OX=83333 GN=rpsT PE=1 SV=2",
+        "prsm_count": 94
+      },
+      {
+        "accession": "sp|P68679|RS21_ECOLI",
+        "description": "Small ribosomal subunit protein bS21 OS=Escherichia coli (strain K12) OX=83333 GN=rpsU PE=1 SV=2",
+        "prsm_count": 83
+      },
+      {
+        "accession": "sp|P0A7N9|RL33_ECOLI",
+        "description": "Large ribosomal subunit protein bL33 OS=Escherichia coli (strain K12) OX=83333 GN=rpmG PE=1 SV=2",
+        "prsm_count": 72
+      },
+      {
+        "accession": "sp|P0A7M2|RL28_ECOLI",
+        "description": "Large ribosomal subunit protein bL28 OS=Escherichia coli (strain K12) OX=83333 GN=rpmB PE=1 SV=2",
+        "prsm_count": 72
+      },
+      {
+        "accession": "sp|P0AG59|RS14_ECOLI",
+        "description": "Small ribosomal subunit protein uS14 OS=Escherichia coli (strain K12) OX=83333 GN=rpsN PE=1 SV=2",
+        "prsm_count": 71
+      },
+      {
+        "accession": "sp|P0A7L8|RL27_ECOLI",
+        "description": "Large ribosomal subunit protein bL27 OS=Escherichia coli (strain K12) OX=83333 GN=rpmA PE=1 SV=2",
+        "prsm_count": 66
+      },
+      {
+        "accession": "sp|P0A7U3|RS19_ECOLI",
+        "description": "Small ribosomal subunit protein uS19 OS=Escherichia coli (strain K12) OX=83333 GN=rpsS PE=1 SV=2",
+        "prsm_count": 65
+      },
+      {
+        "accession": "sp|P69776|LPP_ECOLI",
+        "description": "Major outer membrane lipoprotein Lpp OS=Escherichia coli (strain K12) OX=83333 GN=lpp PE=1 SV=1",
+        "prsm_count": 62
+      },
+      {
+        "accession": "sp|P0A7Q1|RL35_ECOLI",
+        "description": "Large ribosomal subunit protein bL35 OS=Escherichia coli (strain K12) OX=83333 GN=rpmI PE=1 SV=2",
+        "prsm_count": 53
+      },
+      {
+        "accession": "sp|P0AES9|HDEA_ECOLI",
+        "description": "Acid stress chaperone HdeA OS=Escherichia coli (strain K12) OX=83333 GN=hdeA PE=1 SV=1",
+        "prsm_count": 52
+      },
+      {
+        "accession": "sp|P60624|RL24_ECOLI",
+        "description": "Large ribosomal subunit protein uL24 OS=Escherichia coli (strain K12) OX=83333 GN=rplX PE=1 SV=2",
+        "prsm_count": 49
+      },
+      {
+        "accession": "sp|P0AA10|RL13_ECOLI",
+        "description": "Large ribosomal subunit protein uL13 OS=Escherichia coli (strain K12) OX=83333 GN=rplM PE=1 SV=1",
+        "prsm_count": 49
+      },
+      {
+        "accession": "sp|P0A7Q6|RL36_ECOLI",
+        "description": "Large ribosomal subunit protein bL36A OS=Escherichia coli (strain K12) OX=83333 GN=rpmJ PE=1 SV=1",
+        "prsm_count": 48
+      },
+      {
+        "accession": "sp|P0AAV6|YBGS_ECOLI",
+        "description": "Uncharacterized protein YbgS OS=Escherichia coli (strain K12) OX=83333 GN=ybgS PE=3 SV=1",
+        "prsm_count": 46
+      },
+      {
+        "accession": "sp|P0ACF8|HNS_ECOLI",
+        "description": "DNA-binding protein H-NS OS=Escherichia coli (strain K12) OX=83333 GN=hns PE=1 SV=2",
+        "prsm_count": 45
+      },
+      {
+        "accession": "sp|P0A7T7|RS18_ECOLI",
+        "description": "Small ribosomal subunit protein bS18 OS=Escherichia coli (strain K12) OX=83333 GN=rpsR PE=1 SV=2",
+        "prsm_count": 42
+      }
+    ]
+  },
+  "profile": "no_ptm",
+  "summary": "3078 total PrSMs (3078 pass E-value cutoff <= 0.01, 1041 unique proteoform IDs among accepted PrSMs). 210 proteins identified among accepted PrSMs. Mass error: 0.00 ± 0.00 ppm. 2 warning(s) detected.",
+  "toppic_params": {
+    "cutoff_type": "EVALUE",
+    "error_tol_ppm": 15.0,
+    "num_shift": 1,
+    "proteoform_cutoff_type": "EVALUE",
+    "proteoform_cutoff_value": 0.01,
+    "search_type": "TARGET+DECOY",
+    "spectrum_cutoff_type": "EVALUE",
+    "spectrum_cutoff_value": 0.01
+  },
+  "warnings": [
+    {
+      "code": "SYSTEMATIC_MASS_SHIFT",
+      "message": "Mean precursor correction 9.41 ppm suggests systematic shift",
+      "severity": "warning",
+      "suggestion": "Recalibrate the instrument or adjust precursor mass correction."
+    },
+    {
+      "code": "HIGH_MASS_ERROR_STD",
+      "message": "Precursor correction std 35.68 ppm is high",
+      "severity": "warning",
+      "suggestion": "Check instrument calibration and deconvolution accuracy."
+    }
+  ]
+}

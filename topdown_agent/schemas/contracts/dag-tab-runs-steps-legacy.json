@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/dag-tab-runs-steps-legacy.json",
+  "title": "GET /dag-tab-runs/steps/{step_id} (older back ends)",
+  "description": "Before origin and facts: no `via`, no `facts`, no `duration_seconds`.",
+  "type": "object",
+  "required": [
+    "runs"
+  ],
+  "properties": {
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "node_id",
+          "status",
+          "submitted_at",
+          "output_files",
+          "params"
+        ]
+      }
+    }
+  }
+}

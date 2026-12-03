@@ -1,0 +1,174 @@
+# Sage — bottom-up search engine (Rust, MIT): mzML + FASTA -> PSM table.
+#
+# Integrated from the official GitHub release archive (x86_64-unknown-linux-gnu).
+# Note: release tag is 0.14.7 while `sage --version` reports 0.14.6; the version
+# field records what the binary itself reports.
+#
+# No executable inside this pack; callbacks are built from run.argv/run.config
+# via service/executors (no hooks.py needed).
+schema_version: 2
+name: sage
+version: 0.14.7
+label: Sage
+summary: Fast database search engine; writes a PSM table with q-values
+family: [bottom-up, search-engine]
+binary:
+  under: {root: sage, path: sage}
+supported_input_extensions: [.mzML, .mzml, .fasta, .fa]
+# Typed input slots and outputs: execution binds via run.argv.inputs;
+# required marks files whose absence fails the run.
+inputs:
+  - {role: spectra, extensions: [.mzML, .mzml], multiple: true, type: mzml}
+  - {role: database, extensions: [.fasta, .fa], type: fasta}
+outputs:
+  - {pattern: results.sage.tsv, type: psm_tsv.sage, required: true}
+  - {pattern: results.json, type: json}
+params:
+  - name: precursor_tol_lo
+    report: true
+    type: float
+    default: -20.0
+    core: true
+    description: Precursor mass tolerance, lower bound (ppm); written to precursor_tol.ppm[0]
+  - name: precursor_tol_hi
+    report: true
+    type: float
+    default: 20.0
+    core: true
+    description: Precursor mass tolerance, upper bound (ppm)
+  - name: fragment_tol_lo
+    report: true
+    type: float
+    default: -10.0
+    core: true
+    description: Fragment mass tolerance, lower bound (ppm)
+  - name: fragment_tol_hi
+    report: true
+    type: float
+    default: 10.0
+    core: true
+    description: Fragment mass tolerance, upper bound (ppm)
+  - name: missed_cleavages
+    type: int
+    default: 1
+    core: true
+    min: 0
+    description: Allowed missed cleavages
+  - name: decoy_tag
+    type: str
+    default: rev_
+    core: true
+    description: Decoy sequence tag; downstream steps tell target from decoy by it
+  # Fixed modifications (e.g. TMT-labelled searches require K and N-terminal
+  # masses; omitting them produces zero true identifications at 1% FDR).
+  - name: static_mod_C
+    type: float
+    default: 57.02146
+    core: true
+    description: Cysteine fixed modification mass (Da). Default carbamidomethyl; 0 means none
+  - name: static_mod_K
+    type: float
+    default: 0.0
+    core: true
+    description: Lysine fixed modification mass (Da). TMT 6/10/11-plex uses 229.16293; 0 means none
+  - name: static_mod_nterm
+    type: float
+    default: 0.0
+    core: true
+    description: Peptide N-terminal fixed modification mass (Da). TMT-labelled data must set it together with static_mod_K
+  - name: generate_decoys
+    type: bool
+    default: true
+    description: Let Sage generate decoys itself (set false when the database already contains decoys)
+run:
+  kind: argv
+  argv:
+    param_style: gnu
+    inputs:
+    - role: database
+      extensions: [.fasta, .fa]
+      required: true
+      # Config only: Sage reads the FASTA path from JSON, not argv.
+      config_only: true
+    - role: spectra
+      extensions: [.mzml]
+      required: true
+      multiple: true
+      # Positional mzML paths appear after the config file argument.
+      after_config: true
+    # Fixed output name (no {stem}); output_directory is set in JSON config,
+    # so omit output path from argv.
+    output:
+      name: results.sage.tsv
+  # Sage takes parameters via JSON config rather than CLI flags; the declarative
+  # executor renders it (`from:` states source only, matching argv discipline).
+  config:
+    format: json
+    filename: sage_params.json
+    fields:
+    - key: database.fasta
+      from: input:database
+    - key: database.generate_decoys
+      from: param:generate_decoys
+    - key: database.decoy_tag
+      from: param:decoy_tag
+    - key: database.enzyme.missed_cleavages
+      from: param:missed_cleavages
+    # Sage static mods map residue -> mass via dotted paths (`^` = peptide N-term).
+    - key: database.static_mods.C
+      from: param:static_mod_C
+    - key: database.static_mods.K
+      from: param:static_mod_K
+    - key: database.static_mods.^
+      from: param:static_mod_nterm
+    - key: precursor_tol.ppm
+      from: params:precursor_tol_lo,precursor_tol_hi
+    - key: fragment_tol.ppm
+      from: params:fragment_tol_lo,fragment_tol_hi
+    - key: output_directory
+      from: output_dir
+# Verified not to rewrite or write beside its inputs.
+success:
+  # file.non_empty alone is too weak for a search engine: a header-only table
+  # passes even when spectra do not match the database.
+  checks:
+    - id: table.has_columns
+      args:
+        columns: [peptide, proteins, scannr, label, spectrum_q, peptide_q]
+    - id: table.has_data_rows
+      args:
+        min: 1
+    # Without decoys, reported FDR estimates nothing and populated q-values
+    # are actively misleading.
+    - id: psm.target_decoy_both_present
+      args:
+        label_column: label
+        decoy_values: [-1]
+    - id: table.values_in_range
+      args:
+        column: spectrum_q
+        min: 0.0
+        max: 1.0
+    # Even with valid structure and decoy labels, a completed search with zero
+    # target hits at the declared FDR is not a successful search.
+    - id: psm.identifications_at_fdr
+      args:
+        q_column: spectrum_q
+        threshold: 0.01
+        label_column: label
+        decoy_values: [-1]
+        min: 1
+# Result facts: target/decoy counts, targets at q <= 0.01, and q-value bounds
+# written into execution.facts (purely descriptive, no pass/fail judgement).
+facts:
+  psm:
+    output_type: psm_tsv.sage
+    label_column: label
+    decoy_values: ['-1']
+    q_column: spectrum_q
+  # Denominator for identification_rate: MS2 spectra searched.
+  input_spectra:
+    kind: input_spectra
+# The modification settings recorded for a run, and the consistency hints (service/modification_contract.py).
+modifications:
+  params: [static_mod_C, static_mod_K, static_mod_nterm]

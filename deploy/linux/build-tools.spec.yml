@@ -1,0 +1,11 @@
+name: msryzen-build-tools
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - conda-pack
+  - uv
+  - git
+  - pigz
+  - pnpm=10.5.1
+  - ca-certificates

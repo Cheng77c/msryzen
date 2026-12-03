@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/node-output-error.json",
+  "title": "GET /node-output refusals",
+  "description": "A refusal carries its reason as `detail` (HTTPException) or as `error` (read failures). Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "anyOf": [
+    {
+      "required": [
+        "detail"
+      ]
+    },
+    {
+      "required": [
+        "error"
+      ]
+    }
+  ],
+  "properties": {
+    "detail": {},
+    "error": {
+      "type": "string"
+    },
+    "ok": {
+      "const": false
+    },
+    "path": {
+      "type": "string"
+    }
+  }
+}

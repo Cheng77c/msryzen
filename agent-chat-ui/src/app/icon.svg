@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+<!-- MSRyzen light-2-small: 16/32px version: 5 peaks width 15 -->
+<!-- Rules: base rounded rect 256x256 rx=56, light fill, 1.5px inset hairline edge so it keeps an outline on white. One neutral ink (graphite) + ONE low-saturation accent; no blue/cyan/indigo/purple, no gradient, no glow, no shadow. Peaks: round caps, stroke 3-6 (large) ; baseline 1.5. -->
+<rect width="256" height="256" rx="56" fill="#fbfbfa"/>
+<rect x=".75" y=".75" width="254.5" height="254.5" rx="55.25" fill="none" stroke="#c9ccc9" stroke-width="1.5"/>
+<g fill="none" stroke-linecap="round"><path d="M52 196V148" stroke="#25282c" stroke-width="15"/><path d="M90 196V104" stroke="#25282c" stroke-width="15"/><path d="M128 196V56" stroke="#5d6b34" stroke-width="15"/><path d="M166 196V112" stroke="#25282c" stroke-width="15"/><path d="M204 196V156" stroke="#25282c" stroke-width="15"/></g><path d="M36 196H220" stroke="#25282c" stroke-width="6" stroke-linecap="round" stroke-opacity=".6"/>
+</svg>

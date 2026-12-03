@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/diaumpire.json",
+  "title": "diaumpire parameters",
+  "description": "Parameter schema for the 'diaumpire' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "ram_gb": {
+      "description": "JVM heap (-Xmx<N>G)",
+      "type": "integer",
+      "primary": true
+    },
+    "threads": {
+      "description": "DIA-Umpire worker threads",
+      "type": "integer",
+      "primary": true
+    },
+    "RPmax": {
+      "description": "Max precursor-fragment ratio",
+      "type": "integer",
+      "default": 25,
+      "primary": true
+    },
+    "RFmax": {
+      "description": "Max fragment-fragment ratio",
+      "type": "integer",
+      "default": 500,
+      "primary": true
+    },
+    "CorrThreshold": {
+      "description": "Precursor-fragment correlation cutoff",
+      "type": "number",
+      "default": 0.0,
+      "primary": true
+    },
+    "DeltaApex": {
+      "description": "Precursor-fragment apex Δ tolerance",
+      "type": "number",
+      "default": 0.2,
+      "primary": true
+    },
+    "RTOverlap": {
+      "description": "Minimum RT overlap fraction",
+      "type": "number",
+      "default": 0.3
+    },
+    "AdjustFragIntensity": {
+      "description": "Adjust fragment intensities post-grouping",
+      "type": "boolean",
+      "default": true
+    },
+    "BoostComplementaryIon": {
+      "description": "Boost complementary ion pairs (helpful for library building)",
+      "type": "boolean",
+      "default": false
+    },
+    "ExportPrecursorPeak": {
+      "description": "Export detected MS1 feature file",
+      "type": "boolean",
+      "default": false
+    },
+    "MS1PPM": {
+      "description": "Signal-extraction MS1 ppm tolerance (SE.MS1PPM)",
+      "type": "number",
+      "default": 10.0,
+      "primary": true
+    },
+    "MS2PPM": {
+      "description": "Signal-extraction MS2 ppm tolerance (SE.MS2PPM)",
+      "type": "number",
+      "default": 20.0,
+      "primary": true
+    },
+    "MS1SN": {
+      "description": "MS1 signal-to-noise threshold (SE.SN)",
+      "type": "number",
+      "default": 1.1,
+      "primary": true
+    },
+    "MS2SN": {
+      "description": "MS2 signal-to-noise threshold (SE.MS2SN)",
+      "type": "number",
+      "default": 1.1,
+      "primary": true
+    },
+    "MassDefectFilter": {
+      "description": "Apply mass-defect-based peptide filter (SE.MassDefectFilter)",
+      "type": "boolean",
+      "default": true
+    },
+    "Q1": {
+      "description": "Emit Q1 pseudo-DDA mzML",
+      "type": "boolean",
+      "default": true
+    },
+    "Q2": {
+      "description": "Emit Q2 pseudo-DDA mzML",
+      "type": "boolean",
+      "default": true
+    },
+    "Q3": {
+      "description": "Emit Q3 pseudo-DDA mzML",
+      "type": "boolean",
+      "default": true
+    },
+    "WindowType": {
+      "description": "DIA isolation scheme. SWATH = fixed windows (uses WindowSize); V_SWATH = variable windows (needs a window list via extra_params `==window setting begin`); MSX / MSE / pSMART for those acquisitions",
+      "type": "string",
+      "enum": [
+        "SWATH",
+        "V_SWATH",
+        "MSX",
+        "MSE",
+        "pSMART"
+      ],
+      "default": "SWATH",
+      "primary": true
+    },
+    "WindowSize": {
+      "description": "Isolation window width (Th) for WindowType = SWATH",
+      "type": "integer",
+      "default": 10,
+      "primary": true
+    },
+    "Resolution": {
+      "description": "Instrument resolving power (SE.Resolution)",
+      "type": "integer",
+      "default": 60000
+    },
+    "EstimateBG": {
+      "description": "Estimate background noise level (SE.EstimateBG)",
+      "type": "boolean",
+      "default": false
+    },
+    "MinMSIntensity": {
+      "description": "Minimum MS1 peak intensity (SE.MinMSIntensity)",
+      "type": "number",
+      "default": 1.0
+    },
+    "MinMSMSIntensity": {
+      "description": "Minimum MS2 peak intensity (SE.MinMSMSIntensity)",
+      "type": "number",
+      "default": 1.0
+    },
+    "NoMissedScan": {
+      "description": "Allowed missed scans within a peak curve (SE.NoMissedScan)",
+      "type": "integer",
+      "default": 1
+    },
+    "MaxCurveRTRange": {
+      "description": "Maximum peak-curve RT width in minutes (SE.MaxCurveRTRange)",
+      "type": "number",
+      "default": 2.0
+    },
+    "RemoveGroupedPeaks": {
+      "description": "Remove fragment peaks already grouped to another precursor (SE.RemoveGroupedPeaks)",
+      "type": "boolean",
+      "default": true
+    },
+    "RemoveGroupedPeaksRTOverlap": {
+      "description": "RT overlap threshold for grouped-peak removal (SE.RemoveGroupedPeaksRTOverlap)",
+      "type": "number",
+      "default": 0.3
+    },
+    "RemoveGroupedPeaksCorr": {
+      "description": "Correlation threshold for grouped-peak removal (SE.RemoveGroupedPeaksCorr)",
+      "type": "number",
+      "default": 0.3
+    },
+    "MinNoPeakCluster": {
+      "description": "Minimum isotope peaks per cluster (SE.MinNoPeakCluster)",
+      "type": "integer",
+      "default": 2
+    },
+    "MaxNoPeakCluster": {
+      "description": "Maximum isotope peaks per cluster (SE.MaxNoPeakCluster)",
+      "type": "integer",
+      "default": 4
+    },
+    "IsoPattern": {
+      "description": "Isotope pattern similarity threshold (SE.IsoPattern)",
+      "type": "number",
+      "default": 0.3
+    },
+    "MassDefectOffset": {
+      "description": "Mass-defect filter offset (SE.MassDefectOffset)",
+      "type": "number",
+      "default": 0.1
+    },
+    "StartCharge": {
+      "description": "Minimum precursor charge (SE.StartCharge)",
+      "type": "integer",
+      "default": 1
+    },
+    "EndCharge": {
+      "description": "Maximum precursor charge (SE.EndCharge)",
+      "type": "integer",
+      "default": 5
+    },
+    "MS2StartCharge": {
+      "description": "Minimum fragment charge (SE.MS2StartCharge)",
+      "type": "integer",
+      "default": 2
+    },
+    "MS2EndCharge": {
+      "description": "Maximum fragment charge (SE.MS2EndCharge)",
+      "type": "integer",
+      "default": 5
+    },
+    "MinFrag": {
+      "description": "Minimum fragments per pseudo-MS/MS spectrum (SE.MinFrag)",
+      "type": "integer",
+      "default": 10
+    },
+    "StartRT": {
+      "description": "Start retention time in minutes (SE.StartRT)",
+      "type": "number",
+      "default": 0.0
+    },
+    "EndRT": {
+      "description": "End retention time in minutes (SE.EndRT)",
+      "type": "number",
+      "default": 9999.0
+    },
+    "MinMZ": {
+      "description": "Minimum m/z considered (SE.MinMZ)",
+      "type": "number",
+      "default": 200.0
+    },
+    "MinPrecursorMass": {
+      "description": "Minimum precursor mass (SE.MinPrecursorMass)",
+      "type": "number",
+      "default": 600.0
+    },
+    "MaxPrecursorMass": {
+      "description": "Maximum precursor mass (SE.MaxPrecursorMass)",
+      "type": "number",
+      "default": 5000.0
+    },
+    "extra_params": {
+      "description": "Escape hatch: extra `key = value` lines appended to diaumpire_se.params (newline or ';' separated). Also how a V_SWATH variable-window table is supplied.",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

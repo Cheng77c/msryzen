@@ -1,0 +1,130 @@
+# ── philosopher abacus — combined (multi-experiment) report ──────────────────
+#
+# Inputs : psm.tsv (+ siblings) from 2..N philosopher-report / freequant /
+#          labelquant steps — each one's directory is a philosopher workspace
+#          and is passed positionally — plus combined.prot.xml (proteinprophet)
+#          and, for --peptide, combined.pep.xml (iprophet).
+# Outputs: combined_protein.tsv / combined_peptide.tsv (+ reprint.*.tsv).
+# Pre-steps: `workspace --init` in output_dir (abacus refuses to run without a
+#          workspace) + symlinking the combined XMLs to the exact filenames it
+#          looks for in cwd.
+schema_version: 2
+name: abacus
+version: 5.1.0
+label: Philosopher abacus
+summary: Combined report across experiments
+family: [bottom-up, report]
+binary:
+  under: {root: fragpipe, path: philosopher/philosopher}
+  shares_program_with: philosopher
+supported_input_extensions: [.tsv, .prot.xml, .pep.xml]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: psms, extensions: [.tsv], multiple: true, type: psm_tsv}
+  - {role: proteins, extensions: [.prot.xml], required: false, type: protxml}
+  - {role: peptides, extensions: [.pep.xml], required: false, type: pepxml.interact}
+outputs:
+  - {pattern: combined_protein.tsv, type: combined_tsv}
+  - {pattern: combined_peptide.tsv, type: combined_tsv}
+  - {pattern: reprint.spc.tsv, type: tsv}
+  - {pattern: reprint.int.tsv, type: tsv}
+# Required: the combined table of the level asked for -- the
+# protein table (default) or, with protein off and peptide on, the peptide table.
+# Note that combined_peptide.tsv is kept in the group as the table --peptide
+# asks for, since a declaration cannot depend on params.
+required_any: [[combined_protein.tsv, combined_peptide.tsv]]
+params:
+  # protein defaults ON: abacus with neither level flag writes nothing at
+  # all, and philosopher's own pipeline config ships `protein: true`.
+  # peptide stays OFF because it additionally requires an iProphet
+  # combined.pep.xml, which most DAGs do not have.
+  - name: protein
+    type: bool
+    default: true
+    core: true
+    description: Emit the global protein report combined_protein.tsv (--protein); needs combined.prot.xml from proteinprophet
+  - name: peptide
+    type: bool
+    default: false
+    core: true
+    description: Emit the global peptide report combined_peptide.tsv (--peptide); needs combined.pep.xml from iprophet
+  - name: decoy_prefix
+    type: str
+    default: rev_
+    core: true
+    description: Decoy sequence tag (--tag); must match the upstream filter/database setting
+  - name: pep_prob
+    type: float
+    default: 0.5
+    core: true
+    min: 0
+    max: 1
+    description: Minimum peptide probability (--pepProb)
+  - name: prot_prob
+    type: float
+    default: 0.9
+    core: true
+    min: 0
+    max: 1
+    description: Minimum protein probability (--prtProb)
+  - name: razor
+    type: bool
+    default: false
+    core: true
+    description: Use razor peptides for protein FDR scoring (--razor); match the upstream philosopher-report setting
+  - name: picked
+    type: bool
+    default: false
+    core: true
+    description: Apply the picked-FDR algorithm before protein scoring (--picked)
+  - name: labels
+    type: bool
+    default: false
+    core: true
+    description: The datasets carry isobaric labels — combine channel abundances too (--labels)
+  - name: plex
+    type: str
+    default: '10'
+    core: true
+    description: Number of isobaric channels (--plex); only meaningful with labels=True
+  - name: uniqueonly
+    type: bool
+    default: false
+    description: Combine isobaric quantification from unique peptides only (--uniqueonly)
+  - name: full
+    type: bool
+    default: false
+    description: Generate combined tables with extra columns (--full)
+  - name: reprint
+    type: bool
+    default: false
+    core: true
+    description: Also write Reprint-format tables reprint.spc.tsv / reprint.int.tsv (--reprint)
+  - name: extra_cmdline
+    type: str
+    default: ''
+    description: 'Escape hatch: extra `philosopher abacus` argv appended verbatim (shell-quoted)'
+run:
+  kind: hooks
+# Experiment dirs need their .meta workspace.
+staging:
+  keeps_input_directories: true
+# REQUIRED: philosopher itself aborts with "you need to provide at least
+# two datasets for the abacus integrative analysis" — this is a pure merge
+# node, like iprophet.
+multi_parent: required
+# Both combined tables share combined_tsv and are distinguished by pattern.
+facts:
+  proteins:
+    kind: table_rows
+    output_type: combined_tsv
+    pattern: combined_protein.tsv
+  peptides:
+    kind: table_rows
+    output_type: combined_tsv
+    pattern: combined_peptide.tsv
+hooks: [build_command, parse_progress, validate_inputs]
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_cmdline
+  style: argv

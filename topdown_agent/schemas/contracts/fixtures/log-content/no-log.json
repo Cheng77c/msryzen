@@ -1,0 +1,25 @@
+{
+  "interface": "log-content",
+  "request": {
+    "method": "GET",
+    "path": "/log-content",
+    "query": {
+      "output_dir": "<TMP>"
+    }
+  },
+  "response": {
+    "busy": false,
+    "done": true,
+    "encoding": "utf-8",
+    "has_more_before": false,
+    "lines": [],
+    "offset": 0,
+    "partial_tail": false,
+    "reset": false,
+    "size": 0,
+    "start": 0,
+    "status": null
+  },
+  "schema": "log-content.json",
+  "status": 200
+}

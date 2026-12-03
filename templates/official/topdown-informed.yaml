@@ -1,0 +1,24 @@
+# Informed Proteomics top-down suite (PNNL). Reads .raw natively, no
+# msconvert prerequisite.
+schema_version: 1
+id: topdown-informed
+label: "Top-down — Informed Proteomics"
+description: "PbfGen → ProMex → MSPathFinderT. PNNL suite, reads .raw natively. Requires a target-only FASTA (no decoys needed in the file; MSPathFinderT builds the shuffled decoys itself, tda=1)."
+metadata:
+  author: "topdown-agent"
+  source: null
+  created_at: "2026-05-12"
+  raw_types: [".raw"]
+steps:
+  - step_id: pbf
+    tool: pbfgen
+    params: {}
+  - step_id: features
+    tool: promex
+    params: {}
+  - step_id: search
+    tool: mspathfindert
+    params: {}
+edges:
+  - {from: pbf,      to: features}
+  - {from: features, to: search}

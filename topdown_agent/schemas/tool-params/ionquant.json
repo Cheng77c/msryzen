@@ -1,0 +1,266 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/ionquant.json",
+  "title": "ionquant parameters",
+  "description": "Parameter schema for the 'ionquant' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "binary_path": {
+      "description": "Path to the IonQuant JAR",
+      "type": "string",
+      "default": "/opt/fragpipe-tools/ionquant/IonQuant-1.11.20.jar"
+    },
+    "ram_gb": {
+      "description": "JVM heap size (-Xmx) in GB",
+      "type": "integer",
+      "primary": true
+    },
+    "threads": {
+      "description": "Worker threads",
+      "type": "integer",
+      "primary": true
+    },
+    "mztol_ppm": {
+      "description": "MS1 mass tolerance (ppm) for feature extraction",
+      "type": "number",
+      "default": 10.0,
+      "primary": true
+    },
+    "rttol_min": {
+      "description": "Retention time tolerance (min)",
+      "type": "number",
+      "default": 0.4,
+      "primary": true
+    },
+    "minisotopes": {
+      "description": "Minimum isotopes required in feature extraction",
+      "type": "integer",
+      "enum": [
+        1,
+        2,
+        3
+      ],
+      "default": 2,
+      "primary": true
+    },
+    "minscans": {
+      "description": "Minimum MS1 scans required in feature extraction",
+      "type": "integer",
+      "default": 3,
+      "primary": true
+    },
+    "perform_ms1quant": {
+      "description": "Run MS1 quant (LFQ); turn off for TMT-only experiments",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "perform_isoquant": {
+      "description": "Run isobaric (TMT) quantification",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "isotype": {
+      "description": "Isobaric label type (only when perform_isoquant=True)",
+      "type": "string",
+      "enum": [
+        "iTRAQ-4",
+        "iTRAQ-8",
+        "TMT-0",
+        "TMT-2",
+        "TMT-6",
+        "TMT-10",
+        "TMT-11",
+        "TMT-16",
+        "TMT-18",
+        "TMT-35"
+      ],
+      "default": "TMT-10",
+      "primary": true
+    },
+    "isolevel": {
+      "description": "MS level reporter ions are read from (2=MS2, 3=MS3). Only when perform_isoquant=True.",
+      "type": "integer",
+      "enum": [
+        2,
+        3
+      ],
+      "default": 2,
+      "primary": true
+    },
+    "annotation_file": {
+      "description": "TMT channel→sample annotation file. Required for isoquant (passed as --annotation <psm.tsv>=<file>).",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "annotation_by_group": {
+      "description": "Annotation file per experiment group, entries '<group>=<file>' where the group is the experiment directory philosopher-report wrote (<experiment>_<bioreplicate>, or <experiment>); a group with no entry uses annotation_file. Filled from the sample manifest's plexes when the run has one.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": []
+    },
+    "maxlfq": {
+      "description": "Calculate MaxLFQ intensity",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "mbr": {
+      "description": "Match-between-runs (cross-sample alignment)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "normalization": {
+      "description": "Normalize intensities across runs",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "msstats": {
+      "description": "Emit MSstats-compatible input",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "isotol_ppm": {
+      "description": "MS2 reporter-ion tolerance in ppm (--isotol); unset = IonQuant default 10",
+      "type": "number"
+    },
+    "site_reports": {
+      "description": "Generate PTM site reports (needs localization columns in psm.tsv)",
+      "type": "boolean",
+      "default": true
+    },
+    "ionmobility": {
+      "description": "Quantify along the ion-mobility dimension (--ionmobility). Only for spectra that carry ion mobility (an ion mobility array or a 1/K0 value per spectrum). timsTOF data exported as plain m/z + intensity mzML has none: leave false, IonQuant crashes on it (checked before the run)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "imtol": {
+      "description": "1/K0 tolerance (--imtol); unset = IonQuant default 0.05",
+      "type": "number"
+    },
+    "mbrrttol": {
+      "description": "MBR retention-time tolerance in minutes (--mbrrttol); unset = 1.0",
+      "type": "number"
+    },
+    "mbrimtol": {
+      "description": "MBR 1/K0 tolerance (--mbrimtol); unset = 0.05",
+      "type": "number"
+    },
+    "mbrtoprun": {
+      "description": "Maximum donor runs per acceptor run (--mbrtoprun); unset = 10",
+      "type": "integer"
+    },
+    "mbrmincorr": {
+      "description": "Minimum donor↔acceptor correlation (--mbrmincorr); unset = 0",
+      "type": "number"
+    },
+    "ionfdr": {
+      "description": "Transferred-ion FDR threshold (--ionfdr); unset = 0.01",
+      "type": "number",
+      "primary": true
+    },
+    "peptidefdr": {
+      "description": "Transferred-peptide FDR threshold (--peptidefdr); unset = 1",
+      "type": "number"
+    },
+    "proteinfdr": {
+      "description": "Transferred-protein FDR threshold (--proteinfdr); unset = 1",
+      "type": "number"
+    },
+    "minions": {
+      "description": "Minimum ions required to quantify a protein, MaxLFQ only (--minions); unset = 1",
+      "type": "integer"
+    },
+    "minexps": {
+      "description": "Minimum experiments an ion must appear in (--minexps); unset = 1",
+      "type": "integer"
+    },
+    "minfreq": {
+      "description": "Minimum frequency for an ion to be used in protein quant (--minfreq); unset = 0",
+      "type": "number",
+      "primary": true
+    },
+    "topn_ions": {
+      "description": "Ions used per protein, 0 = all (--tp); unset = 0",
+      "type": "integer",
+      "primary": true
+    },
+    "uniqueness": {
+      "description": "Peptide→protein uniqueness (--uniqueness): 0 = unique+razor, 1 = unique only, 2 = all",
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2
+      ]
+    },
+    "intensitymode": {
+      "description": "Ion intensity mode (--intensitymode): 0 = apex, 1 = area, 2 = auto",
+      "type": "integer",
+      "enum": [
+        0,
+        1,
+        2
+      ]
+    },
+    "ibaq": {
+      "description": "Also compute iBAQ intensities (experimental)",
+      "type": "boolean",
+      "default": false
+    },
+    "excludemods": {
+      "description": "Modifications excluded from quantification, `<aa><mass>;…` (--excludemods)",
+      "type": "string",
+      "default": ""
+    },
+    "locprob": {
+      "description": "Localization probability threshold (--locprob); unset = 0",
+      "type": "number",
+      "primary": true
+    },
+    "writeindex": {
+      "description": "Write a reusable spectral index to disk (--writeindex)",
+      "type": "boolean",
+      "default": false
+    },
+    "light_labels": {
+      "description": "Light channel labels `<residues><mass>;…` (--light), e.g. `K0.0;R0.0`",
+      "type": "string",
+      "default": ""
+    },
+    "medium_labels": {
+      "description": "Medium channel labels (--medium)",
+      "type": "string",
+      "default": ""
+    },
+    "heavy_labels": {
+      "description": "Heavy channel labels (--heavy), e.g. `K8.014199;R10.008269`",
+      "type": "string",
+      "default": ""
+    },
+    "label_formula": {
+      "description": "Chemical formulas of the labelling mods (--formula), e.g. `C(2)H(2)O;2H(4)C(2)`. Required for isotope-labelling quantification",
+      "type": "string",
+      "default": ""
+    },
+    "requantify": {
+      "description": "Re-quantify ions the search did not identify (--requantify). Unset = IonQuant's default, except with light/medium/heavy labels where it defaults to on",
+      "type": "boolean",
+      "primary": true
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: extra IonQuant flags appended verbatim (e.g. `--filelist /path/flags.txt`)",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

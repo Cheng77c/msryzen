@@ -1,0 +1,1388 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "tool.yaml (schema_version 2)",
+  "type": "object",
+  "properties": {
+    "schema_version": {
+      "const": 2
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "kebab-case, equal to the directory name"
+    },
+    "version": {
+      "type": "string",
+      "description": "The program version this declaration was written against"
+    },
+    "label": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "family": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Catalogue tags; 'bottom-up' routes the agent to the canvas verbs"
+    },
+    "binary": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string",
+          "description": "Program name (PATH), absolute deployment path (non-builtin only), or a path inside the pack"
+        },
+        "under": {
+          "type": "object",
+          "properties": {
+            "root": {
+              "type": "string",
+              "description": "Deployment root name under tool_service.toml [roots]"
+            },
+            "path": {
+              "type": "string",
+              "description": "Path relative to that deployment root"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "root",
+            "path"
+          ]
+        },
+        "launcher": {
+          "type": "string",
+          "description": "What starts the program (wine, mono, dotnet, java); tool_service.toml wins when both say"
+        },
+        "runtime": {
+          "enum": [
+            "",
+            "wine"
+          ],
+          "description": "A runtime the program needs beyond itself"
+        },
+        "java_launched": {
+          "type": "boolean",
+          "description": "Started by the JVM: exit 128+n means signal n"
+        },
+        "shares_program_with": {
+          "type": "string",
+          "description": "Id of the known program (tool_discovery) this tool runs, when it is not the tool's own name"
+        },
+        "runtime_version": {
+          "type": "object",
+          "properties": {
+            "dotnet": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2,
+              "description": "[lowest, highest or null] .NET major, used when the dll has no runtimeconfig.json"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "program"
+          ]
+        },
+        {
+          "required": [
+            "under"
+          ]
+        }
+      ]
+    },
+    "wine": {
+      "type": "object",
+      "properties": {
+        "path_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Wine Z: path character cap (default 259)"
+        },
+        "display": {
+          "type": "boolean",
+          "description": "Requires a display server under Wine"
+        }
+      },
+      "additionalProperties": false
+    },
+    "requires": {
+      "type": "object",
+      "properties": {
+        "network": {
+          "type": "boolean",
+          "description": "May reach the network through the proxy"
+        },
+        "license": {
+          "type": "boolean",
+          "description": "An installed or configured program needs the customer's license (a bundled one does not)"
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string",
+                "description": "Deployment root name under tool_service.toml [roots]"
+              },
+              "path": {
+                "type": "string",
+                "description": "Path relative to that deployment root"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "root",
+              "path"
+            ]
+          },
+          "description": "Additional files/directories resolved under [roots]"
+        }
+      },
+      "additionalProperties": false
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "deconvolution",
+          "decoy_database_producer",
+          "decoy_prefix_reader",
+          "decoy_string_writer",
+          "format_converter",
+          "isobaric_integration",
+          "isobaric_quant_psm",
+          "psm_search",
+          "psm_validation",
+          "ptm_localization",
+          "sample_grouped_report",
+          "spectra_producer",
+          "spectral_library_builder"
+        ]
+      },
+      "uniqueItems": true,
+      "description": "What the tool can do; preflight and input derivation read it. Grants nothing"
+    },
+    "supported_input_extensions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^\\."
+      },
+      "description": "What the workflow layer may hand this tool (each starts with '.')"
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "Artifact type id"
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "multiple": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string"
+          },
+          "as": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "stage_as": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "mzml.integrity"
+              ]
+            },
+            "uniqueItems": true,
+            "description": "Checks the planner runs on a file bound to this slot"
+          },
+          "derive": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "The input's name on a canvas node"
+              },
+              "match": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "Groups of product name endings, tried in turn (case-insensitive); an ending starting with a letter is a whole file name"
+              },
+              "from": {
+                "enum": [
+                  "parent",
+                  "ancestors",
+                  "external"
+                ]
+              },
+              "external": {
+                "type": "boolean",
+                "description": "An EXTERNAL input rather than PRIMARY"
+              },
+              "every": {
+                "type": "boolean",
+                "description": "Every matching product rather than the first"
+              },
+              "missing": {
+                "type": "string",
+                "description": "Key reported when nothing fills this input"
+              },
+              "stage_as": {
+                "type": "string",
+                "description": "{stem_of:<input name>}<suffix>: staged under that name"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "name"
+            ],
+            "description": "Which upstream product fills this slot on a canvas node"
+          },
+          "refined_only": {
+            "type": "string",
+            "description": "The slot takes only a refinement of its type, never the bare type; the value is the reason a bare candidate is refused"
+          },
+          "place": {
+            "enum": [
+              "link",
+              "copy",
+              "path"
+            ],
+            "description": "link (default): symlink into step dir; copy: copy into step dir; path: leave at original path"
+          },
+          "copy_reason": {
+            "enum": [
+              "writes_beside_inputs",
+              "modifies_inputs",
+              "resolves_links"
+            ],
+            "description": "Why this input slot requires copy or special staging handling"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "role"
+        ]
+      }
+    },
+    "positional_roles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "uniqueItems": true,
+      "description": "Distinct input roles in the order a builder reads them by index"
+    },
+    "required_groups": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "description": "Input groups (base roles) the tool cannot run without"
+    },
+    "outputs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "Artifact type id"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "The run failed if nothing matches"
+          },
+          "allow_empty": {
+            "type": "boolean"
+          },
+          "reuse_ok": {
+            "type": "boolean"
+          },
+          "builder_written": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "pattern"
+        ]
+      },
+      "description": "Every product pattern; expected_output_patterns is this list's patterns"
+    },
+    "required_any": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "description": "Pattern groups of which at least one must match a product"
+    },
+    "params": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Parameter name, as the agent and the templates write it"
+          },
+          "type": {
+            "enum": [
+              "str",
+              "int",
+              "float",
+              "bool",
+              "enum",
+              "str_list",
+              "file"
+            ]
+          },
+          "default": {
+            "description": "Must have the declared type (or {root, path} for type=file); quote strings such as \"off\""
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "core": {
+            "type": "boolean",
+            "description": "Shown by default in describe and the form; 1..25 per tool, every required param, never the escape hatch"
+          },
+          "effect": {
+            "enum": [
+              "result",
+              "resource",
+              "output_format",
+              ""
+            ]
+          },
+          "enum_values": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": [
+                "string",
+                "integer"
+              ]
+            }
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "exclusive_min": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "report": {
+            "type": "boolean",
+            "description": "Listed among a completed run's key settings"
+          },
+          "file_format": {
+            "enum": [
+              "diann_library",
+              "ptm_table",
+              "annotation"
+            ],
+            "description": "The value is a file of this format; the planner and preflight check it"
+          },
+          "named_values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Values that name a built-in definition rather than a file"
+          },
+          "check_params": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Format check argument -> the param of this tool it is read from"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ]
+      }
+    },
+    "escape_hatch": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "param": {
+              "type": "string",
+              "description": "The param that carries native options; never core"
+            },
+            "style": {
+              "enum": [
+                "argv",
+                "key_value",
+                "config"
+              ],
+              "description": "argv: appended to the command line; key_value: key = value lines of a parameter file; config: fragments of a configuration document"
+            },
+            "program": {
+              "type": "string",
+              "description": "The program it reaches; required when the tool declares several"
+            },
+            "value_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Native flags that take a value"
+            },
+            "aliases": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Native key or flag -> the declared param it sets"
+            },
+            "not_keys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Declared params no native key is named after"
+            },
+            "splits": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": "Native key -> the declared params it spells as one line"
+            },
+            "conflicts": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Native keys declared params render, none of them alone"
+            },
+            "conflict_patterns": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Regular expressions of such key families"
+            },
+            "file_keys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Every key of the shipped parameter-file template"
+            },
+            "program_keys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Keys the program reads that the template does not list"
+            },
+            "multi_value_options": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Value options followed by several values"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "param",
+            "style"
+          ]
+        },
+        {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "param": {
+                "type": "string",
+                "description": "The param that carries native options; never core"
+              },
+              "style": {
+                "enum": [
+                  "argv",
+                  "key_value",
+                  "config"
+                ],
+                "description": "argv: appended to the command line; key_value: key = value lines of a parameter file; config: fragments of a configuration document"
+              },
+              "program": {
+                "type": "string",
+                "description": "The program it reaches; required when the tool declares several"
+              },
+              "value_options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Native flags that take a value"
+              },
+              "aliases": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Native key or flag -> the declared param it sets"
+              },
+              "not_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Declared params no native key is named after"
+              },
+              "splits": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "description": "Native key -> the declared params it spells as one line"
+              },
+              "conflicts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Native keys declared params render, none of them alone"
+              },
+              "conflict_patterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Regular expressions of such key families"
+              },
+              "file_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Every key of the shipped parameter-file template"
+              },
+              "program_keys": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Keys the program reads that the template does not list"
+              },
+              "multi_value_options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Value options followed by several values"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "param",
+              "style"
+            ]
+          }
+        }
+      ],
+      "description": "Native-option passthrough params: at most one per program the tool runs"
+    },
+    "run": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "argv",
+            "steps",
+            "hooks"
+          ],
+          "description": "argv: one command line from slots and param flags (run.argv, optional run.config); steps: ordered argv steps from typed pieces (run.steps); hooks: hooks.py build_command, builtin only"
+        },
+        "argv": {
+          "type": "object",
+          "description": "param_style (gnu/openms/equals), inputs ([{role, extensions, flag, required, multiple, attached, after_config, config_only}]; omit flag for positional args; set config_only: true for data files passed only via run.config), output ({name, flag, attached, stem_from, tool_appends_suffix}), param_flags, argv_params"
+        },
+        "config": {
+          "type": "object",
+          "description": "filename, flag, attached, format (json/keyvalue/xml/text), template, fields ([{key, from, allow_shared_param}], where from is input:<role>, inputs:<role>, param:<name>, params:<a,b>, const:<literal>, pack:<rel>, output_dir, or output_file), resources ([{filename, template, format}]): the rendered config file"
+        },
+        "steps": {
+          "type": "object",
+          "description": "inputs (groups), prepare, steps [{args}], chain"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "argv"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "argv"
+            ],
+            "not": {
+              "required": [
+                "steps"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "steps"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "steps"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "argv"
+                  ]
+                },
+                {
+                  "required": [
+                    "config"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "hooks"
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "argv"
+                  ]
+                },
+                {
+                  "required": [
+                    "steps"
+                  ]
+                },
+                {
+                  "required": [
+                    "config"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "identity_policy": {
+      "type": "string",
+      "description": "What the platform adds to the call that no param shows"
+    },
+    "staging": {
+      "type": "object",
+      "properties": {
+        "keeps_input_directories": {
+          "type": "boolean"
+        },
+        "modifies_inputs": {
+          "type": "boolean"
+        },
+        "copy_reason": {
+          "enum": [
+            "writes_beside_inputs",
+            "modifies_inputs",
+            "resolves_links"
+          ],
+          "description": "Why this tool's inputs use special staging handling"
+        },
+        "staged_input_indexes": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "fanout": {
+      "type": "object",
+      "properties": {
+        "auto_inputs": {
+          "type": "boolean"
+        },
+        "blocked_by_params": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "with_upstream": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "reuse": {
+      "type": "object",
+      "properties": {
+        "completed_runs": {
+          "type": "boolean"
+        },
+        "blocked_by_params": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "multi_parent": {
+      "enum": [
+        "single",
+        "optional",
+        "required"
+      ]
+    },
+    "success": {
+      "type": "object",
+      "properties": {
+        "accept_nonzero_if_outputs": {
+          "type": "boolean"
+        },
+        "exit_code_is_hash": {
+          "type": "boolean"
+        },
+        "failure_sources": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "description": "Product checks by id"
+        },
+        "known_failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "pattern": {
+                "type": "string",
+                "description": "Regular expression searched in the failed run's log"
+              },
+              "note": {
+                "type": "string",
+                "description": "What the failure is and what to do instead"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "pattern",
+              "note"
+            ]
+          },
+          "description": "Failures the tool's runtime causes, not its inputs"
+        },
+        "log_noise": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Regular expressions of log lines that look like failure words and are not; matched from the line start, left out of the quote"
+        }
+      },
+      "additionalProperties": false
+    },
+    "progress": {
+      "type": "object",
+      "properties": {
+        "tty": {
+          "type": "boolean",
+          "description": "Capture stdout through a pseudo-terminal"
+        },
+        "patterns": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "properties": {
+              "regex": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "regex"
+            ]
+          },
+          "description": "Tried in order on each log line; the first match is the progress. Named groups percent, current, total fill those fields. Replaces a parse_progress hook"
+        }
+      },
+      "additionalProperties": false
+    },
+    "validate": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "enum": [
+              "file_exists",
+              "requires",
+              "conflicts"
+            ],
+            "description": "file_exists: each param, stripped, is empty or an existing path (checked before the run); requires: one of the params is set; conflicts: none is set (both checked by the graph preflight, per step)"
+          },
+          "params": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string"
+            }
+          },
+          "message": {
+            "type": "string",
+            "description": "English; {param} is the param's value; a preflight rule may also name {step} and {context.labeling}"
+          },
+          "code": {
+            "type": "string",
+            "description": "Upper-case issue code; required for requires and conflicts"
+          },
+          "when": {
+            "type": "object",
+            "properties": {
+              "param": {
+                "type": "string"
+              },
+              "equals": {
+                "description": "Compared as text, case-insensitively"
+              },
+              "truthy": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "param"
+            ],
+            "description": "The rule applies only when this holds"
+          },
+          "at": {
+            "enum": [
+              "always",
+              "submit"
+            ],
+            "description": "submit: only when the graph is submitted (not 'on': YAML 1.1 reads that key as true)"
+          },
+          "run_input": {
+            "enum": [
+              "annotation",
+              "fasta"
+            ],
+            "description": "A run-level input that satisfies a requires rule"
+          },
+          "unset": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Values (stripped) that count as not set; default ['']"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "params",
+          "message"
+        ]
+      },
+      "description": "Rules on parameter values"
+    },
+    "facts": {
+      "type": "object",
+      "description": "Result facts service/facts.py computes after a run"
+    },
+    "modifications": {
+      "type": "object",
+      "properties": {
+        "params": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The params with modification semantics, recorded for every run"
+        },
+        "limit_param": {
+          "type": "string",
+          "description": "The param capping variable modifications per peptide"
+        },
+        "engine_default_limit": {
+          "type": "integer",
+          "description": "The cap the engine uses when it is unset"
+        },
+        "definitions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "param": {
+                "type": "string"
+              },
+              "as": {
+                "enum": [
+                  "entries",
+                  "flag",
+                  "value"
+                ]
+              },
+              "inline": {
+                "type": "string",
+                "description": "The definition a flag stands for"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "param",
+              "as"
+            ]
+          }
+        },
+        "record": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "enum": [
+                "definition",
+                "name"
+              ]
+            },
+            "limit": {
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false
+        },
+        "localization": {
+          "type": "object",
+          "properties": {
+            "when": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "when",
+            "file"
+          ],
+          "description": "A localization param that needs the table param file"
+        },
+        "tables": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "param": {
+                "type": "string"
+              },
+              "role": {
+                "enum": [
+                  "variable",
+                  "fixed",
+                  "local"
+                ]
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "param",
+              "role"
+            ]
+          }
+        },
+        "builtin_definitions": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object"
+          },
+          "description": "Values naming a built-in definition instead of a table"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Params naming workspace files checked before the run"
+        },
+        "evidence": {
+          "enum": [
+            "hook",
+            "none"
+          ],
+          "description": "hook: hooks.py observe_modifications reads the log"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "params"
+      ]
+    },
+    "samples": {
+      "type": "object",
+      "properties": {
+        "derives": {
+          "enum": [
+            "experiments",
+            "by_group",
+            "plex_file"
+          ],
+          "description": "experiments: report groups from the manifest's experiments; by_group: one channel annotation per group; plex_file: one plex annotation file"
+        },
+        "param": {
+          "type": "string",
+          "description": "The parameter the manifest fills (a value the user set wins)"
+        },
+        "check_plex": {
+          "type": "boolean",
+          "description": "The manifest's plexes must share one specification"
+        },
+        "when": {
+          "type": "string",
+          "description": "Derived only when this parameter is set; a quantification step without it is label-free"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "derives",
+        "param"
+      ]
+    },
+    "viewer": {
+      "type": "object",
+      "properties": {
+        "imports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "enum": [
+                  "self",
+                  "parent"
+                ]
+              },
+              "type": {
+                "type": "string",
+                "description": "The viewer's import type"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "root",
+              "type"
+            ]
+          },
+          "description": "Import candidates, tried in order; parent is the run's group"
+        },
+        "staged_chain": {
+          "type": "boolean",
+          "description": "The viewer reads a staged tree of the chain's products"
+        },
+        "no_view_hint": {
+          "type": "string",
+          "description": "What to tell the user when the products have no interactive view"
+        },
+        "adaptable": {
+          "type": "boolean",
+          "description": "Whether an import may be adapted from a viewer recipe (default true)"
+        },
+        "recipe_aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names the viewer's import recipes use for this tool"
+        }
+      },
+      "additionalProperties": false
+    },
+    "compare": {
+      "type": "object",
+      "properties": {
+        "overlap": {
+          "type": "object",
+          "properties": {
+            "role": {
+              "type": "string"
+            },
+            "pattern": {
+              "type": "string"
+            },
+            "metric": {
+              "type": "string"
+            },
+            "key_rule": {
+              "type": "string"
+            },
+            "method": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "role",
+            "pattern",
+            "metric",
+            "key_rule",
+            "method"
+          ],
+          "description": "How two runs' products of this tool are matched row by row"
+        },
+        "unsupported": {
+          "type": "string",
+          "description": "The product role that has no key rule (reported as such)"
+        },
+        "metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "metric": {
+                "type": "string"
+              },
+              "level": {
+                "type": "string"
+              },
+              "fact": {
+                "type": "string",
+                "description": "Key in the node's facts"
+              },
+              "value": {
+                "type": "string",
+                "description": "Key in that fact holding the number"
+              },
+              "definition": {
+                "type": "string"
+              },
+              "scopes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The fact scopes this row is the metric of"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "metric",
+              "level",
+              "fact",
+              "value",
+              "definition"
+            ]
+          },
+          "description": "Result counts compared across runs, each normalised to one definition"
+        }
+      },
+      "additionalProperties": false
+    },
+    "analysis": {
+      "type": "object",
+      "properties": {
+        "analyzers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "analyzer": {
+                "type": "string",
+                "description": "Id in topdown_agent/analysis/registry.py"
+              },
+              "file": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ],
+                "description": "Product name suffix, or suffixes in order of preference"
+              },
+              "ignore_case": {
+                "type": "boolean"
+              },
+              "pass": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "description": "Analyzer keyword -> dotted source, e.g. facts.spectra.count"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "analyzer",
+              "file"
+            ]
+          },
+          "description": "Run in order after a completed run; several are merged"
+        }
+      },
+      "additionalProperties": false
+    },
+    "dotnet": {
+      "type": "object",
+      "properties": {
+        "invariant_globalization": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "hooks": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "build_command",
+          "key_parameters",
+          "log_facts",
+          "observe_modifications",
+          "parse_progress",
+          "preflight",
+          "required_alt_when",
+          "validate_inputs",
+          "verify_params",
+          "verify_run"
+        ]
+      },
+      "uniqueItems": true,
+      "description": "The hooks hooks.py implements (builtin only)"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "name",
+    "version",
+    "label",
+    "summary",
+    "family",
+    "binary",
+    "supported_input_extensions",
+    "inputs",
+    "outputs",
+    "params",
+    "run"
+  ]
+}

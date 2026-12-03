@@ -1,0 +1,39 @@
+{
+  "interface": "dag-tab-status",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-status",
+    "query": {
+      "panel": "bottom-up",
+      "tab_id": "tab-c",
+      "thread_id": "t-c"
+    }
+  },
+  "response": {
+    "registry_rev": "0123456789abcdef",
+    "rev": "0123456789abcdef",
+    "run": {
+      "job_group_id": "g-c",
+      "rev": 2,
+      "source": "run_table",
+      "state": "INTERRUPTED"
+    },
+    "run_summary": {
+      "finished_at": "2026-01-01T00:00:00+00:00",
+      "first_failure": null,
+      "modified_since_run": null,
+      "run_count": 1,
+      "run_index": 1,
+      "status": "interrupted",
+      "steps_completed": 0,
+      "steps_failed": 0,
+      "steps_total": 0
+    },
+    "state_rev": "eefee1925759bfcb",
+    "steps": {},
+    "tab_closed": false,
+    "tab_state": "interrupted"
+  },
+  "schema": "dag-tab-status.json",
+  "status": 200
+}

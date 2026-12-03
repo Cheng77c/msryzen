@@ -1,0 +1,423 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/dag-tab-status.json",
+  "title": "GET /dag-tab-status",
+  "description": "Additive status projection (DESIGN §1). Legacy rev equals registry_rev. Legacy shard keys/raw status remain; each shard carries its group state and counts, without a duplicate synthetic node. Node-only history keeps run=null and exposes source=nodes on the envelope. state_rev compares normalised state only; never an HTTP cache validator.",
+  "type": "object",
+  "required": [
+    "steps",
+    "rev",
+    "run",
+    "tab_state",
+    "state_rev",
+    "registry_rev",
+    "tab_closed"
+  ],
+  "properties": {
+    "steps": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "node_id",
+          "status",
+          "output_files",
+          "error_code",
+          "error_message",
+          "resolved_inputs",
+          "state",
+          "reused"
+        ],
+        "properties": {
+          "node_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output_files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "files",
+                "source_step_id",
+                "source_tool",
+                "wiring",
+                "role"
+              ],
+              "properties": {
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "source_step_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "source_tool": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "wiring": {
+                  "enum": [
+                    "edge",
+                    "param_injection",
+                    "exposure"
+                  ]
+                },
+                "role": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "queued": {
+            "const": true
+          },
+          "stale_reasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "param": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "run_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "state": {
+            "enum": [
+              "idle",
+              "closed",
+              "not_run",
+              "queued",
+              "running",
+              "cancelling",
+              "needs_decision",
+              "completed",
+              "partial",
+              "failed",
+              "cancelled",
+              "skipped",
+              "unknown"
+            ]
+          },
+          "reused": {
+            "type": "boolean"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "raw": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "shards": {
+            "type": "object",
+            "required": [
+              "total",
+              "total_known",
+              "completed",
+              "failed",
+              "running",
+              "queued",
+              "cancelled"
+            ],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "completed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "failed": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "running": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "queued": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cancelled": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "total_known": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
+    },
+    "rev": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "run": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "job_group_id",
+            "state",
+            "rev",
+            "source"
+          ],
+          "properties": {
+            "job_group_id": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            },
+            "decision": {
+              "type": "object",
+              "required": [
+                "pass",
+                "failed_count"
+              ],
+              "properties": {
+                "pass": {
+                  "type": "integer"
+                },
+                "failed_count": {
+                  "type": "integer"
+                }
+              }
+            },
+            "rev": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "source": {
+              "const": "run_table"
+            }
+          }
+        }
+      ]
+    },
+    "tab_state": {
+      "enum": [
+        "idle",
+        "closed",
+        "not_run",
+        "queued",
+        "running",
+        "cancelling",
+        "needs_decision",
+        "completed",
+        "failed",
+        "cancelled",
+        "interrupted",
+        "skipped",
+        "unknown"
+      ]
+    },
+    "tab_closed": {
+      "type": "boolean"
+    },
+    "state_rev": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "registry_rev": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "source": {
+      "enum": [
+        "nodes"
+      ]
+    },
+    "raw": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "inconsistent": {
+      "type": "boolean"
+    },
+    "draft_steps": {
+      "description": "Unstarted planned steps, excluded from legacy execution entries.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "const": "not_run"
+          }
+        }
+      }
+    },
+    "run_summary": {
+      "description": "One-line verdict of the tab's runs (design tab-session-naming-a 2.4): null for a closed tab. status null when the tab state has no counterpart (unknown). modified_since_run null when it cannot be told (no run, or no frozen plan to compare). error_code is the English code; the user-facing label is the front end's.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "required": [
+        "run_index",
+        "run_count",
+        "status",
+        "finished_at",
+        "steps_total",
+        "steps_completed",
+        "steps_failed",
+        "first_failure",
+        "modified_since_run"
+      ],
+      "properties": {
+        "run_index": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "run_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "enum": [
+            "not_run",
+            "running",
+            "completed",
+            "failed",
+            "cancelled",
+            "interrupted",
+            null
+          ]
+        },
+        "finished_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steps_total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "steps_completed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "steps_failed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "first_failure": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "step_id",
+            "label",
+            "error_code",
+            "reason"
+          ],
+          "properties": {
+            "step_id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "error_code": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        "modified_since_run": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

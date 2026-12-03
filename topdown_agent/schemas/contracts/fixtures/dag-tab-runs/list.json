@@ -1,0 +1,48 @@
+{
+  "interface": "dag-tab-runs",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-runs",
+    "query": {
+      "panel": "bottom-up",
+      "tab_id": "tab-c",
+      "thread_id": "t-c"
+    }
+  },
+  "response": {
+    "runs": [
+      {
+        "aggregate_status": null,
+        "finished_at": null,
+        "first_failure": null,
+        "job_group_id": "g-2",
+        "metadata": null,
+        "panel": "bottom-up",
+        "run_id": "dtr-2",
+        "steps_completed": 0,
+        "steps_failed": 0,
+        "steps_total": 1,
+        "submitted_at": "2026-05-18T11:00:00Z",
+        "tab_id": "tab-c",
+        "thread_id": "t-c"
+      },
+      {
+        "aggregate_status": "COMPLETED",
+        "finished_at": "2026-01-01T00:00:00+00:00",
+        "first_failure": null,
+        "job_group_id": "g-1",
+        "metadata": null,
+        "panel": "bottom-up",
+        "run_id": "dtr-1",
+        "steps_completed": 0,
+        "steps_failed": 0,
+        "steps_total": 1,
+        "submitted_at": "2026-05-18T10:00:00Z",
+        "tab_id": "tab-c",
+        "thread_id": "t-c"
+      }
+    ]
+  },
+  "schema": "dag-tab-runs.json",
+  "status": 200
+}

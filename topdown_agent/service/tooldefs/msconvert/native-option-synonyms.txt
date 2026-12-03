@@ -1,0 +1,12 @@
+# Short/long CLI flag synonyms for msconvert --help (one synonym group per line).
+-v --verbose
+-o --outdir
+-e --ext
+-z --zlib
+-g --gzip
+-n --noindex
+-c --config
+-f --filelist
+-i --contactInfo
+--32 -32
+--64 -64

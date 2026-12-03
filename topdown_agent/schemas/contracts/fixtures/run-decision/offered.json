@@ -1,0 +1,52 @@
+{
+  "interface": "run-decision",
+  "request": {
+    "method": "GET",
+    "path": "/dag/runs/g-d/decision"
+  },
+  "response": {
+    "history": [
+      {
+        "action": null,
+        "at": "2026-01-01T00:00:00+00:00",
+        "detail": {
+          "failed": [
+            {
+              "sample_key": "B",
+              "step_id": "convert"
+            }
+          ],
+          "failed_count": 1
+        },
+        "kind": "offered",
+        "pass": 1,
+        "pass_started_at": null
+      }
+    ],
+    "offered": {
+      "failed": [
+        {
+          "error_code": "FAILED",
+          "error_message": "cannot read",
+          "sample_key": "B",
+          "step_id": "convert"
+        }
+      ],
+      "options": [
+        "retry_failed",
+        "exclude_and_continue"
+      ],
+      "skipped_steps": [
+        "search"
+      ]
+    },
+    "pass": 1,
+    "samples": {
+      "manifest_id": "m1",
+      "version": 3
+    },
+    "state": "NEEDS_DECISION"
+  },
+  "schema": "run-decision.json",
+  "status": 200
+}

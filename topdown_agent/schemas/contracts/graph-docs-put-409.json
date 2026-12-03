@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/graph-docs-put-409.json",
+  "title": "PUT /graph-docs 409",
+  "description": "Somebody wrote first: the current document rides along so the client can merge without a second read. Hand-written from what the front end consumes (DESIGN §7.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "ok",
+    "error",
+    "version",
+    "doc"
+  ],
+  "properties": {
+    "ok": {
+      "const": false
+    },
+    "error": {
+      "const": "conflict"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "doc": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "required": [
+            "schema_version",
+            "tabs"
+          ],
+          "properties": {
+            "schema_version": {
+              "const": 3
+            },
+            "tabs": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "tab_id",
+                  "panel"
+                ],
+                "properties": {
+                  "tab_id": {
+                    "type": "string"
+                  },
+                  "panel": {
+                    "enum": [
+                      "top-down",
+                      "bottom-up"
+                    ]
+                  },
+                  "steps": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "edges": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "origin": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "closed_at": {}
+                }
+              }
+            },
+            "active_tab_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "panel_active": {
+              "type": "object",
+              "required": [],
+              "properties": {
+                "top-down": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "bottom-up": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "updated_at": {
+              "type": "string"
+            },
+            "panel_updated_at": {
+              "type": "object"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

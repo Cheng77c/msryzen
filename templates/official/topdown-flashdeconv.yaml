@@ -1,0 +1,35 @@
+# Top-down standard workflow using FLASHDeconv deconvolution.
+# Equivalent to the agent's pre-template "TopPIC (FLASHDeconv) — full chain"
+# (JobManager.submit_pipeline with deconvolver="flashdeconv").
+schema_version: 1
+id: topdown-flashdeconv
+label: "Top-down — TopPIC (FLASHDeconv)"
+description: "msconvert → FLASHDeconv → TopPIC. Top-down PrSM identification with FLASHDeconv deconvolution. Requires a target-only FASTA (no decoys needed in the file; TopPIC builds the decoy database itself when its `decoy` parameter is on)."
+metadata:
+  author: "topdown-agent"
+  source: null
+  created_at: "2026-09-11"
+  raw_types: [".raw", ".mzML"]
+steps:
+  - step_id: convert
+    tool: msconvert
+    params:
+      output_format: mzML
+  - step_id: deconv
+    tool: flashdeconv
+    params: {}
+  - step_id: search
+    tool: toppic
+    # FLASHDeconv's *.feature has 16 columns where TopFD's has 17; TopPIC
+    # segfaults at cluster-finding on it, so the feature hand-off is off.
+    # Decoy search on by default, so unset cutoff types default to 1% FDR (see topdown-topfd).
+    params:
+      no_topfd_feature: true
+      decoy: true
+    inputs:
+      spectra: {from: deconv._ms2.msalign}
+      fasta: {from: workflow.fasta}
+      feature: {from: deconv._ms2.feature}
+edges:
+  - {from: convert, to: deconv}
+  - {from: deconv,  to: search}

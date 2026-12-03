@@ -1,0 +1,19 @@
+# `dotnet CMD.dll --help` (O-Pair CMD 1.0.0, 2026-07-24)
+--help
+-b
+-c
+-d
+-f
+-g
+-i
+-j
+-m
+-n
+-o
+-p
+-r
+-s
+-t
+-v
+-x
+-y

@@ -1,0 +1,38 @@
+{
+  "interface": "graph-docs",
+  "request": {
+    "body": {
+      "ops": [
+        {
+          "base_rev": 1,
+          "fields": {
+            "title": "One"
+          },
+          "op": "set_fields",
+          "op_id": "c-3",
+          "panel": "bottom-up",
+          "tab_id": "tab-9"
+        },
+        {
+          "base_rev": 1,
+          "fields": {
+            "title": "Two"
+          },
+          "op": "set_fields",
+          "op_id": "c-3",
+          "panel": "bottom-up",
+          "tab_id": "tab-9"
+        }
+      ],
+      "thread_id": "t-g"
+    },
+    "method": "PATCH",
+    "path": "/graph-docs"
+  },
+  "response": {
+    "code": "OP_ID_CONFLICT",
+    "detail": "ops[1].op_id 'c-3' is used twice in one request"
+  },
+  "schema": "graph-docs-patch-400.json",
+  "status": 400
+}

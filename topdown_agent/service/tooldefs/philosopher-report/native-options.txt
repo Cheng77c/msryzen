@@ -1,0 +1,29 @@
+# `philosopher filter --help` (v5.1.0, 2026-07-24)
+# regex fixed to catch digit-leading flags (--2d)
+# `philosopher report --help` (v5.1.0, 2026-07-24)
+--2d
+--decoys
+--group
+--help
+--inference
+--ion
+--ionmobility
+--mapmods
+--minPepLen
+--models
+--msstats
+--mzid
+--pep
+--pepProb
+--pepxml
+--picked
+--prefix
+--prot
+--protProb
+--protxml
+--psm
+--razor
+--removecontam
+--sequential
+--tag
+--weight

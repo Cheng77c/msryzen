@@ -1,0 +1,687 @@
+# Explicitly accepted scan hits in exported public files.
+# Each entry requires exact path, rule name, and a concise single-line justification.
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/chat/MessageList.test.ts"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/chat/MessageList.tsx"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/messages/activity-segment.tsx"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/messages/approval/approval-form.test.tsx"
+rule = "internal_share_jubao"
+reason = "Synthetic path string or provenance comment in frontend unit test."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/messages/artifacts/artifact-message-flow.test.ts"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/messages/artifacts/artifact-message-flow.ts"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/panels/workbench/WorkbenchPanel.tsx"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/shell/HistoryTop.test.tsx"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/shell/HistoryTop.tsx"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/shell/blocks/producer-render.test.tsx"
+rule = "internal_share_jubao"
+reason = "Synthetic path string or provenance comment in frontend unit test."
+
+[[allow]]
+path = "agent-chat-ui/src/components/thread/shell/useMessageWindow.ts"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "agent-chat-ui/src/providers/Stream.tsx"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "deploy/linux/export_public_tree.py"
+rule = "internal_data_topdown"
+reason = "Leak-scanner rule definition regex literal in exporter implementation."
+
+[[allow]]
+path = "deploy/linux/export_public_tree.py"
+rule = "internal_proxy_port"
+reason = "Leak-scanner rule definition regex literal in exporter implementation."
+
+[[allow]]
+path = "deploy/linux/export_public_tree.py"
+rule = "internal_root_path"
+reason = "Leak-scanner rule definition regex literal in exporter implementation."
+
+[[allow]]
+path = "deploy/linux/export_public_tree.py"
+rule = "internal_share_jubao"
+reason = "Leak-scanner rule definition regex literal in exporter implementation."
+
+[[allow]]
+path = "deploy/linux/export_public_tree.py"
+rule = "personal_name"
+reason = "Leak-scanner rule definition regex literal in exporter implementation."
+
+[[allow]]
+path = "deploy/linux/generate_licenses.py"
+rule = "personal_email"
+reason = "Canonical Design Science License author address in verbatim upstream license text."
+
+[[allow]]
+path = "requirements.txt"
+rule = "internal_share_jubao"
+reason = "Historical comment noting isolated pilot MCP venv layout; no runtime path dependency."
+
+[[allow]]
+path = "tests/agent/test_bash_rules.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/agent/test_bash_targets_equals.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/agent/test_continuation_review_snapshot.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/agent/test_desktop_opaque_code.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/agent/test_desktop_windows_shell.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/agent/test_edit_workflow.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/agent/test_fdr_prefer_platform_rule.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/agent/test_g5fix_g2_guidance.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/agent/test_g5fix_g3_guidance.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/agent/test_g5fix_g4_guidance.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/agent/test_g5fix_g7_guidance.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/agent/test_goal.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/agent/test_project_read_write_layers.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/agent/test_prompts.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/agent/test_subagent_allowances.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/agent/tools/test_bash_sandbox_integration.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/agent/tools/test_bash_tool.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/analysis/test_fdr_count_script.py"
+rule = "internal_share_jubao"
+reason = "Optional local-lab reference check guarded by skip/exists check when absent."
+
+[[allow]]
+path = "tests/api/test_characterization.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/api/test_db_path_fallback.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/api/test_db_path_fallback.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/api/test_demobrowse_fixes.py"
+rule = "internal_private_ip"
+reason = "Synthetic RFC1918 IP fixture used by network-policy or SSRF unit tests."
+
+[[allow]]
+path = "tests/api/test_diagnostics.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/api/test_diagnostics.py"
+rule = "secret_aws_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/api/test_diagnostics.py"
+rule = "secret_github_token"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/api/test_diagnostics.py"
+rule = "secret_private_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/api/test_model_config.py"
+rule = "internal_private_ip"
+reason = "Synthetic RFC1918 IP fixture used by network-policy or SSRF unit tests."
+
+[[allow]]
+path = "tests/api/test_model_config.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/api/test_thread_route_shadow.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/config/test_preflight.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/config/test_preflight_integration.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/deploy/test_export_public_tree.py"
+rule = "internal_proxy_port"
+reason = "Synthetic local proxy port fixture used by sandbox proxy-stripping unit tests."
+
+[[allow]]
+path = "tests/fixtures/tmti_three_norm/README.txt"
+rule = "internal_share_jubao"
+reason = "Provenance comment for checked-in TMT-Integrator fixture tables."
+
+[[allow]]
+path = "tests/fixtures/tool_result_reads.json"
+rule = "internal_data_topdown"
+reason = "Recorded tool-result fixture used by unit tests; no live host access."
+
+[[allow]]
+path = "tests/mcp/test_transport.py"
+rule = "internal_private_ip"
+reason = "Synthetic RFC1918 IP fixture used by network-policy or SSRF unit tests."
+
+[[allow]]
+path = "tests/memory/test_secret_scan.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/memory/test_secret_scan.py"
+rule = "secret_aws_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/memory/test_secret_scan.py"
+rule = "secret_bearer_token"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/memory/test_secret_scan.py"
+rule = "secret_github_token"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/memory/test_secret_scan.py"
+rule = "secret_private_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/models/conftest.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/models/test_config.py"
+rule = "internal_private_ip"
+reason = "Synthetic RFC1918 IP fixture used by network-policy or SSRF unit tests."
+
+[[allow]]
+path = "tests/runtime/experimentalist/test_ptm_evidence_real_variable_ptms.py"
+rule = "internal_data_topdown"
+reason = "Historical test docstring provenance note; no runtime host dependency."
+
+[[allow]]
+path = "tests/runtime/test_dag_runner.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/runtime/test_env_fingerprint.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/runtime/test_mzml_integrity.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/runtime/test_platform_supervisor.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/runtime/test_presets/test_store.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/runtime/test_proc_async_blockbuster.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/runtime/test_proc_uvloop.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/runtime/test_run_records.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/runtime/test_skills_spec.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/runtime/test_store.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/runtime/test_templates_user.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/_pack_ref_fixtures/msgfplus_round7/tool.yaml"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/fixtures/failure_corpus.json"
+rule = "internal_cai2019"
+reason = "Captured tool failure stderr fixture used by deterministic failure-classifier tests."
+
+[[allow]]
+path = "tests/service/fixtures/failure_corpus.json"
+rule = "internal_root_path"
+reason = "Captured container stderr fixture used by deterministic failure-classifier tests."
+
+[[allow]]
+path = "tests/service/fixtures/failure_corpus.json"
+rule = "internal_share_jubao"
+reason = "Captured lab stderr fixture used by deterministic failure-classifier tests."
+
+[[allow]]
+path = "tests/service/fixtures/failure_corpus.json"
+rule = "personal_email"
+reason = "Upstream Percolator tool banner author address inside captured stderr test fixture."
+
+[[allow]]
+path = "tests/service/fixtures/tool_option_surface/easypqp-convertpsm.flags"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_diaumpire_scans.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_input_integrity.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_input_protection.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_ionquant.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_ionquant_glyco_modlist.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_ionquant_prefers_annotated_psm.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_judge_fix1.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_judge_fix1.py"
+rule = "secret_aws_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_judge_fix1.py"
+rule = "secret_bearer_token"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_judge_fix2.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_judge_fix2.py"
+rule = "secret_aws_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_judge_fix2.py"
+rule = "secret_bearer_token"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_judge_fix2.py"
+rule = "secret_github_token"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_limits.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/service/test_maxquant.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/service/test_msbooster.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_msconvert_verify.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/service/test_msfragger_fasta_index.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_multirank_pepxml_fanin.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_netproxy.py"
+rule = "internal_private_ip"
+reason = "Synthetic RFC1918 IP fixture used by network-policy or SSRF unit tests."
+
+[[allow]]
+path = "tests/service/test_pack_relative_ref.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_ptmprophet_multirank_fanout.py"
+rule = "internal_share_jubao"
+reason = "Optional local-lab reference check guarded by skip/exists check when absent."
+
+[[allow]]
+path = "tests/service/test_ptmshepherd_input_protection.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_registry_contract_lint.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_report_experiments_combined.py"
+rule = "internal_cai2019"
+reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/service/test_roots_config.py"
+rule = "internal_share_jubao"
+reason = "Optional local-lab reference check guarded by skip/exists check when absent."
+
+[[allow]]
+path = "tests/service/test_sandbox.py"
+rule = "internal_proxy_port"
+reason = "Synthetic local proxy port fixture used by sandbox proxy-stripping unit tests."
+
+[[allow]]
+path = "tests/service/test_sandbox.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/service/test_sandbox.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/service/test_sandbox.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_toolsandbox.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/service/test_toolsandbox_wine_runtime.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/service/test_trust.py"
+rule = "internal_private_ip"
+reason = "Synthetic RFC1918 IP fixture used by network-policy or SSRF unit tests."
+
+[[allow]]
+path = "tests/service/test_viewer_stage_security.py"
+rule = "secret_api_key"
+reason = "Synthetic credential fixture used by unit tests to verify redaction or secret scanning."
+
+[[allow]]
+path = "tests/service/test_wine_display_integration.py"
+rule = "internal_root_path"
+reason = "Synthetic POSIX home/credential path fixture used by sandbox or shell-rule unit tests."
+
+[[allow]]
+path = "tests/slow-list.txt"
+rule = "internal_share_jubao"
+reason = "Header comment citing baseline timing provenance."
+
+[[allow]]
+path = "tests/templates/test_migrator_glyco_modlist_edge.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/templates/test_migrator_ptmshepherd_units.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/templates/test_migrator_speclib.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/templates/test_migrator_tmt_report_fidelity.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "tests/templates/test_migrator_tmt_site_localization.py"
+rule = "internal_share_jubao"
+reason = "Historical test docstring provenance note or synthetic path string in unit test."
+
+[[allow]]
+path = "topdown_agent/agent/bash_rules.py"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "topdown_agent/agent/bash_rules.yaml"
+rule = "internal_root_path"
+reason = "Security rule documentation example showing blocked credential path pattern."
+
+[[allow]]
+path = "topdown_agent/agent/providers/user_error.py"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "topdown_agent/api/threads.py"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "topdown_agent/platform_layer/securehome.py"
+rule = "internal_share_jubao"
+reason = "Historical docstring provenance note; no runtime path dependency."
+
+[[allow]]
+path = "topdown_agent/runtime/dag_runner.py"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "topdown_agent/runtime/mzml_integrity.py"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "topdown_agent/runtime/resource_gate.py"
+rule = "internal_cai2019"
+reason = "Historical comment citing a proteomics benchmark run; no runtime branching."
+
+[[allow]]
+path = "topdown_agent/runtime/sample_manifest_io.py"
+rule = "internal_share_jubao"
+reason = "Docstring example of FragPipe manifest format; no runtime path dependency."
+
+[[allow]]
+path = "topdown_agent/service/sandbox.py"
+rule = "internal_root_path"
+reason = "Comment explaining why legacy hardcoded checkout paths were removed."
+
+[[allow]]
+path = "topdown_agent/service/sandbox.py"
+rule = "internal_share_jubao"
+reason = "Comment explaining operator-configured deny-read path scoping."
+
+[[allow]]
+path = "topdown_agent/service/tooldefs/easypqp/native-options.txt"
+rule = "internal_share_jubao"
+reason = "Header comment noting venv used when capturing CLI option list."
+
+[[allow]]
+path = "topdown_agent/service/toolsandbox.py"
+rule = "internal_root_path"
+reason = "Docstring quoting Wine error message when HOME is unset."
+
+[[allow]]
+path = "README.md"
+rule = "personal_name"
+reason = "Public release repository URL under the publishing account; intended to be public."
+
+[[allow]]
+path = "deploy/linux/install.sh"
+rule = "personal_name"
+reason = "Public release repository URL under the publishing account; intended to be public."
+
+[[allow]]
+path = "docs/linux/INSTALL.md"
+rule = "personal_name"
+reason = "Public release repository URL under the publishing account; intended to be public."
+
+[[allow]]
+path = "topdown_agent/launcher/manifest.py"
+rule = "personal_name"
+reason = "Public release repository URL under the publishing account; intended to be public."

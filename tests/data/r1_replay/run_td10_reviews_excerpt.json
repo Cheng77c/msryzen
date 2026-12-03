@@ -1,0 +1,36 @@
+{
+  "attempt_2_invalid_field_type": {
+    "snapshot_id": "5db22a3e3ad2454caad145eca5b1e45d-2-1",
+    "kind": "initial",
+    "review_attempt": 2,
+    "parse_error": "invalid_field_type",
+    "route": {
+      "outcome": "stop",
+      "reason_code": "review_unverified"
+    },
+    "facts_truncation": {
+      "omitted_records": 52,
+      "omitted_characters": 38986,
+      "original_characters": 86828,
+      "critical_omitted": true
+    },
+    "raw_conclusion": "{\"status\":\"complete\",\"remaining\":[],\"next_step\":\"none\",\"blocker\":\"\",\"independent_actions\":[],\"attempted\":[{\"summary\":\"Regenerated and validated analysis/analysis_report.html with 30 per-run rows, four project summaries plus overall totals, three embedded figures, parameter/methods sections, and default-versus-adopted Venn comparisons.\",\"receipt\":\"succeeded\"},{\"summary\":\"Registered the HTML report as the deliverable artifact, version 5.\",\"receipt\":\"succeeded\"}],\"deliverables\":[\"analysis/analysis_report.html\"],\"requires_action\":false,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":true,\"limitations\":[\"The Mit_Old1_T1 held-out candidate gain was not statistically resolved (net +7; two-sided p=0.45), so defaults were retained and the final-versus-default Venn diagrams necessarily show identical sets.\",\"Protein totals are distinct accessions represented among proteoform-level 1% FDR passes, not independent protein-level FDR results.\",\"The report's identity rule matches one-to-one proteoforms by protein accession and mass difference ≤1.2 Da; sequence, residue span, and modification annotation are not identity keys.\"],\"candidate_reply\":\"The report is complete and available in the report card. It includes the optimization trajectory, default-versus-final Venn diagrams, parameter decision, methods, project summaries, and all 30 per-run results.\\n\\nFor Mit_Old1_T1, the candidate showed a net gain of 7 proteoforms on held-out data, but the gain was not statistically resolved (two-sided p = 0.45), so the final adopted settings remain the defaults. The Venn diagrams therefore compare identical default and adopted results.\\n\\nAcross the 30 runs, proteoform counts improved in 20, were unchanged in 10, and worsened in none. Overall totals were 14,664 → 16,439 proteoform identifications and 3,393 → 3,555 protein identifications. Protein counts are distinct accessions among proteoform-level 1% FDR passes, not an independent protein-level FDR analysis.\"}"
+  },
+  "attempt_3_parse_retry_complete": {
+    "snapshot_id": "5db22a3e3ad2454caad145eca5b1e45d-3-1",
+    "kind": "parse_retry",
+    "review_attempt": 3,
+    "parse_error": null,
+    "route": {
+      "outcome": "stop",
+      "reason_code": "review_unverified"
+    },
+    "facts_truncation": {
+      "omitted_records": 52,
+      "omitted_characters": 38986,
+      "original_characters": 86828,
+      "critical_omitted": true
+    },
+    "raw_conclusion": "{\"status\":\"complete\",\"remaining\":[],\"next_step\":\"No further action required.\",\"blocker\":\"\",\"independent_actions\":[],\"attempted\":[\"Regenerated and validated analysis/analysis_report.html with 30 per-run rows, project summaries, methods, parameters, trajectory, and two Venn figures.\",\"Confirmed the retained default configuration and held-out comparison: net gain 7, two-sided p=0.45.\",\"Confirmed report artifact registration at analysis/analysis_report.html.\"],\"deliverables\":[\"analysis/analysis_report.html\"],\"requires_action\":false,\"new_information\":false,\"remaining_inputs\":[],\"candidate_consistent\":true,\"limitations\":[\"Protein counts are distinct accessions among proteoform-level 1% FDR passes, not an independent protein-level FDR analysis.\",\"The final adopted configuration is the default, so the final-versus-default Venn diagrams have identical sets and zero exclusive identifications.\",\"The held-out candidate gain was not statistically resolved, so optimized settings were not adopted.\"],\"unverifiable_only\":false}"
+  }
+}

@@ -1,0 +1,5 @@
+name: msryzen-java21
+channels:
+  - conda-forge
+dependencies:
+  - openjdk=21.0.9

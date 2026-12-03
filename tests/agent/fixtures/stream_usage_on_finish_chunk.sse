@@ -1,0 +1,35 @@
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"**Loading DIA analysis skills**"},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"\n\n"},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"**Searching DIA-NN tools**"},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"\n\n"},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call_e7n76qyRgNHRKl1FtfWXXHJz","type":"function","function":{"name":"load_skill","arguments":""}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"name\":\"bio-proteomics-dia-analysis\"}"}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":1,"id":"call_GKX2YZlmSnRAmqe4vFQzEoLv","type":"function","function":{"name":"load_skill","arguments":""}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":1,"function":{"arguments":"{\"name\":\"bio-proteomics-quantification\"}"}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":2,"id":"call_PQPBAtrV6KA80yxL3pmOVh9W","type":"function","function":{"name":"load_skill","arguments":""}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":2,"function":{"arguments":"{\"name\":\"visualization\"}"}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":3,"id":"call_WcdVt2g3V5Ebxz4MvNQMWHDP","type":"function","function":{"name":"find_tools","arguments":""}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":3,"function":{"arguments":"{\"op\":\"search\",\"query\":\"DIA library-free directDIA mzML protein database quantitative analysis\",\"family\":\"bottom-up\",\"input_extension\":\".mzML\"}"}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":4,"id":"call_Xq0Kca3N6VS8F80frhUjn9fA","type":"function","function":{"name":"find_tools","arguments":""}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":4,"function":{"arguments":"{\"op\":\"templates\",\"query\":\"DIA label-free library-free\"}"}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":5,"id":"call_FHSlcJ1h6XeydxkKewy9MBSm","type":"function","function":{"name":"list_directory","arguments":""}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{"tool_calls":[{"index":5,"function":{"arguments":"{\"dir_path\":\".\"}"}}]},"finish_reason":null,"native_finish_reason":null}],"service_tier":"auto"}
+
+data: {"id":"resp_0dc773101f26da85016acc7c773d1c87d081d52fa9a5ac01c3","object":"chat.completion.chunk","created":1791786103,"model":"gpt-6-luna","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls","native_finish_reason":"tool_calls"}],"service_tier":"default","usage":{"completion_tokens":370,"total_tokens":28052,"prompt_tokens":27682,"prompt_tokens_details":{"cached_tokens":27136,"cache_write_tokens":0,"cached_creation_tokens":0},"completion_tokens_details":{"reasoning_tokens":214}}}
+
+data: [DONE]

@@ -1,0 +1,22 @@
+# `easypqp convert --help` (v0.1.59, 2026-07-24)
+--enable_massdiff
+--enable_specific_losses
+--enable_unannotated
+--enable_unspecific_losses
+--exclude-range
+--fragment_charges
+--fragment_types
+--help
+--max_delta_ppm
+--max_delta_unimod
+--max_psm_pep
+--no-enable_massdiff
+--no-enable_specific_losses
+--no-enable_unannotated
+--no-enable_unspecific_losses
+--peaks
+--pepxml
+--precision_digits
+--psms
+--spectra
+--unimod

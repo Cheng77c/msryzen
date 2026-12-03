@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/topfd.json",
+  "title": "topfd parameters",
+  "description": "Parameter schema for the 'topfd' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "activation": {
+      "description": "MS/MS activation",
+      "type": "string",
+      "enum": [
+        "FILE",
+        "CID",
+        "ETD",
+        "HCD",
+        "MPD",
+        "UVPD"
+      ],
+      "default": "FILE",
+      "primary": true
+    },
+    "max_charge": {
+      "description": "Maximum charge",
+      "type": "integer",
+      "default": 30,
+      "primary": true
+    },
+    "max_mass": {
+      "description": "Maximum mass",
+      "type": "number",
+      "default": 70000.0,
+      "primary": true
+    },
+    "mz_error": {
+      "description": "m/z tolerance (Da)",
+      "type": "number",
+      "default": 0.02,
+      "primary": true
+    },
+    "ms_one_sn_ratio": {
+      "description": "MS1 S/N ratio",
+      "type": "number",
+      "default": 3.0,
+      "primary": true
+    },
+    "ms_two_sn_ratio": {
+      "description": "MS2 S/N ratio",
+      "type": "number",
+      "default": 1.0,
+      "primary": true
+    },
+    "precursor_window": {
+      "description": "Precursor window (m/z)",
+      "type": "number",
+      "default": 3.0
+    },
+    "threads": {
+      "description": "Thread count",
+      "type": "integer",
+      "primary": true
+    },
+    "use_msdeconv": {
+      "description": "Use MS-Deconv score instead of the default EnvCNN scorer",
+      "type": "boolean",
+      "default": false
+    },
+    "env_cnn_cutoff": {
+      "description": "EnvCNN score cutoff for MS/MS envelopes [0,1]",
+      "type": "number",
+      "default": 0.0
+    },
+    "ecscore_cutoff": {
+      "description": "ECScore cutoff for proteoform features [0,1]",
+      "type": "number",
+      "default": 0.1,
+      "primary": true
+    },
+    "min_scan_number": {
+      "description": "Minimum MS1 scans for a proteoform feature (1|2|3)",
+      "type": "integer",
+      "enum": [
+        1,
+        2,
+        3
+      ],
+      "default": 1
+    },
+    "split_intensity_ratio": {
+      "description": "Intensity ratio required to split a feature",
+      "type": "number",
+      "default": 2.5
+    },
+    "missing_level_one": {
+      "description": "Missing MS1 spectra",
+      "type": "boolean",
+      "default": false
+    },
+    "single_scan_noise": {
+      "description": "Use per-MS1-scan noise instead of LC-MS-wide noise",
+      "type": "boolean",
+      "default": false
+    },
+    "disable_additional_feature_search": {
+      "description": "Disable the additional proteoform feature search",
+      "type": "boolean",
+      "default": false
+    },
+    "disable_frag_num_filtering": {
+      "description": "Skip MS/MS fragment-number-based envelope filtering",
+      "type": "boolean",
+      "default": false
+    },
+    "skip_html_folder": {
+      "description": "Skip HTML folder",
+      "type": "boolean",
+      "default": false
+    },
+    "extra_cmdline": {
+      "description": "Escape hatch: extra topfd arguments inserted before the spectrum file (shell-quoted)",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

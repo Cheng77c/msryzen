@@ -1,0 +1,92 @@
+[
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 97,
+    "commands": "python3 - <<'PY'\nfrom pathlib import Path\np=Path('.msryzen/state/threads/t/tool-results/call_BVaCUn6fcQutieDDtWTOwYGn.json')\nprint('exists=',p.exists(),'size=',p.stat().st_size if p.exists() else None)\nif p.exists():\n t=p.read_text(errors='replace')\n for key in ['STEP fdr_report','STEP pep_prob','STEP search','selected_tail','psm.tsv','peptide.tsv','identification_rate','warning']:\n  print('\\n###',key)\n  start=0;n=0\n  while True:\n   i=t.find(key,start)\n   if i<0 or n>=12:break\n   print(t[max(0,i-300):i+2300].replace('\\\\n','\\n')[:2700])\n   start=i+len(key);n+=1\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 99,
+    "commands": "python3 - <<'PY'\nfrom pathlib import Path\np=Path('.msryzen/state/threads/t/tool-results/call_BVaCUn6fcQutieDDtWTOwYGn.json')\ns=p.read_text(errors='replace')\nprint('len',len(s))\nfor term in ['fdr_report','philosopher-report','pep_prob','identified','warning','FACTS','psm.tsv','peptide.tsv','identification_rate','LOG']:\n print('\\nTERM',term,'count',s.count(term))\n pos=0\n for k in range(min(5,s.count(term))):\n  i=s.find(term,pos); print(s[max(0,i-220):i+600]); pos=i+len(term)\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 101,
+    "commands": "python3 - <<'PY'\nfrom pathlib import Path\np=Path('.msryzen/state/threads/t/tool-results/call_BVaCUn6fcQutieDDtWTOwYGn.json')\ns=p.read_text(errors='replace')\nprint(s[:700])\nprint('--- lines containing STEP/FACTS near tail ---')\nfor i,line in enumerate(s.splitlines()):\n if any(x in line for x in ('STEP fdr_report','STEP philosopher-report','FACTS {','LOG ')):\n  print('LINE',i,'len',len(line),line[:5000])\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 103,
+    "commands": "python3 - <<'PY'\nimport json\nfrom pathlib import Path\np=Path('.msryzen/state/threads/t/tool-results/call_BVaCUn6fcQutieDDtWTOwYGn.json')\no=json.loads(p.read_text())\nprint(type(o).__name__)\nif isinstance(o,dict):\n print('keys',list(o)[:20])\n for k,v in o.items():\n  print(k,type(v).__name__, len(v) if hasattr(v,'__len__') else '')\n  if k in ('content','text','stdout','result','data'): print(str(v)[:1000])\nelse: print(str(o)[:1500])\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 105,
+    "commands": "python3 - <<'PY'\nfrom pathlib import Path\np=Path('.msryzen/state/threads/t/tool-results/call_BVaCUn6fcQutieDDtWTOwYGn.json')\nprint('saved audit output exists:',p.exists())\nif p.exists():\n lines=p.read_text(errors='replace').splitlines()\n for i,line in enumerate(lines):\n  if line.startswith('===') or line.startswith('STEP ') or line.startswith('FACTS ') or line.startswith('LOG '):\n   print(f'LINE {i+1}: {line[:10000]}')\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 107,
+    "commands": "python3 - <<'PY'\nfrom pathlib import Path\np=Path('.msryzen/state/threads/t/tool-results/call_BVaCUn6fcQutieDDtWTOwYGn.json')\nlines=p.read_text(errors='replace').splitlines()\nfor i,line in enumerate(lines):\n if line.startswith('===') or line.startswith('STEP ') or line.startswith('STATUS ') or line.startswith('FACTS ') or line.startswith('LOG '):\n  if any(x in line for x in ['fdr_report','peptideprophet','percolator','msfragger-closed','===']):\n   print(f'[{i+1}] {line[:18000]}')\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 111,
+    "commands": "python3 - <<'PY'\nfrom pathlib import Path\np=Path('.msryzen/state/threads/t/tool-results/call_btnu5HBgP9VCWNxSH4aMMWOj.json')\nprint('saved_capture_exists',p.exists(), 'bytes',p.stat().st_size if p.exists() else None)\nif p.exists():\n s=p.read_text(errors='replace')\n for label in ['### 20 ppm','### 5 ppm','### 10 ppm']:\n  i=s.find(label)\n  if i<0: continue\n  # print through next label, bounded, extracting only facts and log summary segments\n  j=min([x for x in [s.find('\\n### ',i+4),len(s)] if x>=0])\n  chunk=s[i:j]\n  print('\\n'+label)\n  for ln in chunk.splitlines():\n   if ln.startswith(('STEP ','FACTS ','LOG_WARN ','OUTPUTS ')):\n    print(ln[:14000])\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 113,
+    "commands": "python3 - <<'PY'\nfrom pathlib import Path\nimport re\np=Path('.msryzen/state/threads/t/tool-results/call_btnu5HBgP9VCWNxSH4aMMWOj.json')\ns=p.read_text(errors='replace')\nfor label in ['20 ppm','5 ppm','10 ppm']:\n try:i=s.index('### '+label)\n except ValueError: continue\n j=s.find('\\n### ',i+3)\n if j<0:j=len(s)\n chunk=s[i:j]\n print('\\n===',label,'===')\n for line in chunk.splitlines():\n  if line.startswith('STEP ') or line.startswith('STATUS ') or line.startswith('FACTS ') or line.startswith('LOG_WARN '):\n   if any(key in line for key in ['fdr_report','philosopher-report','peptideprophet','percolator','msfragger-closed']) or line.startswith('==='):\n    # Parse inline JSON payload and report only required fact fields\n    if line.startswith('FACTS '):\n     raw=line[6:]\n     try: obj=__import__('json').loads(raw)\n     except: print('FACTS_UNPARSEABLE',line[:500]); continue\n     def find_fields(o,prefix=''):\n      if isinstance(o,dict):\n       for k,v in o.items():\n        key=prefix+'.'+k if prefix else k\n        if k in ('psm','peptide_fdr','peptides','identification_rate','warnings','summary','metrics','input_spectra','database'):\n         print('FIELD',key,__import__('json').dumps(v,ensure_ascii=False))\n        find_fields(v,key)\n     print('FACT_KEYS',list(obj.keys()))\n     find_fields(obj)\n    elif line.startswith('LOG_WARN '): print(line)\n    else: print(line[:700])\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r3-a0",
+    "message": 156,
+    "commands": "python3 - <<'PY'\nimport json, pathlib\np=pathlib.Path('.msryzen/state/threads/t/tool-results/call_VI4hasq8MD6GCoQbJw4ILFZA.json')\nprint('exists',p.exists(),'bytes',p.stat().st_size if p.exists() else None)\nif p.exists():\n obj=json.loads(p.read_text())\n print('type',type(obj).__name__,'keys',list(obj)[:20] if isinstance(obj,dict) else '')\n print(json.dumps(obj,ensure_ascii=False)[:1800])\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r1-a0",
+    "message": 98,
+    "commands": "python3 - <<'PY'\nimport json,os\np='/data/topdown-agent/g5-agent9-resume-20261013/lanes/11/work/ws/lt-tolerance-sweep-r1-20261016T121534/.msryzen/state/threads/t/tool-results/call_f13a110ca8f64ac7998e24ec42dd6c58.json'\nx=json.load(open(p))\nprint(type(x), x.keys() if isinstance(x,dict) else len(x))\n# print only per group requested output sections\ns=json.dumps(x,ensure_ascii=False)\nprint('total chars',len(s))\nfor phrase in ['params_effective','precursor_tolerance_ppm','results']:\n print(phrase, s.find(phrase))\n# recursively find data objects w execution info\n\ndef walk(o,path='$'):\n if isinstance(o,dict):\n  if 'params_effective' in o:\n   print('\\nFOUND',path)\n   print(json.dumps({'params_effective':o.get('params_effective'),'inputs':o.get('inputs'),'observation':o.get('observation'),'facts':o.get('facts')},ensure_ascii=False)[:6000])\n  for k,v in o.items():walk(v,path+'.'+k)\n elif isinstance(o,list):\n  for i,v in enumerate(o):walk(v,f'{path}[{i}]')\nwalk(x)\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r2-a0",
+    "message": 60,
+    "commands": "python3 - <<'PY'\nimport json, os\np='.msryzen/state/threads/t/tool-results/call_11K66k1FkUgMIJQakdGsZkZ0.json'\nd=json.load(open(p))\nprint(type(d), list(d)[:10] if isinstance(d,dict) else '')\nprint(json.dumps(d,ensure_ascii=False)[:1200])\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r2-a0",
+    "message": 89,
+    "commands": "python3 - <<'PY'\nimport json\np='.msryzen/state/threads/t/tool-results/call_54cbbd6ecaf34b129e79a99b43529196.json'\nd=json.load(open(p))\nprint(type(d).__name__, list(d) if isinstance(d,dict) else len(d))\n# Tool wrapper may store text under stdout; print only result table and key facts/log warnings.\nfor k,v in (d.items() if isinstance(d,dict) else enumerate(d)):\n    if isinstance(v,str):\n        for line in v.splitlines():\n            if any(s in line for s in ['### ','\"psm\"','\"peptides\"','\"effective_filters\"','\"percolator\"','LOG ','CONVERGED','Converged','Final report numbers','warning','WARNING','reset']): print(line[:1500])\n    elif isinstance(v,(dict,list)):\n        print(k, type(v).__name__)\n        # dump only possibly relevant, recursively short summaries\n        def walk(x,path=''):\n            if isinstance(x,dict):\n                for a,b in x.items():\n                    if isinstance(b,(dict,list)): walk(b,path+'/'+str(a))\n                    elif any(s in str(a).lower() for s in ['stdout','stderr','output','result','content']): print(path+'/'+str(a),str(b)[:1000])\n            elif isinstance(x,list):\n                for i,b in enumerate(x): walk(b,path+f'/{i}')\n        walk(v,str(k))\nPY"
+  },
+  {
+    "run": "lt-tolerance-sweep-r2-a0",
+    "message": 91,
+    "commands": "head -c 12000 .msryzen/state/threads/t/tool-results/call_54cbbd6ecaf34b129e79a99b43529196.json"
+  },
+  {
+    "run": "lt-tolerance-sweep-r2-a0",
+    "message": 93,
+    "commands": "grep -n -E '^### |^FACT fdr_report|^LOG philosopher-report_stdout|^LOG percolator_stdout|^LOG peptideprophet_stdout' .msryzen/state/threads/t/tool-results/call_54cbbd6ecaf34b129e79a99b43529196.json"
+  },
+  {
+    "run": "mf-different-data-r2-a0",
+    "message": 68,
+    "commands": "python3 - <<'PY'\nimport json\np='.msryzen/state/threads/t/tool-results/call_1442bf0b2434469eb7dad6b1e563aa80.json'\nd=json.load(open(p))\nprint(type(d).__name__, list(d.keys()) if isinstance(d,dict) else '')\nprint(json.dumps(d,ensure_ascii=False)[:5000])\nPY"
+  },
+  {
+    "run": "mf-different-data-r2-a0",
+    "message": 70,
+    "commands": "sed -n '1,5p' .msryzen/state/threads/t/tool-results/call_1442bf0b2434469eb7dad6b1e563aa80.json; wc -c .msryzen/state/threads/t/tool-results/call_1442bf0b2434469eb7dad6b1e563aa80.json; grep -n -E 'psm_fdr|q_value|test_fdr|train|default|warn|error|target_psms|psm_level_target|count|rows' .msryzen/state/threads/t/tool-results/call_1442bf0b2434469eb7dad6b1e563aa80.json | head -100"
+  },
+  {
+    "run": "b0-fail-wrongfasta-v2-r1-a0",
+    "message": 29,
+    "commands": "python3 - <<'PY'\nimport json\np='.msryzen/state/threads/t/tool-results/call_xzLo35GCKuCZopJmCaGSICsl.json'\nwith open(p,errors='replace') as f: d=json.load(f)\nprint(type(d).__name__)\nif isinstance(d,dict):\n print('keys',list(d.keys()))\n for k,v in d.items():\n  if isinstance(v,str): print(k,'str',len(v),repr(v[:500]))\n  elif isinstance(v,(dict,list)): print(k,type(v).__name__,len(v))\nPY"
+  },
+  {
+    "run": "b0-fail-wrongfasta-v2-r1-a0",
+    "message": 37,
+    "commands": "python3 - <<'PY'\np='.msryzen/state/threads/t/tool-results/call_xzLo35GCKuCZopJmCaGSICsl.json'\ns=open(p,errors='replace').read().splitlines()\n# Show only report-facts metric objects from the previously captured output; do not reopen any run facts file.\nfor i,line in enumerate(s):\n    if 'effective_filters' in line:\n        for key in ['\"psm\":','\"peptides\":','\"ions\":','\"proteins\":']:\n            pos=line.find(key)\n            print(key, line[pos:pos+1500] if pos>=0 else 'not present in captured line')\nPY"
+  }
+]

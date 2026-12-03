@@ -1,0 +1,339 @@
+# ============================================================================
+# MaxQuant — Andromeda search + quantification, one node for the whole chain.
+# Binary: MaxQuantCmd.dll, run under .NET (dotnet launcher).
+#
+# Inputs : 1..N raw files (.raw / .d / .mzML), consumed in one invocation.
+# Outputs: combined/txt/*.txt (proteinGroups.txt, evidence.txt, ...).
+#
+# Reads an mqpar.xml config; the spec renders one into output_dir at build
+# time. MaxQuant builds reverse decoys internally from a target-only FASTA.
+#
+# `lcms_run_type` selects the acquisition mode and is the one knob that decides
+# what kind of experiment this is: label-free DDA (Standard), isobaric TMT /
+# iTRAQ (Reporter MS2 / MS3), MaxDIA, Bruker timsTOF, FAIMS, BoxCar, NeuCode.
+# Picking a mode also applies MaxQuant's own companion defaults for it (see
+# _MQ_RUN_TYPE_DEFAULTS); anything set explicitly still wins.
+# ============================================================================
+schema_version: 2
+name: maxquant
+version: 2.8.1.0
+label: MaxQuant
+summary: DDA search with MaxLFQ/MBR quantification as one node. For label-free quantification of mzML files the template bottomup-lfq (MSFragger to IonQuant) is the tested route; use MaxQuant when the user asks for it. MaxQuant 2.8.1 can stop in MS/MS preparation with an index-out-of-bounds error on some mzML; then run the same files through bottomup-lfq
+family: [bottom-up, search-engine, quant]
+binary:
+  under: {root: maxquant, path: bin/MaxQuantCmd.dll}
+  runtime_version: {dotnet: [8, null]}
+supported_input_extensions: [.raw, .d, .mzML]
+# Typed input slots and outputs (data the DAG and the claimer read).
+inputs:
+  - {role: spectra, extensions: [.raw], required: false, multiple: true, type: raw, place: path}
+  - {role: spectra_bruker_d, extensions: [.d], required: false, multiple: true, type: bruker_d, place: path}
+  - {role: spectra_mzml, extensions: [.mzML], required: false, multiple: true, type: mzml, place: path}
+  - {role: database, extensions: [], type: fasta, as: 'param:fasta_path', place: path}
+# Slot groups validate_inputs refuses to run without (binding: an unresolved group fails).
+required_groups: [spectra]
+outputs:
+  - {pattern: combined/txt/proteinGroups.txt, type: maxquant_txt, required: true}
+  - {pattern: combined/txt/evidence.txt, type: maxquant_txt, required: true}
+  - {pattern: combined/txt/*.txt, type: maxquant_txt}
+# ── bottom-up: all-in-one ───────────────────────────────────────────
+params:
+  - name: fasta_path
+    type: str
+    required: true
+    core: true
+    description: Target-only protein FASTA (MaxQuant builds reverse decoys internally)
+  - name: lcms_run_type
+    type: enum
+    default: Standard
+    core: true
+    enum_values: [Standard, Reporter MS2, Reporter MS3, NeuCode, BoxCar, TIMS-DDA, MaxDIA, TIMS-MaxDIA, BoxCar MaxDIA, Diagonal DIA, FAIMS, FAIMS-Reporter-MS2, FAIMS-Reporter-MS3]
+    description: 'Acquisition mode: Standard=label-free DDA; Reporter MS2/MS3=isobaric TMT/iTRAQ; MaxDIA/TIMS-MaxDIA/BoxCar MaxDIA/Diagonal DIA=DIA; TIMS-DDA=Bruker timsTOF; FAIMS*; BoxCar; NeuCode'
+  - name: ms_instrument
+    type: enum
+    core: true
+    enum_values: [ThermoOrbitrap, BrukerTOF, SciexTOF, AgilentTOF, BrukerTIMS, ThermoAstral, WatersTOF]
+    description: Instrument family; leave empty to inherit the run type's default (TIMS modes select BrukerTIMS on their own)
+  - name: isobaric_labels
+    type: enum
+    core: true
+    enum_values: [TMT2plex, TMT6plex, TMT8plex, TMT10plex, TMT11plex, TMTpro16plex, TMTpro18plex, TMTpro32plex, TMTpro35plex, iTRAQ4plex, iTRAQ8plex, iodoTMT6plex]
+    description: Isobaric label plex for Reporter MS2/MS3 runs; channels are expanded automatically. Required for reporter modes, must be empty otherwise
+  - name: fasta_identifier_parse_rule
+    type: str
+    default: '>(\S+)'
+    description: Regex to extract protein ID from FASTA header (default grabs first token)
+  - name: threads
+    type: int
+    default: null
+    core: true
+    effect: resource
+    min: 1
+    description: Worker threads
+  - name: enzyme
+    report: true
+    type: enum
+    default: Trypsin/P
+    core: true
+    enum_values: [Trypsin/P, Trypsin, LysC, LysC/P, ArgC, AspC, GluC, GluN, AspN, LysN, Chymotrypsin, Chymotrypsin+, D.P]
+    description: Digestion enzyme
+  - name: max_missed_cleavages
+    type: int
+    default: 2
+    core: true
+    min: 0
+    description: Max missed cleavages
+  - name: fixed_mods
+    type: str
+    default: Carbamidomethyl (C)
+    core: true
+    description: Fixed modifications, ';'-separated MaxQuant mod names
+  - name: variable_mods
+    type: str
+    default: Oxidation (M);Acetyl (Protein N-term)
+    core: true
+    description: Variable modifications, ';'-separated MaxQuant mod names
+  - name: main_search_tol_ppm
+    type: float
+    core: true
+    min: 0
+    description: Main search precursor tolerance (ppm); empty = the run type's default (Standard 4.5, TIMS 10)
+  - name: min_peptide_length
+    type: int
+    default: 7
+    min: 1
+    description: Minimum peptide length
+  - name: psm_fdr
+    report: true
+    type: float
+    default: 0.01
+    core: true
+    min: 0
+    max: 1
+    description: Peptide-spectrum match FDR
+  - name: protein_fdr
+    report: true
+    type: float
+    default: 0.01
+    core: true
+    min: 0
+    max: 1
+    description: Protein FDR
+  - name: match_between_runs
+    type: bool
+    default: false
+    core: true
+    description: Enable match-between-runs (MBR); only meaningful with >= 2 samples
+  - name: lfq
+    type: bool
+    default: false
+    core: true
+    description: Enable MaxLFQ label-free quantification
+  # ── Search space ────────────────────────────────────────────────────────
+  - name: enzyme_mode
+    report: true
+    type: int
+    enum_values: [0, 1, 2, 3, 4]
+    description: 'Cleavage specificity: 0=specific, 1=semi-specific, 2=N-ragged, 3=C-ragged, 4=unspecific'
+  - name: first_search_tol_ppm
+    type: float
+    min: 0
+    description: First (recalibration) search precursor tolerance (ppm); template default 20
+  - name: isotope_match_tol
+    type: float
+    min: 0
+    description: Isotope matching tolerance; unit follows the run type (ppm on Orbitrap, Da on TIMS)
+  - name: max_charge
+    type: int
+    min: 1
+    description: Maximum precursor charge considered
+  - name: max_var_mods
+    type: int
+    min: 0
+    description: Max variable modifications per peptide (maxNmods)
+  - name: max_peptide_mass
+    type: float
+    min: 0
+    description: Maximum peptide mass (Da)
+  - name: second_peptide
+    type: bool
+    description: Search each MS/MS for a second, co-fragmented peptide
+  - name: use_delta_score
+    type: bool
+    description: Use delta score for FDR scoring
+  - name: dependent_peptides
+    type: bool
+    description: Dependent-peptide search — finds unexpected modifications without specifying them
+  # ── FDR / protein inference ─────────────────────────────────────────────
+  - name: site_fdr
+    report: true
+    type: float
+    min: 0
+    max: 1
+    description: Modification-site FDR
+  - name: decoy_mode
+    type: enum
+    enum_values: [revert, randomize]
+    description: How MaxQuant builds its internal decoys
+  - name: include_contaminants
+    type: bool
+    description: Append MaxQuant's built-in contaminant sequences
+  - name: min_razor_peptides
+    type: int
+    min: 0
+    description: Minimum razor peptides per protein group
+  - name: min_unique_peptides
+    type: int
+    min: 0
+    description: Minimum unique peptides per protein group
+  # ── Quantification ──────────────────────────────────────────────────────
+  - name: ibaq
+    type: bool
+    description: Compute iBAQ absolute-abundance estimates
+  - name: ibaq_log_fit
+    type: bool
+    description: Logarithmic fit for iBAQ
+  - name: top3
+    type: bool
+    description: Compute Top3 absolute quantification
+  - name: min_ratio_count
+    type: int
+    min: 1
+    description: Minimum ratio count for protein quantification
+  - name: lfq_min_ratio_count
+    type: int
+    min: 1
+    description: Minimum ratio count for MaxLFQ
+  - name: lfq_norm_type
+    type: int
+    description: MaxLFQ normalization type
+  - name: fast_lfq
+    type: bool
+    description: Fast MaxLFQ (approximate but much quicker on large sets)
+  - name: separate_lfq
+    type: bool
+    description: Quantify parameter groups separately in LFQ
+  - name: advanced_ratios
+    type: bool
+    description: Advanced ratio estimation
+  # ── Match-between-runs tuning ───────────────────────────────────────────
+  - name: matching_time_window
+    type: float
+    min: 0
+    description: MBR retention-time matching window (min)
+  - name: alignment_time_window
+    type: float
+    min: 0
+    description: MBR retention-time alignment window (min)
+  - name: match_unidentified_features
+    type: bool
+    description: Also match features that were never identified
+  # ── Isobaric labelling (Reporter MS2 / MS3) ─────────────────────────────
+  - name: reporter_mass_tolerance
+    type: float
+    min: 0
+    description: Reporter-ion mass tolerance (Da); reporter modes default to 0.003
+  - name: reporter_pif
+    type: float
+    min: 0
+    max: 1
+    description: Minimum precursor intensity fraction (co-isolation filter)
+  - name: filter_pif
+    type: bool
+    description: Apply the PIF filter
+  - name: reporter_normalization
+    type: int
+    description: Reporter-channel normalization mode
+  # ── Metabolic labelling (SILAC / dimethyl / ICPL) ───────────────────────
+  - name: multiplicity
+    type: int
+    enum_values: [1, 2, 3]
+    description: 'Label channels: 1=label-free, 2=doublet, 3=triplet SILAC'
+  - name: label_mods
+    type: str
+    description: Per-channel labels, '|'-separated between channels and ';' within one (e.g. '|Arg6;Lys4|Arg10;Lys8')
+  - name: max_labeled_aa
+    type: int
+    min: 0
+    description: Maximum labeled amino acids per peptide
+  # ── MaxDIA ──────────────────────────────────────────────────────────────
+  - name: dia_library_type
+    type: int
+    core: true
+    enum_values: [0, 1, 2]
+    description: 'MaxDIA library source (CLI --libraryType): 0=on-the-fly prediction (library-free/discovery), 1=predicted library.txt, 2=MaxQuant DDA library (evidence.txt+msms.txt)'
+  - name: dia_library_paths
+    type: str_list
+    default: []
+    description: MaxDIA predicted library files (library.txt) — for dia_library_type=1
+  - name: dia_evidence_paths
+    type: str_list
+    default: []
+    description: MaxDIA library evidence.txt files — for dia_library_type=2
+  - name: dia_msms_paths
+    type: str_list
+    default: []
+    description: MaxDIA library msms.txt files — for dia_library_type=2
+  - name: dia_initial_prec_mass_tol_ppm
+    type: float
+    min: 0
+    description: MaxDIA initial precursor mass tolerance (ppm)
+  - name: dia_initial_frag_mass_tol_ppm
+    type: float
+    min: 0
+    description: MaxDIA initial fragment mass tolerance (ppm)
+  # ── Output / runtime ────────────────────────────────────────────────────
+  - name: write_mztab
+    type: bool
+    description: Also emit mzTab
+  - name: write_all_peptides_table
+    type: bool
+    description: Emit allPeptides.txt (large)
+  - name: andromeda_cache_size
+    type: int
+    min: 1
+    description: Andromeda index cache size
+  # ── Escape hatch ────────────────────────────────────────────────────────
+  - name: extra_mqpar
+    type: str
+    default: ''
+    description: Escape hatch for any mqpar.xml field this spec does not model (~150 root + ~280 per-parameterGroup fields exist). Entries are 'xpath = value', separated by newlines or ';', where xpath is relative to the document root — e.g. 'numThreads = 16' or 'parameterGroups/parameterGroup/maxCharge = 5'. Every matching element is set, and these are applied last so they override everything else. A path that matches nothing is an error.
+run:
+  kind: hooks
+# No staged_input_indexes: the framework stages via symlink, but MaxQuant's
+# SDRF instrument detection crashes on symlinked .raw. _build_maxquant_command
+# copies real files into output_dir instead.
+multi_parent: optional
+# MaxQuant exits 0 after writing its failure to these; quoted into error_message.
+success:
+  failure_sources: [combined/proc/*.error.txt]
+progress:
+  tty: true
+# Equivalent to protein_group_count / peptide_count: data rows of
+# proteinGroups.txt and evidence.txt under combined/txt/.
+facts:
+  protein_groups:
+    kind: table_rows
+    output_type: maxquant_txt
+    pattern: combined/txt/proteinGroups.txt
+  peptides:
+    kind: table_rows
+    output_type: maxquant_txt
+    pattern: combined/txt/evidence.txt
+dotnet:
+  invariant_globalization: true
+hooks: [build_command, log_facts, parse_progress, validate_inputs]
+# How the external viewer shows this tool's products (service/viewer_client.py).
+viewer:
+  no_view_hint: 'MaxQuant 的 txt 结果暂无交互可视化。'
+  recipe_aliases: [maxquant]
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_mqpar
+  style: config
+# The modification settings recorded for a run, and the consistency hints (service/modification_contract.py).
+modifications:
+  params: [fixed_mods, variable_mods, max_var_mods, label_mods, dependent_peptides]
+  limit_param: max_var_mods
+  definitions: [{param: variable_mods, as: entries}]
+  record: {key: name}

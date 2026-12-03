@@ -1,0 +1,21 @@
+{
+  "interface": "dag-tab-runs-steps",
+  "response": {
+    "runs": [
+      {
+        "finished_at": null,
+        "node_id": "n-1",
+        "output_files": [
+          "/out/a"
+        ],
+        "params": {
+          "x": 1
+        },
+        "status": "COMPLETED",
+        "submitted_at": "2026-05-18T10:00:00Z"
+      }
+    ]
+  },
+  "schema": "dag-tab-runs-steps-legacy.json",
+  "status": 200
+}

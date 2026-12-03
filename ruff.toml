@@ -1,0 +1,29 @@
+target-version = "py312"
+line-length = 120                      # baseline: 880 E501 findings at 120 columns (4157 at 100)
+
+[lint]
+select = [
+  "E9", "F",            # syntax errors, pyflakes (F401 unused import, F841 unused variable, F821, F811)
+  "B", "BLE",           # bugbear, blind except (PY-2)
+  "UP", "SIM", "I",     # modern syntax, simplifications, import order
+  "C901",               # complexity (Q3)
+  "PLR0913",            # argument count (Q4)
+  "E501",               # line length
+  "RUF100",             # stale noqa
+  "TID251",             # banned APIs (PY-4)
+]
+ignore = ["SIM105"]                    # contextlib.suppress is optional style
+
+[lint.mccabe]
+max-complexity = 10                    # Q3
+
+[lint.pylint]
+max-args = 6                           # Q4
+
+[lint.per-file-ignores]
+"tests/**" = ["C901", "PLR0913", "B011", "TID251"]
+"topdown_agent/config/settings.py" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"os.getenv".msg = "Read config via topdown_agent.config.settings"
+"os.environ".msg = "Read config via topdown_agent.config.settings"

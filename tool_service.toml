@@ -1,0 +1,151 @@
+# Repository-local tool service configuration.
+#
+# ToolService.auto() searches the current working directory first, so keeping
+# this file at the repository root makes it immediately discoverable.
+
+[roots]
+fragpipe = "/opt/fragpipe-tools"
+informed_proteomics = "/opt/InformedProteomics"
+proteowizard = "/opt/ProteoWizard_Win"
+maxquant = "/opt/maxquant/MaxQuant_v2.8.1.0"
+sage = "/opt/sage"
+dotnet = "/opt/dotnet"
+
+[tools.msconvert]
+launcher = "wine"
+binary = "/opt/ProteoWizard_Win/msconvert.exe"
+version = "3.0.25323"
+
+[tools.topfd]
+binary = "/opt/toppic-suite/bin/topfd"
+version = "1.8.1"
+
+[tools.toppic]
+binary = "/opt/toppic-suite/bin/toppic"
+version = "1.8.1"
+
+[tools.flashdeconv]
+binary = "/usr/bin/FLASHDeconv"
+version = "3.5.0"
+
+# Informed Proteomics suite (PNNL): three .NET EXEs run via mono.
+# Pipeline C is fully independent of the TopPIC chain — outputs stay inside
+# the IP suite (.pbf / .ms1ft / _IcTda.tsv) and are not consumable by
+# msconvert→topfd/flashdeconv→toppic.
+[tools.pbfgen]
+launcher = "wine"
+binary = "/opt/InformedProteomics/PbfGen.exe"
+version = "1.1.7867"
+
+[tools.promex]
+launcher = "wine"
+binary = "/opt/InformedProteomics/ProMex.exe"
+version = "1.1.7867"
+
+[tools.mspathfindert]
+launcher = "wine"
+binary = "/opt/InformedProteomics/MSPathFinderT.exe"
+version = "1.1.7867"
+
+[tools.mspathfindert.limits]
+rss_percent = 90        # MSPathFinderT is memory-hungry — allow more headroom
+
+# easypqp: its own environment (deploy/easypqp-env/requirements.lock, built in Dockerfile.agent), not the
+# backend's: scikit-learn 1.9.1 / pandas 3 break easypqp 0.1.59.
+[tools.easypqp]
+binary = "/opt/easypqp-env/bin/easypqp"
+version = "0.1.59"
+
+[tools.maxquant]
+launcher = "/opt/dotnet8/dotnet"
+binary = "/opt/maxquant/MaxQuant_v2.8.1.0/bin/MaxQuantCmd.dll"
+version = "2.8.1.0"
+
+[tools.maxquant.limits]
+# .NET CoreCLR ftruncates large mmap files -> RLIMIT_FSIZE kills MaxQuant with
+# SIGXFSZ before any output. Disable the per-file size cap (0 = unlimited);
+# RSS watchdog + cpu_seconds still bound the process.
+fsize_gb = 0
+
+# JVM heap sizing for the eight java tools (service/limits.py default_ram_gb).
+# The default heap is 70% of usable memory divided by max_concurrency, capped at
+# heap_cap_gb, never below the tool's own declared default. Both keys may be set
+# per tool as [tools.<name>.jvm], and the environment overrides either one:
+# TD_JVM_MAX_CONCURRENCY / TD_JVM_HEAP_CAP_GB.
+# [jvm]
+# max_concurrency = 1   # how many JVM tools may run at once
+# heap_cap_gb     = 64  # ceiling for one heap, however big the machine is
+
+# Before a run is submitted: free space under the output root must be at least
+# max(min_free_bytes, total input size), and a probe_bytes file must write and
+# read back intact (a quota shows in neither `df` nor disk_usage). Defaults shown.
+# [disk]
+# min_free_bytes = 1073741824   # 1 GiB
+# probe_bytes    = 1048576      # 1 MiB
+
+[process]
+heartbeat_interval = 5.0
+kill_grace_seconds = 10.0
+log_encoding = "utf-8"
+log_decode_errors = "replace"
+default_threads = 4
+
+[process.limits]
+# Per-tool resource quotas (L3 sandbox). RSS is enforced by the runner's
+# watchdog; cpu/fsize/core via prlimit; wall/stall by the runner's wait loop.
+# See (removed from the mainline in X-TIDY1; see git history: docs/superpowers/specs/2026-06-08-sandbox-resource-limits-design.md)
+rss_percent = 80        # default RSS ceiling = 80% of host memory
+cpu_seconds = 28800     # 8h generous wall of CPU time
+fsize_gb    = 200       # 200 GiB single-file cap
+wall_seconds  = 28800   # 8h since spawn, then the process group is killed
+# No stdout AND no mtime change under the output directory for this long =
+# stalled. A search that runs for six hours while writing logs is unaffected;
+# one blocked on IO is reported in half an hour instead of eight. 0 = off.
+stall_seconds = 1800
+
+[network]
+# Egress for sandboxed commands (agent `bash`) and for tools whose spec
+# declares `network = True`. Both sandboxes are always --unshare-net; this is
+# the allowlist the host-side proxy (service/netproxy.py) enforces on the one
+# Unix socket bridged in. Reloaded from this file whenever it changes — no
+# restart, so a long run keeps its open tunnels.
+#
+# The agent's `web_fetch` tool is checked against this same list before it is
+# allowed to leave — one allowlist, not two. Add the documentation hosts a
+# deployment wants readable, e.g.:
+#     "docs.python.org", "www.uniprot.org", "*.nih.gov",
+# The search service (`web_search` / SearXNG) is NOT listed here and must not be:
+# it lives on the deployment's own network, and this proxy refuses every host
+# that resolves to a private address whatever the lists say.
+#
+# Matching: `pypi.org` is that host exactly; `*.pythonhosted.org` is its
+# subdomains and NOT the apex; a bare `*` is refused. `deny` wins over `allow`.
+# A hostname that resolves to a loopback, private, link-local or otherwise
+# non-public address is refused whatever the lists say, and an IP literal is
+# refused outright.
+enabled = false
+allow = [
+    # Python packaging
+    "pypi.org", "files.pythonhosted.org", "*.pythonhosted.org",
+    # R packaging
+    "cran.r-project.org", "cloud.r-project.org",
+    # conda packaging
+    "conda.anaconda.org", "repo.anaconda.com", "conda-forge.org",
+]
+deny = []
+
+[env]
+# The TopPIC suite lives under /opt/toppic-suite (bin + lib + etc), alongside the
+# other tools in /opt. topfd's baked-in RUNPATH still points at the long-gone
+# /tmp/toppic-suite/lib/toppic, so without this its libonnxruntime.so.1.14.1
+# (EnvCNN scorer) is unresolved -> "error while loading shared libraries". Point
+# the loader at the suite's own lib dir. Only topfd links onnxruntime.
+LD_LIBRARY_PATH = "/opt/toppic-suite/lib/toppic"
+
+[resource_monitor]
+# Filesystem to monitor for "DISK" — defaults to the current working dir if
+# missing. Pick the partition where pipeline outputs are written, since that's
+# the one that runs out first during big runs.
+# output_dir = "/personal/topdown_agent/output"
+sample_interval_seconds = 1.0
+history_length = 60

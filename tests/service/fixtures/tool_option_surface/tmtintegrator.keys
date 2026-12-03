@@ -1,0 +1,40 @@
+# TMT-Integrator 6.2.1 YAML keys, taken from the strings of its own
+# tmtintegrator/config/ConfigLoader + pojo classes (the jar ships no
+# template and has no --help).
+# Rejected: annotation
+abn_type
+add_Ref
+aggregation_method
+allow_overlabel
+allow_unlabeled
+best_psm
+channel_num
+combined_protein
+glyco_qval
+groupby
+heavy_subplex
+label_masses
+light_subplex
+log2transformed
+max_pep_prob_thres
+medium_subplex
+min_ntt
+min_pep_prob
+min_percent
+min_purity
+min_resolution
+min_site_prob
+min_snr
+mod_tag
+ms1_int
+outlier_removal
+output
+print_RefInt
+prot_exclude
+prot_norm
+psm_norm
+ref_tag
+tmtintegrator
+unique_gene
+unique_pep
+use_glycan_composition

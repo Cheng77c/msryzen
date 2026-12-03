@@ -1,0 +1,83 @@
+{
+  "file_type": "toppic",
+  "metrics": {
+    "database_protein_count": 5,
+    "evalue_distribution": {
+      "excellent": 17,
+      "good": 8
+    },
+    "mass_error_stats": {
+      "mean_ppm": 0.0,
+      "n": 25,
+      "std_ppm": 0.0
+    },
+    "mod_count_distribution": {
+      "0": 12,
+      "1": 13
+    },
+    "precursor_correction_stats": {
+      "mean_ppm": -3.775,
+      "n": 25,
+      "std_ppm": 26.895
+    },
+    "protein_pass_count": 5,
+    "proteoform_cutoff_type": "EVALUE",
+    "proteoform_cutoff_value": 0.01,
+    "proteoform_fdr1pct": null,
+    "proteoform_pass_count": 16,
+    "prsm_fdr1pct": null,
+    "prsm_pass_count": 25,
+    "prsm_total": 25,
+    "prsm_yield_ratio": 0.071429,
+    "spectrum_cutoff_type": "EVALUE",
+    "spectrum_cutoff_value": 0.01,
+    "top_proteins": [
+      {
+        "accession": "sp|P02666|CASB_BOVIN",
+        "description": "Beta-casein OS=Bos taurus OX=9913 GN=CSN2 PE=1 SV=2",
+        "prsm_count": 13
+      },
+      {
+        "accession": "sp|P00711|LALBA_BOVIN",
+        "description": "Alpha-lactalbumin OS=Bos taurus OX=9913 GN=LALBA PE=1 SV=2",
+        "prsm_count": 5
+      },
+      {
+        "accession": "sp|P02662|CASA1_BOVIN",
+        "description": "Alpha-S1-casein OS=Bos taurus OX=9913 GN=CSN1S1 PE=1 SV=2",
+        "prsm_count": 3
+      },
+      {
+        "accession": "sp|P02754|LACB_BOVIN",
+        "description": "Beta-lactoglobulin OS=Bos taurus OX=9913 GN=LGB PE=1 SV=3",
+        "prsm_count": 3
+      },
+      {
+        "accession": "sp|P02663|CASA2_BOVIN",
+        "description": "Alpha-S2-casein OS=Bos taurus OX=9913 GN=CSN1S2 PE=1 SV=2",
+        "prsm_count": 1
+      }
+    ]
+  },
+  "profile": "ptm_light",
+  "summary": "25 total PrSMs (25 pass E-value cutoff <= 0.01, 16 unique proteoform IDs among accepted PrSMs). 5 proteins identified among accepted PrSMs. Mass error: 0.00 ± 0.00 ppm. 1 warning(s) detected.",
+  "toppic_params": {
+    "cutoff_type": "EVALUE",
+    "error_tol_ppm": 15.0,
+    "mod_file_name": "/share/yt/multi_deconvolution_analysis/experiments_run/bovin/mods.txt",
+    "num_shift": 1,
+    "proteoform_cutoff_type": "EVALUE",
+    "proteoform_cutoff_value": 0.01,
+    "search_type": "TARGET+DECOY",
+    "spectrum_cutoff_type": "EVALUE",
+    "spectrum_cutoff_value": 0.01
+  },
+  "warnings": [
+    {
+      "code": "HIGH_MASS_ERROR_STD",
+      "message": "Precursor correction std 26.89 ppm is high",
+      "severity": "warning",
+      "suggestion": "Check instrument calibration and deconvolution accuracy."
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/graph-docs-patch-200.json",
+  "title": "PATCH /graph-docs 200",
+  "description": "Every op was applied or replayed (a replayed op_id gets its original result). The whole current document rides along. Extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "ok",
+    "version",
+    "applied",
+    "conflicts",
+    "replayed",
+    "doc"
+  ],
+  "properties": {
+    "ok": {
+      "const": true
+    },
+    "conflicts": {
+      "type": "array",
+      "maxItems": 0
+    },
+    "applied": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "replayed": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "doc": {
+      "type": "object",
+      "required": [
+        "schema_version",
+        "tabs"
+      ],
+      "properties": {
+        "tabs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "rev": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "group_rev": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

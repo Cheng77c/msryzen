@@ -1,0 +1,10 @@
+name: msryzen-core
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - nodejs=22.*
+  - postgresql=18.*
+  - pip
+  - setuptools
+  - wheel

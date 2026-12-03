@@ -1,0 +1,17 @@
+{
+  "interface": "dag-tab-status",
+  "response": {
+    "steps": {
+      "peptideprophet": {
+        "error_message": null,
+        "node_id": "n-1",
+        "output_files": [
+          "/out/a.pep.xml"
+        ],
+        "status": "COMPLETED"
+      }
+    }
+  },
+  "schema": "dag-tab-status-legacy.json",
+  "status": 200
+}

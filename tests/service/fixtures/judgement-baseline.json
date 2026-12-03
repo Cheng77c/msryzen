@@ -1,0 +1,452 @@
+{
+  "abacus": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "combined_protein.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "crystalc": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s_c.pepXML"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "diann": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "report.pg_matrix.tsv",
+        "report.pr_matrix.tsv",
+        "report.stats.tsv",
+        "report.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "diatracer": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s_diatracer.mzML"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "diaumpire": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s_Q1.mzML",
+        "s_Q2.mzML",
+        "s_Q3.mzML"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "easypqp": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "library.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "flashdeconv": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s.tsv",
+        "s_ms1.feature",
+        "s_ms1.msalign",
+        "s_ms2.feature",
+        "s_ms2.msalign"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "freequant": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "peptide.tsv",
+        "psm.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "ionquant": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "combined_ion.tsv",
+        "combined_modified_peptide.tsv",
+        "combined_peptide.tsv",
+        "combined_protein.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "iprophet": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "interact.iproph.pep.xml"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "labelquant": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "psm.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "maxquant": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "combined/txt/evidence.txt",
+        "combined/txt/proteinGroups.txt"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "msbooster": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s_edited.pin"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "msconvert": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "sample.mzML"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "msfragger-closed": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s.pepXML"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "mspathfindert": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s.mzid",
+        "s_IcDecoy.tsv",
+        "s_IcTarget.tsv",
+        "s_IcTda.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "opair": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "psm.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "pbfgen": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s.pbf"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "peptideprophet": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "interact-PXD.pep.xml"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "percolator": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "decoy_psms.tsv",
+        "target_psms.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "percolator-to-pepxml": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "interact-s.pep.xml"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "philosopher-database": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "2026-05-12-decoys-mydb.fas"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "philosopher-report": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "ion.tsv",
+        "peptide.tsv",
+        "protein.tsv",
+        "psm.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "promex": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s.ms1ft"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "proteinprophet": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "combined.prot.xml"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "ptmprophet": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "interact-S.mod.pep.xml"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "ptmshepherd": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "global.modsummary.tsv",
+        "global.peakpicking.tsv",
+        "global.profile.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "tmtintegrator": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "abundance_gene_MC.tsv",
+        "abundance_protein_None.tsv",
+        "ratio_protein_None.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "topfd": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s_ms1.feature",
+        "s_ms1.msalign",
+        "s_ms2.feature",
+        "s_ms2.msalign"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  },
+  "toppic": {
+    "empty": {
+      "claimed": [],
+      "error_code": "OUTPUT_VALIDATION_FAILED",
+      "status": "failed"
+    },
+    "healthy": {
+      "claimed": [
+        "s_toppic_proteoform.tsv",
+        "s_toppic_proteoform_single.tsv",
+        "s_toppic_prsm.tsv"
+      ],
+      "error_code": null,
+      "status": "completed"
+    }
+  }
+}

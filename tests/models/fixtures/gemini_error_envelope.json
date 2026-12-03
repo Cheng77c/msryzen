@@ -1,0 +1,10 @@
+{
+  "source": "synthetic, from https://ai.google.dev/gemini-api/docs/troubleshooting and google/genai/errors.py",
+  "raw_body": {
+    "error": {
+      "code": 503,
+      "message": "The service is currently unavailable.",
+      "status": "UNAVAILABLE"
+    }
+  }
+}

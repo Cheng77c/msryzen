@@ -1,0 +1,13 @@
+DecoyDemo -- Creates combined target+decoy sequence database from forward sequence database.
+Version: 3.5.0
+
+Usage:
+  DecoyDemo <options>
+
+Options (mandatory options marked with '*'):
+  -in <file(s)>*              Input FASTA file(s), each containing a database. Valid formats: 'fasta', 'fa'
+  -out <file>*                Output FASTA file where the decoy database will be written to. Valid formats: 'fasta'
+  -decoy_string <string>      String combined with the accession to mark a decoy protein. (default: 'DECOY_')
+  -only_decoy                 Write only decoy proteins to the output database.
+  -method <choice>            How decoys are generated. (default: 'reverse' valid: 'reverse', 'shuffle')
+  -threads <int>              Sets the number of threads allowed to be used by the TOPP tool (default: '1')

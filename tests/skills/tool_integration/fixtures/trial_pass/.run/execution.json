@@ -1,0 +1,17 @@
+{
+  "job_id": "job-demo-1",
+  "run_id": "run-demo-1",
+  "tool": "demo-tool",
+  "argv": ["/usr/bin/demo-tool", "--in", "sample.dat", "--out", "result.tsv"],
+  "observation": {
+    "exit_code": 0,
+    "outputs": [
+      {
+        "path": "result.tsv",
+        "bytes": 54,
+        "rows": 3,
+        "columns": ["protein", "score", "qvalue"]
+      }
+    ]
+  }
+}

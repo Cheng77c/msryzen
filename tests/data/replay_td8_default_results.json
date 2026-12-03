@@ -1,0 +1,137 @@
+{
+  "run_id": "autosearch-cec52e280016435d",
+  "mode": "joint",
+  "stop_reason": "converged",
+  "degradation": null,
+  "outcome_note": null,
+  "cycles": 18,
+  "wall_clock_hours_used": 3.9545,
+  "max_wall_clock_hours": 6.0,
+  "best_metric_values": {
+    "proteoform_pass_count": 124.0
+  },
+  "best_params": {
+    "fixed_mod": "C57",
+    "num_shift": 2,
+    "topfd.ms_one_sn_ratio": 1.5
+  },
+  "best_config": {
+    "topfd": {
+      "ms_one_sn_ratio": 1.5
+    },
+    "toppic": {
+      "fixed_mod": "C57",
+      "num_shift": 2
+    }
+  },
+  "adopted_config": {
+    "topfd": {},
+    "toppic": {}
+  },
+  "verification": {
+    "adopt_p": 0.1,
+    "adopted_config": {
+      "topfd": {},
+      "toppic": {}
+    },
+    "baseline_config": {
+      "topfd": {},
+      "toppic": {}
+    },
+    "baseline_heldout": 66.0,
+    "baseline_selection": 104.0,
+    "decision": "default",
+    "final_full_pfm": 169.0,
+    "final_trial_id": "t-66f3fbc4",
+    "final_work_dir": "__RUN_ROOT__/final/t-e8047cff",
+    "heldout_gain": 6.0,
+    "heldout_paired": {
+      "delta": 6,
+      "gained": 22,
+      "lost": 16,
+      "p_gain": 0.2088,
+      "p_loss": 0.8721,
+      "p_two_sided": 0.4177,
+      "z": 0.97
+    },
+    "heldout_resolvable": false,
+    "incumbent_config": {
+      "topfd": {
+        "ms_one_sn_ratio": 1.5
+      },
+      "toppic": {
+        "fixed_mod": "C57",
+        "num_shift": 2
+      }
+    },
+    "incumbent_heldout": 72.0,
+    "incumbent_selection": 124.0,
+    "reason": "held-out gain not resolved (+22/−16, p=0.209 > 0.1): defaults kept",
+    "validation": "holdout"
+  },
+  "final": {
+    "pfm": 169.0,
+    "status": "ok",
+    "split": "full",
+    "trial_id": "t-66f3fbc4",
+    "config": {
+      "topfd": {},
+      "toppic": {}
+    },
+    "decision": "default",
+    "diagnostics": {
+      "avg_proteoforms_per_protein": 3.67,
+      "decoy_hits": 1.0,
+      "effective_fdr": 0.005917159763313609,
+      "isotope_error_fraction": 0.0118,
+      "proteoform_multi_mod_ratio": 0.0,
+      "proteoform_total": 247.0,
+      "proteoform_unmod_ratio": 0.0533,
+      "topfd.deconv_coverage": 0.9911,
+      "topfd.feature_dynamic_range_p95_p5": 675.27,
+      "topfd.feature_rt_span_minutes": 126.8,
+      "topfd.feature_total_rows": 8656.0,
+      "topfd.median_peaks_per_spectrum": 22.0,
+      "topfd.total_blocks": 3694.0,
+      "unique_proteins_pass": 46.0
+    },
+    "work_dir": "__RUN_ROOT__/final/t-e8047cff",
+    "result_tsv": "__RUN_ROOT__/final/t-e8047cff/sample_01_ms2_toppic_proteoform.tsv"
+  },
+  "selection_split": "A",
+  "n_trials": 36,
+  "trajectory_file": "__RUN_ROOT__/trajectory.tsv",
+  "trajectory_incumbent_note": "incumbent: whether the trial replaced the incumbent of that moment when it was scored; it is not the final adoption, see adopted_config in this file.",
+  "proteoform_identity_rule": "Two identifications are the same proteoform when they have the same protein accession and their masses in the result table's 'Proteoform mass' column differ by at most 1.2 Da, matched one to one; when a row has no readable mass, it matches only another row of that protein without one. (identity() and mcnemar() in evidence.py); the proteoform string, its residue span and its modification annotation are not part of the identity. The gained/lost counts of a held-out comparison use this rule.",
+  "diagnostic_metrics_best": {
+    "avg_proteoforms_per_protein": 3.26,
+    "decoy_hits": 1.0,
+    "effective_fdr": 0.008064516129032258,
+    "isotope_error_fraction": 0.0081,
+    "proteoform_multi_mod_ratio": 0.2823,
+    "proteoform_total": 189.0,
+    "proteoform_unmod_ratio": 0.1048,
+    "topfd.deconv_coverage": 0.9916,
+    "topfd.feature_dynamic_range_p95_p5": 722.44,
+    "topfd.feature_rt_span_minutes": 131.87,
+    "topfd.feature_total_rows": 8659.0,
+    "topfd.median_peaks_per_spectrum": 23.0,
+    "topfd.total_blocks": 3694.0,
+    "unique_proteins_pass": 38.0
+  },
+  "diagnostic_metrics_last": {
+    "avg_proteoforms_per_protein": 3.27,
+    "decoy_hits": 1.0,
+    "effective_fdr": 0.008264462809917356,
+    "proteoform_multi_mod_ratio": 0.2645,
+    "proteoform_total": 192.0,
+    "proteoform_unmod_ratio": 0.1157,
+    "topfd.deconv_coverage": 0.9916,
+    "topfd.feature_dynamic_range_p95_p5": 722.44,
+    "topfd.feature_rt_span_minutes": 131.87,
+    "topfd.feature_total_rows": 8659.0,
+    "topfd.median_peaks_per_spectrum": 23.0,
+    "topfd.total_blocks": 3694.0,
+    "unique_proteins_pass": 37.0
+  }
+}

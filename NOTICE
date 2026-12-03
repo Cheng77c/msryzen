@@ -1,0 +1,33 @@
+MSRyzen
+Copyright 2026 MSRyzen Contributors
+
+This product includes software developed by the MSRyzen Contributors
+and is licensed under the Apache License, Version 2.0.
+
+================================================================================
+Third-Party Components and Notices
+================================================================================
+
+1. Frontend UI (agent-chat-ui)
+   Includes code derived from agent-chat-ui (MIT License),
+   Copyright (c) 2025 Brace Sproul. See agent-chat-ui/LICENSE.
+
+2. Bundled Runtime Components (Linux release)
+   - Python 3.12 (PSF-2.0 / Python-2.0)
+   - Node.js 22 (MIT License)
+   - PostgreSQL 18 (PostgreSQL License)
+   Full third-party notices and license texts for bundled Python and Node.js
+   packages are generated at build time and placed in app/licenses/ inside the
+   runtime distribution.
+
+3. Optional Proteomics Tool Modules & Vendor Reader Libraries
+   Each tool module carries its own licenses/ directory. When ProteoWizard
+   (msconvert) or InformedProteomics modules are installed, unmodified vendor
+   reader libraries are distributed solely for non-commercial use under the
+   respective End User License Agreements (EULAs) of:
+   - Thermo Fisher Scientific (RawFileReader)
+   - Agilent Technologies (MHDAC)
+   - Bruker Daltonics (TimsSDK / BAF2SQL)
+   - SCIEX
+   - Waters Corporation (MassLynxRaw, solely as part of ProteoWizard)
+   - Shimadzu Corporation

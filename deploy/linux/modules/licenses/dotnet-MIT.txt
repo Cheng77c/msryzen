@@ -1,0 +1,5 @@
+.NET Runtime 8.0.34 — MIT License
+Upstream: https://github.com/dotnet/runtime
+
+Copyright (c) .NET Foundation and Contributors.
+Licensed under the MIT License: https://opensource.org/licenses/MIT

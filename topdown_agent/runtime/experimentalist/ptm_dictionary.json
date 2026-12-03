@@ -1,0 +1,60 @@
+{
+  "version": "1.0",
+  "atomic_ptms": {
+    "acetyl":        {"name": "Acetylation",      "mass": 42.010565,  "residues": ["K", "N-term"]},
+    "methyl":        {"name": "Methylation",      "mass": 14.015650,  "residues": ["K", "R"]},
+    "dimethyl":      {"name": "Dimethylation",    "mass": 28.031300,  "residues": ["K", "R"]},
+    "trimethyl":     {"name": "Trimethylation",   "mass": 42.046950,  "residues": ["K"]},
+    "phospho":       {"name": "Phosphorylation",  "mass": 79.966331,  "residues": ["S", "T", "Y"]},
+    "ubiquitin":     {"name": "GG remnant",       "mass": 114.042927, "residues": ["K"]},
+    "sumo":          {"name": "SUMO remnant",     "mass": 484.228063, "residues": ["K"]},
+    "oxidation":     {"name": "Oxidation",        "mass": 15.994915,  "residues": ["M"]},
+    "deamidation":   {"name": "Deamidation",      "mass": 0.984016,   "residues": ["N", "Q"]},
+    "carbamidomethyl":{"name":"Carbamidomethyl",  "mass": 57.021464,  "residues": ["C"]},
+    "nterm_acetyl":  {"name": "N-term Acetyl",    "mass": 42.010565,  "residues": ["N-term"]},
+    "nterm_methionine_loss": {"name": "Met-loss", "mass": -131.040485, "residues": ["N-term M"]},
+    "pyroglu_e":     {"name": "PyroGlu from E",   "mass": -18.010565, "residues": ["N-term E"]},
+    "pyroglu_q":     {"name": "PyroGlu from Q",   "mass": -17.026549, "residues": ["N-term Q"]},
+    "formyl":        {"name": "Formylation",      "mass": 27.994915,  "residues": ["K", "N-term"]},
+    "glycation":     {"name": "Glycation (Hex)",  "mass": 162.052824, "residues": ["K", "N-term"]},
+    "succinyl":      {"name": "Succinylation",    "mass": 100.016044, "residues": ["K"]}
+  },
+  "scenarios": {
+    "bacteria_archaea_standard": {
+      "description": "细菌/古菌常规：N-term 处理 + 偶发 oxidation",
+      "variable_ptm_ids": ["nterm_acetyl", "nterm_methionine_loss", "oxidation"],
+      "num_shift_hybrid": 1,
+      "rationale_cn": "细菌 N-term 加工常见；其他修饰罕见，留 1 槽位发现"
+    },
+    "eukaryote_standard": {
+      "description": "真核常规：N-term + oxidation + deamidation",
+      "variable_ptm_ids": ["nterm_acetyl", "oxidation", "deamidation", "pyroglu_q"],
+      "num_shift_hybrid": 1,
+      "rationale_cn": "真核样本 N-term 多样；deamidation 在长链常见"
+    },
+    "histone": {
+      "description": "组蛋白：acetyl/methyl 家族 + phospho",
+      "variable_ptm_ids": ["acetyl", "methyl", "dimethyl", "trimethyl", "phospho", "ubiquitin"],
+      "num_shift_hybrid": 1,
+      "rationale_cn": "组蛋白 K-ac/K-me 互斥诊断；phospho 在 S/T 散布"
+    },
+    "phospho": {
+      "description": "磷酸化富集样本",
+      "variable_ptm_ids": ["phospho", "oxidation", "nterm_acetyl"],
+      "num_shift_hybrid": 1,
+      "rationale_cn": "IMAC 富集后 phospho 主导；保留 N-term 与 oxidation 兜底"
+    },
+    "antibody_biopharma": {
+      "description": "单抗药物：pyroGlu + 糖基化片段 + oxidation",
+      "variable_ptm_ids": ["pyroglu_q", "pyroglu_e", "oxidation", "deamidation", "glycation"],
+      "num_shift_hybrid": 2,
+      "rationale_cn": "biopharma 关注 N-term pyroGlu 与糖修饰；2 槽位允许更多组合"
+    },
+    "disease_state": {
+      "description": "疾病组织：广谱 PTM",
+      "variable_ptm_ids": ["acetyl", "methyl", "phospho", "ubiquitin", "oxidation", "deamidation"],
+      "num_shift_hybrid": 2,
+      "rationale_cn": "病理样本 PTM 谱广，留 2 槽位"
+    }
+  }
+}

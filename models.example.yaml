@@ -1,0 +1,46 @@
+# Example role-based model configuration (<state_dir>/config/models.yaml).
+# Store API keys under <state_dir>/secrets/models/<name> (0600) or use env:<VAR>.
+# No real secrets live in this example file.
+version: 1
+models:
+  main:
+    protocol: anthropic                 # anthropic | gemini | openai_compat
+    provider: anthropic
+    model: claude-haiku-5-5
+    base_url: https://api.anthropic.com
+    api_key: secret:anthropic-main      # secret:<name> | env:<VAR> | none (local/private URL only)
+    timeout: {connect: 10, idle: 240, total: 900}
+    reasoning: {effort: medium, display: omitted}
+    capabilities:
+      tool_calling: true
+      parallel_tool_calls: true
+      vision: true
+      context_window: 1000000
+      max_output_tokens: 32000
+      reasoning: adaptive
+      reasoning_field: null
+      strict_tools: true
+      input_examples: true
+      defer_loading: false
+      prompt_cache: explicit
+  aux:
+    protocol: anthropic
+    provider: anthropic
+    model: claude-haiku-5-5
+    base_url: https://api.anthropic.com
+    api_key: secret:anthropic-main
+    timeout: {connect: 10, idle: 240, total: 900}
+    reasoning: {effort: low, display: omitted}
+    capabilities:
+      tool_calling: true
+      parallel_tool_calls: true
+      vision: true
+      context_window: 1000000
+      max_output_tokens: 8192
+      reasoning: adaptive
+      reasoning_field: null
+      strict_tools: true
+      input_examples: true
+      defer_loading: false
+      prompt_cache: explicit
+  # vision: optional; defaults to main when main.capabilities.vision is true.

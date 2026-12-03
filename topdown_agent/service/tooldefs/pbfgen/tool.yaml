@@ -1,0 +1,72 @@
+schema_version: 2
+name: pbfgen
+version: 1.1.7867
+label: PbfGen
+summary: Convert raw data to the InformedProteomics .pbf format
+family: [top-down, convert]
+binary:
+  under: {root: informed_proteomics, path: PbfGen.exe}
+  launcher: wine
+wine:
+  path_limit: 259
+supported_input_extensions: [.raw, .mzML]
+# Typed input slots and outputs (data the DAG and the claimer read).
+# reuse_ok: PbfGen.exe prints "<file> already exists; will not re-generate" and
+# has no overwrite switch, so in a reused directory the existing .pbf is the
+# product.
+inputs:
+  - {role: spectra, extensions: [.raw], required: false, type: raw, derive: {name: input_0, match: [[.raw], [.mzml, .mzxml]], missing: feature}}
+  - {role: spectra_mzml, extensions: [.mzML], required: false, type: mzml}
+# Slot groups validate_inputs refuses to run without (binding: an unresolved group fails).
+required_groups: [spectra]
+positional_roles: [spectra]
+outputs:
+  - {pattern: '*.pbf', type: pbf, required: true, reuse_ok: true}
+params:
+  - name: start_scan
+    type: int
+    core: true
+    description: Start scan number (negative or omitted = no limit)
+  - name: end_scan
+    type: int
+    core: true
+    description: End scan number (negative or omitted = no limit)
+  - name: param_file
+    type: str
+    description: Optional PRISM-style INI parameter file
+  - name: extra_cmdline
+    type: str
+    default: ''
+    description: 'Escape hatch: extra PbfGen arguments appended verbatim (shell-quoted). Use the ''key=value'' form for any absolute path — PRISM parses a leading ''/'' as a flag.'
+run:
+  kind: hooks
+fanout:
+  auto_inputs: true
+  with_upstream: true
+reuse:
+  completed_runs: true
+  blocked_by_params: [param_file, extra_cmdline]
+# same Program.Main catch as MSPathFinderT (monodis)
+success:
+  # Failures of the runtime the tool runs on, not of its inputs or parameters.
+  known_failures:
+    - pattern: 'mono-mmap-windows\.c:\d+, condition `aligned'' not met'
+      note: 'Wine''s Mono runtime cannot map memory this large (reproduced outside the service: a 99 MB .pbf runs, a 4.9 GB .pbf from a 1.6 GB mzML asserts while caching MS1 peaks). This is a runtime limit, not a data or parameter problem; FLASHDeconv deconvolutes the same MS1 data natively.'
+  exit_code_is_hash: true
+# wine/.NET: block-buffers stdout on a pipe — see ToolSpec
+progress:
+  tty: true
+  patterns:
+  - regex: 'Writing\s+[^,]+,\s*(?P<percent>\d+(?:\.\d+)?)\s*%\s*complete'
+hooks: [build_command, validate_inputs]
+# What a completed run's products are analysed with (runner).
+analysis:
+  analyzers:
+    - {analyzer: pbf_file, file: .pbf}
+# How the external viewer shows this tool's products (service/viewer_client.py).
+viewer:
+  adaptable: false
+# Native options passed through, at most one param per program the tool runs.
+escape_hatch:
+  param: extra_cmdline
+  style: argv

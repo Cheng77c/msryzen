@@ -1,0 +1,83 @@
+{
+  "interface": "dag-tab-status",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-status",
+    "query": {
+      "panel": "bottom-up",
+      "tab_id": "tab-c",
+      "thread_id": "t-c"
+    }
+  },
+  "response": {
+    "registry_rev": "0123456789abcdef",
+    "rev": "0123456789abcdef",
+    "run": {
+      "job_group_id": "g-c",
+      "rev": 2,
+      "source": "run_table",
+      "state": "FAILED"
+    },
+    "run_summary": {
+      "finished_at": "2026-01-01T00:00:00+00:00",
+      "first_failure": {
+        "error_code": null,
+        "label": "convert",
+        "reason": null,
+        "step_id": "convert"
+      },
+      "modified_since_run": null,
+      "run_count": 1,
+      "run_index": 1,
+      "status": "failed",
+      "steps_completed": 0,
+      "steps_failed": 1,
+      "steps_total": 1
+    },
+    "state_rev": "9f1a21f5945247b3",
+    "steps": {
+      "convert[A]": {
+        "error_code": null,
+        "error_message": null,
+        "node_id": "n-A",
+        "output_files": [],
+        "resolved_inputs": [],
+        "reused": false,
+        "shards": {
+          "cancelled": 0,
+          "completed": 1,
+          "failed": 1,
+          "queued": 0,
+          "running": 0,
+          "total": 2,
+          "total_known": true
+        },
+        "state": "failed",
+        "status": "COMPLETED"
+      },
+      "convert[B]": {
+        "error_code": null,
+        "error_message": null,
+        "node_id": "n-B",
+        "output_files": [],
+        "resolved_inputs": [],
+        "reused": false,
+        "shards": {
+          "cancelled": 0,
+          "completed": 1,
+          "failed": 1,
+          "queued": 0,
+          "running": 0,
+          "total": 2,
+          "total_known": true
+        },
+        "state": "failed",
+        "status": "FAILED"
+      }
+    },
+    "tab_closed": false,
+    "tab_state": "failed"
+  },
+  "schema": "dag-tab-status.json",
+  "status": 200
+}

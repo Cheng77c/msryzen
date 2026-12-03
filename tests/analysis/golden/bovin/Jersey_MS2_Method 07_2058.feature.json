@@ -1,0 +1,25 @@
+{
+  "file_type": "topfd_feature",
+  "metrics": {
+    "dynamic_range": 124756.28,
+    "feature_linked": 274,
+    "feature_linked_ratio": 0.8405,
+    "feature_scored": 174,
+    "feature_scored_ratio": 0.5337,
+    "intensity_stats": {
+      "max": 15381201.16,
+      "median": 263580.76,
+      "min": 123.29,
+      "p5": 2283.94,
+      "p95": 13837386.39
+    },
+    "linked_spectrum_count": 274,
+    "rt_span_minutes": 2082.54,
+    "scored_spectrum_count": 174,
+    "total_ms2": 325,
+    "unique_spectrum_count": 325
+  },
+  "profile": "unknown",
+  "summary": "325 MS2 spectra: 84.0% feature-linked, 53.4% high-quality. Intensity dynamic range: 1.25e+05x. Feature RT span: 2082.5 min.",
+  "warnings": []
+}

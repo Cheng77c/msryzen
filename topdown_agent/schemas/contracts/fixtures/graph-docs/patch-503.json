@@ -1,0 +1,28 @@
+{
+  "interface": "graph-docs",
+  "request": {
+    "body": {
+      "ops": [
+        {
+          "base_rev": 1,
+          "fields": {
+            "steps": []
+          },
+          "op": "set_fields",
+          "op_id": "c-4",
+          "panel": "bottom-up",
+          "tab_id": "tab-9"
+        }
+      ],
+      "thread_id": "t-g"
+    },
+    "method": "PATCH",
+    "path": "/graph-docs"
+  },
+  "response": {
+    "code": "BUSY",
+    "detail": "the document keeps changing; retry"
+  },
+  "schema": "graph-docs-patch-503.json",
+  "status": 503
+}

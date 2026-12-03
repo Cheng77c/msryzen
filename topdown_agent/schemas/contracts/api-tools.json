@@ -1,0 +1,375 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/api-tools.json",
+  "title": "GET /api/tools",
+  "description": "Every tool the thread can see and the registry revision the canvas polls for. Hand-written from what the front end consumes (DESIGN \u00a77.4); extra fields are allowed so the back end may only add.",
+  "type": "object",
+  "required": [
+    "rev",
+    "tools",
+    "invalid",
+    "warnings",
+    "config_warnings"
+  ],
+  "properties": {
+    "rev": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$"
+    },
+    "tools": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "summary",
+          "family",
+          "version",
+          "origin",
+          "available",
+          "unavailable_reason",
+          "multi_parent",
+          "inputs",
+          "outputs",
+          "enabled",
+          "verified",
+          "reason_code",
+          "note",
+          "source",
+          "state",
+          "supply",
+          "configured_path",
+          "verification"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "family": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin": {
+            "enum": [
+              "builtin",
+              "user",
+              "workspace"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "verified": {
+            "type": "boolean"
+          },
+          "unavailable_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "multi_parent": {
+            "type": "string"
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "extensions",
+                "required",
+                "multiple"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "extensions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "multiple": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "pattern"
+              ],
+              "properties": {
+                "pattern": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "declared_inputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "role",
+                "type",
+                "extensions",
+                "required",
+                "multiple",
+                "from",
+                "as",
+                "stage_as"
+              ],
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "extensions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "multiple": {
+                  "type": "boolean"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "as": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "stage_as": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "declared_outputs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "pattern",
+                "required",
+                "allow_empty",
+                "reuse_ok"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "pattern": {
+                  "type": "string"
+                },
+                "required": {
+                  "type": "boolean"
+                },
+                "allow_empty": {
+                  "type": "boolean"
+                },
+                "reuse_ok": {
+                  "type": "boolean"
+                }
+              },
+              "additionalProperties": true
+            }
+          },
+          "verification": {
+            "type": "object",
+            "required": [
+              "kind",
+              "record_presence"
+            ],
+            "properties": {
+              "kind": {
+                "const": "unassessed"
+              },
+              "record_presence": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": true
+          },
+          "reason_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "configured_path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "supply": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "required": [
+              "path",
+              "version",
+              "version_source",
+              "license"
+            ],
+            "properties": {
+              "path": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "version_source": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "license": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "required": [
+                  "required",
+                  "confirmed",
+                  "expires",
+                  "problem"
+                ],
+                "properties": {
+                  "required": {
+                    "type": "boolean"
+                  },
+                  "confirmed": {
+                    "type": "boolean"
+                  },
+                  "expires": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "problem": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "additionalProperties": true
+              }
+            },
+            "additionalProperties": true
+          }
+        },
+        "description": "Stable catalogue fields are required even when null. Typed declarations and platform authorization are conditional and optional; additive fields are allowed by DESIGN \u00a77.2.",
+        "additionalProperties": true
+      }
+    },
+    "invalid": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "reason",
+          "origin"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "config_warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true
+}

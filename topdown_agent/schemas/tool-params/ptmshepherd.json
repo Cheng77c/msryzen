@@ -1,0 +1,389 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/ptmshepherd.json",
+  "title": "ptmshepherd parameters",
+  "description": "Parameter schema for the 'ptmshepherd' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "ram_gb": {
+      "description": "JVM heap (-Xmx<N>G)",
+      "type": "integer",
+      "primary": true
+    },
+    "threads": {
+      "description": "Worker threads",
+      "type": "integer",
+      "primary": true
+    },
+    "glyco_mode": {
+      "description": "Enable glycan-PTM analysis path (emitted as PTM-Shepherd's `run_glyco_mode`)",
+      "type": "boolean",
+      "default": false,
+      "primary": true
+    },
+    "n_glyco": {
+      "description": "N-glycan branch (vs O-glycan) when glyco_mode is on",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "histo_bindivs": {
+      "description": "Histogram bins per Dalton used in peakpicking",
+      "type": "integer",
+      "default": 5000
+    },
+    "histo_smoothbins": {
+      "description": "Peakpicking smoothing factor (weight spread to N adjacent bins)",
+      "type": "integer",
+      "default": 2
+    },
+    "histo_normalizeTo": {
+      "description": "Normalize dataset size to PSM count or MS2 scan count",
+      "type": "string",
+      "enum": [
+        "psms",
+        "scans"
+      ],
+      "default": "psms"
+    },
+    "peakpicking_mass_units": {
+      "description": "Peakpicking mass units: 0 = Da, 1 = ppm. Pairs with `peakpicking_width`; FragPipe's open-search config uses 0 (0.002 Da) and its offset-search config uses 1 (3 ppm)",
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ],
+      "default": 0
+    },
+    "spectra_condPeaks": {
+      "description": "Maximum peaks kept per spectrum",
+      "type": "integer",
+      "default": 150
+    },
+    "spectra_condRatio": {
+      "description": "Minimum peak intensity as a fraction of the base peak",
+      "type": "number",
+      "default": 0.0001
+    },
+    "spectra_maxPrecursorCharge": {
+      "description": "Maximum precursor charge considered",
+      "type": "integer",
+      "default": 4
+    },
+    "localization_background": {
+      "description": "Localization enrichment background: 1=bin peptides, 2=bin PSMs, 3=all peptides, 4=all PSMs",
+      "type": "integer",
+      "enum": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "default": 4
+    },
+    "localization_allowed_res": {
+      "description": "Residues allowed to carry the shift (e.g. `STY`, `N`); empty = no restriction",
+      "type": "string",
+      "default": ""
+    },
+    "localize_delta_mass": {
+      "description": "MSFragger already localized delta-mass fragment ions (pair with the search node's localize_delta_mass)",
+      "type": "boolean",
+      "default": true
+    },
+    "use_msfragger_localization": {
+      "description": "Reuse MSFragger's localization columns instead of re-localizing. Requires a psm.tsv that still carries them (no Percolator / Crystal-C in between)",
+      "type": "boolean",
+      "default": false
+    },
+    "msfragger_massdiff_to_varmod": {
+      "description": "Re-synthesise variable mods from Delta Mass. Only for a psm.tsv whose `Modified Peptide` column is empty",
+      "type": "boolean",
+      "default": false
+    },
+    "annotate_assigned_mods": {
+      "description": "Annotate shifts using the PSM table's assigned modifications",
+      "type": "boolean",
+      "default": false
+    },
+    "annotation_file": {
+      "description": "`glyco`, `unimod`, `common`, or path to custom annotation table; empty = unimod",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "annotation_tol": {
+      "description": "Mass tolerance (Da) for matching shifts to known modifications",
+      "type": "number",
+      "default": 0.01,
+      "primary": true
+    },
+    "mass_offsets": {
+      "description": "Slash-separated list to restrict peakpicking to (e.g. `0/-105.0248/-89.0299`); empty = full open search",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "isotope_error": {
+      "description": "Isotope correction list (e.g. `0/1/2`)",
+      "type": "string",
+      "default": "0",
+      "primary": true
+    },
+    "peakpicking_promRatio": {
+      "description": "Prominence ratio for peakpicking",
+      "type": "number",
+      "default": 0.3,
+      "primary": true
+    },
+    "peakpicking_width": {
+      "description": "Peakpicking width (Da)",
+      "type": "number",
+      "default": 0.002
+    },
+    "peakpicking_topN": {
+      "description": "Maximum peaks to report",
+      "type": "integer",
+      "default": 500
+    },
+    "peakpicking_minPsm": {
+      "description": "Minimum PSMs per peak",
+      "type": "integer",
+      "default": 10,
+      "primary": true
+    },
+    "precursor_tol": {
+      "description": "Peak-width tolerance (Da or ppm)",
+      "type": "number",
+      "default": 0.01,
+      "primary": true
+    },
+    "precursor_mass_units": {
+      "description": "0 = Da, 1 = ppm",
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ],
+      "default": 0,
+      "primary": true
+    },
+    "varmod_masses": {
+      "description": "Additional prioritized mass shifts (e.g. `mod1:1234.456,mod2:456.789`)",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "spectra_ppmtol": {
+      "description": "MS2 ppm tolerance for localization + spectral similarity",
+      "type": "number",
+      "default": 20.0,
+      "primary": true
+    },
+    "spectra_maxfragcharge": {
+      "description": "Maximum fragment charge for localization",
+      "type": "integer",
+      "default": 2
+    },
+    "iontype_a": {
+      "description": "Use a-ions",
+      "type": "boolean",
+      "default": false
+    },
+    "iontype_b": {
+      "description": "Use b-ions",
+      "type": "boolean",
+      "default": true
+    },
+    "iontype_c": {
+      "description": "Use c-ions",
+      "type": "boolean",
+      "default": false
+    },
+    "iontype_x": {
+      "description": "Use x-ions",
+      "type": "boolean",
+      "default": false
+    },
+    "iontype_y": {
+      "description": "Use y-ions",
+      "type": "boolean",
+      "default": true
+    },
+    "iontype_z": {
+      "description": "Use z-ions",
+      "type": "boolean",
+      "default": false
+    },
+    "compare_betweenRuns": {
+      "description": "Allow spectral similarity / RT calculation across runs",
+      "type": "boolean",
+      "default": false
+    },
+    "output_extended": {
+      "description": "Retain intermediate + spectrum-level outputs",
+      "type": "boolean",
+      "default": false
+    },
+    "prep_for_ionquant": {
+      "description": "Prepare PSM table for downstream IonQuant",
+      "type": "boolean",
+      "default": false
+    },
+    "glycodatabase": {
+      "description": "Glycan database: comma-separated compositions (e.g. `HexNAc(2)Hex(3)`) or a path to a .glyc file; empty = PTM-Shepherd default",
+      "type": "string",
+      "default": "",
+      "primary": true
+    },
+    "glyco_fdr": {
+      "description": "Glycan assignment FDR",
+      "type": "number",
+      "default": 0.01
+    },
+    "glyco_ppm_tol": {
+      "description": "Precursor ppm tolerance for glycan mass matching",
+      "type": "number",
+      "default": 30.0
+    },
+    "glyco_isotope_min": {
+      "description": "Minimum isotope error for glycan matching",
+      "type": "integer",
+      "default": -1
+    },
+    "glyco_isotope_max": {
+      "description": "Maximum isotope error for glycan matching",
+      "type": "integer",
+      "default": 3
+    },
+    "glyco_lda": {
+      "description": "Use LDA-based glycan scoring",
+      "type": "boolean",
+      "default": false
+    },
+    "cap_y_ions": {
+      "description": "Y-ion (peptide + glycan remainder) masses searched in the spectrum",
+      "type": "string",
+      "default": "0,203.07937,406.15874,568.21156,730.26438,892.3172,349.137279"
+    },
+    "diag_ions": {
+      "description": "Diagnostic (oxonium) ion masses, singly charged",
+      "type": "string",
+      "default": "204.086646,186.076086,168.065526,366.139466,144.0656,138.055,512.197375,292.1026925,274.0921325,657.2349,243.026426,405.079246,485.045576,308.09761"
+    },
+    "diag_ions_normalize": {
+      "description": "Normalize diagnostic ion intensities: 0 = off, 1 = base peak",
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ],
+      "default": 1
+    },
+    "glyco_cap_y_ions_normalize": {
+      "description": "Normalize Y-ion intensities: 0 = off, 1 = base peak",
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ],
+      "default": 1
+    },
+    "max_cap_y_charge": {
+      "description": "Maximum Y-ion charge state (0 = tool default)",
+      "type": "integer",
+      "default": 0
+    },
+    "remainder_masses": {
+      "description": "Comma-separated remainder masses localized onto the peptide",
+      "type": "string",
+      "default": "203.07937"
+    },
+    "remainder_mass_allowed_res": {
+      "description": "Residues that may carry a remainder mass (`all` or a residue list)",
+      "type": "string",
+      "default": "all"
+    },
+    "remove_glycan_delta_mass": {
+      "description": "Strip the glycan delta mass from the reported peptide mass",
+      "type": "boolean",
+      "default": true
+    },
+    "put_glycans_to_assigned_mods": {
+      "description": "Write assigned glycans into the psm.tsv `Assigned Modifications` column (needed by downstream IonQuant/TMT-Integrator)",
+      "type": "boolean",
+      "default": true
+    },
+    "print_full_glyco_params": {
+      "description": "Echo the full resolved glyco parameter set into the log",
+      "type": "boolean",
+      "default": false
+    },
+    "print_decoys": {
+      "description": "Include decoy glycan assignments in the reports",
+      "type": "boolean",
+      "default": false
+    },
+    "run_diagextract_mode": {
+      "description": "Extract intensities for the configured diagnostic ions",
+      "type": "boolean",
+      "default": false
+    },
+    "run_diagmine_mode": {
+      "description": "Mine unknown diagnostic ions / peptide remainders (Diagnostic-ion-mining workflow)",
+      "type": "boolean",
+      "default": false
+    },
+    "diagmine_minPeps": {
+      "description": "Minimum peptides per mass shift for diagnostic mining",
+      "type": "integer",
+      "default": 25
+    },
+    "diagmine_minIonsPerSpec": {
+      "description": "Minimum ions per spectrum for diagnostic mining",
+      "type": "integer",
+      "default": 2
+    },
+    "diagmine_diagMinFoldChange": {
+      "description": "Minimum fold change for a diagnostic ion to be reported",
+      "type": "number",
+      "default": 3.0
+    },
+    "diagmine_diagMinSpecDiff": {
+      "description": "Minimum spectral percentage difference for a diagnostic ion",
+      "type": "number",
+      "default": 25.0
+    },
+    "diagmine_fragMinFoldChange": {
+      "description": "Minimum fold change for a fragment remainder ion",
+      "type": "number",
+      "default": 3.0
+    },
+    "diagmine_fragMinSpecDiff": {
+      "description": "Minimum spectral percentage difference for a fragment remainder ion",
+      "type": "number",
+      "default": 25.0
+    },
+    "diagmine_fragMinPropensity": {
+      "description": "Minimum propensity for a fragment remainder ion",
+      "type": "number",
+      "default": 12.5
+    },
+    "diagmine_pepMinFoldChange": {
+      "description": "Minimum fold change for a peptide remainder mass",
+      "type": "number",
+      "default": 3.0
+    },
+    "diagmine_pepMinSpecDiff": {
+      "description": "Minimum spectral percentage difference for a peptide remainder mass",
+      "type": "number",
+      "default": 25.0
+    },
+    "extra_params": {
+      "description": "Escape hatch: extra `key = value` lines appended to ptmshepherd_config.txt (newline or ';' separated). Overrides a key we already write.",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}

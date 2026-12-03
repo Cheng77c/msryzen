@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/log-content.json",
+  "title": "GET /log-content",
+  "description": "Bounded UTF-8 log page. All seek state fields are required on every successful response, including no-log and busy. tool and file_token are optional: discovery or read races may return before either is available. Echo file_token with the next offset; reset replaces the old lines, and a reset without a token retries from zero. File identity uses sampled bytes (DEC-136). Additional fields are allowed.",
+  "type": "object",
+  "required": [
+    "lines",
+    "offset",
+    "done",
+    "status",
+    "size",
+    "start",
+    "has_more_before",
+    "encoding",
+    "reset",
+    "busy",
+    "partial_tail"
+  ],
+  "properties": {
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "offset": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "done": {
+      "type": "boolean"
+    },
+    "status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tool": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "start": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "has_more_before": {
+      "type": "boolean"
+    },
+    "reset": {
+      "type": "boolean"
+    },
+    "busy": {
+      "type": "boolean"
+    },
+    "partial_tail": {
+      "type": "boolean"
+    },
+    "encoding": {
+      "type": "string"
+    },
+    "file_token": {
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

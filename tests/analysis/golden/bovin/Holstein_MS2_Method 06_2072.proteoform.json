@@ -1,0 +1,82 @@
+{
+  "file_type": "toppic_proteoform",
+  "metrics": {
+    "avg_proteoforms_per_protein": 4.0,
+    "evalue_distribution": {
+      "excellent": 12,
+      "good": 8
+    },
+    "mass_error_stats": {
+      "mean_ppm": 0.0,
+      "n": 20,
+      "std_ppm": 0.0
+    },
+    "mod_count_distribution": {
+      "0": 9,
+      "1": 11
+    },
+    "nterm_form_distribution": {
+      "NONE": 20
+    },
+    "precursor_correction_stats": {
+      "mean_ppm": -7.2983,
+      "n": 20,
+      "std_ppm": 3.8891
+    },
+    "proteoform_cutoff_type": "EVALUE",
+    "proteoform_cutoff_value": 0.01,
+    "proteoform_fdr1pct": null,
+    "proteoform_pass_count": 20,
+    "proteoform_total": 20,
+    "proteoform_yield_ratio": 0.060976,
+    "top_proteins": [
+      {
+        "accession": "sp|P02666|CASB_BOVIN",
+        "description": "Beta-casein OS=Bos taurus OX=9913 GN=CSN2 PE=1 SV=2",
+        "proteoform_count": 11
+      },
+      {
+        "accession": "sp|P02662|CASA1_BOVIN",
+        "description": "Alpha-S1-casein OS=Bos taurus OX=9913 GN=CSN1S1 PE=1 SV=2",
+        "proteoform_count": 5
+      },
+      {
+        "accession": "sp|P02754|LACB_BOVIN",
+        "description": "Beta-lactoglobulin OS=Bos taurus OX=9913 GN=LGB PE=1 SV=3",
+        "proteoform_count": 2
+      },
+      {
+        "accession": "sp|P01888|B2MG_BOVIN",
+        "description": "Beta-2-microglobulin OS=Bos taurus OX=9913 GN=B2M PE=1 SV=2",
+        "proteoform_count": 1
+      },
+      {
+        "accession": "sp|P00711|LALBA_BOVIN",
+        "description": "Alpha-lactalbumin OS=Bos taurus OX=9913 GN=LALBA PE=1 SV=2",
+        "proteoform_count": 1
+      }
+    ],
+    "unique_proteins": 5
+  },
+  "profile": "ptm_light",
+  "summary": "20 unique proteoforms pass E-value cutoff <= 0.01 (5 proteins, avg 4.0 forms/protein). Mass error: 0.00 ± 0.00 ppm. 1 warning(s) detected.",
+  "toppic_params": {
+    "cutoff_type": "EVALUE",
+    "error_tol_ppm": 15.0,
+    "mod_file_name": "/share/yt/multi_deconvolution_analysis/experiments_run/bovin/mods.txt",
+    "num_shift": 1,
+    "proteoform_cutoff_type": "EVALUE",
+    "proteoform_cutoff_value": 0.01,
+    "search_type": "TARGET+DECOY",
+    "spectrum_cutoff_type": "EVALUE",
+    "spectrum_cutoff_value": 0.01
+  },
+  "warnings": [
+    {
+      "code": "SYSTEMATIC_MASS_SHIFT",
+      "message": "Mean precursor correction -7.30 ppm suggests systematic shift",
+      "severity": "warning",
+      "suggestion": "Recalibrate the instrument or adjust precursor mass correction."
+    }
+  ]
+}

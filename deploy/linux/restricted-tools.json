@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "tools": {
+    "diann": {
+      "version": "1.8.1.8",
+      "acquire": "import",
+      "accepted_sha256": [
+        "34228fe1d195c721cc7d079dca429b88fb2f0d3459a619cd0852b1aafc5d0ab4"
+      ],
+      "requires": [],
+      "license_url": "https://github.com/vdemichev/DiaNN/blob/master/LICENSE.txt",
+      "official_url": "https://github.com/vdemichev/DiaNN",
+      "sha256_provenance": "sha256sum of unpacked Linux ELF binary /opt/fragpipe-tools/diann/diann-1.8.1.8 on build host; original distribution archive is not stored under /opt"
+    },
+    "diatracer": {
+      "version": "2.2.1",
+      "acquire": "import",
+      "accepted_sha256": [
+        "bfa50ee17cc257555b5332fafbfd27f9325092612f18c38a302250cd07049085"
+      ],
+      "requires": [
+        "java21"
+      ],
+      "license_url": "https://diatracer.nesvilab.org/",
+      "official_url": "https://diatracer.nesvilab.org/",
+      "sha256_provenance": "sha256sum of unpacked primary JAR /opt/fragpipe-tools/diatracer/diaTracer-2.2.1.jar on build host (matches docs/releases/0.1.0-rc.24/BUNDLED-TOOLS.md); original zip archive is not stored under /opt"
+    },
+    "ionquant": {
+      "version": "1.11.20",
+      "acquire": "import",
+      "accepted_sha256": [
+        "c38e3cc75dfb82f0b991d49397a49b6e8b98879f804018171d23db0fb3bbb8e3"
+      ],
+      "requires": [
+        "java21"
+      ],
+      "license_url": "https://msfragger-upgrader.nesvilab.org/ionquant/LICENSE-ACADEMIC.pdf",
+      "official_url": "https://ionquant.nesvilab.org/",
+      "sha256_provenance": "sha256sum of unpacked primary JAR /opt/fragpipe-tools/ionquant/IonQuant-1.11.20.jar on build host (matches docs/releases/0.1.0-rc.24/BUNDLED-TOOLS.md); original zip archive is not stored under /opt"
+    },
+    "maxquant": {
+      "version": "2.8.1.0",
+      "acquire": "import",
+      "accepted_sha256": [
+        "e53da814f0adef5c773d6fc8ab6fc9be8abdd7d1203a4efc37c88d0c9ff6d8cc"
+      ],
+      "requires": [
+        "dotnet8"
+      ],
+      "license_url": "https://www.maxquant.org/",
+      "official_url": "https://www.maxquant.org/",
+      "sha256_provenance": "sha256sum of unpacked entry assembly /opt/maxquant/MaxQuant_v2.8.1.0/bin/MaxQuantCmd.dll on build host; original MaxQuant_v2.8.1.0.zip archive is not stored under /opt"
+    },
+    "msfragger": {
+      "version": "4.4",
+      "acquire": "import",
+      "accepted_sha256": [
+        "6e14b8ad244fcbbecf9dc10c6d5123e473c3c8e59e6eb05ed4af5ac8f25cadef"
+      ],
+      "requires": [
+        "java21"
+      ],
+      "license_url": "https://msfragger-upgrader.nesvilab.org/upgrader/LICENSE-ACADEMIC.pdf",
+      "official_url": "https://msfragger.nesvilab.org/",
+      "sha256_provenance": "sha256sum of unpacked primary JAR /opt/fragpipe-tools/msfragger/MSFragger-4.4.jar on build host (matches docs/releases/0.1.0-rc.24/BUNDLED-TOOLS.md); original MSFragger-4.4.zip archive is not stored under /opt"
+    }
+  }
+}

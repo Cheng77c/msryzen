@@ -1,0 +1,35 @@
+/* Base markdown styles */
+
+/* Force SyntaxHighlighter to use transparent bg so the parent <pre> color shows through */
+.markdown-content pre > pre[class*="language-"],
+.markdown-content pre > pre[style],
+.markdown-content pre code[class*="language-"] {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+.markdown-content code:not(pre code) {
+  background-color: rgba(0, 0, 0, 0.05);
+  padding: 0.2em 0.4em;
+  border-radius: 6px;
+  font-size: 0.9em;
+}
+
+.markdown-content a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.markdown-content a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.markdown-content blockquote {
+  border-left: 3px solid #e5e5e5;
+  padding-left: 1rem;
+  color: #5d5d5d;
+}
+
+.markdown-content pre {
+  overflow-x: auto;
+}

@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/contracts/graph-docs-patch-request.json",
+  "title": "PATCH /graph-docs request",
+  "description": "Per-tab conditional writes. set_fields needs tab_id, base_rev and fields (only graph, inputs and meta fields: steps, edges, positions; raw_paths, fasta_path, annotation_path, samples; title, title_by, template_id, data_requirements, dataset_context); create_tab needs tab; close and reopen need tab_id; exclude needs tab_id, samples and run. Every op carries a client-generated op_id that stays the same on replay.",
+  "type": "object",
+  "required": [
+    "thread_id",
+    "ops"
+  ],
+  "properties": {
+    "thread_id": {
+      "type": "string"
+    },
+    "ops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "op",
+          "op_id",
+          "panel"
+        ],
+        "properties": {
+          "op": {
+            "enum": [
+              "set_fields",
+              "create_tab",
+              "close",
+              "reopen",
+              "exclude"
+            ]
+          },
+          "op_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "panel": {
+            "enum": [
+              "top-down",
+              "bottom-up"
+            ]
+          },
+          "tab_id": {
+            "type": "string"
+          },
+          "base_rev": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "base_epoch": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object"
+          },
+          "edited_keys": {},
+          "tab": {
+            "type": "object"
+          },
+          "samples": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "run": {
+            "type": "object",
+            "required": [
+              "manifest_id",
+              "version"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

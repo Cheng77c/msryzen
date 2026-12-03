@@ -1,0 +1,4 @@
+# Example for smoke check execution.
+# inputs are relative to this directory; empty params use manifest defaults.
+inputs: [input.fasta]
+params: {}

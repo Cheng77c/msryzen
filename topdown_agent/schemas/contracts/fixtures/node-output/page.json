@@ -1,0 +1,27 @@
+{
+  "interface": "node-output",
+  "request": {
+    "method": "GET",
+    "path": "/node-output",
+    "query": {
+      "lines": "2",
+      "node_id": "n-o",
+      "path": "<TMP>/n_out.tsv"
+    }
+  },
+  "response": {
+    "header_row": "h1\th2",
+    "lines_returned": 2,
+    "next_offset": 1,
+    "offset": 0,
+    "ok": true,
+    "path": "<TMP>/n_out.tsv",
+    "preview": "h1\th2\nr1\tx",
+    "rows_total": 3,
+    "rows_total_complete": true,
+    "size_bytes": 21,
+    "truncated_bytes": false
+  },
+  "schema": "node-output-ok.json",
+  "status": 200
+}

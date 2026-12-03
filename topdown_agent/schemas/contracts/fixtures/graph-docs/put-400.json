@@ -1,0 +1,26 @@
+{
+  "interface": "graph-docs",
+  "request": {
+    "body": {
+      "base_version": 0,
+      "doc": {
+        "schema_version": 3,
+        "tabs": [
+          {
+            "panel": "middle",
+            "tab_id": "t"
+          }
+        ]
+      },
+      "thread_id": "t-g"
+    },
+    "method": "PUT",
+    "path": "/graph-docs"
+  },
+  "response": {
+    "code": "INVALID_TAB",
+    "detail": "tabs[0].panel must be one of ('top-down', 'bottom-up'), got 'middle'"
+  },
+  "schema": "graph-docs-put-400.json",
+  "status": 400
+}

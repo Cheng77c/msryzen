@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://topdown-agent.local/schemas/tool-params/philosopher-database.json",
+  "title": "philosopher-database parameters",
+  "description": "Parameter schema for the 'philosopher-database' tool. Generated from topdown_agent/service/specs.py — do not edit by hand.",
+  "type": "object",
+  "properties": {
+    "decoy_prefix": {
+      "description": "Decoy sequence prefix; must match MSFragger's decoy_prefix",
+      "type": "string",
+      "default": "rev_",
+      "primary": true
+    },
+    "add_contam": {
+      "description": "Append the common-contaminants set (cRAP-style) to the target FASTA",
+      "type": "boolean",
+      "default": true,
+      "primary": true
+    },
+    "contam_prefix": {
+      "description": "Mark contaminant sequences with a prefix tag",
+      "type": "boolean",
+      "default": false
+    },
+    "enzyme": {
+      "description": "Enzyme for in-silico digestion (affects sequence classification only)",
+      "type": "string",
+      "enum": [
+        "trypsin",
+        "lys_c",
+        "lys_n",
+        "glu_c",
+        "chymotrypsin"
+      ],
+      "default": "trypsin",
+      "primary": true
+    },
+    "isoform": {
+      "description": "Include isoform sequences from UniProt",
+      "type": "boolean",
+      "default": false
+    },
+    "reviewed": {
+      "description": "Use only reviewed Swiss-Prot entries (ignored when --custom is the source)",
+      "type": "boolean",
+      "default": false
+    },
+    "add_sequences": {
+      "description": "Path to an extra UniProt-format FASTA whose sequences are appended (--add), e.g. spike-ins or a mutant panel",
+      "type": "string",
+      "default": ""
+    },
+    "proteome_id": {
+      "description": "UniProt proteome ID to download instead of using a local FASTA (--id), e.g. `UP000005640`. Requires network access from the sandbox",
+      "type": "string",
+      "default": ""
+    }
+  },
+  "additionalProperties": false
+}
