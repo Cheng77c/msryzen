@@ -29,6 +29,15 @@ die() {
   exit 1
 }
 
+# Progress goes to stderr so a piped `curl | bash` still shows it on the terminal.
+step() {
+  printf '==> %s\n' "$*" >&2
+}
+
+mib() {
+  printf '%s MB' "$(( ($1 + 1048575) / 1048576 ))"
+}
+
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --mirror)
@@ -60,6 +69,19 @@ done
 if [ -n "$MIRROR_URL" ] && [ -n "$OFFLINE_DIR" ]; then
   printf 'ERROR: cannot specify both --mirror and --offline\n' >&2
   exit 2
+fi
+
+# The bundled PostgreSQL refuses to initialise as root, so a root install could never start.
+# Refuse here, before anything is downloaded.
+if [ "$(id -u)" = "0" ]; then
+  cat >&2 <<'ROOT_MSG'
+ERROR: MSRyzen must be installed and run as a regular (non-root) user;
+its bundled PostgreSQL refuses to run as root. For example:
+  useradd -m -s /bin/bash msr
+  su - msr
+then run the same install command again as that user.
+ROOT_MSG
+  exit 1
 fi
 
 check_platform() {
@@ -625,6 +647,7 @@ fetch_artifact() {
     # No progress means the resume itself failed (e.g. a mirror without range support): start over.
     [ "$after" -gt "$before" ] || rm -f "$dest"
     [ "$attempt" -lt 5 ] && echo "Download interrupted (${rel_file}), resuming (attempt $((attempt + 1))/5)..." >&2
+    sleep $((attempt * 10))
   done
   die "failed to download $url"
 }
@@ -637,15 +660,20 @@ download_once() {
   local url="$1"
   local dest="$2"
   if [ "$DOWNLOADER" = "curl" ]; then
-    curl -fsSL --noproxy '127.0.0.1,localhost' --retry 3 --retry-delay 1 -C - -o "$dest" "$url"
+    # No --retry-delay: curl then backs off exponentially, which rides out short 503 bursts.
+    local quiet=(-sS)
+    [ -t 2 ] && quiet=(--progress-bar)
+    curl -fL "${quiet[@]}" --noproxy '127.0.0.1,localhost' --retry 5 --connect-timeout 30 -C - -o "$dest" "$url"
     return $?
   fi
+  local wquiet=(-q)
+  [ -t 2 ] && wquiet=(-q --show-progress)
   case "$url" in
     http://127.0.0.1:*|http://localhost:*)
-      wget --no-proxy -q -c -O "$dest" "$url"
+      wget --no-proxy "${wquiet[@]}" -c -O "$dest" "$url"
       ;;
     *)
-      wget -q -c -O "$dest" "$url"
+      wget "${wquiet[@]}" -c -O "$dest" "$url"
       ;;
   esac
 }
@@ -900,9 +928,19 @@ if [ ! -x "$PYTHON_BIN" ]; then
   exit 1
 fi
 
+if [ "${1:-}" = "start" ] && [ "$(id -u)" = "0" ]; then
+  printf '%s\n' \
+    'msryzen: cannot start as root; the bundled PostgreSQL refuses to run as root.' \
+    'Install and run MSRyzen as a regular user, for example:' \
+    '  useradd -m -s /bin/bash msr' \
+    '  su - msr' >&2
+  exit 1
+fi
+
 export PYTHONPATH="${RUNTIME_DIR}/app${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONDONTWRITEBYTECODE=1
-exec "$PYTHON_BIN" -m topdown_agent.launcher "$@"
+# -P: keep the current directory off sys.path so a source checkout cannot shadow the runtime.
+exec "$PYTHON_BIN" -P -m topdown_agent.launcher "$@"
 EOF
   chmod 0755 "$tmp_entry"
   mv -f "$tmp_entry" "$target"
@@ -980,6 +1018,7 @@ trap 'cleanup; exit 143' TERM
 trap 'cleanup; exit 129' HUP
 
 MANIFEST_FILE="$STAGE_DIR/release.json"
+step "Fetching release information"
 fetch_artifact "release.json" "$MANIFEST_FILE"
 PARSED_MANIFEST="$(parse_release_json "$MANIFEST_FILE")" || die "invalid release.json"
 
@@ -1118,6 +1157,7 @@ if [ "$REUSE_RUNTIME" -eq 0 ]; then
     as="${ARC_SIZES[$idx]}"
     ah="${ARC_SHAS[$idx]}"
     local_file="$DL_DIR/$af"
+    step "Downloading $af ($(mib "$as")) [$((idx + 1))/${#ARC_FILES[@]}]"
     fetch_artifact "$af" "$local_file"
     verify_file_size_and_sha256 "$local_file" "$af" "$as" "$ah"
     case "$af" in
@@ -1125,6 +1165,7 @@ if [ "$REUSE_RUNTIME" -eq 0 ]; then
     esac
   done
 
+  step "Unpacking runtime"
   RT_STAGE="$STAGE_DIR/runtime"
   mkdir -p "$RT_STAGE"
   for idx in "${!ARC_FILES[@]}"; do
@@ -1154,6 +1195,7 @@ if [ "$REUSE_RUNTIME" -eq 0 ]; then
   mv "$RT_STAGE" "$FINAL_RUNTIME"
   NEW_RUNTIME_CLEANUP="$FINAL_RUNTIME"
 
+  step "Relocating Python environments and verifying files"
   run_conda_unpack_if_present "$FINAL_RUNTIME/core"
   run_conda_unpack_if_present "$FINAL_RUNTIME/viewer-env"
   verify_files_sha256_manifest "$FINAL_RUNTIME"
@@ -1177,6 +1219,7 @@ for idx in "${PENDING_MOD_IDXS[@]+"${PENDING_MOD_IDXS[@]}"}"; do
 
   if [ ! -d "$final_mod" ]; then
     local_mod="$STAGE_DIR/downloads/modules/$mf"
+    step "Installing module $mn $mv_ver ($(mib "$ms"))"
     fetch_artifact "$mf" "$local_mod"
     verify_file_size_and_sha256 "$local_mod" "$mf" "$ms" "$mh"
     verify_tar_paths "$local_mod"

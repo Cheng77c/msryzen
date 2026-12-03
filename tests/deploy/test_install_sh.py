@@ -55,6 +55,7 @@ _MINIMAL_CMDS = (
     "mkdir",
     "chmod",
     "uname",
+    "sleep",
     "head",
     "grep",
     "tr",
@@ -65,10 +66,16 @@ _MINIMAL_CMDS = (
 )
 
 
-def _make_minimal_bin(tmp_path: Path) -> Path:
-    """Create a minimal PATH dir using mawk and zero host python/jq/gawk/perl."""
+def _make_minimal_bin(tmp_path: Path, uid: int = 1000) -> Path:
+    """Create a minimal PATH dir using mawk and zero host python/jq/gawk/perl.
+
+    ``id`` is a fake reporting ``uid`` so the root refusal is testable whoever runs the suite.
+    """
     bin_dir = tmp_path / "minbin"
     bin_dir.mkdir(exist_ok=True)
+    fake_id = bin_dir / "id"
+    fake_id.write_text(f"#!/bin/sh\necho {uid}\n", encoding="utf-8")
+    fake_id.chmod(0o755)
     for name in _MINIMAL_CMDS:
         found = shutil.which(name)
         if found is None:
@@ -342,6 +349,10 @@ class TestInstallShOfflineAndOnline:
         min_bin = _make_minimal_bin(tmp_path)
         rel_dir = tmp_path / "srv"
         rt, _ = _make_shell_release(rel_dir, version="0.2.0", with_vendor_module=True, marker="flaky")
+        # The pause between attempts only matters against a real server; skip it here.
+        (min_bin / "sleep").unlink()
+        (min_bin / "sleep").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        (min_bin / "sleep").chmod(0o755)
         env, _, data_dir, _ = _base_env(tmp_path, min_bin)
         handler_cls = type("Flaky", (_FlakyRangeHandler,), {"cut_once": set(), "range_support": range_support})
         handler = functools.partial(handler_cls, directory=str(rel_dir))
@@ -561,6 +572,51 @@ class TestInstallShAttackList:
         finally:
             holder.terminate()
             holder.wait(timeout=5)
+
+    def test_root_install_is_refused_before_any_download(self, tmp_path: Path) -> None:
+        min_bin = _make_minimal_bin(tmp_path, uid=0)
+        rel_dir = tmp_path / "rel"
+        _make_shell_release(rel_dir, with_vendor_module=False)
+        env, home, data_dir, _ = _base_env(tmp_path, min_bin)
+
+        res = subprocess.run(
+            ["bash", str(INSTALL_SH), "--offline", str(rel_dir), "--accept-vendor-licenses"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 1
+        assert "regular (non-root) user" in res.stderr
+        assert "useradd -m" in res.stderr
+        assert not data_dir.exists()
+        assert not (home / ".local" / "bin" / "msryzen").exists()
+
+    def test_entrypoint_refuses_root_start_and_keeps_cwd_off_sys_path(self, tmp_path: Path) -> None:
+        min_bin = _make_minimal_bin(tmp_path)
+        rel_dir = tmp_path / "rel"
+        rt_name, _ = _make_shell_release(rel_dir, with_vendor_module=False)
+        env, home, data_dir, _ = _base_env(tmp_path, min_bin)
+        res = subprocess.run(
+            ["bash", str(INSTALL_SH), "--offline", str(rel_dir), "--accept-vendor-licenses"],
+            env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        argv_log = tmp_path / "argv.txt"
+        recorder = data_dir / rt_name / "core" / "bin" / "python"
+        recorder.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > '{argv_log}'\n", encoding="utf-8")
+        entry = [str(home / ".local" / "bin" / "msryzen")]
+
+        (min_bin / "id").write_text("#!/bin/sh\necho 0\n", encoding="utf-8")
+        refused = subprocess.run([*entry, "start"], env=env, capture_output=True, text=True, check=False)
+        assert refused.returncode == 1
+        assert "cannot start as root" in refused.stderr
+        assert not argv_log.exists()
+
+        passed = subprocess.run([*entry, "status"], env=env, capture_output=True, text=True, check=False)
+        assert passed.returncode == 0, passed.stderr
+        assert argv_log.read_text(encoding="utf-8").split() == ["-P", "-m", "topdown_agent.launcher", "status"]
 
     def test_foreign_entrypoint_is_never_overwritten(self, tmp_path: Path) -> None:
         min_bin = _make_minimal_bin(tmp_path)
