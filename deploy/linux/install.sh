@@ -611,19 +611,43 @@ fetch_artifact() {
     return 0
   fi
   local url="${BASE_URL}/${rel_file}"
+  # A dropped connection on a large module is common; resume the partial file instead of failing.
+  # Size and sha256 are verified after download, so a bad resume is caught there.
+  rm -f "$dest"
+  local attempt
+  local before after
+  for attempt in 1 2 3 4 5; do
+    before="$(file_size "$dest")"
+    if download_once "$url" "$dest"; then
+      return 0
+    fi
+    after="$(file_size "$dest")"
+    # No progress means the resume itself failed (e.g. a mirror without range support): start over.
+    [ "$after" -gt "$before" ] || rm -f "$dest"
+    [ "$attempt" -lt 5 ] && echo "Download interrupted (${rel_file}), resuming (attempt $((attempt + 1))/5)..." >&2
+  done
+  die "failed to download $url"
+}
+
+file_size() {
+  if [ -f "$1" ]; then wc -c < "$1" | tr -d '[:space:]'; else echo 0; fi
+}
+
+download_once() {
+  local url="$1"
+  local dest="$2"
   if [ "$DOWNLOADER" = "curl" ]; then
-    curl -fsSL --noproxy '127.0.0.1,localhost' --retry 3 --retry-delay 1 -o "$dest" "$url" \
-      || die "failed to download $url"
-  else
-    case "$url" in
-      http://127.0.0.1:*|http://localhost:*)
-        wget --no-proxy -qO "$dest" "$url" || die "failed to download $url"
-        ;;
-      *)
-        wget -qO "$dest" "$url" || die "failed to download $url"
-        ;;
-    esac
+    curl -fsSL --noproxy '127.0.0.1,localhost' --retry 3 --retry-delay 1 -C - -o "$dest" "$url"
+    return $?
   fi
+  case "$url" in
+    http://127.0.0.1:*|http://localhost:*)
+      wget --no-proxy -q -c -O "$dest" "$url"
+      ;;
+    *)
+      wget -q -c -O "$dest" "$url"
+      ;;
+  esac
 }
 
 verify_file_size_and_sha256() {

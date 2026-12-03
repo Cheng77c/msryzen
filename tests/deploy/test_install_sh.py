@@ -252,6 +252,37 @@ def _run_with_pty(cmd: list[str], env: dict[str, str], reply: bytes) -> tuple[in
     return rc, b"".join(chunks).decode("utf-8", errors="replace")
 
 
+
+class _FlakyRangeHandler(http.server.SimpleHTTPRequestHandler):
+    """Serves byte ranges and cuts the first response for each archive halfway through."""
+
+    cut_once: set[str] = set()
+    range_support = True
+
+    def do_GET(self) -> None:
+        path = Path(self.translate_path(self.path))
+        if not path.name.endswith(".tar.gz") or not path.is_file():
+            super().do_GET()
+            return
+        data = path.read_bytes()
+        start = 0
+        header = self.headers.get("Range", "")
+        if self.range_support and header.startswith("bytes="):
+            start = int(header[len("bytes="):].split("-", 1)[0] or 0)
+        body = data[start:]
+        self.send_response(206 if start else 200)
+        if start:
+            self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if path.name not in self.cut_once:
+            self.cut_once.add(path.name)
+            self.wfile.write(body[: len(body) // 2])
+            self.wfile.flush()
+            self.close_connection = True
+            return
+        self.wfile.write(body)
+
 class TestInstallShOfflineAndOnline:
     def test_offline_vendor_license_refuse_accept_and_cjk_space_paths(self, tmp_path: Path) -> None:
         min_bin = _make_minimal_bin(tmp_path)
@@ -305,6 +336,31 @@ class TestInstallShOfflineAndOnline:
         )
         assert res_re.returncode == 0, res_re.stderr
         assert sentinel.is_file()
+
+    @pytest.mark.parametrize("range_support", [True, False], ids=["resume", "restart"])
+    def test_online_install_recovers_from_a_dropped_download(self, tmp_path: Path, range_support: bool) -> None:
+        min_bin = _make_minimal_bin(tmp_path)
+        rel_dir = tmp_path / "srv"
+        rt, _ = _make_shell_release(rel_dir, version="0.2.0", with_vendor_module=True, marker="flaky")
+        env, _, data_dir, _ = _base_env(tmp_path, min_bin)
+        handler_cls = type("Flaky", (_FlakyRangeHandler,), {"cut_once": set(), "range_support": range_support})
+        handler = functools.partial(handler_cls, directory=str(rel_dir))
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            res = subprocess.run(
+                ["bash", str(INSTALL_SH), "--mirror", f"http://127.0.0.1:{server.server_address[1]}",
+                 "--accept-vendor-licenses"],
+                env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False,
+            )
+        finally:
+            server.shutdown()
+            server.server_close()
+        assert res.returncode == 0, res.stderr
+        assert "Download interrupted" in res.stderr
+        assert handler_cls.cut_once
+        assert json.loads((data_dir / "current.json").read_text(encoding="utf-8"))["current"] == rt
 
     def test_online_mirror_install_and_upgrade_keeps_previous(self, tmp_path: Path) -> None:
         min_bin = _make_minimal_bin(tmp_path)
