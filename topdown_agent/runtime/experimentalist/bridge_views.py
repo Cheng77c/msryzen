@@ -67,9 +67,34 @@ def _load_latest_safe(outputs_dir: Path) -> Any:
         return None
 
 
+def _overview_trial_metrics(st: Any, verification: dict[str, Any]) -> dict[str, Any]:
+    baseline_pfm = baseline_named = incumbent_named = None
+    if st is not None and getattr(st, "trials", None):
+        from .trials import Ledger, resolved_named_ptm_count
+
+        led = Ledger(st.trials)
+        if getattr(st, "baseline_id", None) and (b := led.get(st.baseline_id)) is not None:
+            baseline_pfm, baseline_named = b.pfm, resolved_named_ptm_count(b)
+        if getattr(st, "incumbent_id", None) and (inc := led.get(st.incumbent_id)) is not None:
+            incumbent_named = resolved_named_ptm_count(inc)
+    if baseline_named is None:
+        baseline_named = verification.get("baseline_selection_named_ptm")
+    if incumbent_named is None:
+        incumbent_named = verification.get("incumbent_selection_named_ptm")
+    return {
+        "baseline_pfm": baseline_pfm,
+        "baseline_named_ptm": baseline_named,
+        "incumbent_named_ptm": incumbent_named,
+        "adopted_by": verification.get("adopted_by"),
+        "heldout_paired": verification.get("heldout_paired"),
+        "heldout_annotation_paired": verification.get("heldout_annotation_paired"),
+    }
+
+
 def _run_overview(outputs_dir: Path, st: Any) -> dict[str, Any]:
-    """Mode, goal, budget and engine-3 state for the panel's summary row."""
+    """Mode, objective, goal, budget and engine-3 state for the panel's summary row."""
     from .config import infer_mode
+    from .objective import parse_objective
 
     cfg = _load_yaml(outputs_dir / "config.yaml")
     goal = ((cfg.get("goal") or {}).get("threshold")) if isinstance(cfg.get("goal"), dict) else None
@@ -77,14 +102,12 @@ def _run_overview(outputs_dir: Path, st: Any) -> dict[str, Any]:
     results = _read_json_file(outputs_dir / "results.json")
     results = results if isinstance(results, dict) else {}
     verification = results.get("verification") or (getattr(st, "verification", None) if st else {}) or {}
-    baseline_pfm = None
-    if st is not None and getattr(st, "baseline_id", None):
-        from .trials import Ledger
-
-        b = Ledger(st.trials).get(st.baseline_id)
-        baseline_pfm = b.pfm if b is not None else None
+    raw_obj = cfg.get("objective") or results.get("objective") or verification.get("objective")
+    objective = parse_objective(raw_obj) if (cfg or results or verification) else None
+    metrics = _overview_trial_metrics(st, verification)
     return {
         "mode": infer_mode(cfg) if cfg else None,
+        "objective": objective,
         "validation": cfg.get("validation") or ("holdout" if cfg.get("mode") else None),
         "goal": goal,
         "budget": {
@@ -98,7 +121,7 @@ def _run_overview(outputs_dir: Path, st: Any) -> dict[str, Any]:
         "scheduler": (st.scheduler or None) if st is not None else None,
         "baseline_id": getattr(st, "baseline_id", None) if st is not None else None,
         "incumbent_id": getattr(st, "incumbent_id", None) if st is not None else None,
-        "baseline_pfm": baseline_pfm,
+        **metrics,
         "depth_gate_tripped": bool(getattr(st, "depth_gate_tripped", False)) if st else False,
         "stop_reason": _stop_reason(outputs_dir, results),
         "outcome_note": results.get("outcome_note"),
@@ -178,8 +201,9 @@ def _cycle_trials_done(outputs_dir: Path, cycle_id: int) -> int:
 
 
 def _list_summary(outputs_dir: Path) -> dict[str, Any]:
-    """What a list card shows: mode, cycles, best, baseline and the outcome."""
+    """What a list card shows: mode, objective, cycles, best, baseline and the outcome."""
     from .config import infer_mode
+    from .objective import parse_objective
 
     cfg = _load_yaml(outputs_dir / "config.yaml")
     st = _load_latest_safe(outputs_dir)
@@ -192,7 +216,9 @@ def _list_summary(outputs_dir: Path) -> dict[str, Any]:
         b = Ledger(st.trials).get(st.baseline_id)
         baseline = b.pfm if b is not None else None
     return {
-        "mode": infer_mode(cfg) if cfg else None, "cycles": st.cycle_id if st is not None else 0,
+        "mode": infer_mode(cfg) if cfg else None,
+        "objective": parse_objective(cfg.get("objective")) if cfg else None,
+        "cycles": st.cycle_id if st is not None else 0,
         "best_pfm": st.best_metric_values.get("proteoform_pass_count") if st else None, "baseline_pfm": baseline,
         "decision": (results.get("verification") or {}).get("decision"),
         "final_pfm": (results.get("final") or {}).get("pfm"),

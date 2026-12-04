@@ -49,12 +49,17 @@ export function getReasoningText(message: Message | undefined): string {
   // Fallback: content_blocks form produced by standard LangChain output
   const content = (message as AIMessage).content;
   if (Array.isArray(content)) {
-    return content
+    return (content as unknown[])
       .filter(
-        (b: any) =>
-          b && typeof b === "object" && b.type === "reasoning" && b.reasoning,
+        (b): b is { type: "reasoning"; reasoning: unknown } =>
+          Boolean(
+            b &&
+              typeof b === "object" &&
+              (b as { type?: unknown }).type === "reasoning" &&
+              (b as { reasoning?: unknown }).reasoning,
+          ),
       )
-      .map((b: any) => String(b.reasoning))
+      .map((b) => String(b.reasoning))
       .join("");
   }
   return "";

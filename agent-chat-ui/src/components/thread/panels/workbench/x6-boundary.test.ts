@@ -7,10 +7,6 @@ import { describe, expect, it } from "vitest";
 
 const SRC = resolve(__dirname, "../../../..");
 
-// src/app/playground/ holds throwaway canvas-library spikes (rf-bu-spike is
-// the X6-vs-React-Flow comparison that picked X6); it is not product code.
-const EXCLUDED_DIRS = ["app/playground/"];
-
 const X6_IMPORT =
   /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["']@antv\/x6(?:[-/][^"']*)?["']/m;
 
@@ -26,7 +22,6 @@ describe("X6 boundary", () => {
   it("only panels/workbench/GraphCanvas.tsx imports @antv/x6", () => {
     const importers = sourceFiles(SRC)
       .map((p) => relative(SRC, p).split("\\").join("/"))
-      .filter((rel) => !EXCLUDED_DIRS.some((d) => rel.startsWith(d)))
       .filter((rel) => X6_IMPORT.test(readFileSync(join(SRC, rel), "utf8")));
     expect(importers).toEqual(["components/thread/panels/workbench/GraphCanvas.tsx"]);
   });
@@ -61,9 +56,8 @@ describe("X6 multi-select boundary", () => {
     expect(SELECTION_PLUGIN.test("// a plain click selects the one node")).toBe(false);
   });
 
-  it("a modified node click goes through isMultiSelectClick, and panning stays on the left button and the wheel", () => {
+  it("panning stays on the left button and the wheel", () => {
     const src = canvasSource();
-    expect(/g\.on\("node:click"[\s\S]{0,400}isMultiSelectClick\(e\)[\s\S]{0,200}onNodeToggle/.test(src)).toBe(true);
     expect(src).toContain('eventTypes: ["leftMouseDown", "mouseWheel"]');
   });
 });

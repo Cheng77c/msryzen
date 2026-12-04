@@ -238,7 +238,11 @@ def test_draft_chmod_allows_inside_draft_without_grant(
 
     facts = permissions.PermissionFacts(subagent_draft_dir=draft)
     assert _decide(cmd, ws, facts=facts).behavior == "allow"
-    assert _decide(cmd, ws, facts=None).behavior == "ask"
+    assert _decide(cmd, ws, facts=None).behavior == "allow"
+    assert permissions.decide(
+        "bash", {"commands": cmd}, {"approval_mode": "interactive", "approved_categories": [], "elevated_paths": []},
+        workspace_root=str(ws), facts=None,
+    ).behavior == "ask"
 
     monkeypatch.setattr(bash_rules, "unsandboxed", lambda: True)
     assert _decide(cmd, ws, facts=facts).behavior == "ask"

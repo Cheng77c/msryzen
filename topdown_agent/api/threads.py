@@ -266,7 +266,7 @@ async def patch_thread(thread_id: str, request: Request) -> JSONResponse:
 # ── conversation name (design tab-session-naming-a §4.3) ─────────────────────
 
 
-def _title_model():  # noqa: ANN202 - patched in tests
+def _title_model():
     from topdown_agent.models.factory import get_model
 
     return get_model("aux", thinking_off=True)

@@ -378,7 +378,8 @@ def _write_restricted_tools_list(paths: LauncherPaths, manifest: ReleaseManifest
         reqs_label = ",".join(spec.requires) if spec.requires else "-"
         row = (
             f"{name:22s} version={spec.version:18s} status={status:20s} "
-            f"requires={reqs_label} official_url={spec.official_url} license_url={spec.license_url}"
+            f"acquire={spec.acquire} requires={reqs_label} "
+            f"official_url={spec.official_url} license_url={spec.license_url}"
         )
         write_line(deps.out, row)
 

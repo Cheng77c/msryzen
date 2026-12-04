@@ -315,7 +315,7 @@ export function useChatSubmit({
     setFirstTokenReceived(false);
     hasUserSubmittedRef.current = true;
     const context = Object.keys(artifactContext).length > 0 ? artifactContext : undefined;
-    const content: any[] = [];
+    const content: unknown[] = [];
     const injectUploadPrompt = hasMsFiles && !hasExplicitPathInText;
     // If the user already typed an explicit path, do not also inject uploaded
     // file paths. Otherwise one request can be misread as two separate inputs.

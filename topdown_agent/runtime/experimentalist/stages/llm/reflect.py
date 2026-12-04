@@ -179,7 +179,7 @@ class LLMReflectStage:
             allowed = C.allowed_numbers(user)
             try:
                 out = await call_structured(tool_name="emit_reflect", schema=ReflectOutput,
-                                            system=render_reflect_system(), user=user)
+                                            system=render_reflect_system(objective=self.ctx.objective), user=user)
                 rejected = []
                 for n in out.note_lines:
                     bad = C.unverifiable_numbers(n.content, allowed)

@@ -6,12 +6,11 @@ import { useT, type TranslationKey, type Translator } from "@/i18n";
 import { useSettingsPresetsT, type SettingsPresetsT } from "@/i18n/settings-presets";
 import { ApprovalInterruptValue } from "@/lib/params-review-interrupt";
 import { cn } from "@/lib/utils";
-import { formatToolLabel, resolvePermissionToolDisplay } from "./tool-labels";
-import { DeleteBody } from "./delete-body";
-import { SubmitBody } from "./submit-body";
+import { resolvePermissionToolDisplay } from "./tool-labels";
 import { PermissionBody } from "./permission-body";
 import { StepListBody } from "./step-list-body";
 import { RegisterToolpackBody } from "./register-toolpack-body";
+import { WorkflowEditBody } from "./WorkflowEditBody";
 import { PresetIssuanceBody } from "@/components/settings/presets/PresetIssuanceBody";
 import { presetIssuanceOf, type PresetIssuance } from "@/components/settings/presets/presets-api";
 
@@ -27,10 +26,10 @@ interface HeaderSpec {
   hint?: string;
 }
 
-const PIPELINE_LABELS: Record<string, TranslationKey> = {
-  submit_pipeline: "approval.pipeline.topdown",
-  submit_ic_pipeline: "approval.pipeline.ic",
-};
+const NEUTRAL_BADGE = "text-fg-muted bg-secondary";
+const NEUTRAL_HEAD = "bg-background";
+const DESTRUCTIVE_BADGE = "text-destructive bg-[#f3ddd6]";
+const DESTRUCTIVE_HEAD = "bg-[#faece8]";
 
 // Runner approvals share one header rule + one body (StepListBody). A new
 // runner only needs adding its action here + a backend steps-provider.
@@ -38,122 +37,104 @@ const RUNNER_ACTIONS = new Set(["run_workflow"]);
 
 // A cancel stops a run; it must never read as one. Older payloads carried the
 // cancel under action "run_workflow", so `cancel_target` alone also counts.
-function isCancel(iv: ApprovalInterruptValue): boolean {
-  return iv.action === "cancel_workflow" || iv.cancel_target != null;
-}
+const isCancel = (iv: ApprovalInterruptValue): boolean =>
+  iv.action === "cancel_workflow" || iv.cancel_target != null;
 
-function CodeChip({ children }: { children: ReactNode }) {
+type CodeChipProps = { children: ReactNode };
+
+function CodeChip(props: CodeChipProps) {
   return (
     <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[12.5px] text-foreground">
-      {children}
+      {props.children}
     </span>
   );
 }
 
-function deriveHeader(iv: ApprovalInterruptValue, t: Translator): HeaderSpec {
-  const neutralBadge = "text-fg-muted bg-secondary";
-  const neutralHead = "bg-background";
+const resolveCancelTitleKey = (target: string | null | undefined): TranslationKey => {
+  if (target === "node") return "approval.title.cancelNode";
+  if (target === "job_group") return "approval.title.cancelJobGroup";
+  return "approval.title.cancelRun";
+};
 
-  if (iv.action === "delete" && iv.delete_target) {
-    return {
-      badge: t("common.delete"),
-      badgeClass: "text-destructive bg-[#f3ddd6]",
-      headClass: "bg-[#faece8]",
-      title: (
-        <>
-          {t("approval.deleteNodeTitle")}{" "}
-          <CodeChip>{iv.delete_target.node_id}</CodeChip>
-        </>
-      ),
-      confirmLabel: t("approval.confirmDelete"),
-      confirmVariant: "destructive",
-      hint: t("approval.hint.immediate"),
-    };
-  }
+const cancelHeader = (iv: ApprovalInterruptValue, t: Translator): HeaderSpec => {
+  const target = iv.cancel_target?.target;
+  const id = iv.cancel_target?.id;
+  const key = resolveCancelTitleKey(target);
+  const title: ReactNode =
+    id && key !== "approval.title.cancelRun" ? (
+      <>
+        {t(key)} <CodeChip>{id}</CodeChip>
+      </>
+    ) : (
+      t("approval.title.cancelRun")
+    );
+  return {
+    badge: t("approval.badge.stop"),
+    badgeClass: DESTRUCTIVE_BADGE,
+    headClass: DESTRUCTIVE_HEAD,
+    title,
+    confirmLabel: t("approval.confirm.approveStop"),
+    confirmVariant: "destructive",
+    hint: t("approval.hint.cancel"),
+  };
+};
 
-  if (iv.action === "submit") {
-    const tool = iv.tool_names[0] ?? "";
-    const pipeline = t(PIPELINE_LABELS[tool] ?? "approval.pipeline.generic");
-    const count = iv.params_reviews?.length ?? 0;
-    return {
-      badge: t("approval.badge.run"),
-      badgeClass: neutralBadge,
-      headClass: neutralHead,
-      title:
-        count > 0
-          ? t("approval.title.runPipelineWithCount", { pipeline, count })
-          : t("approval.title.runPipeline", { pipeline }),
-      confirmLabel: t("approval.confirm.approveRun"),
-      confirmVariant: "brand",
-      hint: t("approval.hint.newTask"),
-    };
-  }
+const workflowEditHeader = (iv: ApprovalInterruptValue, t: Translator): HeaderSpec => {
+  const ops = iv.workflow_edit?.ops ?? [];
+  const destructive = ops.some((item) => item.op === "remove_step");
+  const title =
+    ops.length > 0
+      ? t("approval.title.editWorkflowWithCount", { count: ops.length })
+      : t("approval.title.editWorkflow");
+  return {
+    badge: t("approval.badge.edit"),
+    badgeClass: destructive ? DESTRUCTIVE_BADGE : NEUTRAL_BADGE,
+    headClass: destructive ? DESTRUCTIVE_HEAD : NEUTRAL_HEAD,
+    title,
+    confirmLabel: t("approval.confirm.approveEdit"),
+    confirmVariant: destructive ? "destructive" : "brand",
+    hint: t("approval.hint.editWorkflow"),
+  };
+};
 
-  if (isCancel(iv)) {
-    const target = iv.cancel_target?.target;
-    const id = iv.cancel_target?.id;
-    const key: TranslationKey =
-      target === "node"
-        ? "approval.title.cancelNode"
-        : target === "job_group"
-          ? "approval.title.cancelJobGroup"
-          : "approval.title.cancelRun";
-    return {
-      badge: t("approval.badge.stop"),
-      badgeClass: "text-destructive bg-[#f3ddd6]",
-      headClass: "bg-[#faece8]",
-      title:
-        id && key !== "approval.title.cancelRun" ? (
-          <>
-            {t(key)} <CodeChip>{id}</CodeChip>
-          </>
-        ) : (
-          t("approval.title.cancelRun")
-        ),
-      confirmLabel: t("approval.confirm.approveStop"),
-      confirmVariant: "destructive",
-      hint: t("approval.hint.cancel"),
-    };
-  }
+const runnerHeader = (iv: ApprovalInterruptValue, t: Translator): HeaderSpec => {
+  const count = iv.runner?.steps?.length ?? 0;
+  return {
+    badge: t("approval.badge.run"),
+    badgeClass: NEUTRAL_BADGE,
+    headClass: NEUTRAL_HEAD,
+    title:
+      count > 0
+        ? t("approval.title.runWorkflowWithCount", { count })
+        : t("approval.title.runWorkflow"),
+    confirmLabel: t("approval.confirm.approveRun"),
+    confirmVariant: "brand",
+    hint: t("approval.hint.task"),
+  };
+};
 
-  if (RUNNER_ACTIONS.has(iv.action)) {
-    const count = iv.runner?.steps?.length ?? 0;
-    return {
-      badge: t("approval.badge.run"),
-      badgeClass: neutralBadge,
-      headClass: neutralHead,
-      title:
-        count > 0
-          ? t("approval.title.runWorkflowWithCount", { count })
-          : t("approval.title.runWorkflow"),
-      confirmLabel: t("approval.confirm.approveRun"),
-      confirmVariant: "brand",
-      hint: t("approval.hint.task"),
-    };
-  }
+const registerToolpackHeader = (iv: ApprovalInterruptValue, t: Translator): HeaderSpec => {
+  const name = iv.toolpack?.label || iv.toolpack?.name;
+  return {
+    badge: t("approval.badge.register"),
+    badgeClass: NEUTRAL_BADGE,
+    headClass: NEUTRAL_HEAD,
+    title: name
+      ? t("approval.title.registerTool", { name })
+      : t("approval.title.registerToolGeneric"),
+    confirmLabel: t("approval.confirm.approveRegister"),
+    confirmVariant: "brand",
+    hint: t("approval.hint.allConversations"),
+  };
+};
 
-  if (iv.action === "register_toolpack") {
-    const name = iv.toolpack?.label || iv.toolpack?.name;
-    return {
-      badge: t("approval.badge.register"),
-      badgeClass: neutralBadge,
-      headClass: neutralHead,
-      title: name
-        ? t("approval.title.registerTool", { name })
-        : t("approval.title.registerToolGeneric"),
-      confirmLabel: t("approval.confirm.approveRegister"),
-      confirmVariant: "brand",
-      hint: t("approval.hint.allConversations"),
-    };
-  }
-
-  // permission / unknown — generic
+const permissionHeader = (iv: ApprovalInterruptValue, t: Translator): HeaderSpec => {
   const tool = iv.permission?.tool ?? iv.tool_names[0];
   const display = resolvePermissionToolDisplay(tool, t);
   return {
     badge: t("approval.badge.authorize"),
-    badgeClass: neutralBadge,
-    headClass: neutralHead,
+    badgeClass: NEUTRAL_BADGE,
+    headClass: NEUTRAL_HEAD,
     title: display.isVerbPhrase ? (
       display.label
     ) : (
@@ -164,65 +145,77 @@ function deriveHeader(iv: ApprovalInterruptValue, t: Translator): HeaderSpec {
     confirmLabel: t("approval.confirm.approve"),
     confirmVariant: "default",
   };
-}
+};
+
+const deriveHeader = (iv: ApprovalInterruptValue, t: Translator): HeaderSpec => {
+  if (isCancel(iv)) return cancelHeader(iv, t);
+  if (iv.action === "edit_workflow") return workflowEditHeader(iv, t);
+  if (RUNNER_ACTIONS.has(iv.action)) return runnerHeader(iv, t);
+  if (iv.action === "register_toolpack") return registerToolpackHeader(iv, t);
+  return permissionHeader(iv, t);
+};
 
 // edit_workflow with a save_template op: a dedicated issuing card, never the generic permission one.
-function presetHeader(info: PresetIssuance, t: SettingsPresetsT): HeaderSpec {
-  return {
-    badge: t("presets.approval.badge"),
-    badgeClass: "text-fg-muted bg-secondary",
-    headClass: "bg-background",
-    title: t("presets.approval.title", { label: info.label }),
-    confirmLabel: t("presets.approval.confirm"),
-    confirmVariant: "brand",
-    hint: t("presets.approval.hint"),
-  };
-}
+const presetHeader = (info: PresetIssuance, t: SettingsPresetsT): HeaderSpec => ({
+  badge: t("presets.approval.badge"),
+  badgeClass: NEUTRAL_BADGE,
+  headClass: NEUTRAL_HEAD,
+  title: t("presets.approval.title", { label: info.label }),
+  confirmLabel: t("presets.approval.confirm"),
+  confirmVariant: "brand",
+  hint: t("presets.approval.hint"),
+});
 
-function CancelBody({ iv }: { iv: ApprovalInterruptValue }) {
+const resolveCancelScope = (target: string | null | undefined, t: Translator): string => {
+  if (target === "node") return t("approval.cancel.scopeNode");
+  if (target === "job_group") return t("approval.cancel.scopeJobGroup");
+  return t("approval.cancel.scopeWholeGraph");
+};
+
+type CancelBodyProps = { iv: ApprovalInterruptValue };
+
+function CancelBody(props: CancelBodyProps) {
+  const { iv } = props;
   const t = useT();
   const target = iv.cancel_target?.target;
-  const scope =
-    target === "node"
-      ? t("approval.cancel.scopeNode")
-      : target === "job_group"
-        ? t("approval.cancel.scopeJobGroup")
-        : null;
-  if (!scope) return null;
+  const id = iv.cancel_target?.id;
+  const scope = resolveCancelScope(target, t);
+  const showTargetIdInBody = Boolean(id) && target !== "node" && target !== "job_group";
+
   return (
-    <p className="text-[13.5px] leading-snug text-secondary-foreground">
-      <span className="text-fg-subtle">{t("approval.cancel.scope")}</span>{" "}
-      {scope}
-    </p>
+    <div className="flex flex-col gap-1 text-[13.5px] leading-snug text-secondary-foreground">
+      <p>
+        <span className="text-fg-subtle">{t("approval.cancel.scope")}</span>{" "}
+        {scope}
+      </p>
+      {showTargetIdInBody && id && (
+        <p>
+          <span className="text-fg-subtle">{t("approval.cancel.targetId")}</span>{" "}
+          <CodeChip>{id}</CodeChip>
+        </p>
+      )}
+    </div>
   );
 }
 
-function ApprovalBody({ iv }: { iv: ApprovalInterruptValue }) {
+const renderApprovalBody = (iv: ApprovalInterruptValue): ReactNode => {
   const preset = presetIssuanceOf(iv);
-  if (preset) {
-    return <PresetIssuanceBody info={preset} />;
-  }
-  if (isCancel(iv)) {
-    return <CancelBody iv={iv} />;
-  }
-  if (iv.action === "delete" && iv.delete_target) {
-    return <DeleteBody target={iv.delete_target} />;
-  }
-  if (iv.action === "submit" && (iv.params_reviews?.length ?? 0) > 0) {
-    return <SubmitBody reviews={iv.params_reviews!} />;
+  if (preset) return <PresetIssuanceBody info={preset} />;
+  if (isCancel(iv)) return <CancelBody iv={iv} />;
+  if (iv.action === "edit_workflow") {
+    return <WorkflowEditBody info={iv.workflow_edit} />;
   }
   if (RUNNER_ACTIONS.has(iv.action) && iv.runner) {
     return <StepListBody info={iv.runner} />;
   }
   if (iv.action === "register_toolpack") {
-    // Never the backend's reason: it is not in the viewer's language.
+    // Never pass the backend's reason: it is not in the viewer's language.
     return iv.toolpack ? (
       <RegisterToolpackBody info={iv.toolpack} />
     ) : (
-      <PermissionBody params={iv.params} />
+      <PermissionBody tool={iv.tool_names[0]} params={iv.params} />
     );
   }
-  // Fallback for any action with no structured detail.
   return (
     <PermissionBody
       tool={iv.permission?.tool ?? iv.tool_names[0]}
@@ -231,22 +224,23 @@ function ApprovalBody({ iv }: { iv: ApprovalInterruptValue }) {
       category={iv.permission?.category}
       code={iv.permission?.code}
       args={iv.permission?.args}
+      bash={iv.bash}
     />
   );
-}
+};
 
-/**
- * Permission-gated run/delete confirmation, rendered flush on top of the
- * composer (shares its surface). Adapts header, body and confirm button to the
- * interrupt's `action`; approve/reject resume the graph via the HITL channel.
- */
-export function ApprovalForm({
-  interrupt,
-  threadId: _threadId,
-}: {
+type ApprovalFormProps = {
   interrupt: Interrupt<ApprovalInterruptValue>;
   threadId?: string | null;
-}) {
+};
+
+/**
+ * Permission-gated confirmation rendered flush on top of the composer.
+ * Adapts header, body and confirm button to the interrupt's `action`;
+ * approve/reject resume the graph via the HITL channel.
+ */
+export function ApprovalForm(props: ApprovalFormProps) {
+  const { interrupt } = props;
   const t = useT();
   const tp = useSettingsPresetsT();
   const stream = useStreamContext();
@@ -257,6 +251,7 @@ export function ApprovalForm({
 
   const preset = presetIssuanceOf(iv);
   const head = preset ? presetHeader(preset, tp) : deriveHeader(iv, t);
+  const body = renderApprovalBody(iv);
 
   const resume = (approved: boolean) => {
     setIsSubmitting(true);
@@ -284,9 +279,14 @@ export function ApprovalForm({
       </div>
 
       {/* Body */}
-      <div className="border-t border-line px-4 py-3">
-        <ApprovalBody iv={iv} />
-      </div>
+      {body != null && (
+        <div
+          data-testid="approval-body"
+          className="border-t border-line px-4 py-3"
+        >
+          {body}
+        </div>
+      )}
 
       {/* Actions */}
       <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-2.5">

@@ -29,10 +29,9 @@ from topdown_agent.service import beneath_io
 from .checkpoint import ENGINE_VERSION, CheckpointManager, RunState
 from .config import RunConfig
 from .evidence import IDENTITY_RULE
-from .goal_dsl import GoalState
+from .objective import DEFAULT_OBJECTIVE, Objective, top_scoring_trials
 from .steering import finish_requested
 from .store import ExperimentalistStore
-from .stages.llm._metric import OPTIMIZE_METRIC
 from .trials import Ledger, config_fingerprint, normalize
 from .trials import annotation_record, selection_annotation_fields
 
@@ -53,7 +52,7 @@ def _trial_record(trial: Any, *, roots: tuple[Path, ...] = ()) -> dict[str, Any]
     changed = {t: p for t, p in normalize(trial.config).items() if p}
     return {
         "trial_id": trial.trial_id, "role": trial.role, "split": trial.split,
-        "score": trial.score(OPTIMIZE_METRIC), "config": changed or "default", "result_tsv": tsv,
+        "score": trial.score("proteoform_pass_count"), "config": changed or "default", "result_tsv": tsv,
         **annotation_record(trial),
     }
 
@@ -61,29 +60,18 @@ def _trial_record(trial: Any, *, roots: tuple[Path, ...] = ()) -> dict[str, Any]
 def best_scoring_trial_record(
     trials: list[dict[str, Any]], incumbent_id: str | None,
     adopted_config: dict | None, verification: dict | None,
-    *, roots: tuple[Path, ...] = (),
+    *, roots: tuple[Path, ...] = (), objective: Objective = DEFAULT_OBJECTIVE,
 ) -> dict[str, Any] | None:
-    """The highest-scoring selection-split trial and whether the run adopted it.
-
-    The incumbent is not the raw maximum (a higher score must also pass the paired
-    test), and what the run adopts after verification may differ from both, so the
-    three are recorded separately. ``not_adopted_reason`` only repeats what the
-    run recorded; None when nothing was recorded.
-    """
+    """The highest-scoring selection-split trial under *objective* and whether it was adopted."""
     ledger = Ledger(trials)
     inc = ledger.get(incumbent_id)
     if inc is None:
         return None
-    def _score(t: Any) -> float | None:
-        v = t.score(OPTIMIZE_METRIC)
-        return v if isinstance(v, (int, float)) and math.isfinite(v) else None
-
     pool = [t for t in ledger.all() if t.split == inc.split and t.status == "ok"
-            and _score(t) is not None and t.role in ("baseline", "candidate")]
-    if not pool:
+            and t.role in ("baseline", "candidate")]
+    tied = top_scoring_trials(pool, objective=objective)
+    if not tied:
         return None
-    top = max(_score(t) for t in pool)
-    tied = [t for t in pool if _score(t) == top]
     verification = verification or {}
     # An empty adopted_config is "nothing adopted" unless the run decided on the defaults.
     has_adopted = isinstance(adopted_config, dict) and (
@@ -699,6 +687,7 @@ class RunController:
         results = {
             "run_id": self.config.run_id,
             "mode": self.config.mode,
+            "objective": self.config.objective,
             "stop_reason": reason,
             "degradation": self._state.degradation or None,
             "outcome_note": self._budget_before_search_note(reason),
@@ -731,7 +720,8 @@ class RunController:
             # incumbent/adopted ``best_config``/``adopted_config`` above.
             "best_scoring_trial": best_scoring_trial_record(
                 self._state.trials, self._state.incumbent_id,
-                self._state.adopted_config, verification, roots=run_roots),
+                self._state.adopted_config, verification, roots=run_roots,
+                objective=self.config.objective),
             "baseline_trial": (_trial_record(base_t, roots=run_roots) if (base_t := ledger.get(
                 self._state.baseline_id)) is not None else None),
             "n_trials": len(self._state.trials),
@@ -808,21 +798,15 @@ class RunController:
         while self._state.cycle_id < cycle_cap:
             if (stop := await self._check_cycle_stop()) is not None:
                 return stop
-
-            # Advance cycle counter
             self._state.cycle_id += 1
             await self.store.insert_cycle(
                 self.config.run_id, self._state.cycle_id, status="ok",
             )
-
-            # Pick up any human steering directives injected since the last cycle
-            # (FR-13, non-blocking). Gap/Design read them from state.
             if self.output_dir is not None:
                 from .steering import read_steering
                 directives = read_steering(self.output_dir)
                 if directives:
                     self._state.metric_history["_steering"] = directives  # type: ignore[assignment]
-
             logger.info("cycle %d START", self._state.cycle_id)
             cycle_status, prior_output = "ok", None
             budget_exhausted = False
@@ -899,10 +883,12 @@ class RunController:
             else:
                 self._degraded_streak = 0
 
-            # Goal check at cycle end
+            from .domain_priors import evaluate_topfd_depth_rescue
+            from .scheduler import converged
+            if evaluate_topfd_depth_rescue(self._state):
+                return CycleStop.DEPTH_GATE
             if self.config.goal.evaluate(self.goal_adapter()):
                 return CycleStop.GOAL_MET
-            from .scheduler import converged
             if converged(self._state):
                 return CycleStop.CONVERGED
 

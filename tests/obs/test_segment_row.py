@@ -130,18 +130,33 @@ def test_default_app_version_reads_git_once(tmp_path, monkeypatch, commit):
                 Usage(input_tokens=10, cache_write_tokens=3, cache_supported=True),
                 Usage(input_tokens=12, cache_write_tokens=0, cache_supported=False),
             ],
-            3, 0,
+            3, 1,
         ),
         (
             [
                 Usage(input_tokens=12, cache_write_tokens=0, cache_supported=False),
                 Usage(input_tokens=10, cache_write_tokens=4, cache_supported=True),
             ],
-            4, 0,
+            4, 1,
+        ),
+        (
+            [
+                Usage(input_tokens=12, cache_write_tokens=0, cache_supported=False),
+                Usage(input_tokens=10, cache_write_tokens=0, cache_supported=False),
+            ],
+            0, 0,
         ),
         ([Usage(input_tokens=10, output_tokens=2, cache_supported=None)], 0, 0),
     ],
-    ids=["no-calls", "single-supported", "all-supported", "supported-then-not", "not-then-supported", "missing-usage"],
+    ids=[
+        "no-calls",
+        "single-supported",
+        "all-supported",
+        "supported-then-not",
+        "not-then-supported",
+        "all-unsupported",
+        "missing-usage",
+    ],
 )
 def test_segment_counters_accumulate_cache_write_and_support(
     monkeypatch, usages: list[Usage], expected_write: int, expected_supported: int | None,
@@ -159,3 +174,41 @@ def test_segment_counters_accumulate_cache_write_and_support(
     assert row["cache_supported"] == expected_supported
     if expected_supported is not None:
         assert type(row["cache_supported"]) is int
+
+
+def test_segment_counters_normalize_external_cache_input_tokens() -> None:
+    from topdown_agent.obs.usage import read_usage
+
+    counters = segment_row.SegmentCounters()
+    counters.add_model_response(
+        "m",
+        "m",
+        "p",
+        Usage(
+            input_tokens=500,
+            output_tokens=20,
+            cache_read_tokens=4000,
+            cache_write_tokens=1000,
+            cache_supported=True,
+        ),
+    )
+    assert counters.input_tokens == 5500
+    assert counters.cache_read_tokens == 4000
+    assert counters.cache_write_tokens == 1000
+
+    raw_counters = segment_row.SegmentCounters()
+    raw_usage = read_usage({
+        "type": "ai",
+        "response_metadata": {
+            "usage": {
+                "input_tokens": 5000,
+                "output_tokens": 25,
+                "cache_read_input_tokens": 3000,
+                "cache_creation_input_tokens": 1000,
+            }
+        },
+    })
+    raw_counters.add_model_response("m", "m", "p", raw_usage)
+    assert raw_counters.input_tokens == 9000
+    assert raw_counters.cache_read_tokens == 3000
+    assert raw_counters.cache_write_tokens == 1000

@@ -11,22 +11,73 @@ export interface PermissionInfo {
   args?: Record<string, string | number>;
 }
 
-export interface DeleteTarget {
-  node_id: string;
-  tool?: string | null;
-  status?: string | null;
-  cascade?: boolean;
-  descendant_count?: number;
-  descendant_count_capped?: boolean;
+export interface WorkflowEditOp {
+  op: string;
+  step_id?: string;
+  tool?: string;
+  from?: string;
+  to?: string;
+  changed?: string[];
+  role?: string;
+  source?: string;
+  forked_from?: string;
+  pinned?: string | null;
+  map_over?: string | null;
+  template_id?: string;
+  name?: string;
+  manifest_id?: string;
+  version?: number | null;
+  source_tab_id?: string;
+  note?: string;
+  warnings?: { code?: string; field?: string; message?: string; severity?: string }[];
 }
 
-export interface ParamsReview {
-  tool_name: string;
-  display_params?: Record<string, unknown>;
-  normalized_params?: Record<string, unknown>;
-  param_catalog?: unknown;
-  warnings?: unknown[];
-  command_preview?: string[];
+export interface WorkflowEditSnapshot {
+  steps?: string[];
+  edges?: { from: string; to: string }[];
+}
+
+export interface WorkflowEditPreflightIssue {
+  code?: string;
+  field?: string;
+  message?: string;
+  severity?: string;
+}
+
+export interface WorkflowEditPreflight {
+  valid?: boolean;
+  errors?: (string | WorkflowEditPreflightIssue)[];
+  warnings?: (string | WorkflowEditPreflightIssue)[];
+  note?: string;
+}
+
+export interface WorkflowEditInfo {
+  tab_id?: string | null;
+  new_tab?: boolean;
+  ops?: WorkflowEditOp[];
+  before?: WorkflowEditSnapshot;
+  after?: WorkflowEditSnapshot;
+  preflight?: WorkflowEditPreflight;
+  preset_issuance?: Record<string, unknown> | null;
+}
+
+export interface BashCommandItem {
+  text: string;
+  rule_id?: string;
+  decision?: "allow" | "ask" | "deny" | string;
+  justification?: string;
+  read_only?: boolean;
+  network?: boolean;
+  redirects?: string[];
+  grant?: string;
+}
+
+export interface BashApprovalInfo {
+  parsed?: boolean;
+  reason?: string;
+  commands?: BashCommandItem[];
+  grant?: string;
+  choices?: string[];
 }
 
 /** One step in a runner approval (run_draft / run_dag). `node_id` for draft
@@ -125,11 +176,11 @@ export interface ApprovalInterruptValue {
   permission?: PermissionInfo;
   /** Call args for a permission approval — shown so the user can see what runs. */
   params?: Record<string, unknown>;
-  delete_target?: DeleteTarget;
-  params_reviews?: ParamsReview[];
   runner?: RunnerInfo;
   toolpack?: ToolpackRegistration;
   cancel_target?: CancelTarget;
+  workflow_edit?: WorkflowEditInfo;
+  bash?: BashApprovalInfo;
 }
 
 export function isParamsReviewInterrupt(

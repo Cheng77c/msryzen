@@ -29,7 +29,7 @@ from pydantic import field_validator
 from topdown_agent.agent import ui_blocks as catalogue
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.compaction_config import TOOL_RESULT_SPILL_CHARS
-from topdown_agent.agent.tools._shared import *  # noqa: F401, F403
+from topdown_agent.agent.tools._shared import *  # noqa: F403  reason: re-export shared tool helpers
 
 _NEXT_COMPONENT = "Use one of the component ids listed in the message (and in data.components)."
 _NEXT_PROPS = ("Fix the props named in the message to fit the schema in data (the example field is "
@@ -173,16 +173,13 @@ def build_ui_block_tools(adapter: AgentAdapter) -> list[BaseTool]:
             coroutine=show_result,
             name="show_result",
             description=(
-                "Render a result as an interactive UI component (cards, table, chart) in chat instead of prose, "
-                "for counts, sweeps, outputs, or conclusions. Not for: delivering saved workspace files "
-                "(use create_artifact) or MS spectra/proteoform views (use visualize)."
-                "\n- op='show': pass component, props, message (message is plain text and always required "
-                "as summary/fallback). Rejected calls return field errors, schema, and example; "
-                "Go straight to show."
-                "\n- op='describe': full JSON Schema + example; use only after a rejected show lacks detail."
+                "Render an interactive UI component in chat. Not for: saved files (create_artifact) "
+                "or MS views (visualize)."
+                "\n- op='show': component, props, message (message is plain text and always required). "
+                "Errors return schema + example; Go straight to show."
+                "\n- op='describe': full schema + example; use only after a rejected show."
                 "\n\nThe components:\n" + catalogue.catalogue_lines() +
-                "\n\nFormatting only (reads no files, computes nothing): Every number in props must come "
-                "from a real query or calculation."
+                "\n\nFormatting only: Every number in props must come from a real query or calculation."
             ),
             args_schema=ShowResultSchema,
         )

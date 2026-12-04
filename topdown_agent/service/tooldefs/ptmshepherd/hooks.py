@@ -56,7 +56,6 @@ def build_command(
         raise InputError("ptmshepherd requires a psm.tsv input")
     if not mzmls:
         raise InputError("ptmshepherd requires an mzML/mzXML input (spectra source)")
-    mzml = mzmls[0]
 
     # PTMShepherd annotates the psm.tsv IN PLACE: it writes `<psm>.anno.tmp`
     # beside it, then renames that over the psm.tsv. The psm.tsv is the

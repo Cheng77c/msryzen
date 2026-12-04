@@ -17,7 +17,7 @@ from topdown_agent.service.specs import ToolSpec
 
 
 def _spec(*, name: str, megabytes: int) -> ToolSpec:
-    def build(params, inputs, output_dir):  # noqa: ANN001
+    def build(params, inputs, output_dir):
         return [
             "/usr/bin/dd",
             "if=/dev/zero",

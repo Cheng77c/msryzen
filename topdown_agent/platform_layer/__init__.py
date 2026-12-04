@@ -1,11 +1,10 @@
 """What differs between the platforms the backend runs on (design §8, boundary ③).
 
-Stage 1 of native Windows (docs/design/desktop-native-windows.md §9) made the
-backend import and serve without opening any way to run a program: every
-execution entry asked `execution_refusal()` first and, on Windows, answered
-with `STAGE2_REFUSAL` instead of trying. Stage 2 replaces each refusal with
-the Job-object launcher (`platform_layer.proc`), one entry at a time; the
-entries that still ask are the ones not moved yet.
+Stage 1 of native Windows made the backend import and serve without opening
+any way to run a program: every execution entry asked `execution_refusal()`
+first and, on Windows, answered with `STAGE2_REFUSAL` instead of trying. Stage 2
+replaces each refusal with the Job-object launcher (`platform_layer.proc`), one
+entry at a time; the entries that still ask are the ones not moved yet.
 """
 from __future__ import annotations
 

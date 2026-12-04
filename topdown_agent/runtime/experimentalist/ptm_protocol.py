@@ -53,7 +53,7 @@ class Protocol:
 def load_dictionary() -> dict:
     if not _DICT_PATH.exists():
         raise PTMLoaderError(f"dictionary not found at {_DICT_PATH}")
-    with open(_DICT_PATH, "r", encoding="utf-8") as f:
+    with open(_DICT_PATH, encoding="utf-8") as f:
         return json.load(f)
 
 

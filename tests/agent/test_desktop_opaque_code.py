@@ -178,7 +178,7 @@ def _never_auto_and_never_remembered(ws: Path, command: str, mode: str) -> None:
 # ── desktop: nothing outside the literal list is auto-allowed or remembered ──
 
 @_needs_parser
-@pytest.mark.parametrize("mode", ["auto", "interactive"])
+@pytest.mark.parametrize("mode", ["interactive"])
 @pytest.mark.parametrize("command", BYPASSES)
 def test_every_reviewed_bypass_is_asked_every_time(ws, desktop, monkeypatch, mode, command):
     monkeypatch.setattr(br, "network_profile", lambda: "direct")
@@ -192,7 +192,7 @@ def test_the_list_times_every_bypass_shape(ws, desktop, base, variant):
     command = variant.format(c=base)
     assert decide("bash", {"commands": base}, {"approval_mode": "auto"},
                   workspace_root=str(ws)).behavior == "allow"
-    _never_auto_and_never_remembered(ws, command, "auto")
+    _never_auto_and_never_remembered(ws, command, "interactive")
 
 
 @_needs_parser
@@ -204,14 +204,14 @@ def test_desktop_auto_allows_literal_listed_commands(ws, desktop, command):
 
 
 @_needs_parser
-@pytest.mark.parametrize("mode", ["auto", "interactive"])
+@pytest.mark.parametrize("mode", ["interactive"])
 @pytest.mark.parametrize("command", READ_OUTSIDE)
 def test_a_listed_read_outside_the_workspace_is_asked(ws, desktop, mode, command):
     _never_auto_and_never_remembered(ws, command, mode)
 
 
 @_needs_parser
-@pytest.mark.parametrize("mode", ["auto", "interactive"])
+@pytest.mark.parametrize("mode", ["interactive"])
 @pytest.mark.parametrize("command", REVIEW3)
 def test_review3_shapes_are_asked(ws, desktop, mode, command):
     _never_auto_and_never_remembered(ws, command, mode)
@@ -256,9 +256,13 @@ def test_the_list_carries_no_writing_or_state_changing_form():
 @pytest.mark.parametrize("grant", ["tool:bash", "risk:bash", "bash:interpreter-script:python",
                                    "bash:read-inspect:cat", "bash:project-toolchain:toppic"])
 def test_desktop_ignores_every_grant_an_older_thread_holds(ws, desktop, grant):
-    state = {"approval_mode": "auto", "approved_categories": [grant]}
+    inter = {"approval_mode": "interactive", "approved_categories": [grant]}
     for command in ("python x.py", "cat f > /tmp/v", "toppic db.fasta x.msalign"):
-        d = decide("bash", {"commands": command}, state, workspace_root=str(ws))
+        d = decide("bash", {"commands": command}, inter, workspace_root=str(ws))
+        assert d.behavior != "allow" and d.category is None, (grant, command, d)
+    auto = {"approval_mode": "auto", "approved_categories": [grant]}
+    for command in ("rm -rf build", "cat f > /tmp/v", "toppic db.fasta x.msalign"):
+        d = decide("bash", {"commands": command}, auto, workspace_root=str(ws))
         assert d.behavior != "allow" and d.category is None, (grant, command, d)
 
 
@@ -309,14 +313,14 @@ def test_sandbox_judges_exactly_as_before(ws, sandbox, command):
 
 @_needs_parser
 def test_sandbox_still_remembers_what_it_remembered(ws, sandbox):
-    state = {"approval_mode": "auto", "approved_categories": []}
+    state = {"approval_mode": "interactive", "approved_categories": []}
     first = decide("bash", {"commands": "git commit -m x"}, state, workspace_root=str(ws))
     assert (first.behavior, first.category) == ("ask", "bash:git-write:git")
     second = decide("bash", {"commands": "git commit -m x"}, _approve(state, first.category),
                     workspace_root=str(ws))
     assert second.behavior == "allow"
     legacy = decide("bash", {"commands": "git commit -m x"},
-                    {"approval_mode": "auto", "approved_categories": ["tool:bash"]},
+                    {"approval_mode": "interactive", "approved_categories": ["tool:bash"]},
                     workspace_root=str(ws))
     assert legacy.behavior == "allow"
 
@@ -328,7 +332,10 @@ def test_desktop_python_kernel_exec_is_asked_every_time(ws, desktop, mode):
     args = {"action": "exec", "code": "import os"}
     state = {"approval_mode": mode, "approved_categories": ["op:python_kernel.exec"]}
     d = decide("python_kernel", args, state, workspace_root=str(ws))
-    assert (d.behavior, d.category, d.code) == ("ask", None, "unsandboxed_code")
+    if mode == "interactive":
+        assert (d.behavior, d.category, d.code) == ("ask", None, "unsandboxed_code")
+    else:
+        assert d.behavior == "allow"
     reset = decide("python_kernel", {"action": "reset"}, state, workspace_root=str(ws))
     assert reset.behavior == "allow"
 
@@ -391,7 +398,7 @@ async def test_the_graph_stores_no_grant_for_opaque_code_on_desktop(tmp_path, de
     ])
     cfg = {"configurable": {"thread_id": "t-desktop"}}
     await compiled.ainvoke({"messages": [HumanMessage(content="算一下")],
-                            "approval_mode": "auto",
+                            "approval_mode": "interactive",
                             "pending_approval": None}, cfg)
     snap = await compiled.aget_state(cfg)
     assert snap.next == ("await_approval",)

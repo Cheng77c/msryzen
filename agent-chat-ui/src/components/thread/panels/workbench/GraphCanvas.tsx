@@ -38,7 +38,6 @@ import {
   type FamilyColor,
   type NodeCardData,
 } from "./node/NodeCard";
-import { isMultiSelectClick } from "./lib/compareSel";
 import { frameView } from "./lib/reveal";
 import { displayStatus } from "./lib/runStatus";
 import type { ShardSummary } from "./lib/shards";
@@ -87,11 +86,6 @@ export type GraphCanvasProps = {
   revealInset?: number;
 
   onNodeClick: (stepId: string) => void;
-  /** A click with Ctrl, Cmd or Shift: choose or release the node for comparison
-   *  instead of selecting it (D1b). Omitted → such a click selects as before. */
-  onNodeToggle?: (stepId: string) => void;
-  /** Steps chosen for comparison; only a marker on the card. */
-  chosenSteps?: ReadonlySet<string>;
   onNodeEnter: (stepId: string) => void;
   onNodeLeave: (stepId: string) => void;
   onAddEdge: (from: string, to: string) => void;
@@ -207,7 +201,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   steps, edges, positions,
   selectedStepId, litSet, nodeStatusByStep, dataMissingByStep,
   pinnedSteps, disabledSteps, inputsByStep, flashSteps, revealInset = 0,
-  onNodeClick, onNodeToggle, chosenSteps, onNodeEnter, onNodeLeave, onAddEdge, onPositionChange, onPaneClick,
+  onNodeClick, onNodeEnter, onNodeLeave, onAddEdge, onPositionChange, onPaneClick,
   onResetLayout, validateConnection, resolveLabel, resolveFamily, resolveFamilyColor,
 }, ref) {
   const t = useT();
@@ -245,15 +239,15 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
 
   // Latest callbacks via ref so the once-bound graph handlers stay current.
   const handlersRef = useRef({
-    onNodeClick, onNodeToggle, onNodeEnter, onNodeLeave, onAddEdge, onPositionChange, onPaneClick,
+    onNodeClick, onNodeEnter, onNodeLeave, onAddEdge, onPositionChange, onPaneClick,
     validateConnection, resolveLabel, t,
   });
   useEffect(() => {
     handlersRef.current = {
-      onNodeClick, onNodeToggle, onNodeEnter, onNodeLeave, onAddEdge, onPositionChange, onPaneClick,
+      onNodeClick, onNodeEnter, onNodeLeave, onAddEdge, onPositionChange, onPaneClick,
       validateConnection, resolveLabel, t,
     };
-  }, [onNodeClick, onNodeToggle, onNodeEnter, onNodeLeave, onAddEdge, onPositionChange, onPaneClick,
+  }, [onNodeClick, onNodeEnter, onNodeLeave, onAddEdge, onPositionChange, onPaneClick,
       validateConnection, resolveLabel, t]);
 
   // Latest steps/edges via ref so the mount-once connecting/validation
@@ -432,10 +426,8 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
       handlersRef.current.onPositionChange(node.id, pos.x, pos.y);
     });
 
-    g.on("node:click", ({ node, e }: { node: X6Node; e?: MouseEvent }) => {
-      const h = handlersRef.current;
-      if (h.onNodeToggle && isMultiSelectClick(e)) h.onNodeToggle(node.id);
-      else h.onNodeClick(node.id);
+    g.on("node:click", ({ node }: { node: X6Node }) => {
+      handlersRef.current.onNodeClick(node.id);
     });
 
     g.on("blank:click", () => {
@@ -514,7 +506,6 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           paramsCount,
           dimmed: !!litSet && !litSet.has(s.step_id),
           selected: s.step_id === selectedStepId,
-          chosen: chosenSteps?.has(s.step_id) ?? false,
           dataMissing: dataMissingByStep.get(s.step_id) ?? false,
           runStatus: displayStatus(
             nodeStatusByStep.get(s.step_id)?.status ?? null,
@@ -618,7 +609,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
   }, [
     steps, edges, positions, lang, t,
     selectedStepId, litSet, nodeStatusByStep, dataMissingByStep,
-    pinnedSteps, disabledSteps, inputsByStep, flashSteps, chosenSteps,
+    pinnedSteps, disabledSteps, inputsByStep, flashSteps,
     resyncTick, resolveFamily, resolveFamilyColor, resolveLabel,
   ]);
 

@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { resetToolRegistry, type RegistryTool } from "@/lib/tool-registry/registry";
 import { SettingsButton } from "./SettingsSheet";
+import { SettingsView } from "./SettingsView";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -189,5 +190,47 @@ describe("设置全屏视图", () => {
     await waitFor(() =>
       expect(within(drawer).getByRole("button", { name: "设置" })).toHaveFocus(),
     );
+  });
+
+  it("hides installed-programs nav tab in Linux sandbox mode and falls back to tools", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/tools/supply/state")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            complete: true,
+            detected: true,
+            detect_only: [],
+            platform: "linux",
+            sandbox_profile: "sandbox",
+          }),
+        } as Response;
+      }
+      if (url.endsWith("/api/tool-trust/programs")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ candidates: [], records: [], platform: "linux", sandbox_profile: "sandbox" }),
+        } as Response;
+      }
+      if (/\/api\/tools(\?|$)/.test(url)) {
+        return { ok: true, status: 200, json: async () => ({ rev: "r1", tools: [SAGE], invalid: [] }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <NuqsTestingAdapter searchParams="?threadId=t1">
+        <SettingsView open onOpenChange={() => {}} initialSection="installed" />
+      </NuqsTestingAdapter>,
+    );
+
+    const view = await screen.findByRole("dialog", { name: "设置" });
+    await waitFor(() => expect(within(view).queryByTestId("settings-nav-installed")).toBeNull());
+    expect(within(view).getByTestId("settings-nav-tools")).toHaveAttribute("aria-current", "page");
+    expect(await within(view).findByTestId("tool-row-sage")).toBeInTheDocument();
   });
 });

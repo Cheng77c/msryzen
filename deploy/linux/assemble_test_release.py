@@ -136,8 +136,13 @@ def _stage_core_archives(core_dir: Path, out_dir: Path) -> list[dict[str, Any]]:
 
 def _stage_wine_module(wine_dir: Path, out_dir: Path) -> dict[str, Any]:
     wine_meta = json.loads((wine_dir / "wine-module.json").read_text(encoding="utf-8"))
-    wine_sha = str(wine_meta["sha256"])
-    wine_digest = wine_sha[:12]
+    payload_meta = wine_meta.get("payload")
+    if isinstance(payload_meta, dict) and "sha256" in payload_meta:
+        wine_sha = str(payload_meta["sha256"])
+        wine_digest = str(wine_meta.get("digest") or wine_sha[:12])
+    else:
+        wine_sha = str(wine_meta["sha256"])
+        wine_digest = wine_sha[:12]
     wine_tar_candidates = list(wine_dir.glob("wine-*.tar.gz"))
     if not wine_tar_candidates:
         raise FileNotFoundError(f"no wine-*.tar.gz in {wine_dir}")
@@ -146,14 +151,17 @@ def _stage_wine_module(wine_dir: Path, out_dir: Path) -> dict[str, Any]:
     wine_dst = out_dir / wine_fname
     if wine_src.resolve() != wine_dst.resolve():
         shutil.copy2(wine_src, wine_dst)
+    tools = wine_meta.get("tools") or {
+        "wine": {"version": str(wine_meta["version"]), "license": "LGPL-2.1-or-later"}
+    }
     return {
         "version": str(wine_meta["version"]),
         "digest": wine_digest,
-        "depends": [],
-        "default": True,
+        "depends": list(wine_meta.get("depends", [])),
+        "default": bool(wine_meta.get("default", False)),
         "payload": {"file": wine_fname, "size": wine_dst.stat().st_size, "sha256": wine_sha},
-        "vendor_licenses": [],
-        "tools": {"wine": {"version": str(wine_meta["version"]), "license": "LGPL-2.1-or-later"}},
+        "vendor_licenses": list(wine_meta.get("vendor_licenses", [])),
+        "tools": dict(tools),
     }
 
 

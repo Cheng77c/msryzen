@@ -31,6 +31,7 @@ const EXPECTED_IDS: BlockComponentId[] = [
   "line_chart",
   "metric_grid",
   "table",
+  "tool_setup_card",
   "viewer_link",
 ];
 
@@ -93,6 +94,14 @@ describe("props 校验", () => {
         views: [{ id: "prsm", url: "https://viewer.example/x/prsm" }],
       }).ok,
     ).toBe(true);
+    expect(
+      validateBlockProps("tool_setup_card", {
+        tools: ["msfragger"],
+        modules: ["bottomup-open"],
+        context: "Required for peptide identification.",
+      }).ok,
+    ).toBe(true);
+    expect(validateBlockProps("tool_setup_card", {}).ok).toBe(true);
   });
 
   it("多出来的字段放行——后端比前端新是常态", () => {
@@ -121,13 +130,17 @@ describe("props 校验", () => {
     expect(validateBlockProps("bar_chart", { series: [{ name: "a" }] }).ok).toBe(
       false,
     );
+    expect(validateBlockProps("tool_setup_card", { tools: "msfragger" }).ok).toBe(false);
+    expect(validateBlockProps("tool_setup_card", { tools: [123] }).ok).toBe(false);
+    expect(validateBlockProps("tool_setup_card", { modules: 1 }).ok).toBe(false);
+    expect(validateBlockProps("tool_setup_card", { context: true }).ok).toBe(false);
   });
 
   it("空对象过不了有必填项的组件", () => {
     for (const id of BLOCK_COMPONENT_IDS) {
       const verdict = validateBlockProps(id, {});
-      // `viewer_link` 的字段全是可选的（后端可能只给一个 url），别的都有必填项。
-      expect(verdict.ok).toBe(id === "viewer_link");
+      // Only viewer_link and tool_setup_card have all-optional properties.
+      expect(verdict.ok).toBe(id === "viewer_link" || id === "tool_setup_card");
     }
   });
 });

@@ -287,7 +287,7 @@ async def stop_by_user(thread_id: str) -> int | None:
                 req_changed = True
             _, goal_changed = await goal_store.pause_on_stop_tx(tx, thread_id)
             await wake_outbox.drop_pending_goal_events(tx, thread_id)
-    except Exception:  # noqa: BLE001 — isolation point: DB failure must still abort live calls
+    except Exception:
         logger.exception("Could not persist the stop state of %s", thread_id)
     else:
         if req_changed:

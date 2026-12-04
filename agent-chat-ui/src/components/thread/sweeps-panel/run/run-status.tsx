@@ -12,7 +12,7 @@ import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAutosearchT, type AutosearchKey, type AutosearchT } from "@/i18n/autosearch";
 import { useT } from "@/i18n";
-import type { SweepStatus, TrialsView } from "@/lib/sweep-types";
+import type { SweepResults, SweepStatus, TrialsView } from "@/lib/sweep-types";
 import {
   STOPPED_AFTER_MS,
   bestComparison,
@@ -20,12 +20,13 @@ import {
   overallProgress,
   runningTrial,
   toneOf,
+  type BestComparison,
   type Overall,
   type Tone,
 } from "./progress-model";
 import { useDuration } from "./format";
 import { duration } from "./run-progress";
-import { fmtNum, fmtSigned } from "./run-view";
+import { fmtNum, fmtP, fmtSigned } from "./run-view";
 
 function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());
@@ -147,13 +148,61 @@ function RoundSteps({ status, now }: { status: SweepStatus; now: number }) {
   );
 }
 
-function BestCard({ status, trials }: { status: SweepStatus; trials: TrialsView | null }) {
+const annotationAdoptedLine = (b: BestComparison, as: AutosearchT): { text: string; positive: boolean } => {
+  const ann = b.heldoutAnnotationPaired;
+  const gain = ann?.delta ?? ann?.gained ?? null;
+  if (gain != null && ann?.p_gain != null) {
+    return { text: as("as.live.best.adoptedAnnotation", { n: gain, p: fmtP(ann.p_gain) }), positive: true };
+  }
+  return { text: as("as.live.best.adoptedAnnotationNoP"), positive: true };
+};
+
+const depthAdoptedLine = (b: BestComparison, as: AutosearchT): { text: string; positive: boolean } => {
+  const hp = b.heldoutPaired;
+  const gain = hp?.delta ?? null;
+  if (gain != null && hp?.p_gain != null) {
+    return { text: as("as.live.best.adoptedDepth", { n: gain, p: fmtP(hp.p_gain) }), positive: true };
+  }
+  return { text: as("as.live.best.adoptedDepthNoP"), positive: true };
+};
+
+const bestSummaryLine = (b: BestComparison, finished: boolean, as: AutosearchT): { text: string; positive: boolean } | null => {
+  if (finished && b.adoptedBy === "annotation") return annotationAdoptedLine(b, as);
+  if (finished && b.adoptedBy === "depth") return depthAdoptedLine(b, as);
+  if (b.delta == null && !b.namedBetter) return null;
+  if (b.better) {
+    const pctStr = b.pct != null ? `${fmtSigned(Math.round(b.pct * 10) / 10)}%` : "—%";
+    return { text: as("as.live.best.gain", { delta: fmtSigned(b.delta), pct: pctStr }), positive: true };
+  }
+  if (b.namedBetter && b.objective !== "depth") {
+    return { text: as("as.live.best.namedPtmGain", { n: b.namedDelta ?? 0 }), positive: true };
+  }
+  return { text: as("as.live.best.same"), positive: false };
+};
+
+const formatObjectiveBadge = (status: SweepStatus, results: SweepResults | null, as: AutosearchT): string => {
+  const objective = status.objective ?? results?.objective ?? "balanced";
+  return as("as.objective.badge", { label: as(`as.objective.${objective}` as AutosearchKey) });
+};
+
+type BestCardProps = {
+  status: SweepStatus;
+  trials: TrialsView | null;
+  results?: SweepResults | null;
+};
+
+function BestCard({ status, trials, results = null }: BestCardProps) {
   const as = useAutosearchT();
-  const b = bestComparison(status, trials);
+  const b = bestComparison(status, trials, results);
   if (!b) return null;
   const finished = status.state === "COMPLETED";
   const gainClass = b.better ? "text-success" : "text-foreground";
+  const namedGainClass = b.namedBetter && b.objective !== "depth" ? "text-success" : "text-foreground";
+  const summary = bestSummaryLine(b, finished, as);
   const shown = b.changes.slice(0, 3);
+  const extraCount = b.changes.length - shown.length;
+  const changesList = extraCount > 0 ? `${shown.join(", ")} ${as("as.live.best.more", { n: extraCount })}` : shown.join(", ");
+
   return (
     <section className="rounded-xl border border-line bg-surface-2 px-4 py-3" data-testid="best-card">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -162,43 +211,57 @@ function BestCard({ status, trials }: { status: SweepStatus; trials: TrialsView 
           {status.validation === "holdout" ? as("as.live.best.half") : as("as.live.best.metric")}
         </span>
       </div>
-      <div className="mt-2 grid grid-cols-2 gap-3">
-        <div className="min-w-0">
-          <div className="text-xs text-fg-muted">{as("as.live.best.default")}</div>
-          <div className="font-mono text-2xl font-semibold leading-tight tabular-nums text-foreground" data-testid="best-default">{fmtNum(b.base)}</div>
-        </div>
-        <div className="min-w-0">
-          <div className="text-xs text-fg-muted">{as(finished ? "as.live.best.final" : "as.live.best.current")}</div>
-          <div className={cn("font-mono text-2xl font-semibold leading-tight tabular-nums", gainClass)} data-testid="best-current" data-better={b.better}>{fmtNum(b.best)}</div>
-        </div>
+      <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-4 gap-y-1.5">
+        <span className="text-xs text-fg-subtle" />
+        <span className="text-right text-xs text-fg-muted">{as("as.live.best.default")}</span>
+        <span className="text-right text-xs text-fg-muted">{as(finished ? "as.live.best.final" : "as.live.best.current")}</span>
+
+        <span className="text-xs text-fg-muted">{as("as.live.best.proteoforms")}</span>
+        <span className="text-right font-mono text-xl font-semibold leading-tight tabular-nums text-foreground" data-testid="best-default">
+          {fmtNum(b.base)}
+        </span>
+        <span
+          className={cn("text-right font-mono text-xl font-semibold leading-tight tabular-nums", gainClass)}
+          data-testid="best-current"
+          data-better={b.better}
+        >
+          {fmtNum(b.best)}
+        </span>
+
+        <span className="text-xs text-fg-muted">{as("as.live.best.namedPtms")}</span>
+        <span className="text-right font-mono text-base font-medium leading-tight tabular-nums text-foreground" data-testid="best-named-ptm-default">
+          {fmtNum(b.namedBase)}
+        </span>
+        <span
+          className={cn("text-right font-mono text-base font-medium leading-tight tabular-nums", namedGainClass)}
+          data-testid="best-named-ptm-current"
+          data-better={b.namedBetter}
+        >
+          {fmtNum(b.namedBest)}
+        </span>
       </div>
-      {b.delta != null && (
-        <p className={cn("mt-1.5 text-xs tabular-nums", b.better ? "text-success" : "text-fg-muted")} data-testid="best-delta">
-          {b.better
-            ? as("as.live.best.gain", { delta: fmtSigned(b.delta), pct: `${b.pct != null ? fmtSigned(Math.round(b.pct * 10) / 10) : "—"}%` })
-            : as("as.live.best.same")}
+      {summary && (
+        <p className={cn("mt-2 text-xs tabular-nums", summary.positive ? "text-success" : "text-fg-muted")} data-testid="best-delta">
+          {summary.text}
         </p>
       )}
       {shown.length > 0 && (
         <p className="mt-1.5 break-words font-mono text-xs text-fg-muted">
-          {as("as.live.best.changes", {
-            list: shown.join(", ") + (b.changes.length > shown.length ? ` ${as("as.live.best.more", { n: b.changes.length - shown.length })}` : ""),
-          })}
+          {as("as.live.best.changes", { list: changesList })}
         </p>
       )}
     </section>
   );
 }
 
-export function RunStatusBand({
-  status,
-  stateWord,
-  trials,
-}: {
+type RunStatusBandProps = {
   status: SweepStatus;
   stateWord: string | null;
   trials: TrialsView | null;
-}) {
+  results?: SweepResults | null;
+};
+
+export function RunStatusBand({ status, stateWord, trials, results = null }: RunStatusBandProps) {
   const as = useAutosearchT();
   const dur = useDuration();
   const t = useT();
@@ -209,6 +272,7 @@ export function RunStatusBand({
   const tone = toneOf(status, stopped);
   const overall = overallProgress(status);
   const word = stateWord ?? t(`sweep.state.${status.state}`);
+  const objectiveBadge = formatObjectiveBadge(status, results, as);
 
   return (
     <div className="flex min-w-0 flex-col gap-3 px-4 pb-1 pt-4 sm:px-6" data-testid="run-status-band" data-tone={tone}>
@@ -219,6 +283,12 @@ export function RunStatusBand({
         >
           {running && !stopped && <PulseDot />}
           <span className="truncate">{word}</span>
+        </span>
+        <span
+          className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-fg-muted ring-1 ring-line"
+          data-testid="run-objective"
+        >
+          {objectiveBadge}
         </span>
         {running && (
           <span className="text-xs tabular-nums text-fg-muted" data-testid="run-updated">
@@ -243,7 +313,7 @@ export function RunStatusBand({
 
       <div className="flex min-w-0 flex-col gap-3">
         <RoundSteps status={status} now={now} />
-        <BestCard status={status} trials={trials} />
+        <BestCard status={status} trials={trials} results={results} />
       </div>
     </div>
   );

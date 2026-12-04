@@ -10,7 +10,7 @@ describe("useCompareT", () => {
     const first = result.current;
     rerender();
     expect(result.current).toBe(first);
-    expect(first("compare.tab")).toBe("对比");
+    expect(first("compare.plan.title")).toBe("各图的运行计划");
     window.localStorage.setItem(LANG_STORAGE_KEY, "en");
     const en = renderHook(() => useCompareT(), { wrapper: LangProvider });
     expect(en.result.current).not.toBe(first);

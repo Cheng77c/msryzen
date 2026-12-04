@@ -6,7 +6,6 @@ from unittest.mock import MagicMock
 
 import pytest
 import pytest_asyncio
-import yaml
 
 from tests.helpers.state import make_job_store, seed_thread
 from topdown_agent.agent.adapter import AgentAdapter
@@ -27,118 +26,6 @@ async def adapter(tmp_path: Path, store: JobStore) -> AgentAdapter:  # type: ign
     jm._store = store
     svc = MagicMock()
     return AgentAdapter(jm, svc, tmp_path / "ws")
-
-
-async def _seed(store: JobStore, thread_id: str, root_id: str, path: str, n_nodes: int,
-                status: str = "COMPLETED", tool: str = "topfd",
-                submit_base: str = "2026-04-20T10:00:00Z") -> None:
-    await seed_thread(store, thread_id)
-    await store.ensure_lineage_root(root_id, path, thread_id=thread_id)
-    for i in range(n_nodes):
-        await store.insert_node(NodeFact(
-            node_id=f"{root_id}-n{i}",
-            root_id=root_id,
-            parent_node_id=None,
-            job_group_id=None,
-            tool=tool,
-            status=status,
-            submitted_at=f"2026-04-20T10:00:{i:02d}Z",
-        ))
-
-
-@pytest.mark.asyncio
-async def test_empty_thread_returns_empty(adapter: AgentAdapter) -> None:
-    assert await adapter.build_tree_context_cached("") == ""
-    assert await adapter.build_tree_context_cached("no-such-thread") == ""
-
-
-@pytest.mark.asyncio
-async def test_at_threshold_uses_full_path(adapter: AgentAdapter, store: JobStore) -> None:
-    # Exactly 20 nodes → full rendering.
-    await _seed(store, "t-full", "r1", "/data/a.raw", 20, status="COMPLETED")
-    yaml_text = await adapter.build_tree_context_cached("t-full")
-    parsed = yaml.safe_load(yaml_text)
-    # Full mode produces the nested `branches:` structure.
-    tree = parsed["trees"][0]
-    assert "branches" in tree
-    assert tree.get("collapsed") is not True
-
-
-@pytest.mark.asyncio
-async def test_above_threshold_triggers_hybrid(adapter: AgentAdapter, store: JobStore) -> None:
-    # 21 completed nodes across two trees → hybrid; nothing is active → all collapse
-    # (focus_root_id is None).
-    await _seed(store, "t-hybrid", "r1", "/data/a.raw", 11, status="COMPLETED")
-    await _seed(store, "t-hybrid", "r2", "/data/b.raw", 10, status="COMPLETED")
-    yaml_text = await adapter.build_tree_context_cached("t-hybrid")
-    parsed = yaml.safe_load(yaml_text)
-    trees = parsed["trees"]
-    assert all(t.get("collapsed") is True for t in trees)
-    assert all("output_files" not in t for t in trees)
-
-
-@pytest.mark.asyncio
-async def test_above_threshold_running_tree_stays_full(
-    adapter: AgentAdapter, store: JobStore,
-) -> None:
-    await _seed(store, "t-mix", "r1", "/data/a.raw", 15, status="COMPLETED")
-    await _seed(store, "t-mix", "r2", "/data/b.raw", 6, status="RUNNING", tool="msconvert")
-    yaml_text = await adapter.build_tree_context_cached("t-mix")
-    parsed = yaml.safe_load(yaml_text)
-    trees = {t.get("root_id"): t for t in parsed["trees"]}
-    assert trees["r1"].get("collapsed") is True
-    assert "branches" in trees["r2"]
-
-
-@pytest.mark.asyncio
-async def test_selected_node_forces_its_tree_full(
-    adapter: AgentAdapter, store: JobStore,
-) -> None:
-    await _seed(store, "t-focus", "r1", "/data/a.raw", 15, status="COMPLETED")
-    await _seed(store, "t-focus", "r2", "/data/b.raw", 7, status="COMPLETED")
-    # r2 is completed-only → would normally collapse; focus should override.
-    focus_node = "r2-n0"
-    yaml_text = await adapter.build_tree_context_cached(
-        "t-focus", selected_node_id=focus_node,
-    )
-    parsed = yaml.safe_load(yaml_text)
-    trees = {t.get("root_id"): t for t in parsed["trees"]}
-    assert "branches" in trees["r2"]
-    assert trees["r1"].get("collapsed") is True
-
-
-@pytest.mark.asyncio
-async def test_invalid_selected_node_falls_back_cleanly(
-    adapter: AgentAdapter, store: JobStore,
-) -> None:
-    await _seed(store, "t-bad", "r1", "/data/a.raw", 25, status="COMPLETED")
-    yaml_text = await adapter.build_tree_context_cached(
-        "t-bad", selected_node_id="no-such-node",
-    )
-    parsed = yaml.safe_load(yaml_text)
-    trees = parsed["trees"]
-    # No focus + all completed → everything collapses; must not raise.
-    assert all(t.get("collapsed") is True for t in trees)
-
-
-@pytest.mark.asyncio
-async def test_token_budget_kwarg_still_accepted(
-    adapter: AgentAdapter, store: JobStore,
-) -> None:
-    await _seed(store, "t-legacy", "r1", "/data/a.raw", 3, status="COMPLETED")
-    # Legacy positional/keyword still works (no crash).
-    yaml_text = await adapter.build_tree_context_cached("t-legacy", token_budget=500)
-    assert "trees" in yaml_text
-
-
-@pytest.mark.asyncio
-async def test_cache_hit_avoids_rebuild(
-    adapter: AgentAdapter, store: JobStore,
-) -> None:
-    await _seed(store, "t-cache", "r1", "/data/a.raw", 25, status="COMPLETED")
-    first = await adapter.build_tree_context_cached("t-cache")
-    second = await adapter.build_tree_context_cached("t-cache")
-    assert first == second
 
 
 @pytest.mark.asyncio

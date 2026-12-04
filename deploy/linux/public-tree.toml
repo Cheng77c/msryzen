@@ -7,7 +7,6 @@ include = [
   "NOTICE",
   "README.md",
   ".gitignore",
-  ".dockerignore",
   "conftest.py",
   "pytest.ini",
   "ruff.toml",
@@ -23,7 +22,6 @@ include = [
 
   # Core Python product, read-only MCP package, and official tool templates
   "topdown_agent/**",
-  "topdown_mcp/**",
   "templates/official/**",
 
   # Frontend sources and config (build/test outputs excluded below)
@@ -31,7 +29,7 @@ include = [
 
   # Linux release pipeline, locks, installer, licenses, and viewer ASGI wrapper
   "deploy/linux/**",
-  "deploy/jubao/viewer_spa.py",
+  "deploy/viewer/viewer_spa.py",
   "docs/linux/**",
 
   # Product unit and component tests (internal-infrastructure suites excluded below)
@@ -119,16 +117,12 @@ pattern = "tests/test_reviewer_guide_alignment.py"
 reason = "Tests internal docs/reviewer-guide excluded from public tree."
 
 [[exclude]]
-pattern = "tests/deploy/test_jubao_*.py"
-reason = "Tests internal lab docker-compose stack under deploy/jubao excluded from public tree."
-
-[[exclude]]
 pattern = "tests/deploy/test_local_stack.py"
 reason = "Tests internal deploy/local_stack.sh harness excluded from public tree."
 
 [[exclude]]
 pattern = "tests/deploy/test_runtime_dependencies.py"
-reason = "Couples to excluded deploy/desktop-win and ci/windows packaging files."
+reason = "Couples to excluded deploy/windows and ci/windows packaging files."
 
 [[exclude]]
 pattern = "tests/data/micro/bu-dda/pxd000001.mzML"

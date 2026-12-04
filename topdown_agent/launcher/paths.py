@@ -19,6 +19,10 @@ class LauncherError(RuntimeError):
     """Raised when the launcher encounters an unrecoverable configuration or runtime error."""
 
 
+class InstallLockError(LauncherError):
+    """Raised when another launcher install or import holds the exclusive install lock."""
+
+
 @dataclass(frozen=True)
 class LauncherPaths:
     """Resolved XDG data, state, run, and PostgreSQL socket locations."""

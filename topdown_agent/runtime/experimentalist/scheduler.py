@@ -42,6 +42,27 @@ def _init(tools: tuple[str, ...]) -> dict[str, Any]:
     }
 
 
+def configure_initial_order(
+    state: Any,
+    tools: tuple[str, ...],
+    *,
+    upstream_first: bool = False,
+    reason: str = "",
+) -> dict[str, Any]:
+    """Initialize scheduler if unset, optionally starting at the upstream `topfd` block."""
+    s = state.scheduler
+    if s and set(s.get("order", [])) == set(tools):
+        return s
+    s = _init(tools)
+    if upstream_first and "topfd" in s["order"]:
+        s["block"] = "topfd"
+        s["upstream_first"] = True
+        msg = f"start topfd first: {reason}" if reason else "start topfd first"
+        s["log"].append({"cycle": getattr(state, "cycle_id", 0), "event": msg})
+    state.scheduler = s
+    return s
+
+
 def current_block(state: Any, tools: tuple[str, ...]) -> str | None:
     """The block this cycle may vary, or None when the search has converged."""
     s = state.scheduler
@@ -123,4 +144,7 @@ def describe(state: Any) -> str:
             f"{s.get('stall', 0)} without improvement); exhausted blocks: {ex}")
 
 
-__all__ = ["PATIENCE", "QUOTA", "current_block", "converged", "record_cycle", "exhaust", "describe"]
+__all__ = [
+    "PATIENCE", "QUOTA", "configure_initial_order", "current_block",
+    "converged", "record_cycle", "exhaust", "describe",
+]

@@ -410,4 +410,266 @@ describe("first-run model guidance", () => {
       window.localStorage.removeItem("td.lang");
     }
   });
+
+  it("skips setup wizard on managed runtime even when wizard_completed=false, opening models only if model unusable", async () => {
+    let modelUsable = false;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/ok") return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      if (method === "GET" && url === "/api/model-config") {
+        return new Response(
+          JSON.stringify({
+            version: 1,
+            revision: 1,
+            roles: modelUsable ? { main: makeRole() } : {},
+            usable: modelUsable,
+            status_reason: modelUsable ? "ok" : "unconfigured",
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url === "/api/model-config/presets") {
+        return new Response(JSON.stringify(PRESETS), { status: 200 });
+      }
+      if (method === "GET" && url.endsWith("/api/tools/catalog")) {
+        return new Response(
+          JSON.stringify({
+            managed_install_available: true,
+            product_version: "0.2.0-beta.1",
+            wizard_completed: false,
+            scenarios: [{ id: "topdown-default", modules: [], restricted: [], estimated_bytes: 0 }],
+            modules: [],
+            restricted: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url.endsWith("/api/tools/tasks")) {
+        return new Response(JSON.stringify({ tasks: [] }), { status: 200 });
+      }
+      if (method === "GET" && url.endsWith("/api/tools/academic-profile")) {
+        return new Response(JSON.stringify({ profile: null }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Unconfigured model -> opens Settings directly on models, never SetupWizardDialog.
+    renderApp("t1");
+    const dialog = await screen.findByRole("dialog", { name: "设置" });
+    expect(within(dialog).getByTestId("settings-nav-models")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByTestId("setup-wizard-dialog")).toBeNull();
+
+    // Configured model -> enters workbench directly with no dialog or wizard.
+    cleanup();
+    modelUsable = true;
+    renderApp("t1");
+    await waitFor(() => expect((screen.getByTestId("composer-send") as HTMLButtonElement).disabled).toBe(false));
+    expect(screen.queryByTestId("setup-wizard-dialog")).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "设置" })).toBeNull();
+  });
+
+  it("displays top ToolsTaskProgressBanner when an active background install task exists", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/ok") return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      if (method === "GET" && url === "/api/model-config") {
+        return new Response(
+          JSON.stringify({ version: 1, revision: 1, roles: { main: makeRole() }, usable: true, status_reason: "ok" }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url.endsWith("/api/tools/catalog")) {
+        return new Response(
+          JSON.stringify({
+            managed_install_available: true,
+            product_version: "1.0.0",
+            wizard_completed: true,
+            scenarios: [],
+            modules: [],
+            restricted: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url.endsWith("/api/tools/tasks")) {
+        return new Response(
+          JSON.stringify({
+            tasks: [
+              {
+                task_id: "bg-1",
+                kind: "module_install",
+                targets: ["wine"],
+                status: "running",
+                stage: "downloading",
+                downloaded_bytes: 50_000_000,
+                total_bytes: 100_000_000,
+                message: "Downloading wine",
+                error_code: null,
+                next_step: null,
+                official_url: null,
+                license_url: null,
+                result: null,
+                created_at: "",
+                updated_at: "",
+                finished_at: null,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url.endsWith("/api/tools/academic-profile")) {
+        return new Response(JSON.stringify({ profile: null }), { status: 200 });
+      }
+      if (method === "POST" && url.endsWith("/api/tools/tasks/bg-1/cancel")) {
+        return new Response(
+          JSON.stringify({
+            task_id: "bg-1",
+            kind: "module_install",
+            targets: ["wine"],
+            status: "cancelled",
+            stage: "cancelled",
+            downloaded_bytes: 50_000_000,
+            total_bytes: 100_000_000,
+            message: "Cancelled",
+            error_code: null,
+            next_step: null,
+            official_url: null,
+            license_url: null,
+            result: null,
+            created_at: "",
+            updated_at: "",
+            finished_at: "2026-12-03T00:00:00Z",
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("t1");
+    const banner = await screen.findByTestId("tools-task-progress-banner");
+    expect(banner).toHaveTextContent("50%");
+
+    fireEvent.click(screen.getByTestId("task-cancel-bg-1"));
+    await waitFor(() => expect(screen.queryByTestId("tools-task-progress-banner")).toBeNull());
+  });
+
+  it("opens SettingsView on models (not SetupWizardDialog) when unmanaged runtime has unusable model (P1-4)", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/ok") return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      if (method === "GET" && url === "/api/model-config") {
+        return new Response(
+          JSON.stringify({ version: 1, revision: 1, roles: {}, usable: false, status_reason: "unconfigured" }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url === "/api/model-config/presets") {
+        return new Response(JSON.stringify(PRESETS), { status: 200 });
+      }
+      if (method === "GET" && url.endsWith("/api/tools/catalog")) {
+        return new Response(
+          JSON.stringify({
+            managed_install_available: false,
+            product_version: null,
+            wizard_completed: false,
+            scenarios: [],
+            modules: [],
+            restricted: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url.endsWith("/api/tools/tasks")) {
+        return new Response(JSON.stringify({ tasks: [] }), { status: 200 });
+      }
+      if (method === "GET" && url.endsWith("/api/tools/academic-profile")) {
+        return new Response(JSON.stringify({ profile: null }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("t1");
+    const dialog = await screen.findByRole("dialog", { name: "设置" });
+    expect(within(dialog).getByTestId("settings-nav-models")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByTestId("setup-wizard-dialog")).toBeNull();
+  });
+
+  it("renders floating ToolsTaskProgressBanner without wrapping children in an overflow-hidden h-screen container (R2 P1-1)", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/ok") return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      if (method === "GET" && url === "/api/model-config") {
+        return new Response(
+          JSON.stringify({ version: 1, revision: 1, roles: { main: makeRole() }, usable: true, status_reason: "ok" }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url.endsWith("/api/tools/catalog")) {
+        return new Response(
+          JSON.stringify({
+            managed_install_available: true,
+            product_version: "1.0.0",
+            wizard_completed: true,
+            scenarios: [],
+            modules: [],
+            restricted: [],
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url.endsWith("/api/tools/tasks")) {
+        return new Response(
+          JSON.stringify({
+            tasks: [
+              {
+                task_id: "bg-float",
+                kind: "module_install",
+                targets: ["wine"],
+                status: "running",
+                stage: "downloading",
+                downloaded_bytes: 20,
+                total_bytes: 100,
+                message: "Downloading",
+                error_code: null,
+                next_step: null,
+                official_url: null,
+                license_url: null,
+                result: null,
+                created_at: "",
+                updated_at: "",
+                finished_at: null,
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (method === "GET" && url.endsWith("/api/tools/academic-profile")) {
+        return new Response(JSON.stringify({ profile: null }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderApp("t1");
+    const banner = await screen.findByTestId("tools-task-progress-banner");
+    expect(banner.className).toContain("fixed");
+
+    // Ensure children (SettingsButton / Composer) are not wrapped inside an overflow-hidden h-screen clipping div.
+    const settingsBtn = screen.getByTestId("settings-open");
+    let cur: HTMLElement | null = settingsBtn.parentElement;
+    while (cur && cur !== document.body) {
+      expect(cur.className.includes("h-screen") && cur.className.includes("overflow-hidden")).toBe(false);
+      cur = cur.parentElement;
+    }
+  });
 });

@@ -557,7 +557,7 @@ class SpectrumSource:
                 self._stream_openms(cb)
             except MzMLReadError:
                 raise
-            except Exception as e:  # noqa: BLE001 - any decode/parse failure of the C++ reader
+            except Exception as e:
                 if self.passes:
                     status = "truncated" if _looks_truncated(str(e)) else "unreadable"
                     raise MzMLReadError(status, f"{self.path}: {type(e).__name__}: {e}") from e
@@ -617,7 +617,7 @@ class SpectrumSource:
                         unit = getattr(t, "unit_info", "minute")
                         rt = float(t) / (60.0 if unit == "second" else 1.0)
                         mz, it = s["m/z array"], s["intensity array"]
-                    except Exception as e:  # noqa: BLE001 - one bad spectrum: count it, unless XML itself is truncated
+                    except Exception as e:
                         if type(e).__name__ == "XMLSyntaxError" and _looks_truncated(str(e)):
                             raise MzMLReadError("truncated", f"{self.path}: {type(e).__name__}: {e}") from e
                         self.skipped += 1
@@ -628,7 +628,7 @@ class SpectrumSource:
                     cb(rt, mz, it)
         except MzMLReadError:
             raise
-        except Exception as e:  # noqa: BLE001 - corrupt container/XML or truncated gzip stream
+        except Exception as e:
             combined = f"{getattr(self, '_openms_error', '')} {e}"
             status = "truncated" if _looks_truncated(combined) else "unreadable"
             raise MzMLReadError(status, f"{self.path}: {type(e).__name__}: {e}") from e
@@ -1104,7 +1104,7 @@ def process_file(name, source, targets, a, *, eic_tmp_path=None, _out_mz_range=N
 def _finalize_eic_shard(name, eic_tmp_path, eic_shard_path, res):
     """Stream raw per-block EIC rows and attach finalized `detected` calls."""
     det_by_idx = {idx: str(int(r["detected"])) for idx, r in enumerate(res)}
-    with (open(eic_tmp_path, "r", encoding="utf-8", newline="") as src_fh,
+    with (open(eic_tmp_path, encoding="utf-8", newline="") as src_fh,
           open(eic_shard_path, "w", encoding="utf-8", newline="") as dst_fh):
         reader = csv.reader(src_fh, delimiter="\t")
         writer = csv.writer(dst_fh, delimiter="\t")
@@ -1401,7 +1401,7 @@ def _merge_tsv_shards(dst_path: Path, header_cols: list[str], shard_paths: list[
         csv.writer(out_fh, delimiter="\t").writerow(header_cols)
         for sp in shard_paths:
             if sp and os.path.isfile(sp):
-                with open(sp, "r", encoding="utf-8") as src_fh:
+                with open(sp, encoding="utf-8") as src_fh:
                     shutil.copyfileobj(src_fh, out_fh)
 
 

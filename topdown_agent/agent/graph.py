@@ -22,7 +22,6 @@ import hashlib
 import json
 import logging
 import os
-import re
 import time
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -97,13 +96,6 @@ _NOT_A_START = ("cancel", "retry_failed", "exclude_and_continue", "accept_and_co
 
 _log = logging.getLogger(__name__)
 
-# Matches the marker prepended by agent-chat-ui/src/components/thread/index.tsx when
-# the user clicks a node before sending a message. Keep the pattern in sync with
-# the UI's regex in messages/human.tsx.
-_SELECTED_NODE_MARKER_RE = re.compile(
-    r"^\[context: user selected node ([a-f0-9-]+) \([^,]*,\s*[^)]*\)\]"
-)
-
 
 def _reply_text(content: Any) -> str:
     """The text of a reply, whether ``content`` is a string or a list of blocks."""
@@ -124,24 +116,6 @@ def _ledger_update(ctx_update: dict, ctx_all: dict, listed: list[str], ai_respon
 
 def _is_skill_invocation(message: BaseMessage) -> bool:
     return "skill_invocation" in (getattr(message, "additional_kwargs", None) or {})
-
-
-def _parse_selected_node_id(messages: list[BaseMessage]) -> str | None:
-    """Return the node_id from the most recent HumanMessage's selected-node
-    marker, or None if no such marker is present."""
-    from topdown_agent.agent.turn_block import is_platform_context
-
-    for msg in reversed(messages):
-        if not isinstance(msg, HumanMessage) or _is_skill_invocation(msg) or is_platform_context(msg):
-            continue
-        content = msg.content
-        if not isinstance(content, str):
-            continue
-        match = _SELECTED_NODE_MARKER_RE.match(content)
-        if match:
-            return match.group(1)
-        return None
-    return None
 
 
 def _now_iso() -> str:
@@ -207,8 +181,8 @@ def _trim_prompt_for_overflow(prompt_msgs: list[BaseMessage]) -> list[BaseMessag
     """Aggressively shorten ``prompt_msgs`` to survive a context-overflow 400.
 
     Strategy: keep the stable head (leading SystemMessages — SYSTEM_PROMPT +
-    knowledge cards), keep the volatile tail (trailing SystemMessages built by
-    ``build_prompt_messages`` — tree YAML, session state, etc.), and replace
+    knowledge cards), keep the volatile tail (trailing context blocks built by
+    ``build_prompt_messages`` — active workflow, workspace, etc.), and replace
     the middle chat history with a single stub SystemMessage so the model is
     aware that prior history was dropped. This is a last-ditch path: callers
     should size their prompts to never hit it, but when they do we'd rather
@@ -371,6 +345,18 @@ def _pre_compact_memory_defer(view: list, ctx: dict, tokens: int, trigger: int) 
     return None
 
 
+async def _compact_canvas_summary(adapter: Any, thread_id: str, messages: list[BaseMessage]) -> str | None:
+    if not thread_id or not hasattr(adapter, "build_canvas_summary"):
+        return None
+    from topdown_agent.agent.canvas_summary import window_hint_from_messages
+
+    try:
+        return await adapter.build_canvas_summary(thread_id, hint=window_hint_from_messages(messages))
+    except Exception:  # noqa: BLE001 — isolation point: compaction measurement must not fail on canvas read
+        _log.exception("compact: canvas summary read skipped")
+        return None
+
+
 def _make_compact_node(*, summary_model, adapter, rescue_hook=None, tool_tokens: int = 0):
     """Build the ``compact`` graph node (docs/design/context-compaction-v2.md).
 
@@ -404,20 +390,12 @@ def _make_compact_node(*, summary_model, adapter, rescue_hook=None, tool_tokens:
 
         effective_model_id, context_window = _compact_model_info()
 
-        # tree_yaml for honest measurement — same cached call reason uses.
-        tree_yaml: str | None = None
-        if thread_id:
-            try:
-                selected = _parse_selected_node_id(messages)
-                tree_yaml = await adapter.build_tree_context_cached(
-                    thread_id, selected_node_id=selected,
-                )
-            except Exception:
-                tree_yaml = None
+        # Measure the active workflow summary alongside history for honest compaction budgets.
+        canvas_summary = await _compact_canvas_summary(adapter, thread_id, messages)
 
         def estimate(view: list, ctx: dict) -> int:
             return _compaction.measure_prompt_tokens(
-                {**state, "context": ctx}, view, tree_yaml=tree_yaml,
+                {**state, "context": ctx}, view, canvas_summary=canvas_summary,
                 token_counter=count_tokens_approximately,
             ) + tool_tokens
 

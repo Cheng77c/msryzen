@@ -58,7 +58,6 @@ TOOL_INPUT_EXAMPLES: dict[str, list[dict[str, Any]]] = {
             "mode": "toppic",
             "dataset_path": "/workspace/data/sample_ms2.msalign",
             "fasta_path": "/workspace/data/uniprot.fasta",
-            "goal_metric": "proteoform_pass_count",
             "max_wall_clock_hours": 4.0,
         },
         {

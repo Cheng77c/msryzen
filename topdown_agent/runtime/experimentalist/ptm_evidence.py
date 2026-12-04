@@ -26,6 +26,7 @@ from typing import Any
 
 from topdown_agent.analysis.prsm import _safe_float
 from topdown_agent.runtime import run_io
+from topdown_agent.runtime.experimentalist.domain_priors import count_named_ptm_ids, count_named_ptm_ids_stream
 from topdown_agent.runtime.experimentalist.ptm_protocol import load_dictionary
 from topdown_agent.runtime.ptm_format import format_modifications, modifications_for_sites
 from topdown_agent.service import beneath_io
@@ -278,18 +279,36 @@ def _read_tsv_header_meta(fh: Iterable[str]) -> tuple[list[str], bool | None, di
     return cols, miscore_enabled, local_mods
 
 
-def _ptm_name_mass_map(header_local_mods: Mapping[str, float]) -> dict[str, float]:
-    """Map casefolded TopPIC PTM names (dictionary, site-split, and header) to mass (Da)."""
+def _parse_var_ptm_tokens(cell: str) -> list[str]:
+    if not cell or cell.strip() in ("-", ""):
+        return []
+    out: list[str] = []
+    for raw in re.split(r"[;,]", cell):
+        tok = raw.strip()
+        if not tok or tok == "-" or _HAS_PCT_RE.search(tok):
+            continue
+        base = re.split(r"[\[:]", tok, maxsplit=1)[0].strip().casefold()
+        if base:
+            out.append(base)
+    return out
+
+
+def _iter_atomic_ptm_aliases() -> Iterable[tuple[str, float, str]]:
+    """Yield (casefolded_name, mass_da, ptm_id) across dictionary and site-split forms."""
     atomic = load_dictionary()["atomic_ptms"]
-    mapping: dict[str, float] = {}
     for ptm_id, entry in atomic.items():
         mass = float(entry["mass"])
-        mapping[ptm_id.casefold()] = mass
-        mapping[str(entry["name"]).casefold()] = mass
+        yield ptm_id.casefold(), mass, ptm_id
+        yield str(entry["name"]).casefold(), mass, ptm_id
         for mod in modifications_for_sites(
             entry["name"], mass, entry["residues"], unimod_id=int(entry.get("unimod_id", -1)),
         ):
-            mapping[str(mod["name"]).casefold()] = float(mod["mass"])
+            yield str(mod["name"]).casefold(), float(mod["mass"]), ptm_id
+
+
+def _ptm_name_mass_map(header_local_mods: Mapping[str, float]) -> dict[str, float]:
+    """Map casefolded TopPIC PTM names (dictionary, site-split, and header) to mass (Da)."""
+    mapping = {name: mass for name, mass, _ in _iter_atomic_ptm_aliases()}
     mapping.update(header_local_mods)
     return mapping
 
@@ -611,16 +630,7 @@ class ProteoformAnnotationCounts:
 
 
 def _var_ptm_dict_tokens(cell: str, name_map: Mapping[str, float]) -> bool:
-    if not cell or cell.strip() in ("-", ""):
-        return False
-    for raw in re.split(r"[;,]", cell):
-        tok = raw.strip()
-        if not tok or tok == "-" or _HAS_PCT_RE.search(tok):
-            continue
-        base = re.split(r"[\[:]", tok, maxsplit=1)[0].strip().casefold()
-        if base in name_map:
-            return True
-    return False
+    return any(base in name_map for base in _parse_var_ptm_tokens(cell))
 
 
 def _row_annotation_flags(
@@ -655,7 +665,7 @@ def summarize_proteoform_annotations_stream(
         low = {k.casefold(): (v or "") for k, v in row.items() if k is not None}
         acc = low.get("protein accession", "").strip()
         qval = _safe_float(low.get("proteoform-level q-value", "").strip())
-        if not acc or acc.upper().startswith("DECOY_") or qval is None or qval > max_qvalue:
+        if not acc or acc.upper().startswith("DECOY_") or qval is None or not math.isfinite(qval) or qval > max_qvalue:
             continue
         has_named, has_unknown = _row_annotation_flags(low, name_map, miscore_allowed)
         key = identity({
@@ -752,7 +762,7 @@ def replaces_on_tie(inc: Any, trial: Any, *, roots: Sequence[str | Path] = ()) -
 
 
 def heldout_annotation_verdict(
-    vb: Any, vi: Any, hp: Mapping[str, Any] | None, *, roots: Sequence[str | Path] = (), adopt_p: float = 0.10,
+    vb: Any, vi: Any, hp: Mapping[str, Any] | None, *, roots: Sequence[str | Path] = (), adopt_p: float = 0.05,
 ) -> tuple[dict[str, Any], bool, dict[str, Any] | None]:
     """Compare holdout B named-PTM explanations and return ``(fields, adopt_on_annotation_gain, paired)``."""
     from topdown_agent.runtime.experimentalist import evidence as E
@@ -781,6 +791,7 @@ __all__ = [
     "ShiftEvidence", "ShiftMass", "serialize_shift_masses", "deserialize_shift_masses",
     "is_isotope_shift", "parse_shift_column", "parse_proteoform_tsv",
     "summarize_proteoform_annotations", "summarize_proteoform_annotations_stream",
+    "count_named_ptm_ids", "count_named_ptm_ids_stream",
     "ptm_match_tolerance", "match_dictionary", "summarize", "summarize_by_trial", "merge", "recommend",
     "evidence_from_run", "local_ptm_mod_text", "resolve_min_occurrences",
     "CALIBRATION_BAND_DA", "ISOTOPE_SPACING_DA", "MATCH_TOLERANCE_DA",

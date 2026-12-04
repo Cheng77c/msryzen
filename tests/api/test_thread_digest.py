@@ -138,6 +138,105 @@ def test_digest_marks_cache_unsupported_when_details_lack_cache_read() -> None:
     assert got["token"]["cache_supported"] is False
 
 
+def test_digest_supports_cache_when_turn1_lacks_cache_read_and_turn2_hits() -> None:
+    turn1_creation_only = [
+        {
+            "type": "ai",
+            "id": "a1",
+            "usage_metadata": {
+                "input_tokens": 1000,
+                "output_tokens": 10,
+                "input_token_details": {"cache_creation": 800},
+            },
+        },
+        {
+            "type": "ai",
+            "id": "a2",
+            "usage_metadata": {
+                "input_tokens": 1000,
+                "output_tokens": 10,
+                "input_token_details": {"cache_read": 800},
+            },
+        },
+    ]
+    got1 = td.digest_of(turn1_creation_only)["token"]
+    assert got1["cache_supported"] is True
+    assert got1["totals"] == {"input": 2000, "cached": 800, "output": 20, "calls": 2}
+
+    turn1_no_details = [
+        {"type": "ai", "id": "a1", "usage_metadata": {"input_tokens": 1000, "output_tokens": 10}},
+        {
+            "type": "ai",
+            "id": "a2",
+            "usage_metadata": {
+                "input_tokens": 1000,
+                "output_tokens": 10,
+                "input_token_details": {"cache_read": 600},
+            },
+        },
+    ]
+    got2 = td.digest_of(turn1_no_details)["token"]
+    assert got2["cache_supported"] is True
+    assert got2["totals"] == {"input": 2000, "cached": 600, "output": 20, "calls": 2}
+
+
+def test_digest_normalizes_external_cache_and_reads_response_metadata() -> None:
+    msgs = [
+        {
+            "type": "ai",
+            "id": "ext-1",
+            "usage_metadata": {
+                "input_tokens": 500,
+                "output_tokens": 20,
+                "input_token_details": {"cache_read": 4000, "cache_creation": 1000},
+            },
+        },
+        {
+            "type": "ai",
+            "id": "ds-1",
+            "response_metadata": {
+                "token_usage": {
+                    "prompt_tokens": 1000,
+                    "completion_tokens": 10,
+                    "prompt_cache_hit_tokens": 700,
+                }
+            },
+        },
+        {
+            "type": "ai",
+            "id": "oa-1",
+            "response_metadata": {
+                "token_usage": {
+                    "prompt_tokens": 1000,
+                    "completion_tokens": 10,
+                    "prompt_tokens_details": {"cached_tokens": 500},
+                }
+            },
+        },
+        {
+            "type": "ai",
+            "id": "anth-1",
+            "response_metadata": {
+                "usage": {
+                    "input_tokens": 200,
+                    "output_tokens": 15,
+                    "cache_read_input_tokens": 800,
+                    "cache_creation_input_tokens": 100,
+                }
+            },
+        },
+    ]
+    tok = td.digest_of(msgs)["token"]
+    assert tok["cache_supported"] is True
+    assert tok["recent"] == [
+        {"input": 5500, "cached": 4000, "output": 20},
+        {"input": 1000, "cached": 700, "output": 10},
+        {"input": 1000, "cached": 500, "output": 10},
+        {"input": 1100, "cached": 800, "output": 15},
+    ]
+    assert tok["totals"] == {"input": 8600, "cached": 6000, "output": 55, "calls": 4}
+
+
 def test_digest_of_extracts_analyzed_nodes_from_platform_action() -> None:
     assert td.digest_of([])["analyzed_nodes"] == []
 

@@ -4,8 +4,6 @@ from __future__ import annotations
 import contextlib
 import inspect
 import os
-import re
-import shlex
 import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import replace
@@ -13,266 +11,36 @@ from pathlib import Path
 from typing import Any
 
 from topdown_agent import path_bounds
-from topdown_agent.agent import subagent_allowances
+from topdown_agent.agent import bash_wrappers, subagent_allowances
+from topdown_agent.agent.bash_wrappers import (
+    _UNPARSED_DEL_RE,
+    INLINE_CODE_FLAGS,
+    SEMANTIC_ENV_PREFIXES,
+    SHELL_INTERPRETERS,
+    apply_env_prefixes,
+    asks_inline_code,
+    effective_default,
+    unparsed_verdict,
+    unwrap_command,
+)
 from topdown_agent.runtime import memory_paths
 from topdown_agent.runtime.memory.path_scope import Category, classify_path
 from topdown_agent.service import sandbox
 from topdown_agent.workspace import layout
 from topdown_agent.workspace.paths import PathResolutionError, resolve_host
 
-#: Shell interpreters whose inline -c / -e execution remains ask even inside the sandbox.
-SHELL_INTERPRETERS = frozenset({"sh", "bash", "zsh", "ksh", "dash", "csh", "tcsh", "fish"})
-
-#: Interpreter flags that pass an inline program string rather than a script path.
-INLINE_CODE_FLAGS = frozenset({"-c", "-e", "-E", "--eval", "--command"})
-
-#: Environment variables that alter loader, module lookup, command search, or shell semantics.
-SEMANTIC_ENV_PREFIXES = frozenset({"LD_PRELOAD", "LD_LIBRARY_PATH", "PATH", "PYTHONPATH", "BASH_ENV", "ENV", "IFS"})
-
-_ENV_ARG_OPTS = frozenset({"-u", "-C", "-S", "--unset", "--chdir", "--split-string", "--argv0"})
-_ENV_NOARG = frozenset({"-i", "--ignore-environment", "-0", "--null", "-v", "--debug", "--list-signal-handling", "-"})
-_ENV_LONG_PREFIXES = ("--unset=", "--argv0=", "--block-signal", "--default-signal", "--ignore-signal")
-
-# prog: (noarg_flags, arg_flags, attached_prefixes, skip_positional, allow_empty)
-_WRAPPER_SPECS: dict[str, tuple[frozenset[str], frozenset[str], tuple[str, ...], int, bool]] = {
-    "xargs": (
-        frozenset({"-0", "--null", "-p", "--interactive", "-r", "--no-run-if-empty", "-t", "--verbose",
-                   "-x", "--exit", "--no-exit", "-o", "--open-tty", "--show-limits"}),
-        frozenset({"-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "--replace", "-L", "-n", "-P", "-s",
-                   "--max-args", "--max-procs", "--max-chars", "--max-lines", "--process-slot-var"}),
-        ("-a", "-d", "-E", "-I", "-L", "-n", "-P", "-s", "-e", "-i", "-l", "--arg-file=", "--delimiter=", "--eof=",
-         "--replace=", "--max-lines=", "--max-args=", "--max-procs=", "--max-chars=", "--process-slot-var="), 0, False),
-    "timeout": (frozenset({"-v", "--verbose", "--preserve-status", "--foreground"}),
-                frozenset({"-k", "--kill-after", "-s", "--signal"}),
-                ("-k", "-s", "--kill-after=", "--signal="), 1, False),
-    "stdbuf": (frozenset(), frozenset({"-i", "--input", "-o", "--output", "-e", "--error"}),
-               ("-i", "-o", "-e", "--input=", "--output=", "--error="), 0, False),
-    "nice": (frozenset(), frozenset({"-n", "--adjustment"}), ("--adjustment=",), 0, True),
-    "setsid": (frozenset({"-c", "--ctty", "-f", "--fork", "-w", "--wait"}), frozenset(), (), 0, False),
-    "time": (frozenset({"-p"}), frozenset(), (), 0, False),
-    "nohup": (frozenset(), frozenset(), (), 0, False),
-    "builtin": (frozenset(), frozenset(), (), 0, False),
-}
-
-
-def _strip_leading_backslash(tok: str, *, windows: bool) -> tuple[str, bool]:
-    if windows or not tok:
-        return tok, False
-    cleaned = re.sub(r"\\(.)", r"\1", tok)
-    return cleaned, cleaned != tok
-
-
-def _expand_env_split_string(rest: list[str], i: int) -> list[str] | None:
-    tok = rest[i]
-    inline = "=" in tok or (tok.startswith("-S") and len(tok) > 2)
-    raw = (tok.split("=", 1)[1] if "=" in tok else tok[2:]) if inline else (rest[i + 1] if i + 1 < len(rest) else "")
-    step = 1 if inline else 2
-    if not raw or i + step > len(rest):
-        return None
-    try:
-        return [*shlex.split(raw), *rest[i + step :]]
-    except ValueError:
-        return None
-
-
-def _env_opt_step(rest: list[str], i: int) -> tuple[list[str], int, str]:
-    tok = rest[i]
-    if tok == "--":
-        return rest, i + 1, "stop"
-    if tok in ("-C", "--chdir") or tok.startswith(("-C", "--chdir=")):
-        return rest, i, "err"
-    if tok in ("-S", "--split-string") or tok.startswith(("-S", "--split-string=")):
-        exp = _expand_env_split_string(rest, i)
-        return (exp, 0, "step") if exp is not None else (rest, i, "err")
-    if tok in ("-u", "--unset", "--argv0"):
-        return (rest, i + 2, "step") if i + 1 < len(rest) else (rest, i, "err")
-    if tok in _ENV_NOARG or tok.startswith(_ENV_LONG_PREFIXES) or (tok.startswith("-u") and len(tok) > 2):
-        return rest, i + 1, "step"
-    return (rest, i, "err") if tok.startswith("-") else (rest, i, "stop")
-
-
-def _strip_env_wrapper(rest: list[str]) -> tuple[list[str], bool, bool]:
-    i = 0
-    while i < len(rest):
-        rest, i, status = _env_opt_step(rest, i)
-        if status == "err":
-            return [], True, False
-        if status == "stop":
-            break
-    while i < len(rest) and "=" in rest[i] and not rest[i].startswith("="):
-        i += 1
-    tail = rest[i:]
-    return (tail, False, False) if tail else ([], False, True)
-
-
-def _strip_flag_wrapper(prog: str, rest: list[str]) -> tuple[list[str], bool, bool]:
-    noarg, arg_flags, attached, skip_pos, allow_empty = _WRAPPER_SPECS[prog]
-    i = 0
-    while i < len(rest):
-        tok = rest[i]
-        if tok == "--":
-            i += 1
-            break
-        if tok in arg_flags:
-            if i + 1 >= len(rest):
-                return [], True, False
-            i += 2
-        elif tok in noarg or tok.startswith(attached) or (prog == "nice" and re.match(r"^-(?:n\d+|\d+)$", tok)):
-            i += 1
-        elif tok.startswith("-"):
-            return [], True, False
-        else:
-            break
-    tail = rest[i + skip_pos :] if i + skip_pos <= len(rest) else []
-    if not tail:
-        return ([], False, True) if allow_empty and i == len(rest) else ([], True, False)
-    return tail, False, False
-
-
-def _strip_command_wrapper(rest: list[str]) -> tuple[list[str], bool, bool]:
-    for i, tok in enumerate(rest):
-        if tok == "--":
-            tail = rest[i + 1 :]
-            return tail, not tail, False
-        if tok.startswith("-") and len(tok) > 1 and set(tok[1:]) <= {"p", "v", "V"}:
-            if "v" in tok[1:] or "V" in tok[1:]:
-                return [], False, True
-            continue
-        return ([], True, False) if tok.startswith("-") else (rest[i:], False, False)
-    return [], True, False
-
-
-def _strip_one_wrapper(prog: str, rest: list[str]) -> tuple[list[str], bool, bool]:
-    if prog == "env":
-        return _strip_env_wrapper(rest)
-    if prog == "command":
-        return _strip_command_wrapper(rest)
-    if prog == "busybox":
-        tail = rest[1:] if rest[:1] == ["--"] else rest
-        return (tail, False, False) if tail and not tail[0].startswith("-") else ([], True, False)
-    return _strip_flag_wrapper(prog, rest) if prog in _WRAPPER_SPECS else ([], False, True)
-
-
-def unwrap_command(
-    argv: list[str], *, windows: bool = False, stop_at: frozenset[str] = frozenset(),
-) -> tuple[list[str], bool, bool]:
-    """Strip wrappers (env, timeout, xargs, nohup, nice, busybox, command) and leading backslashes."""
-    cur, wrapped = list(argv), False
-    for _ in range(len(argv) + 16):
-        if not cur:
-            return list(argv), wrapped, True
-        head, escaped = _strip_leading_backslash(cur[0], windows=windows)
-        if escaped:
-            wrapped, cur = True, [head, *cur[1:]]
-        prog = os.path.basename(cur[0]) if not windows else cur[0]
-        if prog in stop_at:
-            return cur, wrapped, False
-        nxt, unresolvable, keep_orig = _strip_one_wrapper(prog, cur[1:])
-        if unresolvable:
-            return cur, True, True
-        if keep_orig:
-            return cur, wrapped, False
-        wrapped, cur = True, nxt
-    return cur, True, True
-
-
-def apply_command_guards(
-    state: tuple[str, bool, str, str],
-    cmd_info: tuple[str, list[str], bool, bool],
-    *,
-    unsandboxed: bool,
-    interpreters: frozenset[str],
-    stricter_fn: Callable[[str, str], str],
-) -> tuple[Any, bool, str, str]:
-    """Apply inline-code and wrapper fail-closed guards; clear grant on wrapped/inline asks."""
-    decision, read_only, reason, grant = state
-    base, eval_argv, wrapped, unresolvable = cmd_info
-    if asks_inline_code(base, eval_argv, unsandboxed=unsandboxed, interpreters=interpreters):
-        decision, read_only, grant = stricter_fn(decision, "ask"), False, ""
-        reason = reason or "解释器直接执行内联代码，内容对规则不透明"
-    if unresolvable:
-        decision, read_only, grant = stricter_fn(decision, "ask"), False, ""
-        reason = reason or "包装命令参数无法完整解析，需确认"
-    if wrapped and decision == "ask":
-        grant = ""
-    return decision, read_only, reason, grant
-
-#: Conservative deletion and write scan when tree-sitter fails to parse a command in sandbox mode.
-_UNPARSED_DEL_RE = re.compile(
-    r"(?:^|[\s;|&(`{<>])(?:[^\s;|&(`{<>]*/)?(?:rm|rmdir|unlink|truncate|shred|tee|cp|mv)\b"
-    r"|(?:^|\s)-delete(?=\s|$)"
-    r"|(?:^|[\s;|&(`{<>])(?:[^\s;|&(`{<>]*/)?git(?:\s+[^;|&()\n]+)?\s+(?:clean|reset)\b"
-    r"|>"
-)
-
-
-def effective_default(default: str, *, unsandboxed: bool) -> str:
-    """Sandboxed bash defaults to allow (Tier 2); unsandboxed keeps YAML defaults."""
-    return default if unsandboxed else "allow"
-
-
-_SHELL_ARG_OPTS = frozenset({"-o", "+o", "-O", "+O", "--rcfile", "--init-file"})
-_PY_ARG_OPTS = frozenset({"-W", "-X"})
-
-
-def _skips_inline_opt_arg(tok: str, *, is_shell: bool) -> bool:
-    if is_shell:
-        if tok in _SHELL_ARG_OPTS:
-            return True
-        return not tok.startswith("--") and tok[:1] in ("-", "+") and tok[-1:] in ("o", "O")
-    return tok in _PY_ARG_OPTS
-
-
-def asks_inline_code(
-    base: str, argv: list[str], *, unsandboxed: bool, interpreters: frozenset[str],
-) -> bool:
-    """Whether inline -c / -e execution requires user confirmation for this interpreter."""
-    if base not in (interpreters if unsandboxed else SHELL_INTERPRETERS):
-        return False
-    is_shell, i, n = base in SHELL_INTERPRETERS, 1, len(argv)
-    while i < n:
-        tok = argv[i]
-        if tok == "--":
-            break
-        if tok in INLINE_CODE_FLAGS:
-            return True
-        if is_shell and tok.startswith("-") and not tok.startswith("--") and "c" in tok[1:]:
-            return True
-        if _skips_inline_opt_arg(tok, is_shell=is_shell):
-            i += 2
-        elif tok.startswith("-") or (is_shell and tok.startswith("+")):
-            i += 1
-        else:
-            break
-    return False
-
-
-def unparsed_verdict(
-    command: str, parsed: Any, types: tuple[type[Any], type[Any]], *, unsandboxed: bool, unparseable: str,
-) -> Any | None:
-    """Fail-closed verdict when parser is missing or has syntax errors (P1, P2)."""
-    simple_cmd_cls, verdict_cls = types
-    if parsed is None:
-        return verdict_cls(
-            "ask", "bash 命令解析器不可用（未安装 tree_sitter / tree_sitter_bash），无法逐条判定，本次需确认",
-            (), False, False, False,
-        )
-    if not parsed.has_error:
-        return None
-    normalized = command.replace("'", "").replace('"', "").replace("\\", "")
-    if unsandboxed or _UNPARSED_DEL_RE.search(normalized) or _UNPARSED_DEL_RE.search(command):
-        return verdict_cls("ask", f"命令无法完整解析（{unparseable}），需确认", (), False, False, False)
-    cmd = simple_cmd_cls(
-        argv=(command,), decision="allow", rule_id="bash-unparsed-sandbox",
-        read_only=False, network=False,
-        justification="沙箱内未见删除或写入词的未完整解析命令按允许处理",
-        reason="", redirects=(), grant="", always_ask=False,
-    )
-    return verdict_cls(
-        decision="allow", reason=cmd.justification, commands=(cmd,),
-        parsed=False, read_only=False, network=False,
-    )
-
+__all__ = [
+    "INLINE_CODE_FLAGS",
+    "SEMANTIC_ENV_PREFIXES",
+    "SHELL_INTERPRETERS",
+    "_UNPARSED_DEL_RE",
+    "apply_env_prefixes",
+    "asks_inline_code",
+    "bash_wrappers",
+    "effective_default",
+    "unparsed_verdict",
+    "unwrap_command",
+]
 
 _TIER4_SINKS = frozenset({"/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty"})
 
@@ -313,95 +81,6 @@ def workspace_operands(
         rule_id, argv, ws_ctx,
         tier4_inbounds_fn=_is_tier4_inbounds, inline_flags=INLINE_CODE_FLAGS, unsandboxed=unsandboxed,
     )
-
-
-def _var_name(assign_node: Any) -> str:
-    for child in assign_node.children:
-        if child.type == "variable_name":
-            return child.text.decode("utf-8", "replace")
-    return ""
-
-
-def _scope_end(node: Any) -> int:
-    cur = node.parent
-    while cur is not None:
-        if cur.type in ("subshell", "program"):
-            return int(cur.end_byte)
-        cur = cur.parent
-    return int(node.end_byte)
-
-
-def _env_cmd_hits(argv: tuple[str, ...]) -> set[str]:
-    """Collect semantic env vars set via `env [OPTS] VAR=val cmd` even under outer wrappers."""
-    cur, _wrapped, err = unwrap_command(list(argv), stop_at=frozenset({"env"}))
-    if err or not cur or os.path.basename(cur[0]) != "env":
-        return set()
-    hits: set[str] = set()
-    i = 1
-    while i < len(cur):
-        tok = cur[i]
-        if tok in _ENV_ARG_OPTS:
-            i += 2
-        elif tok == "--" or tok.startswith("-"):
-            i += 1
-        elif "=" not in tok:
-            break
-        else:
-            name = tok.split("=", 1)[0]
-            if name in SEMANTIC_ENV_PREFIXES:
-                hits.add(name)
-            i += 1
-    return hits
-
-
-def _collect_ast_env_hits(tree: Any) -> tuple[dict[int, set[str]], list[tuple[int, int, str]]]:
-    cmd_hits: dict[int, set[str]] = {}
-    scoped: list[tuple[int, int, str]] = []
-    if tree is None:
-        return cmd_hits, scoped
-    stack = [tree]
-    while stack:
-        node = stack.pop()
-        stack.extend(node.children)
-        if node.type != "variable_assignment":
-            continue
-        name = _var_name(node)
-        if name not in SEMANTIC_ENV_PREFIXES:
-            continue
-        parent = node.parent
-        if parent is not None and parent.type == "command":
-            cmd_hits.setdefault(int(parent.start_byte), set()).add(name)
-        else:
-            scoped.append((int(node.start_byte), _scope_end(node), name))
-    return cmd_hits, scoped
-
-
-def apply_env_prefixes(
-    tree: Any,
-    argvs: list[tuple[list[str], bool, int]],
-    cmds: list[Any],
-    stricter_fn: Callable[[str, str], str],
-) -> list[Any]:
-    """Force semantic-env assignments (e.g. LD_PRELOAD) to ask with empty grant (P3)."""
-    cmd_hits, scoped = _collect_ast_env_hits(tree)
-    out: list[Any] = []
-    for cmd, (_argv, _unexp, start) in zip(cmds, argvs, strict=True):
-        hits = set(cmd_hits.get(start, ()))
-        hits.update(name for a_start, s_end, name in scoped if a_start <= start < s_end)
-        hits.update(_env_cmd_hits(cmd.argv))
-        if not hits or cmd.decision == "deny":
-            out.append(cmd)
-            continue
-        names = ", ".join(sorted(hits))
-        reason = cmd.reason or f"命令设置了影响执行语义的环境变量（{names}），需确认"
-        out.append(replace(
-            cmd,
-            decision=stricter_fn(cmd.decision, "ask"),
-            read_only=False,
-            grant="",
-            reason=reason,
-        ))
-    return out
 
 
 def _targets_workspace_memory(raw: str, workspace_root: str, resolved: Path) -> bool:
@@ -568,9 +247,11 @@ _SANDBOX_ONLY_DOWNGRADES = frozenset({
 })
 
 
-def policy_for_profile(key: str, pol: Any, *, unsandboxed: bool) -> tuple[str, Any]:
-    """Restore risk='high' on sandbox-downgraded Tier 2 tools/ops when unsandboxed (P8)."""
-    if unsandboxed and pol is not None and key in _SANDBOX_ONLY_DOWNGRADES and pol.risk != "high":
+def policy_for_profile(
+    key: str, pol: Any, *, unsandboxed: bool, mode: str = "interactive",
+) -> tuple[str, Any]:
+    """Restore risk='high' on sandbox-downgraded Tier 2 tools/ops when unsandboxed outside auto."""
+    if unsandboxed and mode != "auto" and pol is not None and key in _SANDBOX_ONLY_DOWNGRADES and pol.risk != "high":
         return key, replace(pol, risk="high")
     return key, pol
 
@@ -662,6 +343,214 @@ def bash_precheck_denial(
     reason = verdict.reason.rstrip()
     suffix = "" if reason.endswith(".") else "."
     return f"{reason}{suffix} {not_run_note}"
+
+
+_SYMLINK_WALK_LIMIT = 500
+
+
+def _symlink_escapes_ws(entry: Path, ws: Path) -> bool:
+    if not entry.is_symlink():
+        return False
+    resolved = resolve_host_path(str(entry), str(ws))
+    return resolved is None or not _contains_one(ws, resolved)
+
+
+def _dir_has_escaping_symlink(root_dir: Path, ws: Path) -> str | None:
+    if root_dir.is_symlink():
+        return str(root_dir) if _symlink_escapes_ws(root_dir, ws) else None
+    if not root_dir.exists():
+        return None
+    if not root_dir.is_dir():
+        return None
+    seen = 0
+    for cur_root, dirs, files in os.walk(root_dir, followlinks=False):
+        for name in (*dirs, *files):
+            seen += 1
+            if seen > _SYMLINK_WALK_LIMIT:
+                return str(root_dir)
+            entry = Path(cur_root) / name
+            if _symlink_escapes_ws(entry, ws):
+                return str(entry)
+    return None
+
+
+def _is_target_in_ws(raw: str, ws: Path, workspace_root: str) -> bool:
+    from topdown_agent.agent import bash_rules
+
+    if bash_rules._windows():
+        return bash_rules._inside(raw, workspace_root)
+    resolved = resolve_host_path(raw, workspace_root)
+    return resolved is not None and _contains_one(ws, resolved)
+
+
+def _cp_short_target(tok: str, args: list[str], i: int) -> tuple[int, str | None, str | None]:
+    for j, ch in enumerate(tok[1:], 1):
+        if ch == "t":
+            val = tok[j + 1 :].lstrip("=") if j + 1 < len(tok) else (args[i + 1] if i + 1 < len(args) else "")
+            if not val:
+                return i + 1, None, "recursive cp missing target directory"
+            return i + (1 if j + 1 < len(tok) else 2), val, None
+    return i + 1, None, None
+
+
+def _cp_long_target(tok: str, args: list[str], i: int) -> tuple[int, str | None, str | None]:
+    head = tok.split("=", 1)[0]
+    if head != "--target-directory":
+        abbr = len(head) >= 3 and "--target-directory".startswith(head)
+        return i + 1, None, f"recursive cp abbreviated target option {head}" if abbr else None
+    if "=" in tok:
+        val = tok.split("=", 1)[1]
+        return (i + 1, val, None) if val else (i + 1, None, "recursive cp missing target directory")
+    if i + 1 >= len(args):
+        return i + 1, None, "recursive cp missing target directory"
+    return i + 2, args[i + 1], None
+
+
+def _cp_recursive_paths(args: list[str]) -> tuple[list[str], str | None]:
+    paths: list[str] = []
+    i, n = 0, len(args)
+    while i < n:
+        tok = args[i]
+        if tok == "--":
+            paths.extend(args[i + 1 :])
+            break
+        if tok.startswith("--"):
+            i, val, err = _cp_long_target(tok, args, i)
+        elif tok.startswith("-") and len(tok) > 1:
+            i, val, err = _cp_short_target(tok, args, i)
+        else:
+            paths.append(tok)
+            i += 1
+            continue
+        if err:
+            return [], err
+        if val is not None:
+            paths.append(val)
+    return paths, None
+
+
+_CP_SAFE_NONREC_LONG = frozenset({
+    "--attributes-only", "--backup", "--copy-contents", "--dereference", "--force", "--help",
+    "--interactive", "--link", "--no-clobber", "--no-dereference", "--no-preserve",
+    "--no-target-directory", "--one-file-system", "--parents", "--preserve", "--reflink",
+    "--remove-destination", "--sparse", "--strip-trailing-slashes", "--suffix",
+    "--symbolic-link", "--target-directory", "--update", "--verbose", "--version",
+})
+
+
+def _cp_may_be_recursive(before_dd: list[str]) -> bool:
+    for a in before_dd:
+        if a.startswith("--"):
+            if a.split("=", 1)[0] not in _CP_SAFE_NONREC_LONG:
+                return True
+        elif a.startswith("-") and len(a) > 1 and set(a[1:]) & {"r", "R", "a"}:
+            return True
+    return False
+
+
+def _check_cp_escaping_symlink(
+    prog: str, args: list[str], ws: Path, cmd_cwd: Any | None = None,
+) -> str | None:
+    before_dd = args[: args.index("--")] if "--" in args else args
+    if prog != "cp" or not _cp_may_be_recursive(before_dd):
+        return None
+    if cmd_cwd is not None and (not cmd_cwd.known or not cmd_cwd.paths or None in cmd_cwd.paths):
+        return "recursive cp cwd cannot be statically verified"
+    paths, err = _cp_recursive_paths(args)
+    if err:
+        return err
+    if any(ch in tok for tok in paths for ch in "*?[{"):
+        return "recursive cp glob/brace operand cannot be statically verified"
+    bases = [Path(p) for p in cmd_cwd.paths] if cmd_cwd is not None else [ws]
+    for tok in paths:
+        cands = [Path(tok)] if Path(tok).is_absolute() else [base / tok for base in bases]
+        for cand in cands:
+            if esc := _dir_has_escaping_symlink(cand, ws):
+                return esc
+    return None
+
+
+def _check_opaque_cmd(
+    eval_argv: list[str], ws: Path, *, windows: bool, cmd_cwd: Any | None = None,
+) -> str | None:
+    from topdown_agent.agent import bash_command_guards, bash_sed_awk_guards
+
+    prog = bash_command_guards.normalize_program(eval_argv[0], windows=windows) if eval_argv else ""
+    args = eval_argv[1:]
+    if prog in ("awk", "gawk") and bash_sed_awk_guards.awk_has_opaque_write(args):
+        return f"{prog} output/command"
+    if prog in ("sed", "gsed") and bash_sed_awk_guards.sed_has_opaque_write(args):
+        return f"{prog} write/exec"
+    return _check_cp_escaping_symlink(prog, args, ws, cmd_cwd=cmd_cwd)
+
+
+def _parse_opaque_write(command: str) -> tuple[Any | None, str]:
+    from topdown_agent.agent import bash_rules
+
+    parsed = bash_rules.parse_write_targets(command)
+    if parsed is None and "<<" in command:
+        closed = bash_rules._close_heredocs(command)
+        if closed is not None:
+            return bash_rules.parse_write_targets(closed), closed
+    return parsed, command
+
+
+def _unsandboxed_opaque_write(
+    command: str, ws: Path, workspace_root: str, depth: int = 0, initial_cwd: Any | None = None,
+) -> str | None:
+    from topdown_agent.agent import bash_rules
+
+    parsed, eff_cmd = _parse_opaque_write(command)
+    if parsed is None:
+        return None
+    is_win = bash_rules._windows()
+    command_cwds = (
+        bash_rules._track_cwd(parsed, eff_cmd, workspace_root, initial_cwd)[0]
+        if parsed.tree is not None else {}
+    )
+    for argv, expanded, pos in parsed.argvs:
+        eval_argv, _w, unresolvable = bash_wrappers.unwrap_command(argv, windows=is_win)
+        if unresolvable or not eval_argv:
+            continue
+        cmd_cwd = command_cwds.get(pos)
+        if hit := _check_opaque_cmd(eval_argv, ws, windows=is_win, cmd_cwd=cmd_cwd):
+            return hit
+        if depth >= bash_wrappers.MAX_INLINE_SHELL_DEPTH:
+            continue
+        extracted = bash_wrappers.inline_shell_script_candidates(
+            bash_rules._program(eval_argv[0]), eval_argv, exps=parsed.exps.get(pos), unexpanded=expanded,
+        )
+        if extracted is None:
+            continue
+        for script in extracted[0]:
+            if inner_hit := _unsandboxed_opaque_write(script, ws, workspace_root, depth + 1, initial_cwd=cmd_cwd):
+                return inner_hit
+    return None
+
+
+def unsandboxed_outside_bash_write(
+    command: str,
+    workspace_root: str | None,
+    *,
+    unsandboxed: bool,
+) -> str | None:
+    """In unsandboxed mode, return the first parsed or opaque bash write target outside workspace_root."""
+    if not unsandboxed or not workspace_root:
+        return None
+    from topdown_agent.agent import bash_rules, bash_targets
+
+    is_win = bash_rules._windows()
+    ws = Path(workspace_root) if is_win else resolve_host_path(".", workspace_root)
+    if ws is None:
+        return None
+    report = bash_targets.analyze_write_targets(command, ws)
+    if report.uncertain:
+        return report.hint or "."
+    for target in report.targets:
+        tgt_str = str(target)
+        if not _is_target_in_ws(tgt_str, ws, workspace_root):
+            return tgt_str
+    return _unsandboxed_opaque_write(command, ws, workspace_root)
 
 
 def sandboxed_outside_bash_write(

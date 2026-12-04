@@ -220,7 +220,7 @@ async def create_draft(request: Request) -> JSONResponse:
                     record = await ts.get_thread(str(thread_id))
                     if record and record.workspace_root:
                         ws_root = _Path(record.workspace_root)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.exception("thread workspace lookup failed; using global")
             if ws_root is None:
                 ws_root = _Path(str(jm._workspace_root))  # type: ignore[attr-defined]
@@ -235,7 +235,7 @@ async def create_draft(request: Request) -> JSONResponse:
                 domain=_domain_for(tool=str(tool)),
             )
             output_dir = str(_Path(base) / str(tool))
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.exception("failed to allocate default output_dir")
             return JSONResponse(
                 {

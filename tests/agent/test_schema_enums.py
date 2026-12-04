@@ -21,6 +21,7 @@ ENUM_DOMAINS: tuple[tuple[str, str, tuple[str, ...], dict[str, Any]], ...] = (
     ("python_kernel", "action", ("exec", "reset"), {"code": "1"}),
     ("terminal", "action", ("open", "write", "read", "close"), {}),
     ("start_autosearch", "mode", ("toppic", "topfd", "joint"), {"fasta_path": "/tmp/a.fasta"}),
+    ("start_autosearch", "objective", ("balanced", "depth", "annotation"), {"fasta_path": "/tmp/a.fasta"}),
     ("inspect_autosearch", "view", ("status", "report", "list", "scratch", "trace"), {}),
     ("inspect_autosearch", "kind", ("cycles", "cycle", "hypothesis", "log"), {"view": "trace"}),
     ("control_autosearch", "action", ("pause", "resume", "abort", "steer", "finish"), {"run_id": "r1"}),

@@ -30,12 +30,12 @@ from topdown_agent.agent.tools._shared import exception_to_error
 
 CJK = re.compile(r"[　-〿一-鿿＀-￯]")
 
-#: Design §5.3's eight domain-neutral components plus D57's `viewer_link`.
+#: Domain-neutral components plus `viewer_link` and `tool_setup_card`.
 #: Written out rather than counted from the catalogue: a length taken from the
 #: thing under test passes whatever the thing contains.
 DESIGN_IDS = {
     "key_values", "metric_grid", "table", "bar_chart", "line_chart",
-    "comparison", "file_list", "callout", "viewer_link",
+    "comparison", "file_list", "callout", "viewer_link", "tool_setup_card",
 }
 
 
@@ -57,7 +57,7 @@ async def test_the_description_lists_every_component_and_matches_unknown_compone
     agent, so all nine components live in the description and UNKNOWN_COMPONENT."""
     described_ids = re.findall(r"^- ([a-z_]+): ", tool.description, re.MULTILINE)
     assert set(described_ids) == DESIGN_IDS
-    assert len(described_ids) == len(DESIGN_IDS) == 9
+    assert len(described_ids) == len(DESIGN_IDS) == 10
     env = await call(tool, op="describe", component="__nonexistent__")
     assert env["error_code"] == "UI_BLOCK_UNKNOWN_COMPONENT"
     assert set(env["data"]["components"]) == DESIGN_IDS
@@ -249,6 +249,55 @@ def test_the_tool_says_everything_to_the_model_in_english() -> None:
     offenders += [f"catalog.json:{i}" for i, line in enumerate(raw.splitlines(), 1)
                   if CJK.search(line)]
     assert offenders == []
+
+
+@pytest.mark.asyncio
+async def test_tool_setup_card_describe_and_validation(tool):
+    """tool_setup_card exposes optional tools/modules/context fields and rejects invalid shapes."""
+    described = await call(tool, op="describe", component="tool_setup_card")
+    assert described["ok"] is True
+    assert described["data"]["id"] == "tool_setup_card"
+    assert set(described["data"]["fields"]) >= {"tools", "modules", "context"}
+    assert set(described["data"]["schema"]["properties"]) == {"tools", "modules", "context"}
+
+    empty_ok = await call(
+        tool, op="show", component="tool_setup_card",
+        props={}, message="Configure missing analysis tools",
+    )
+    assert empty_ok["ok"] is True
+    assert empty_ok["kind"] == "ui_block"
+    assert empty_ok["data"] == {
+        "block_version": 1,
+        "component": "tool_setup_card",
+        "props": {},
+    }
+
+    full_props = {
+        "tools": ["msfragger", "toppic"],
+        "modules": ["bottomup-open"],
+        "context": "Required for peptide identification.",
+    }
+    full_ok = await call(
+        tool, op="show", component="tool_setup_card",
+        props=full_props, message="Install required analysis tools",
+    )
+    assert full_ok["ok"] is True
+    assert full_ok["kind"] == "ui_block"
+    assert full_ok["data"]["props"] == full_props
+
+    for bad_props, expected_path in (
+        ({"tools": "msfragger"}, "/tools"),
+        ({"tools": [123]}, "/tools/0"),
+        ({"modules": "bottomup-open"}, "/modules"),
+        ({"context": 42}, "/context"),
+    ):
+        bad = await call(
+            tool, op="show", component="tool_setup_card",
+            props=bad_props, message="Invalid setup card",
+        )
+        assert bad["ok"] is False
+        assert bad["error_code"] == "UI_BLOCK_INVALID_PROPS"
+        assert expected_path in {e["path"] for e in bad["data"]["errors"]}
 
 
 def test_showing_a_result_never_interrupts_the_user_in_either_mode(tmp_path):

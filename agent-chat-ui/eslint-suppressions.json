@@ -23,32 +23,6 @@
       "count": 1
     }
   },
-  "src/app/playground/cytoscape-demo/page.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/app/playground/dag-comparison/page.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/app/playground/dag-editor/page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
-  "src/app/playground/rf-bu-spike/page.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "src/components/brand.tsx": {
     "check-file/filename-naming-convention": {
       "count": 1
@@ -91,11 +65,6 @@
     },
     "no-nested-ternary": {
       "count": 2
-    }
-  },
-  "src/components/settings/SettingsView.tsx": {
-    "no-nested-ternary": {
-      "count": 7
     }
   },
   "src/components/settings/ToolManagement.tsx": {
@@ -173,81 +142,6 @@
       "count": 2
     }
   },
-  "src/components/thread/agent-inbox/components/inbox-item-input.tsx": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/thread/agent-inbox/components/state-view.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "check-file/filename-naming-convention": {
-      "count": 1
-    }
-  },
-  "src/components/thread/agent-inbox/components/thread-actions-view.tsx": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 2
-    }
-  },
-  "src/components/thread/agent-inbox/components/thread-id.tsx": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    }
-  },
-  "src/components/thread/agent-inbox/components/tool-call-table.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
-    "check-file/filename-naming-convention": {
-      "count": 1
-    }
-  },
-  "src/components/thread/agent-inbox/hooks/use-interrupted-actions.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "check-file/filename-naming-convention": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/thread/agent-inbox/index.tsx": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    }
-  },
-  "src/components/thread/agent-inbox/types.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
-  "src/components/thread/agent-inbox/utils.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/components/thread/artifact.tsx": {
     "check-file/filename-naming-convention": {
       "count": 1
@@ -267,9 +161,6 @@
     }
   },
   "src/components/thread/chat/ChatColumn.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "complexity": {
       "count": 1
     },
@@ -363,9 +254,6 @@
     }
   },
   "src/components/thread/chat/useChatSubmit.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
     "check-file/filename-naming-convention": {
       "count": 1
     },
@@ -500,9 +388,6 @@
     }
   },
   "src/components/thread/index.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "check-file/filename-naming-convention": {
       "count": 1
     },
@@ -540,12 +425,6 @@
     }
   },
   "src/components/thread/markdown-text.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "check-file/filename-naming-convention": {
       "count": 1
     }
@@ -570,14 +449,11 @@
     }
   },
   "src/components/thread/messages/ai.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 4
-    },
     "check-file/filename-naming-convention": {
       "count": 1
     },
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-lines-per-function": {
       "count": 1
@@ -589,20 +465,6 @@
     }
   },
   "src/components/thread/messages/approval/approval-form.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
-    "check-file/filename-naming-convention": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 2
-    },
-    "no-nested-ternary": {
-      "count": 2
-    }
-  },
-  "src/components/thread/messages/approval/delete-body.tsx": {
     "check-file/filename-naming-convention": {
       "count": 1
     }
@@ -634,16 +496,6 @@
     }
   },
   "src/components/thread/messages/approval/step-list-body.tsx": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    }
-  },
-  "src/components/thread/messages/approval/submit-body.tsx": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    }
-  },
-  "src/components/thread/messages/approval/tool-param-row.tsx": {
     "check-file/filename-naming-convention": {
       "count": 1
     }
@@ -710,9 +562,6 @@
     }
   },
   "src/components/thread/messages/generic-interrupt.tsx": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 8
-    },
     "check-file/filename-naming-convention": {
       "count": 1
     }
@@ -1010,11 +859,6 @@
       "count": 1
     }
   },
-  "src/components/thread/panels/workbench/WorkbenchCompare.test.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    }
-  },
   "src/components/thread/panels/workbench/WorkbenchPaletteSearch.test.ts": {
     "check-file/filename-naming-convention": {
       "count": 1
@@ -1025,32 +869,19 @@
       "count": 6
     },
     "max-depth": {
-      "count": 2
+      "count": 1
     },
     "max-lines": {
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 2
+      "count": 1
     },
     "no-nested-ternary": {
-      "count": 17
+      "count": 15
     },
     "react-refresh/only-export-components": {
       "count": 3
-    }
-  },
-  "src/components/thread/panels/workbench/hooks/useDagCompare.test.tsx": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    }
-  },
-  "src/components/thread/panels/workbench/hooks/useDagCompare.ts": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 1
     }
   },
   "src/components/thread/panels/workbench/hooks/useOtherTabRunStates.test.tsx": {
@@ -1074,11 +905,6 @@
   "src/components/thread/panels/workbench/hooks/useThreadOutcomes.ts": {
     "check-file/filename-naming-convention": {
       "count": 1
-    }
-  },
-  "src/components/thread/panels/workbench/inspector/ComparePane.tsx": {
-    "no-nested-ternary": {
-      "count": 5
     }
   },
   "src/components/thread/panels/workbench/inspector/FactsSection.tsx": {
@@ -1132,16 +958,6 @@
       "count": 1
     },
     "react-hooks/exhaustive-deps": {
-      "count": 1
-    }
-  },
-  "src/components/thread/panels/workbench/lib/compareSel.test.ts": {
-    "check-file/filename-naming-convention": {
-      "count": 1
-    }
-  },
-  "src/components/thread/panels/workbench/lib/compareSel.ts": {
-    "check-file/filename-naming-convention": {
       "count": 1
     }
   },
@@ -1295,9 +1111,6 @@
     }
   },
   "src/components/thread/shell/blocks/components/tables.tsx": {
-    "@typescript-eslint/no-unused-vars": {
-      "count": 1
-    },
     "check-file/filename-naming-convention": {
       "count": 1
     },
@@ -1670,11 +1483,6 @@
       "count": 1
     }
   },
-  "src/components/thread/utils.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 2
-    }
-  },
   "src/components/thread/workspace-badge.tsx": {
     "check-file/filename-naming-convention": {
       "count": 1
@@ -1998,11 +1806,6 @@
     },
     "max-depth": {
       "count": 4
-    }
-  },
-  "src/lib/dag-compare.ts": {
-    "max-params": {
-      "count": 1
     }
   },
   "src/lib/engine-ready.tsx": {

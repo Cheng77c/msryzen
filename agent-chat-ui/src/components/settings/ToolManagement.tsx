@@ -218,8 +218,7 @@ function InvalidRow({
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 export function ToolManagement({
-  threadId,
-  pickerContainer,
+  threadId, pickerContainer,
 }: {
   threadId: string | null;
   /** Passed on to 注册工具's folder picker; see RegisterToolPack. */
@@ -662,24 +661,17 @@ export function ToolManagement({
       <DetectOnlyList items={scan.state?.detect_only ?? []} />
       {dialog?.kind === "path" && (
         <PathDialog
-          tool={dialog.tool.name}
-          label={dialog.tool.label}
-          threadId={threadId ?? null}
-          platform={scan.state?.platform}
-          pickerContainer={pickerContainer}
-          onClose={() => setDialog(null)}
-          onSaved={closeAfterSave("supply.toast.pathSaved", dialog.tool.label)}
+          tool={dialog.tool.name} label={dialog.tool.label} threadId={threadId ?? null}
+          platform={scan.state?.platform} pickerContainer={pickerContainer}
+          onClose={() => setDialog(null)} onSaved={closeAfterSave("supply.toast.pathSaved", dialog.tool.label)}
         />
       )}
       {dialog?.kind === "license" && (
         <LicenseDialog
-          tool={dialog.tool.name}
-          label={dialog.tool.label}
-          threadId={threadId ?? null}
+          tool={dialog.tool.name} label={dialog.tool.label} threadId={threadId ?? null}
           initialConfirmed={dialog.tool.supply?.license?.confirmed ?? false}
           initialExpires={dialog.tool.supply?.license?.expires ?? null}
-          onClose={() => setDialog(null)}
-          onSaved={closeAfterSave("supply.toast.licenseSaved", dialog.tool.label)}
+          onClose={() => setDialog(null)} onSaved={closeAfterSave("supply.toast.licenseSaved", dialog.tool.label)}
         />
       )}
     </SettingsPageFrame>

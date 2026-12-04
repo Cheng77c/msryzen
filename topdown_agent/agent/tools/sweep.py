@@ -24,7 +24,7 @@ from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.goal_ledger import compute_launch_refusal
 from topdown_agent.agent.request_scope import segments
 from topdown_agent.agent.tools._schema_validation import TOOL_INPUT_EXAMPLES
-from topdown_agent.agent.tools._shared import *  # noqa: F401, F403 - re-exported shared helpers for sweep callers
+from topdown_agent.agent.tools._shared import *  # noqa: F403 - re-exported shared helpers for sweep callers
 from topdown_agent.agent.tools._shared import (
     _json,
     _make_envelope,
@@ -45,6 +45,7 @@ from topdown_agent.runtime import background as bg
 from topdown_agent.runtime import run_io, run_table
 from topdown_agent.runtime.experimentalist.config import MODES as _SWEEP_MODES
 from topdown_agent.runtime.experimentalist.config import ConfigInputError
+from topdown_agent.runtime.experimentalist.objective import OBJECTIVES as _SWEEP_OBJECTIVES
 from topdown_agent.service import beneath_io
 from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.workspace import WorkspaceError, WorkspacePathNotFoundError, layout
@@ -67,6 +68,11 @@ class StartSweepRunSchema(ToolArgsSchema):
                     "TopPIC 固定为默认参数打分，给 mzml_path）/ 'joint'（TopFD 与 TopPIC 联合调，给 mzml_path）。"
                     "不填按输入推断：给 msalign → toppic，只给 mzML → joint",
     )
+    objective: Literal[_SWEEP_OBJECTIVES] = Field(
+        default="balanced",
+        description="优化目标，按用户关注点选（默认 balanced）："
+                    "balanced 综合 / depth 鉴定深度 / annotation 具名 PTM 解释",
+    )
     dataset_path: ToolOptionalStr = Field(
         default=None,
         description="mode=toppic 时必填：已反卷积的 *_ms2.msalign 绝对路径。topfd/joint 模式不要填",
@@ -76,10 +82,6 @@ class StartSweepRunSchema(ToolArgsSchema):
         description="mode=topfd/joint 时必填：原始 mzML 绝对路径",
     )
     fasta_path: str = Field(description="蛋白数据库 FASTA 绝对路径")
-    goal_metric: str = Field(
-        default="proteoform_pass_count",
-        description="目标 metric 名；当前输出 'proteoform_pass_count'（1% FDR 下的 proteoform 数）",
-    )
     goal_op: str = Field(default=">=", description="目标比较符；通常 '>='")
     goal_value: ToolOptionalFloat = Field(
         default=None,
@@ -384,7 +386,7 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
         dataset_path: ToolOptionalStr = None,
         mzml_path: ToolOptionalStr = None,
         mode: ToolOptionalStr = None,
-        goal_metric: str = "proteoform_pass_count",
+        objective: str = "balanced",
         goal_op: str = ">=",
         max_cpu_hours: float = 24.0,
         max_wall_clock_hours: float = DEFAULT_WALL_CLOCK_HOURS,
@@ -420,7 +422,7 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
             inputs = {**paths, **sample_inputs, **fasta_inputs}
             fixed_params = await _resolve_fixed_params(fixed_params, ctx)
             goal = None if goal_value is None else {"threshold": {
-                "metric": goal_metric, "op": goal_op, "value": float(goal_value),
+                "metric": "proteoform_pass_count", "op": goal_op, "value": float(goal_value),
             }}
             from topdown_agent.runtime.experimentalist.budget_estimate import (
                 estimate_first_round, suggested_min_hours,
@@ -428,7 +430,6 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
             est = await asyncio.to_thread(
                 beneath_io.call_with_anchor, ctx.root, estimate_first_round, outputs_root, mode=mode or None, **inputs,
             )
-            budget_note = ""
             budget_warning = None
             if est is None:
                 if max_wall_clock_hours < DEFAULT_WALL_CLOCK_HOURS:
@@ -466,7 +467,7 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
                 res: Any = None
                 try:
                     res = await sm.start_run(
-                        **inputs, mode=mode or None, goal=goal, max_cpu_hours=max_cpu_hours,
+                        **inputs, mode=mode or None, objective=objective, goal=goal, max_cpu_hours=max_cpu_hours,
                         max_wall_clock_hours=max_wall_clock_hours, max_disk_gb=max_disk_gb, max_cycles=max_cycles,
                         run_id=run_id, thread_id=thread_id, outputs_root=outputs_root, validation=validation or None,
                         fixed_params=fixed_params or None, depth_gate=depth_gate, proposer=proposer or None,

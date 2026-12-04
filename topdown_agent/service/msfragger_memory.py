@@ -195,7 +195,7 @@ SAMPLE_CANDIDATES = 40_000
 def _iter_fasta(path: Path):
     header = None
     chunks: list[str] = []
-    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+    with open(path, encoding="utf-8", errors="replace") as handle:
         for line in handle:
             if line.startswith(">"):
                 if header is not None:
@@ -279,7 +279,6 @@ def _candidates(seq: str, s: DigestSettings):
                 yield start, end
         return
     sites = _enzyme_sites(seq, s.cut, s.nocut, s.sense)
-    site_set = set(sites)
     if s.termini >= 2:
         for a, start in enumerate(sites[:-1]):
             for end in sites[a + 1: a + 2 + s.missed]:

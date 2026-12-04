@@ -11,15 +11,13 @@
 "use client";
 
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, GitCompareArrows, Pencil, Plus, Search, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Search, X } from "lucide-react";
 
-import { useCompareT } from "@/i18n/compare";
 import { useWorkbenchTabsT, type WorkbenchTabsKey } from "@/i18n/workbench-tabs";
 import type { GraphTab } from "@/lib/graph-doc";
 import { formatSmart } from "@/lib/time";
 import { StateDot, type TabState } from "../base/TabBar";
 import { rankByRecency } from "./lib/graphTabs";
-import "./inspector/compare.css";
 
 type Group = "user" | "agent" | "template";
 const GROUPS: readonly Group[] = ["user", "agent", "template"];
@@ -41,17 +39,6 @@ export interface GraphSwitcherProps {
   onAdd: () => void;
   onClose: (tabId: string) => void;
   onRename: (tabId: string, title: string) => void;
-  /** Graphs ticked for comparison (D1). The group is shown only when the caller supplies it. */
-  compare?: {
-    selected: readonly string[];
-    max: number;
-    onToggle: (tabId: string) => void;
-    /** Open the comparison of the ticked graphs. */
-    onOpen: () => void;
-    onClear: () => void;
-    /** Open the comparison of a variant with the graph it was cloned from. */
-    onOpenWithBase: (tabId: string) => void;
-  };
 }
 
 /** Inline rename field shared by the header title and the panel rows. */
@@ -103,10 +90,9 @@ function RenameInput({
 
 export function GraphSwitcher({
   tabs, activeTabId, recent, stateOf, detailOf, familyOf, open, onOpenChange,
-  onSelect, onAdd, onClose, onRename, compare,
+  onSelect, onAdd, onClose, onRename,
 }: GraphSwitcherProps) {
   const t = useWorkbenchTabsT();
-  const ct = useCompareT();
   const uid = useId();
   const panelId = `${uid}-panel`;
   const optionId = (tabId: string) => `${uid}-opt-${tabId}`;
@@ -418,28 +404,6 @@ export function GraphSwitcher({
                             onMouseMove={() => !isHi && setHighlight(tab.tab_id)}
                             onClick={() => renamingRow !== tab.tab_id && choose(tab.tab_id)}
                           >
-                            {compare && (() => {
-                              const on = compare.selected.includes(tab.tab_id);
-                              const full = !on && compare.selected.length >= compare.max;
-                              return (
-                                <button
-                                  type="button"
-                                  role="checkbox"
-                                  aria-checked={on}
-                                  className={"wb-graphs__cmp" + (on ? " wb-graphs__cmp--on" : "")}
-                                  data-testid="wb-graph-compare-toggle"
-                                  disabled={full}
-                                  aria-label={ct(on ? "compare.unselectNamed" : "compare.selectNamed", { name: tab.title })}
-                                  title={full ? ct("compare.max") : ct("compare.select")}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    compare.onToggle(tab.tab_id);
-                                  }}
-                                >
-                                  {on && <Check size={11} strokeWidth={2} aria-hidden />}
-                                </button>
-                              );
-                            })()}
                             <span className="wb-graphs__dot">
                               <StateDot state={stateOf(tab.tab_id)} detail={detailOf?.(tab.tab_id) ?? null} />
                             </span>
@@ -464,22 +428,6 @@ export function GraphSwitcher({
                               <span className="wb-graphs__meta">{meta(tab)}</span>
                             </span>
                             <span className="wb-graphs__acts">
-                              {compare && tab.variant_of?.tab_id && tabs.some((x) => x.tab_id === tab.variant_of?.tab_id) && (
-                                <button
-                                  type="button"
-                                  className="wb-graphs__act"
-                                  data-testid="wb-graph-compare-base"
-                                  aria-label={ct("compare.withBaseNamed", { name: tab.title })}
-                                  title={ct("compare.withBase")}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    compare.onOpenWithBase(tab.tab_id);
-                                    close(false);
-                                  }}
-                                >
-                                  <GitCompareArrows size={13} strokeWidth={1.6} aria-hidden />
-                                </button>
-                              )}
                               <button
                                 type="button"
                                 className="wb-graphs__act"
@@ -514,27 +462,6 @@ export function GraphSwitcher({
               );
             })}
           </div>
-          {compare && compare.selected.length > 0 && (
-            <div className="wb-graphs__cmpbar" data-testid="wb-graph-compare-bar">
-              <span>{ct("compare.selected", { count: compare.selected.length })}</span>
-              <button
-                type="button"
-                className="wb-ghost"
-                data-testid="wb-graph-compare-open"
-                disabled={compare.selected.length < 2}
-                title={compare.selected.length < 2 ? ct("compare.needTwo") : undefined}
-                onClick={() => {
-                  compare.onOpen();
-                  close(false);
-                }}
-              >
-                {ct("compare.open", { count: compare.selected.length })}
-              </button>
-              <button type="button" className="wb-ghost" data-testid="wb-graph-compare-clear" onClick={compare.onClear}>
-                {ct("compare.clear")}
-              </button>
-            </div>
-          )}
           <div className="wb-graphs__hint" aria-hidden>{t("wbTabs.keyHint")}</div>
         </div>
       )}

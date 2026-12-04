@@ -931,71 +931,6 @@
   transform-origin: 0 0 !important;
 }
 
-/* React Flow chrome inside our canvas — let `.bu-node` own the card look,
-   keep handles visible but subtle (BU needs them since users connect by hand). */
-.bu-canvas .react-flow,
-.bu-canvas .react-flow__renderer,
-.bu-canvas .react-flow__pane {
-  background: transparent;
-}
-.bu-canvas .react-flow__background {
-  color: var(--bu-dot-grid);
-}
-.bu-canvas .react-flow__node {
-  border: none;
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  border-radius: 0;
-  font-family: inherit;
-}
-.bu-canvas .react-flow__node.selected,
-.bu-canvas .react-flow__node:focus,
-.bu-canvas .react-flow__node:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
-
-.bu-canvas .react-flow__handle {
-  width: 8px;
-  height: 8px;
-  background: var(--bu-border-strong);
-  border: 1.5px solid var(--bu-surface);
-  opacity: 0.55;
-  transition:
-    opacity 120ms ease,
-    background 120ms ease,
-    transform 120ms ease;
-}
-.bu-canvas .react-flow__node:hover .react-flow__handle,
-.bu-canvas .react-flow__node.selected .react-flow__handle {
-  opacity: 1;
-}
-.bu-canvas .react-flow__handle:hover {
-  background: var(--bu-brand);
-  transform: scale(1.25);
-}
-
-/* Edge stroke — mirrors top-down's .tree-link so both canvases read the
-   same: warm hairline at rest, terracotta on hover / selection. */
-.bu-canvas .react-flow__edge-path {
-  fill: none;
-  stroke: var(--bu-border-strong);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  opacity: 0.85;
-  transition:
-    opacity 200ms ease,
-    stroke 200ms ease,
-    stroke-width 200ms ease;
-}
-.bu-canvas .react-flow__edge.selected .react-flow__edge-path,
-.bu-canvas .react-flow__edge:hover .react-flow__edge-path {
-  stroke: var(--bu-brand);
-  stroke-width: 2;
-  opacity: 1;
-}
-
 /* ---------- Inspector (right rail) ---------- */
 .bu-inspector {
   width: 340px;
@@ -3141,25 +3076,6 @@
   background: var(--bu-brand-soft);
   color: var(--bu-brand-strong);
 }
-
-/* React Flow attribution / controls polish */
-.bu-shell .react-flow__controls {
-  background: var(--bu-surface);
-  border: 1px solid var(--bu-border);
-  border-radius: 8px;
-  box-shadow: var(--bu-shadow-sm);
-  overflow: hidden;
-}
-.bu-shell .react-flow__controls-button {
-  background: var(--bu-surface);
-  border-bottom: 1px solid var(--bu-hairline);
-  color: var(--bu-text-secondary);
-}
-.bu-shell .react-flow__controls-button:hover {
-  background: var(--bu-surface-muted);
-  color: var(--bu-text);
-}
-
 
 /* ── Parameter form (pf-*) ─────────────────────────────────────────────────
    Lifted verbatim out of the deleted panels/top-down/tree.css. ParamsSection

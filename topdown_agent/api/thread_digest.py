@@ -46,7 +46,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from topdown_agent.api import thread_messages as tm
-from topdown_agent.obs.usage import read_usage
+from topdown_agent.obs.usage import effective_input_tokens, read_usage
 
 router = APIRouter()
 
@@ -238,11 +238,11 @@ def _call_of(m: dict) -> tuple[dict, bool] | None:
     if m.get("type") != "ai":
         return None
     usage = read_usage(m)
-    inp = max(0, usage.input_tokens)
+    inp = effective_input_tokens(usage)
     out = max(0, usage.output_tokens)
     if not inp and not out:
         return None
-    cached = max(0, min(usage.cache_read_tokens, inp))
+    cached = min(max(0, usage.cache_read_tokens), inp)
     return {"input": inp, "cached": cached, "output": out}, bool(usage.cache_supported)
 
 
@@ -259,7 +259,7 @@ def token(messages: list[dict]) -> dict:
             "calls": len(calls),
         },
         "calls": len(calls),
-        "cache_supported": None if not parsed else all(sup for _, sup in parsed),
+        "cache_supported": None if not parsed else any(sup for _, sup in parsed),
     }
 
 

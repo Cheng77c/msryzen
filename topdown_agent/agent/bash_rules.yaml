@@ -129,10 +129,10 @@ rules:
 
   # ── git：push 禁止，只读放行，出网与写盘询问 ─────────────────────────────
   - id: git-push
-    pattern: ["git", ["push"], "*"]
+    pattern: ["git", "*"]
     decision: deny
     justification: the agent does not push in this project
-    match: ["git push --force", "git push origin master"]
+    match: ["git push --force", "git push origin master", "git -C sub push"]
     not_match: ["git status", "git pull"]
 
   - id: git-read
@@ -146,19 +146,27 @@ rules:
     not_match: ["git push", "git reset --hard", "gitk"]
 
   - id: git-network
-    pattern: ["git", ["clone", "fetch", "pull", "remote", "submodule"], "*"]
+    pattern: ["git", "*"]
     decision: ask
     network: true
     justification: git 出网操作
-    match: ["git clone https://github.com/x/y", "git fetch origin"]
-    not_match: ["git status"]
+    match: ["git clone https://github.com/x/y", "git fetch origin", "git -C sub clone https://github.com/x/y"]
+    not_match: ["git status", "git -C sub status"]
+
+  - id: git-destructive
+    pattern: ["git", "*"]
+    decision: ask
+    justification: git 破坏性操作会不可逆地丢弃修改或删除未跟踪文件
+    match: ["git reset --hard", "git reset --hard HEAD~1", "git clean -fdx",
+            "git -C sub reset --hard", "git -C sub clean -fd"]
+    not_match: ["git commit -m x", "git status", "git reset HEAD file.txt", "git push"]
 
   - id: git-write
     pattern: ["git", "*"]
     decision: ask
     justification: git 写操作会改工作区或历史
-    match: ["git reset --hard", "git clean -fdx", "git commit -m x", "git checkout -- ."]
-    not_match: ["git log", "git push"]
+    match: ["git commit -m x", "git checkout -- .", "git reset HEAD file.txt"]
+    not_match: ["git log", "git push", "git reset --hard", "git clean -fdx"]
 
   # ── 删除与权限：询问；目标越界升为禁止 ───────────────────────────────────
   - id: rm
@@ -586,8 +594,8 @@ credential_paths:
     - _netrc
     - _curlrc
     - programdata/ssh
-    # 本产品，Linux 桌面档：PG 密码等（deploy/desktop/runtime/common.sh）。只列 secrets：
-    # 工作区就在 /var/lib/topdown/workspace（runtime-start），整目录按密钥词比会误伤客户文件。
+    # Product runtime secrets under /var/lib/topdown/secrets (list secrets only,
+    # not the whole /var/lib/topdown tree, to avoid matching workspace files).
     - var/lib/topdown/secrets
     # 系统口令散列与私钥目录（服务以 root 跑时文件工具读得到）
     - etc/shadow

@@ -46,7 +46,8 @@ async def test_demo_approves_sandboxed_inline_code(demo_installation, command):
     ("python3 -c 'print(1)'", "allow"),
     ("git config --global user.name Demo", "ask"),
     ("python3 -c 'import os; os.remove(\"/outside/example.txt\")'", "allow"),
-    ("sh -c 'print 1'", "ask"),
+    ("sh -c 'print 1'", "allow"),
+    ("sh -c 'rm -rf build'", "ask"),
 ])
 async def test_ordinary_session_keeps_its_existing_approval(demo_installation, command, expected):
     workspace, _, _ = demo_installation

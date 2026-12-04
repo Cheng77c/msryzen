@@ -35,7 +35,7 @@ class LLMGapStage:
         min_occ = self.ptm_min_occurrences
         if min_occ is None:
             min_occ = state.metric_history.get("_ptm_min_occurrences")
-        system = render_gap_system(ctx.space, (block,), state, split)
+        system = render_gap_system(ctx.space, (block,), state, split, objective=ctx.objective)
         user = render_gap_user(
             cycle_id=state.cycle_id, mode=ctx.mode,
             schedule=C.schedule_block(state, ctx.tuned_tools),

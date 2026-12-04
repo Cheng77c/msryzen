@@ -448,7 +448,6 @@ class AgentAdapter:
         # JobManager (tests with a Mock) gets this adapter's own set.
         self._own_tables = PipelineTables()
         self._tool_info_cache: dict[str, ToolInfo] = {}
-        self._tree_context_cache: dict[tuple, str] = {}
         # Failure-digest caches: node-failure lines keyed by node generations
         # (shares the tree's change cadence → no redundant node re-scan on
         # unchanged turns); sweep stop_reason keyed by run_id (immutable once
@@ -1109,7 +1108,7 @@ class AgentAdapter:
             marks[str(node_id)] = mine or None
         try:
             await self._jm._store.set_reuse_drift_marks(marks)
-        except Exception:  # noqa: BLE001 - a missing hint must not stop the run
+        except Exception:
             logger.exception("could not mark the reuse drift of run %s", run_id)
 
     #: seconds between two attempts of a background booking; the last one repeats for ever
@@ -1138,7 +1137,7 @@ class AgentAdapter:
                         run_id, aggregate_status=aggregate_status, reason=reason,
                         error_code=error_code, step_errors=step_errors, release_key=release_key)
                     return
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.exception("background booking of run %s as %s failed (attempt %d)",
                                      run_id, aggregate_status, attempt)
 
@@ -1161,7 +1160,7 @@ class AgentAdapter:
             task = track(asyncio.create_task(_write(), name=f"compare-variant-{tab_id}"))
             held.add(task)
             task.add_done_callback(held.discard)
-        except Exception:  # noqa: BLE001 - the booking that called this must not be retried for it
+        except Exception:
             logger.exception("could not start the variant comparison of tab %s", tab_id)
 
     async def _close_if_orphaned(self, row: dict[str, Any]) -> None:
@@ -1172,7 +1171,7 @@ class AgentAdapter:
             # one snapshot, one judgment, a write against its rev (DEC-102); a waiting run (N1/N2),
             # another live backend's (R1) and this process's own (R2) are answered as they are
             await self._jm.reconcile_orphan(run_id=row["run_id"])
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("could not close the orphaned run %s", row.get("run_id"))
 
     async def _replayed_run(self, row: dict[str, Any]) -> tuple[dict[str, str], asyncio.Task]:
@@ -1203,7 +1202,7 @@ class AgentAdapter:
             if not recorded_ok:
                 try:
                     row = await self._jm._store.get_run(run_id=run_id)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.exception("could not look up run %s after a failed submission", run_id)
                     row = None
                 if row is None or row["state"] in ("COMPLETED", "FAILED", "CANCELLED"):
@@ -1219,7 +1218,7 @@ class AgentAdapter:
         try:
             await self._jm._store.finish_run(
                 run_id, aggregate_status="SUBMIT_FAILED", reason=reason, release_key=True)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("could not book the unstarted run %s as failed", run_id)
             self._compensate(run_id, "SUBMIT_FAILED", reason=reason, release_key=True)
 
@@ -1575,7 +1574,7 @@ class AgentAdapter:
                 logger.info("run %s waits for a decision (%s)",
                             ref.job_group_id, offer.get("kind") or len(offer["failed"]))
                 return True
-        except Exception:  # noqa: BLE001 - the old way out stays open
+        except Exception:
             logger.exception("could not book run %s as waiting for a decision", run_id)
         return False
 
@@ -1675,7 +1674,7 @@ class AgentAdapter:
                  "exclude": sorted(set(exclude or ())), "pass": pass_no,
                  "actor": actor, "entry": entry,
                  **({"reason": reason} if reason is not None else {})})
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("could not record the decision of run %s", run.get("job_group_id"))
 
     @staticmethod
@@ -1788,7 +1787,6 @@ class AgentAdapter:
                             seed: Any, out: dict) -> None:
         """Start the runner of the next pass as this process's task (no await between the state
         change and the registration of the task)."""
-        from topdown_agent.runtime import run_table
         from topdown_agent.runtime.dag_runner import submit_workflow
 
         store, run_id, group = self._jm._store, run["run_id"], run["job_group_id"]
@@ -1868,7 +1866,7 @@ class AgentAdapter:
                 if (n.metadata or {}).get("partial_batch") and not (n.metadata or {}).get("partial_resolved"):
                     marks.setdefault(n.node_id, {})["partial_resolved"] = True
             await self._jm._store.merge_node_metadata(marks)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("could not settle the nodes of decided run %s", job_group_id)
 
     async def set_tab_raw_paths(
@@ -2152,113 +2150,125 @@ class AgentAdapter:
         except KeyError:
             return None
 
-    async def build_tree_context(self, root_ids: list[str]) -> str:
-        """Build nested YAML tree context for LLM system prompt injection."""
-        from topdown_agent.runtime.tree_builder import TreeBuilder
-        builder = TreeBuilder(self._jm._store)
-        return await builder.build_agent_context_for_roots(root_ids)
-
-    async def build_tree_context_by_thread(self, thread_id: str) -> str:
-        """Build nested YAML tree context for ALL trees in a thread."""
-        if not thread_id:
-            return ""
-        from topdown_agent.runtime.tree_builder import TreeBuilder
-        builder = TreeBuilder(self._jm._store)
-        return await builder.build_agent_context_by_thread(thread_id)
-
-    # The ops block is in the *volatile tail* — re-encoded every turn, never
-    # cached. Its only job is "don't redo what the user JUST did", so a short
-    # recent window suffices; the full history must NOT accumulate into context.
+    # The ops block sits in the volatile tail (re-encoded per turn, never cached).
+    # Keep only recent manual UI actions by the user, bounded by count and chars.
     _OPS_BLOCK_LIMIT: int = 12
     _OPS_BLOCK_MAX_CHARS: int = 1500
 
     async def build_recent_user_ops_block(
         self, thread_id: str, limit: int | None = None,
     ) -> str:
-        """Return an ``<recent_user_ops>`` XML block for LLM system prompt.
-
-        BE-8: surfaces the last few operations (manual or agent-driven) so the
-        LLM can avoid re-issuing ops a teammate just performed. Bounded TWICE —
-        by op count (``_OPS_BLOCK_LIMIT``) and by total chars
-        (``_OPS_BLOCK_MAX_CHARS``), newest kept — so a long session's op history
-        can't pile up in the per-turn context. Empty string when ``thread_id``
-        is blank or no ops are recorded.
-        """
+        """Return a compact ``<recent_user_ops>`` block of recent manual UI actions."""
         if not thread_id:
             return ""
         n = self._OPS_BLOCK_LIMIT if limit is None else limit
+        from topdown_agent.repos.user_ops import TRIM_LIMIT
         from topdown_agent.runtime.user_ops_log import UserOpsLog
+
         try:
-            ops = await UserOpsLog(self._jm._store).recent(thread_id, limit=n)
-        except Exception:
-            # Advisory context: never block a `reason` tick on user-ops logging.
-            # Tests that mock the store with a sync lock end up here; in prod
-            # a corrupted ops table or a rare init race should also fail soft.
-            import logging
-            logging.getLogger(__name__).exception(
-                "recent_user_ops injection skipped"
-            )
+            ops = await UserOpsLog(self._jm._store).recent(thread_id, limit=max(n, TRIM_LIMIT))
+        except Exception:  # noqa: BLE001 — isolation point: advisory user-ops log must not block reasoning
+            logger.exception("recent_user_ops injection skipped")
             return ""
-        if not ops:
+        user_ops = [op for op in ops if not _is_agent_or_system_op(op)]
+        if not user_ops:
             return ""
-        import json as _json
-        # ops is newest-first; keep newest until the char budget is hit.
         kept: list[str] = []
         used = 0
-        for op in ops:
-            line = _json.dumps(op, sort_keys=True, ensure_ascii=True)
+        for op in user_ops[:n]:
+            line = _format_user_op_line(op)
             if kept and used + len(line) > self._OPS_BLOCK_MAX_CHARS:
-                kept.append(f'{{"note": "older operations trimmed ({len(ops) - len(kept)} more)"}}')
                 break
             kept.append(line)
             used += len(line)
+        remaining = len(user_ops) - len(kept)
+        if remaining > 0:
+            kept.append(f"- … older operations trimmed ({remaining} more)")
         body = "\n  ".join(kept)
         return f"<recent_user_ops>\n  {body}\n</recent_user_ops>"
 
-    # Threshold (in total nodes across all trees of a thread) above which the
-    # adapter switches from full YAML rendering to the hybrid focus-aware mode.
-    _HYBRID_NODE_THRESHOLD: int = 20
-
-    async def _resolve_focus_root_id(
-        self, selected_node_id: str | None,
-    ) -> str | None:
-        """Map ``selected_node_id`` to its ``root_id``. Returns None on miss."""
-        if not selected_node_id:
-            return None
-        try:
-            node = await self._jm._store.get_node(selected_node_id)
-        except Exception:
-            return None
-        return node.root_id if node is not None else None
-
-    async def build_canvas_summary(
-        self, thread_id: str, panel: str = "bottom-up", hint: dict | None = None,
-    ) -> str:
-        """C1': render the active canvas tab for per-turn prompt injection.
-
-        Returns "" when there's no draft / empty canvas. The agent thus always
-        "sees" the DAG the user is editing without calling a tool to read it
-        (push); full params are pulled on demand via ``get_canvas_node_params``.
-        """
-        if not thread_id:
-            return ""
-        from topdown_agent.agent.canvas_summary import (
-            clean_window_hint, render_canvas_summary, resolve_active_tab,
-        )
+    async def _pick_canvas_tab(
+        self, thread_id: str, panel: str | None, hint: dict[str, Any] | None,
+    ) -> tuple[dict[str, Any] | None, str, str | None]:
+        """Resolve the active workflow tab across top-down and bottom-up panels."""
+        from topdown_agent.agent.canvas_summary import resolve_active_tab
         from topdown_agent.runtime.dag_normaliser import normalise_draft_dag
         from topdown_agent.runtime.graph_doc import PANELS
 
-        hint = clean_window_hint(hint)
-        if hint and hint["panel"] in PANELS:
-            panel = hint["panel"]
         store = self._jm._store
-        raw = await store.get_draft_dag_snapshot(thread_id, panel)
+        doc = await store.get_graph_doc(thread_id) if hasattr(store, "get_graph_doc") else None
+        if isinstance(doc, dict):
+            return _resolve_doc_tab(doc, panel if panel in PANELS else None, hint)
+        fallback_panel = (
+            panel if panel in PANELS
+            else (hint["panel"] if hint and hint["panel"] in PANELS else "bottom-up")
+        )
+        raw = await store.get_draft_dag_snapshot(thread_id, fallback_panel)
         tab, note = resolve_active_tab(normalise_draft_dag(raw), hint)
+        return tab, fallback_panel, note
+
+    async def _step_runs_for_tab(
+        self, thread_id: str, tab_id: str, panel: str,
+    ) -> dict[str, Any]:
+        """Load the latest real execution status and output_files for each step in ``tab_id``."""
+        import sqlite3
+
+        store = self._jm._store
+        if not tab_id or not hasattr(store, "list_latest_nodes_by_tab"):
+            return {}
+        try:
+            nodes = await store.list_latest_nodes_by_tab(thread_id=thread_id, tab_id=tab_id, panel=panel)
+            excluded = await self._excluded_samples_for_tab(thread_id, tab_id, panel)
+        except (sqlite3.Error, AttributeError, TypeError, RuntimeError):
+            logger.exception("canvas step runs lookup skipped")
+            return {}
+        return _aggregate_step_runs(nodes if isinstance(nodes, list) else [], excluded=excluded)
+
+    async def _excluded_samples_for_tab(self, thread_id: str, tab_id: str, panel: str) -> set[str]:
+        store = self._jm._store
+        if not (hasattr(store, "latest_run_for_tab") and hasattr(store, "get_decisions")):
+            return set()
+        latest_run = await store.latest_run_for_tab(thread_id=thread_id, panel=panel, tab_id=tab_id)
+        if not isinstance(latest_run, dict):
+            return set()
+        run_id = latest_run.get("run_id")
+        if not run_id and (jg := latest_run.get("job_group_id")) and hasattr(store, "get_run"):
+            row = await store.get_run(job_group_id=jg)
+            run_id = row.get("run_id") if isinstance(row, dict) else None
+        if not run_id:
+            return set()
+        decisions = await store.get_decisions(str(run_id))
+        if not isinstance(decisions, list):
+            return set()
+        from topdown_agent.runtime import run_table
+
+        return run_table.excluded_so_far(decisions)
+
+    async def build_canvas_summary(
+        self, thread_id: str, panel: str | None = None, hint: dict | None = None,
+    ) -> str:
+        """Render the active workflow tab (top-down or bottom-up) with real per-step run states."""
+        if not thread_id:
+            return ""
+        from topdown_agent.agent.canvas_summary import clean_window_hint, render_canvas_summary
+
+        clean_hint = clean_window_hint(hint)
+        tab, resolved_panel, note = await self._pick_canvas_tab(thread_id, panel, clean_hint)
         if not tab:
             return ""
-        own = hint is not None and tab.get("tab_id") == hint["tab_id"]
+        own = (
+            clean_hint is not None
+            and tab.get("tab_id") == clean_hint["tab_id"]
+            and (clean_hint["panel"] is None or resolved_panel == clean_hint["panel"])
+        )
+        step_runs = await self._step_runs_for_tab(thread_id, str(tab.get("tab_id") or ""), resolved_panel)
         return render_canvas_summary(
-            tab, panel=panel, note=note, selection=hint["selection"] if own else None)
+            tab,
+            panel=resolved_panel,
+            note=note,
+            selection=clean_hint["selection"] if own else None,
+            step_runs=step_runs,
+        )
 
     def set_window_hint(self, thread_id: str, hint: dict | None) -> None:
         """Remember the window hint of the user message this turn answers (the reason node sets it
@@ -2667,74 +2677,200 @@ class AgentAdapter:
             + "\n".join(lines)
         )
 
-    async def build_tree_context_cached(
-        self,
-        thread_id: str,
-        selected_node_id: str | None = None,
-        token_budget: int = 2000,  # deprecated; retained for back-compat
-    ) -> str:
-        """Build tree context for LLM injection.
-
-        Behaviour:
-        - ≤ ``_HYBRID_NODE_THRESHOLD`` nodes → full YAML of every tree (legacy path,
-          byte-for-byte compatible with the prior implementation).
-        - otherwise → hybrid rendering: active trees (RUNNING/PENDING/CANCEL_REQUESTED,
-          unresolved FAILED) and the focus tree are rendered FULL; the rest
-          are collapsed to a single-line summary. The LLM can call ``expand_tree``
-          to retrieve details for any collapsed tree.
-
-        ``token_budget`` is deprecated: the legacy path still honours it for
-        byte-compatible truncation, but the hybrid path ignores it.
-        """
-        if not thread_id:
-            return ""
-        gens = await self._jm._store.list_root_generations_by_thread(thread_id)
-        if not gens:
-            return ""
-
-        root_ids = [r for r, _, _ in gens]
-        node_total = await self._jm._store.count_nodes_by_thread(thread_id)
-
-        from topdown_agent.runtime.tree_builder import TreeBuilder
-        builder = TreeBuilder(self._jm._store)
-
-        if node_total <= self._HYBRID_NODE_THRESHOLD:
-            cache_key = (
-                "full",
-                thread_id,
-                token_budget,
-                tuple((r, g) for r, _, g in gens),
-            )
-            cached = self._tree_context_cache.get(cache_key)
-            if cached is not None:
-                return cached
-            yaml_text = await builder.build_agent_context_for_roots(root_ids)
-            max_chars = token_budget * 4
-            if len(yaml_text) > max_chars:
-                yaml_text = yaml_text[:max_chars] + "\n# ... (truncated to fit token budget)\n"
-            self._tree_context_cache[cache_key] = yaml_text
-            return yaml_text
-
-        focus_root_id = await self._resolve_focus_root_id(selected_node_id)
-        cache_key = (
-            "hybrid",
-            thread_id,
-            focus_root_id,
-            tuple((r, g) for r, _, g in gens),
-        )
-        cached = self._tree_context_cache.get(cache_key)
-        if cached is not None:
-            return cached
-        yaml_text = await builder.build_agent_context_hybrid(root_ids, focus_root_id)
-        self._tree_context_cache[cache_key] = yaml_text
-        return yaml_text
-
     async def update_agent_note(self, node_id: str, note: str) -> bool:
         """Write an agent annotation to a node."""
         return await self._jm._store.update_agent_note(node_id, note)
 
 
 # ── Internal helpers ───────────────────────────────────────────────────────────
+
+_NON_USER_ACTORS: frozenset[str] = frozenset({"agent", "system", "auto_resume", "goal_end"})
+_NON_USER_ENTRIES: frozenset[str] = frozenset({"agent", "agent_tool", "auto_resume"})
+_OP_SKIP_DETAIL_KEYS: frozenset[str] = frozenset({"actor", "entry"})
+_STATUS_PRIORITY: tuple[str, ...] = (
+    "RUNNING", "PENDING", "CANCEL_REQUESTED", "FAILED", "CANCELLED", "COMPLETED",
+)
+
+
+def _find_tab(
+    tabs: list[dict[str, Any]], tab_id: str | None, panel: str | None = None,
+) -> dict[str, Any] | None:
+    if not tab_id:
+        return None
+    if panel is not None:
+        return next((t for t in tabs if t.get("tab_id") == tab_id and t.get("panel") == panel), None)
+    return next((t for t in tabs if t.get("tab_id") == tab_id), None)
+
+
+def _pick_non_empty_agent_tab(
+    doc: dict[str, Any], scoped: list[dict[str, Any]], all_open: list[dict[str, Any]], explicit_panel: str | None,
+) -> dict[str, Any] | None:
+    agent_id = doc.get("agent_tab_id")
+    if not isinstance(agent_id, str) or not agent_id:
+        return None
+    pool = scoped if explicit_panel is not None else (scoped + [t for t in all_open if t not in scoped])
+    return next((t for t in pool if t.get("tab_id") == agent_id and t.get("steps")), None)
+
+
+def _shared_active_tab(
+    doc: dict[str, Any], scoped: list[dict[str, Any]], target_panel: str | None,
+) -> dict[str, Any] | None:
+    panel_active = doc.get("panel_active") if isinstance(doc.get("panel_active"), dict) else {}
+    if target_panel is not None:
+        return (
+            _find_tab(scoped, panel_active.get(target_panel), target_panel)
+            or _find_tab(scoped, doc.get("active_tab_id"), target_panel)
+        )
+    active_id = doc.get("active_tab_id")
+    for p in ("bottom-up", "top-down"):
+        if active_id and panel_active.get(p) == active_id:
+            if hit := _find_tab(scoped, active_id, p):
+                return hit
+    if hit := _find_tab(scoped, active_id):
+        return hit
+    for p in ("bottom-up", "top-down"):
+        if hit := _find_tab(scoped, panel_active.get(p), p):
+            return hit
+    return None
+
+
+def _resolve_doc_tab(
+    doc: dict[str, Any], explicit_panel: str | None, hint: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, str, str | None]:
+    from topdown_agent.runtime.graph_doc import PANELS, open_tabs
+
+    all_open = open_tabs(doc)
+    if not all_open:
+        return None, explicit_panel or "bottom-up", None
+    hint_panel = hint["panel"] if hint and hint["panel"] in PANELS else None
+    target_panel = explicit_panel or hint_panel
+    scoped = [t for t in all_open if t.get("panel") == target_panel] if target_panel is not None else all_open
+    note: str | None = None
+    if hint is not None:
+        hit = _find_tab(all_open, hint["tab_id"], target_panel)
+        if hit is not None:
+            if hit.get("steps"):
+                return hit, str(hit.get("panel") or target_panel or "bottom-up"), None
+            if agent_tab := _pick_non_empty_agent_tab(doc, scoped, all_open, explicit_panel):
+                msg = (
+                    f"the tab your window named ({hint['tab_id']}) is empty; "
+                    "showing the assistant's active workflow tab instead"
+                )
+                return agent_tab, str(agent_tab.get("panel") or target_panel or "bottom-up"), msg
+            return hit, str(hit.get("panel") or target_panel or "bottom-up"), None
+        note = (
+            f"the tab your window named ({hint['tab_id']}) is not open (closed or gone); "
+            "showing the workflow's shared active tab instead"
+        )
+    shared = _shared_active_tab(doc, scoped, target_panel)
+    if shared is not None and shared.get("steps"):
+        return shared, str(shared.get("panel") or target_panel or "bottom-up"), note
+    if agent_tab := _pick_non_empty_agent_tab(doc, scoped, all_open, explicit_panel):
+        return agent_tab, str(agent_tab.get("panel") or target_panel or "bottom-up"), note
+    fallback = shared or next((t for t in scoped if t.get("steps")), None) or (scoped[0] if scoped else all_open[0])
+    return fallback, str(fallback.get("panel") or target_panel or "bottom-up"), note
+
+
+def _is_agent_or_system_op(op: dict[str, Any]) -> bool:
+    detail = op.get("detail")
+    if not isinstance(detail, dict):
+        return False
+    actor = str(detail.get("actor") or "").strip().lower()
+    if actor in _NON_USER_ACTORS:
+        return True
+    entry = str(detail.get("entry") or "").strip().lower()
+    if entry in _NON_USER_ENTRIES:
+        return True
+    return str(detail.get("source") or "").strip().lower() == "agent"
+
+
+def _compact_op_value(value: Any) -> str:
+    if isinstance(value, list):
+        raw = "[" + ",".join(str(v) for v in value[:4]) + (f",+{len(value) - 4}" if len(value) > 4 else "") + "]"
+    else:
+        raw = str(value)
+    clean = " ".join(raw.split())
+    return clean if len(clean) <= 60 else clean[:57] + "..."
+
+
+def _format_user_op_line(op: dict[str, Any]) -> str:
+    at = str(op.get("at") or "")[:19]
+    name = str(op.get("op") or "op")
+    parts = [f"- {at} {name}" if at else f"- {name}"]
+    if node_id := op.get("node_id"):
+        parts.append(f"node={node_id}")
+    detail = op.get("detail")
+    if isinstance(detail, dict):
+        kv = [
+            f"{k}={_compact_op_value(v)}"
+            for k, v in sorted(detail.items())
+            if k not in _OP_SKIP_DETAIL_KEYS and v is not None and v != ""
+        ]
+        if kv:
+            parts.append(", ".join(kv))
+    return " ".join(parts)
+
+
+def _merge_shard_group(group: list[Any]) -> Any:
+    from topdown_agent.agent.canvas_summary import StepRunState
+
+    statuses = {str(n.status) for n in group}
+    chosen = next((st for st in _STATUS_PRIORITY if st in statuses), str(group[0].status))
+    err = "LOST" if any(getattr(n, "error_code", None) == "LOST" for n in group) else None
+    seen_files: list[str] = []
+    for n in group:
+        for p in getattr(n, "output_files", None) or ():
+            if p and str(p) not in seen_files:
+                seen_files.append(str(p))
+    return StepRunState(status=chosen, output_files=tuple(seen_files), error_code=err)
+
+
+def _is_excluded_node(node: Any, base: str, excluded: set[str] | frozenset[str]) -> bool:
+    meta = getattr(node, "metadata", None) or {}
+    if meta.get("excluded"):
+        return True
+    if not excluded:
+        return False
+    if meta.get("sample_key") in excluded:
+        return True
+    raw_sid = str(meta.get("workflow_step_id") or "")
+    prefix = base + "["
+    return raw_sid.startswith(prefix) and raw_sid[len(prefix):].rstrip("]") in excluded
+
+
+def _latest_step_batch(active: list[Any]) -> list[Any]:
+    _, newest = max(
+        enumerate(active),
+        key=lambda item: (str(getattr(item[1], "submitted_at", None) or ""), item[0]),
+    )
+    jg = getattr(newest, "job_group_id", None)
+    if jg:
+        return [n for n in active if getattr(n, "job_group_id", None) == jg]
+    newest_sid = str((getattr(newest, "metadata", None) or {}).get("workflow_step_id") or "")
+    if "[" not in newest_sid:
+        return [newest]
+    return [
+        n for n in active
+        if not getattr(n, "job_group_id", None)
+        and "[" in str((getattr(n, "metadata", None) or {}).get("workflow_step_id") or "")
+    ]
+
+
+def _aggregate_step_runs(
+    nodes: list[Any], *, excluded: set[str] | frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    """Map each base step_id to the latest effective run's StepRunState without cross-run mixing."""
+    grouped: dict[str, list[Any]] = {}
+    for node in nodes:
+        if getattr(node, "status", None) == "DATASET":
+            continue
+        raw_sid = (getattr(node, "metadata", None) or {}).get("workflow_step_id")
+        if not isinstance(raw_sid, str) or not raw_sid:
+            continue
+        base = raw_sid.split("[", 1)[0]
+        if not _is_excluded_node(node, base, excluded):
+            grouped.setdefault(base, []).append(node)
+    return {sid: _merge_shard_group(_latest_step_batch(cands)) for sid, cands in grouped.items()}
 
 # Params that are infrastructure-only; never shown in the review form.
 _NON_DISPLAY_PARAM_KEYS: frozenset[str] = frozenset({

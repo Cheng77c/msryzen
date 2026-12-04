@@ -1,18 +1,7 @@
-"""The write gate (P0-11, DEC-041 item 5).
+"""Conversation write gate: refuses writes into deleting/deleted threads and empty strict thread_ids.
 
-Every route that writes in the name of a conversation refuses a conversation that is
-being deleted or was deleted (409 ``THREAD_DELETING`` / ``THREAD_DELETED``), and a
-write that names the conversation with an EMPTY thread_id where one is required is a
-parameter error (400 ``INVALID_THREAD_ID``): an empty id used to slip past the gate.
-
-It is an ASGI middleware, so it also covers LangGraph's own routes (run creation on
-``/threads/{id}/runs`` ...), as the desktop token gate does. Passed through: the
-deletion's own calls (``POST /threads/{id}/delete``, the run cancel and LangGraph's
-``DELETE /threads/{id}`` once the confirmed deletion has committed its inventory).
-
-``ROUTES`` classifies EVERY write route of the app by how it names its conversation;
-``tests/api/test_thread_gate.py`` walks the route table and fails for a write route that
-is not listed, so a new endpoint cannot silently skip the gate.
+ASGI middleware covering both app routes and LangGraph routes. ``ROUTES`` classifies every
+write route; ``tests/api/test_thread_gate.py`` fails on unclassified write routes.
 """
 from __future__ import annotations
 
@@ -65,6 +54,18 @@ ROUTES: dict[str, str] = {
     "DELETE /api/tools/packs/{name}": "none: tool packs",
     "PUT /api/tools/{name}/enabled": "any",
     "POST /api/tools/redetect": "none: tool supply",
+    "POST /api/tools/modules/install": "none: tool setup",
+    "POST /api/tools/restricted/adopt-detected": "none: tool setup",
+    "POST /api/tools/restricted/nesvilab/request-codes": "none: tool setup",
+    "POST /api/tools/restricted/{name}/adopt": "none: tool setup",
+    "POST /api/tools/restricted/{name}/acquire": "none: tool setup",
+    "POST /api/tools/scan-dir": "none: reads the file system",
+    "POST /api/tools/scan-dirs": "none: tool setup",
+    "DELETE /api/tools/scan-dirs": "none: tool setup",
+    "POST /api/tools/discovery/refresh": "none: tool supply",
+    "POST /api/tools/tasks/{task_id}/cancel": "none: stops, never starts",
+    "PUT /api/tools/academic-profile": "none: tool setup",
+    "PUT /api/tools/setup-state": "none: tool setup",
     "PUT /api/tools/{name}/path": "none: tool supply",
     "DELETE /api/tools/{name}/path": "none: tool supply",
     "PUT /api/tools/{name}/license": "none: tool supply",
@@ -243,10 +244,10 @@ async def has_pending_approval(thread_id: str) -> bool:
 
 
 class ThreadWriteGate:
-    def __init__(self, app) -> None:  # noqa: ANN001 — any ASGI app
+    def __init__(self, app) -> None:
         self.app = app
 
-    async def __call__(self, scope, receive, send) -> None:  # noqa: ANN001
+    async def __call__(self, scope, receive, send) -> None:
         if scope["type"] == "websocket":
             match = re.fullmatch(r"/threads/([^/]+)/stream/events/?", scope["path"])
             if match and os.environ.get("STUDIO_DEMO_PRESETS"):
@@ -321,7 +322,7 @@ class ThreadWriteGate:
         return await self.app(scope, receive, send)
 
     @staticmethod
-    async def _refuse_message_during_approval(scope, m, body) -> tuple[int, bytes] | None:  # noqa: ANN001
+    async def _refuse_message_during_approval(scope, m, body) -> tuple[int, bytes] | None:
         """409 for a new user message while the conversation waits on an approval card.
 
         Only a run that carries a user's own message is refused. The approval's own
@@ -347,7 +348,7 @@ class ThreadWriteGate:
         )
 
     @staticmethod
-    async def _enforce_user_stop(scope, path: str, m, body) -> tuple[int, bytes] | None:  # noqa: ANN001
+    async def _enforce_user_stop(scope, path: str, m, body) -> tuple[int, bytes] | None:
         if scope["method"] != "POST":
             return None
         if m and m.group(1) not in _PASS_THROUGH_TID:
@@ -371,7 +372,7 @@ class ThreadWriteGate:
                     await thread_stop.stop_by_user(c_tid)
         return None
 
-    async def _example_write(self, scope, path: str, match, example_ids: set[str]) -> bool:  # noqa: ANN001
+    async def _example_write(self, scope, path: str, match, example_ids: set[str]) -> bool:
         body = scope.get("_example_body")
         candidates = list(scope.get("_example_thread_ids", ()))
         if match and match.group(1) not in _PASS_THROUGH_TID:
@@ -491,7 +492,7 @@ class ThreadWriteGate:
         return bool(run and run.get("thread_id") and read_roots.thread_identity(run["thread_id"]) in example_ids)
 
     @classmethod
-    async def _example_node_outputs(cls, scope, path: str, body: Any, example_ids: set[str]) -> bool:  # noqa: ANN001
+    async def _example_node_outputs(cls, scope, path: str, body: Any, example_ids: set[str]) -> bool:
         method = scope["method"]
         delete = method == "DELETE" and re.fullmatch(r"/nodes/([^/]+)/?", path)
         run = method == "POST" and re.fullmatch(r"/drafts/([^/]+)/(run|run-to-target)/?", path)
@@ -621,7 +622,7 @@ class ThreadWriteGate:
         return path_key(Path(project).expanduser().resolve()) in example_projects
 
     @staticmethod
-    async def _reply(send, status: int, payload: bytes) -> None:  # noqa: ANN001
+    async def _reply(send, status: int, payload: bytes) -> None:
         await send({"type": "http.response.start", "status": status, "headers": [
             (b"content-type", b"application/json"), (b"content-length", str(len(payload)).encode())]})
         await send({"type": "http.response.body", "body": payload})
@@ -637,7 +638,7 @@ class ThreadWriteGate:
         node = await store.get_node(parts[2])
         return await store.get_root_thread(node.root_id) if node else None
 
-    async def _thread_in_request(self, scope, receive, path: str):  # noqa: ANN001
+    async def _thread_in_request(self, scope, receive, path: str):
         """(thread_id from query or JSON body | None, receive that replays the body, empty?).
         ``empty`` is True when a "strict" route got an empty thread_id."""
         q = parse_qs(scope.get("query_string", b"").decode("latin-1"))

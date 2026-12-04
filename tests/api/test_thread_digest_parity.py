@@ -135,3 +135,102 @@ def test_malformed_platform_context_stays_visible_in_title_parity(malformed: obj
         }
     ]
     assert digest_of(msgs)["title"] == "Visible when platform_context is malformed"
+
+
+def test_multi_provider_cache_and_external_denominator_parity() -> None:
+    provider_messages = [
+        {
+            "id": "m-ext",
+            "type": "ai",
+            "usage_metadata": {
+                "input_tokens": 500,
+                "output_tokens": 20,
+                "input_token_details": {"cache_read": 4000, "cache_creation": 1000},
+            },
+        },
+        {
+            "id": "m-ds",
+            "type": "ai",
+            "response_metadata": {
+                "token_usage": {
+                    "prompt_tokens": 1000,
+                    "completion_tokens": 10,
+                    "prompt_cache_hit_tokens": 700,
+                }
+            },
+        },
+        {
+            "id": "m-oa",
+            "type": "ai",
+            "response_metadata": {
+                "token_usage": {
+                    "prompt_tokens": 1000,
+                    "completion_tokens": 10,
+                    "prompt_tokens_details": {"cached_tokens": 500},
+                }
+            },
+        },
+        {
+            "id": "m-anth",
+            "type": "ai",
+            "response_metadata": {
+                "usage": {
+                    "input_tokens": 200,
+                    "output_tokens": 15,
+                    "cache_read_input_tokens": 800,
+                    "cache_creation_input_tokens": 100,
+                }
+            },
+        },
+    ]
+    tok = digest_of(provider_messages)["token"]
+    assert tok["cache_supported"] is True
+    assert tok["latest"] == {"input": 1100, "cached": 800, "output": 15}
+    assert tok["totals"] == {"input": 8600, "cached": 6000, "output": 55, "calls": 4}
+    ratio = sum(c["cached"] for c in tok["recent"]) / sum(c["input"] for c in tok["recent"])
+    assert ratio == pytest.approx(6000 / 8600)
+
+
+@pytest.mark.parametrize(
+    "prompt_tokens_details",
+    [{}, {"audio_tokens": 0}, {"cached_tokens": None}],
+    ids=["empty", "audio-only", "null-cached-tokens"],
+)
+def test_non_cache_prompt_tokens_details_stays_unsupported_parity(prompt_tokens_details: dict) -> None:
+    msgs = [
+        {
+            "id": "oa-nocache",
+            "type": "ai",
+            "response_metadata": {
+                "token_usage": {
+                    "prompt_tokens": 500,
+                    "completion_tokens": 10,
+                    "prompt_tokens_details": prompt_tokens_details,
+                }
+            },
+        }
+    ]
+    tok = digest_of(msgs)["token"]
+    assert tok["cache_supported"] is False
+    assert tok["latest"] == {"input": 500, "cached": 0, "output": 10}
+
+
+def test_raw_anthropic_usage_adds_cache_even_when_input_ge_cache_parity() -> None:
+    msgs = [
+        {
+            "id": "anth-large-uncached",
+            "type": "ai",
+            "response_metadata": {
+                "usage": {
+                    "input_tokens": 5000,
+                    "output_tokens": 25,
+                    "cache_read_input_tokens": 3000,
+                    "cache_creation_input_tokens": 1000,
+                }
+            },
+        }
+    ]
+    tok = digest_of(msgs)["token"]
+    assert tok["cache_supported"] is True
+    assert tok["latest"] == {"input": 9000, "cached": 3000, "output": 25}
+    assert tok["totals"] == {"input": 9000, "cached": 3000, "output": 25, "calls": 1}

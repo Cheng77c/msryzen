@@ -53,7 +53,7 @@ import tomllib
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Literal, Mapping
 
 from topdown_agent.common.atomic import write_json_atomic
 from topdown_agent.common.jsonio import StateFileCorrupt, read_json
@@ -584,6 +584,61 @@ _settled = 0                # the detection whose slow step (versions, facts, co
 _floor = 0                  # detections numbered up to here are dead (a test reset): they commit nothing
 _failed = 0                 # the detection that ended without settling (a failed probe, scan, time limit): a named state
 _commit_n = 0               # counts every commit (a detection commits twice): the newest one is persisted
+_in_flight: set[int] = set()
+_pending_triggers = 0
+_reset_epoch = 0
+_triggers: list[threading.Thread] = []
+
+
+def discovery_status() -> Literal["idle", "scanning", "ready"]:
+    """Return the background discovery lifecycle state without performing I/O."""
+    with _state_lock:
+        if _pending_triggers > 0 or (_seq > _floor and _seq in _in_flight):
+            return "scanning"
+        if _snapshot is not None:
+            return "ready"
+        return "idle"
+
+
+def trigger_detect(
+    *,
+    source: Any = None,
+    root: Path | None = None,
+    tools: Any = None,
+    if_idle: bool = False,
+) -> Literal["idle", "scanning", "ready"]:
+    """Start a non-blocking background detection thread and return the current discovery status."""
+    global _pending_triggers
+    with _state_lock:
+        scanning = _pending_triggers > 0 or (_seq > _floor and _seq in _in_flight)
+        if if_idle and (scanning or _snapshot is not None):
+            return "scanning" if scanning else "ready"
+        _pending_triggers += 1
+        epoch = _reset_epoch
+
+    def _run() -> None:
+        global _pending_triggers
+        try:
+            detect(source=source, root=root, tools=tools)
+        finally:
+            with _state_lock:
+                if epoch == _reset_epoch:
+                    _pending_triggers = max(0, _pending_triggers - 1)
+
+    t = threading.Thread(target=_run, name="tool-detect-trigger", daemon=True)
+    with _state_lock:
+        _triggers[:] = [tr for tr in _triggers if tr.is_alive()]
+        _triggers.append(t)
+    t.start()
+    return "scanning"
+
+
+def flush_detect(timeout: float = 10.0) -> None:
+    """Wait for background detection trigger threads already started (tests)."""
+    with _state_lock:
+        pending = list(_triggers)
+    for tr in pending:
+        tr.join(timeout)
 
 
 def generation() -> int:
@@ -715,6 +770,7 @@ def detect(*, source: Any = None, budget: float = DETECT_BUDGET_SECONDS,
     with _state_lock:
         _seq += 1
         ticket = _seq
+        _in_flight.add(ticket)
         _settled = 0                           # the new detection has not finished its slow step
         _failed = 0
     t0 = time.monotonic()
@@ -790,6 +846,7 @@ def detect(*, source: Any = None, budget: float = DETECT_BUDGET_SECONDS,
             pass
         finally:
             with _state_lock:                  # it ended without settling and nothing newer took over: a failure,
+                _in_flight.discard(ticket)
                 if ticket == _seq and _settled != ticket:      # which the status says instead of "checking"
                     _failed = ticket
             all_done.set()
@@ -837,13 +894,17 @@ def changed() -> None:
 
 def _reset_for_tests() -> None:
     global _snapshot, _cache_loaded, _facts, _seq, _committed, _commit_n, _settled, _floor, _failed
-    global _live_supply_cache
+    global _live_supply_cache, _pending_triggers, _reset_epoch
     with _state_lock:
         # the numbers never go back: a detection a previous test left running keeps a ticket the next
         # test's detections cannot share, and it is told it is replaced (`_seq` moved) and may commit nothing
         _seq += 1
         _floor = _seq
+        _reset_epoch += 1
         _snapshot, _cache_loaded, _committed, _commit_n, _settled, _failed = None, False, 0, 0, 0, 0
+        _in_flight.clear()
+        _pending_triggers = 0
+        _triggers.clear()
     with _facts_lock:
         _facts = None
     _live_supply_cache = None
@@ -913,6 +974,11 @@ def _startable(path: str) -> bool:
     if os.name == "nt":
         return low.endswith((".exe", ".bat", ".cmd", ".com"))
     return os.access(path, os.X_OK)
+
+
+def is_startable(path: str) -> bool:
+    """Return True when ``path`` can be launched on the current platform."""
+    return _startable(path)
 
 
 def resolve(

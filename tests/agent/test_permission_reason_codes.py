@@ -55,7 +55,7 @@ CASES = [
     ("bash_command", "bash", {"commands": "rm -rf build"}, _state(), None),
     ("bash_commands", "bash", {"commands": "rm -rf build && rm -rf dist"}, _state(), None),
     # 只在桌面档出现（D149）；下面的用例为它设 STUDIO_SANDBOX_PROFILE=desktop。
-    ("unsandboxed_code", "python_kernel", {"action": "exec", "code": "1"}, _state(),
+    ("unsandboxed_code", "python_kernel", {"action": "exec", "code": "1"}, _state("interactive"),
      {"tool": "python_kernel"}),
 ]
 _DESKTOP_ONLY = {"unsandboxed_code"}

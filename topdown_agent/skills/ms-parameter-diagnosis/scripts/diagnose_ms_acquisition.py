@@ -1788,9 +1788,9 @@ def diagnose_ms_acquisition(
                 if s.deconv_fragment_count is not None
                 else s.raw_peak_count
             )
-            if frag_basis >= min_deconv_fragments and s.raw_peak_count >= min_deconv_fragments:
-                s.cohort = "unidentified_deconv"
-            elif s.deconv_fragment_count is not None and s.deconv_fragment_count >= min_deconv_fragments:
+            if (frag_basis >= min_deconv_fragments and s.raw_peak_count >= min_deconv_fragments) or (
+                s.deconv_fragment_count is not None and s.deconv_fragment_count >= min_deconv_fragments
+            ):
                 s.cohort = "unidentified_deconv"
             else:
                 s.cohort = "empty_or_sparse"
@@ -2831,7 +2831,7 @@ def render_markdown_report(diag: dict[str, Any]) -> str:
 
     mzml_name = Path(diag.get("mzml_path", "sample.mzML")).name
     lines: list[str] = [
-        f"# MS Acquisition Statistical Diagnosis & Next-Injection Optimization Report",
+        "# MS Acquisition Statistical Diagnosis & Next-Injection Optimization Report",
         "",
         f"- **Dataset**: `{mzml_name}` (`{diag.get('workflow_mode', 'unknown')}` mode)",
         f"- **Instrument / Separation**: `{prof.get('instrument_model', 'unknown')}` · `{prof.get('separation_mode', 'LC')}` ({_fmt(prof.get('gradient_span_min'), 2)} min gradient)",

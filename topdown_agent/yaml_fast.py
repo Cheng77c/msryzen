@@ -14,4 +14,4 @@ _LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 
 
 def safe_load(stream: Any) -> Any:
-    return yaml.load(stream, Loader=_LOADER)  # noqa: S506  CSafeLoader/SafeLoader 都只构造基本类型
+    return yaml.load(stream, Loader=_LOADER)

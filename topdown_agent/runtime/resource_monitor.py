@@ -104,7 +104,7 @@ class ResourceMonitor:
                 try:
                     snap = await asyncio.to_thread(self._sample)
                     self._buffer.append(snap)
-                except Exception:  # noqa: BLE001 — keep sampler alive across hiccups
+                except Exception:
                     logger.exception("resource_monitor: sample failed; skipping tick")
                 try:
                     await asyncio.wait_for(self._stop.wait(), timeout=self._interval)

@@ -339,4 +339,28 @@ describe("ToolManagement", () => {
     expect(row("ws-demo")).toHaveTextContent("项目内的工具不参与全局管理");
     expect(screen.getAllByRole("switch")).toHaveLength(4);
   });
+
+  it("hides ToolsCatalogPanel and renders the streamlined tool registry table", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/tools/catalog")) {
+        return reply(200, {
+          managed_install_available: true,
+          product_version: "0.2.0-beta.1",
+          wizard_completed: false,
+          scenarios: [],
+          modules: [],
+          restricted: [],
+        });
+      }
+      if (isList(url)) return reply(200, { rev: "r1", tools: TOOLS, invalid: [] });
+      return reply(404, {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ToolManagement threadId="t1" />);
+    await screen.findByTestId("tool-row-sage");
+    expect(screen.queryByTestId("tools-catalog-panel")).toBeNull();
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith("/api/tools/catalog"))).toBe(false);
+  });
 });

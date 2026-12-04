@@ -821,7 +821,7 @@ async def _finish_shielded(coro: Any) -> None:
         await asyncio.shield(task)
     except asyncio.CancelledError:
         await asyncio.wait({task})
-    except Exception:  # noqa: BLE001  - cleanup failing must not replace the original error
+    except Exception:
         log.exception("cleanup after an aborted start failed")
 
 

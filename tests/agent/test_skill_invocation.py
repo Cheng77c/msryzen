@@ -294,28 +294,6 @@ async def test_stopped_thread_clears_stop_and_replies_when_user_mentions_skill(
     assert len(model.calls) == 1
 
 
-def test_parse_selected_node_id_skips_skill_invocation_messages(four_skills: Path) -> None:
-    from topdown_agent.agent.graph import _parse_selected_node_id
-
-    node_id = "7b0a1c2d-1234-5678-9abc-def012345678"
-    user_with_marker = HumanMessage(
-        content=f"[context: user selected node {node_id} (topfd, COMPLETED)]\nUse /alpha",
-        id="u-sel-1",
-    )
-    injected_1 = prompts.explicit_skill_messages(user_with_marker)
-    assert len(injected_1) == 1
-    assert _parse_selected_node_id([user_with_marker, *injected_1]) == node_id
-
-    follow_up = HumanMessage(content="Now check /beta without selection", id="u-sel-2")
-    injected_2 = prompts.explicit_skill_messages(follow_up)
-    assert (
-        _parse_selected_node_id(
-            [user_with_marker, *injected_1, AIMessage(content="ok"), follow_up, *injected_2]
-        )
-        is None
-    )
-
-
 @pytest.mark.asyncio
 async def test_analyze_annotate_triggers_when_user_mentions_skill(four_skills: Path) -> None:
     from topdown_agent.agent.hooks import annotate as hk_annotate

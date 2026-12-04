@@ -540,7 +540,6 @@ class _Transitions:
     """Engine rows of one record batch, stopping at the first row a check reports."""
 
     def __init__(self, batch, columns, unit, start):
-        import pyarrow as pa
         import pyarrow.compute as pc
         names = batch.schema.names
         texts, errors = [], []

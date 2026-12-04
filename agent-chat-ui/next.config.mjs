@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Windows desktop bundle (deploy/desktop-win/build-bundle.sh) runs
+  // Windows desktop bundle (deploy/windows/bundle/build-bundle.sh) runs
   // `node server.js` from a standalone build. Opt-in so `next start` (Docker,
   // dev) is unchanged. The tracing root must contain the project, or Next
   // silently skips .next/standalone; turbopack.root below would otherwise be

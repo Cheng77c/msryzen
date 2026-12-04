@@ -275,7 +275,7 @@ class McpHub:
                     return await self._invoke(srv, tool, args)
                 except McpError:
                     raise
-                except Exception as exc3:          # noqa: BLE001
+                except Exception as exc3:
                     raise McpError(
                         UNAVAILABLE,
                         f"{server}.{tool} failed twice: {_reason(exc3)}") from exc3

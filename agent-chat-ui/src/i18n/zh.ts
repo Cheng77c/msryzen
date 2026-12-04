@@ -8,6 +8,8 @@
  * 键的形状是 `<区域>.<部件>.<名字>`，参数用 `{name}` 占位——**不要拼接句子**，
  * 中英语序不同，拼出来的句子只能对一种语言成立。
  */
+import { approvalCardsZh } from "./approval-cards";
+
 export const zh = {
   // ── 语言切换本身 ──
   "lang.label": "语言 / Language",
@@ -181,16 +183,9 @@ export const zh = {
   "approval.op.write": "发送输入",
   "approval.op.read": "读取输出",
   "approval.op.close": "关闭会话",
-  "approval.deleteNodeTitle": "删除节点",
-  "approval.confirmDelete": "确认删除",
   "approval.hint.immediate": "批准后立即执行 · 不可撤销",
-  "approval.pipeline.topdown": "Top-down 流水线",
-  "approval.pipeline.ic": "Informed Proteomics 流水线",
-  "approval.pipeline.generic": "流水线",
   "approval.badge.run": "运行",
   "approval.badge.authorize": "授权",
-  "approval.title.runPipeline": "运行 {pipeline}",
-  "approval.title.runPipelineWithCount": "运行 {pipeline} · {count} 个工具",
   "approval.title.runWorkflow": "运行流程",
   "approval.title.runWorkflowWithCount": "运行流程 · {count} 步",
   "approval.title.requestRun": "请求执行",
@@ -207,9 +202,9 @@ export const zh = {
   "approval.cancel.scope": "停止范围",
   "approval.cancel.scopeNode": "仅此步骤",
   "approval.cancel.scopeJobGroup": "整组运行",
+  ...approvalCardsZh,
   "approval.reject": "拒绝",
   "approval.submitting": "提交中…",
-  "approval.cascade": "级联",
   "approval.cascadeCount": "连带删除 {count} 个下游节点",
   "approval.riskNote": "此操作风险较高，已暂停等待你确认。",
   "approval.noParams": "未调整参数，全部使用默认值",
@@ -225,11 +220,8 @@ export const zh = {
   "approval.inputs.shared": "共享数据",
   "approval.inputs.unknown": "位置未知",
   "approval.paramCount": "{count} 个参数",
-  "approval.warningCount": "{count} 条提示",
   "approval.stepBlocks": "此步将阻塞",
   "approval.noSteps": "没有待运行的步骤。",
-  "approval.changed": "（已改）",
-  "approval.defaultParams": "使用默认参数",
   "approval.badge.register": "注册",
   "approval.title.registerTool": "注册全局工具 {name}",
   "approval.title.registerToolGeneric": "注册全局工具",

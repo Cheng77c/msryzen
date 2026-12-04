@@ -1,8 +1,10 @@
 "use client";
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useToolSetup } from "@/hooks/use-tool-setup";
 import { getModelConfig, type ModelConfigState, type ModelStatusReason } from "@/lib/models";
 import { ModelStatusContext } from "./model-status-context";
+import { ToolsTaskProgressBanner } from "./ToolsTaskProgressBanner";
 
 const LazySettingsView = lazy(() =>
   import("./SettingsView").then((mod) => ({ default: mod.SettingsView })),
@@ -21,6 +23,8 @@ export function ModelFirstRunGate({ engineReady, children }: ModelFirstRunGatePr
   const initialDoneRef = useRef(false);
   const inFlightRef = useRef(false);
   const mountedRef = useRef(true);
+
+  const setup = useToolSetup({ enabled: engineReady });
 
   useEffect(() => {
     mountedRef.current = true;
@@ -98,6 +102,7 @@ export function ModelFirstRunGate({ engineReady, children }: ModelFirstRunGatePr
 
   return (
     <ModelStatusContext.Provider value={value}>
+      <ToolsTaskProgressBanner tasks={setup.tasks} onCancel={setup.cancelTask} floating />
       {children}
       {firstRunOpen && (
         <Suspense fallback={null}>

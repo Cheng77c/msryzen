@@ -198,14 +198,14 @@ def test_read_summary_state_ignores_removed_conversation_summary():
     assert ids == set()
 
 
-def test_measure_prompt_tokens_includes_tree_yaml():
+def test_measure_prompt_tokens_includes_canvas_summary():
     msgs = [HumanMessage(content="hi")]
     small = compaction.measure_prompt_tokens(
-        {}, msgs, tree_yaml=None, token_counter=count_tokens_approximately)
+        {}, msgs, canvas_summary=None, token_counter=count_tokens_approximately)
     big = compaction.measure_prompt_tokens(
-        {}, msgs, tree_yaml="Y" * 100_000,
+        {}, msgs, canvas_summary="Y" * 100_000,
         token_counter=count_tokens_approximately)
-    # the fix for "only counting messages": tree_yaml must move the needle
+    # Active workflow summary must contribute to the measured prompt size.
     assert big > small + 10_000
 
 

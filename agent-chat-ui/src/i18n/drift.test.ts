@@ -30,11 +30,7 @@ function skipped(rel: string): boolean {
  * 显式白名单：确实该留中文字面量的文件写在这里，一条一个理由。
  * 空着就是空着——要加先想清楚它为什么不是界面文案。
  */
-const ALLOWLIST: Record<string, string> = {
-  // 原型页（文件头自己写着 PROTOTYPE），不是产品界面的一部分：把它的文案放进
-  // 产品词典只会让词典多几条没人读的译文。它若哪天转正，删掉这条即可。
-  "app/playground/rf-bu-spike/page.tsx": "BU 面板迁移原型（X6 spike）",
-};
+const ALLOWLIST: Record<string, string> = {};
 
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

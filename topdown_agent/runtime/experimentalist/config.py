@@ -26,6 +26,7 @@ from topdown_agent.service.sandbox import THREAD_WORKSPACE_SHARED, thread_worksp
 from topdown_agent.workspace import layout
 
 from .goal_dsl import Goal, parse_goal
+from .objective import DEFAULT_OBJECTIVE, Objective, parse_objective
 from .ptm_evidence import MIN_OCCURRENCES, resolve_min_occurrences
 
 logger = logging.getLogger(__name__)
@@ -348,6 +349,8 @@ def verify_resume_config_json(cfg: RunConfig, raw_config_json: object) -> None:
         _refuse_resume("config.yaml split_salt disagrees with DB config_json")
     if _effective_ptm_min_occurrences(stored.get("ptm_min_occurrences")) != cfg.effective_ptm_min_occurrences:
         _refuse_resume("config.yaml ptm_min_occurrences disagrees with DB config_json")
+    if parse_objective(stored.get("objective")) != cfg.objective:
+        _refuse_resume("config.yaml objective disagrees with DB config_json")
 
 
 def verify_resume_record(
@@ -520,6 +523,8 @@ class RunConfig:
     toppic_timeout_seconds: int = TOPPIC_TIMEOUT_SECONDS
     #: Optional experimental PTM evidence occurrence cutoff (None -> MIN_OCCURRENCES).
     ptm_min_occurrences: int | None = None
+    #: Per-run optimization objective fixed at start (balanced | depth | annotation).
+    objective: Objective = DEFAULT_OBJECTIVE
 
     @property
     def effective_ptm_min_occurrences(self) -> int:
@@ -691,6 +696,7 @@ class RunConfig:
             thread_id=data.get("thread_id") or None,
             toppic_timeout_seconds=toppic_timeout,
             ptm_min_occurrences=_parse_ptm_min_occurrences(data.get("ptm_min_occurrences")),
+            objective=parse_objective(data.get("objective")),
         )
 
     def to_serializable_dict(self) -> dict[str, Any]:

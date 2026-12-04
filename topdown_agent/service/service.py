@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from . import bounded_walk
-
 import asyncio
 import difflib
 import logging
@@ -17,19 +15,8 @@ from pathlib import Path
 from typing import Any
 
 from .models import (
-    FieldError,
-    InputError,
-    InvalidStateError,
-    ParamDef,
-    ParamError,
-    ToolBinaryConfig,
-    ToolInfo,
-    ToolName,
-    ToolProgress,
-    ToolResult,
-    ToolServiceConfig,
-    ValidationError,
-    ValidationResult,
+    FieldError, InputError, InvalidStateError, ParamDef, ParamError, ToolBinaryConfig,
+    ToolInfo, ToolName, ToolProgress, ToolResult, ToolServiceConfig, ValidationError, ValidationResult,
 )
 from .limits import (
     KIND_VALUE, config_warnings as _limits_config_warnings, discover_config_path,
@@ -38,7 +25,7 @@ from .limits import (
 from .execution.staging_io import preview_inputs, staged_name_clashes
 from .runner import run_tool_process
 from . import (
-    checks, hookkit, roots as _roots, tool_settings, tool_status, tool_supply, toolpacks, trust,
+    bounded_walk, checks, hookkit, roots as _roots, tool_settings, tool_status, tool_supply, toolpacks, trust,
 )
 from .specs import TOOL_SPECS, ToolSpec
 from .stepplan import StepPlan
@@ -397,32 +384,39 @@ class ToolService:
     def config(self) -> ToolServiceConfig:
         return self._config
 
-    def supply(self, spec: ToolSpec) -> "tool_supply.Supply":
+    def reload_config(self, path: str | Path | None = None) -> bool:
+        from .config_reload import reload_tool_service
+        return reload_tool_service(self, path=path)
+
+    def supply(self, spec: ToolSpec, *, _cfg: ToolServiceConfig | None = None) -> "tool_supply.Supply":
         """Where this tool's program comes from, and whether that source is usable."""
+        cfg = self._config if _cfg is None else _cfg
         return tool_supply.resolve(
-            spec, self._config.binaries.get(spec.name),
-            bundled_tools=self._config.bundled_tools, runtimes=self._runtimes(),
-            roots=self._config.roots,
+            spec, cfg.binaries.get(spec.name),
+            bundled_tools=cfg.bundled_tools, runtimes=self._runtimes(cfg),
+            roots=cfg.roots,
         )
 
-    def _runtimes(self) -> dict[str, str]:
+    def _runtimes(self, cfg: ToolServiceConfig | None = None) -> dict[str, str]:
         """The Java / .NET the package ships: `[supply]`, else the launcher of any tool that names one."""
-        found = dict(self._config.runtimes)
-        for cfg in self._config.binaries.values():
-            stem = os.path.basename(cfg.launcher or "").lower().rsplit(".", 1)[0]
-            if stem in ("java", "dotnet") and cfg.launcher:
-                found.setdefault(stem, cfg.launcher)
+        active = self._config if cfg is None else cfg
+        found = dict(active.runtimes)
+        for bcfg in active.binaries.values():
+            stem = os.path.basename(bcfg.launcher or "").lower().rsplit(".", 1)[0]
+            if stem in ("java", "dotnet") and bcfg.launcher:
+                found.setdefault(stem, bcfg.launcher)
         return found
 
     def locate(self, spec: ToolSpec) -> tuple[str, str | None]:
-        """(binary, launcher) for a spec: the user's path, tool_service.toml, or a detected program.
-
-        A built-in tool the runtime does not bundle runs the program the user
-        installed and confirmed, or the one detected / pointed at; the choice
-        is `tool_supply.resolve`.
-        """
+        """(binary, launcher) for a spec: the user's path, tool_service.toml, or a detected program."""
         sup = self.supply(spec)
         return sup.binary, sup.launcher
+
+    def _locate_with(self, spec: ToolSpec, cfg: ToolServiceConfig) -> tuple[str, str | None]:
+        if type(self).locate is ToolService.locate:
+            sup = self.supply(spec, _cfg=cfg)
+            return sup.binary, sup.launcher
+        return self.locate(spec)
 
     def cfg_params(self, tool: str) -> dict[str, Any]:
         """The configured ``[tools.X.params]`` as execution passes them:
@@ -590,6 +584,7 @@ class ToolService:
             raise exc
 
         # Off the loop: resolving reads the settings file and may load a pack.
+        cfg = self._config
         resolved = await bounded_walk.to_thread(self._resolve_tool, tool, workspace=workspace, **kw)
         run_id = uuid.uuid4().hex
         raw_normalized = (
@@ -634,7 +629,7 @@ class ToolService:
                 tuple(input_specs),
                 output_path,
                 runtime_params,
-                self._config,
+                cfg,
                 cancel_requested=cancel_requested,
                 on_progress=_on_progress,
                 extra_ro=extra_ro,
@@ -701,15 +696,16 @@ class ToolService:
             message = tool_settings.disabled_message(spec)
             raise InputError(message, errors=(FieldError(field="tool", code="TOOL_DISABLED",
                                                          message=message),))
-        binary_cfg = self._config.binaries.get(tool)
-        binary, launcher = self.locate(spec)
+        cfg = self._config
+        binary_cfg = cfg.binaries.get(tool)
+        binary, launcher = self._locate_with(spec, cfg)
         version = binary_cfg.version if binary_cfg and binary_cfg.version is not None else spec.version
         base_info = spec.tool_info(binary)
         tool_info = ToolInfo(
             name=base_info.name, binary=binary, version=version,
             supported_input_extensions=base_info.supported_input_extensions,
             expected_output_patterns=base_info.expected_output_patterns,
-            param_schema=_roots.apply_roots_to_schema(spec, base_info.param_schema, self._config.roots),
+            param_schema=_roots.apply_roots_to_schema(spec, base_info.param_schema, cfg.roots),
             multi_parent=base_info.multi_parent)
         return _ResolvedTool(
             spec=spec, binary=binary, binary_cfg=binary_cfg, tool_info=tool_info, launcher=launcher
@@ -775,13 +771,14 @@ class ToolService:
                 ),
             ))
         res_params = getattr(spec, "resource_params", None) or {}
+        cfg = self._config
         for name, pdef in spec.param_defs.items():
             if name in params and not (name == "threads" and params[name] is None and pdef.default is None):
                 raw = params[name]
             elif name in res_params:
-                raw = _roots.resolve_ref_or_placeholder(*res_params[name], self._config.roots)
+                raw = _roots.resolve_ref_or_placeholder(*res_params[name], cfg.roots)
             elif name == "threads" and pdef.default is None:
-                raw = self._config.default_threads
+                raw = cfg.default_threads
             elif pdef.default is not None or pdef.type == "bool" or pdef.type == "str_list":
                 raw = pdef.default
             else:
@@ -825,11 +822,7 @@ class ToolService:
             if isinstance(raw, bool):
                 raise ValueError(f"{name} must be a number")
             value = float(raw)
-        elif pdef.type == "enum":
-            if raw is None:
-                return None
-            value = str(raw)
-        elif pdef.type == "str":
+        elif pdef.type == "enum" or pdef.type == "str":
             if raw is None:
                 return None
             value = str(raw)

@@ -83,9 +83,8 @@ class SegCtx:
 
 @dataclass(frozen=True)
 class ContextBlocks:
-    """Read-only workspace, lineage, and tool status context blocks."""
+    """Read-only workspace, workflow, and tool status context blocks."""
 
-    tree_yaml: str
     recent_ops_block: str
     failures_block: str
     listed: list[str]
@@ -254,11 +253,7 @@ async def _read_unavailable_block(adapter: AgentAdapter, workspace_root: str | N
 
 
 async def gather_context_blocks(adapter: AgentAdapter, ctx: SegCtx) -> ContextBlocks:
-    """Collect read-only lineage, workspace, memory, and unavailable-tool blocks."""
-    from topdown_agent.agent import graph as _graph
-
-    selected_node_id = _graph._parse_selected_node_id(ctx.messages)
-    tree_yaml = await adapter.build_tree_context_cached(ctx.thread_id, selected_node_id=selected_node_id)
+    """Collect read-only workflow, workspace, memory, and unavailable-tool blocks."""
     recent_ops_block = await adapter.build_recent_user_ops_block(ctx.thread_id)
     disclosed = set(ctx.context_all.get("disclosed_interruptions") or [])
     failures_block = await adapter.build_unresolved_failures_block(ctx.thread_id, disclosed=disclosed)
@@ -272,7 +267,7 @@ async def gather_context_blocks(adapter: AgentAdapter, ctx: SegCtx) -> ContextBl
     unavailable_block = await _read_unavailable_block(adapter, workspace_root)
     hook_cwd = workspace_root or str(getattr(adapter, "_workspace_root", "") or "")
     return ContextBlocks(
-        tree_yaml=tree_yaml, recent_ops_block=recent_ops_block, failures_block=failures_block, listed=listed,
+        recent_ops_block=recent_ops_block, failures_block=failures_block, listed=listed,
         background_jobs_block=background_jobs_block, canvas_summary=canvas_summary, workspace_root=workspace_root,
         data_roots=data_roots, project_memory_index=project_memory_index,
         unavailable_block=unavailable_block, hook_cwd=hook_cwd,
@@ -486,7 +481,6 @@ async def build_model_view(
     return build_prompt_messages(
         state,
         llm_msgs,
-        tree_yaml=blocks.tree_yaml,
         recent_user_ops=blocks.recent_ops_block,
         canvas_summary=blocks.canvas_summary,
         workspace_root=blocks.workspace_root,

@@ -164,7 +164,7 @@ export function RunDetail({
       )}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {status && <RunStatusBand status={status} stateWord={stateWord} trials={data.trialsView} />}
+        {status && <RunStatusBand status={status} stateWord={stateWord} trials={data.trialsView} results={data.results} />}
         <RunSummary
           view={view}
           status={status ?? null}

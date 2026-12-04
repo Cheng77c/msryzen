@@ -23,6 +23,7 @@ Sync file IO: call through asyncio.to_thread from async code.
 from __future__ import annotations
 
 import fnmatch
+import logging
 import os
 import re
 import struct
@@ -31,7 +32,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable, Protocol
 
-from . import trust, bounded_walk
+from . import bounded_walk, trust
+
+logger = logging.getLogger(__name__)
+
+
+def _exe_pair(name: str) -> tuple[str, str]:
+    """Return the standard POSIX and Windows executable filename pair for a tool."""
+    return (name, f"{name}.exe")
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,8 @@ KNOWN_TOOLS: tuple[KnownTool, ...] = (
     KnownTool("philosopher", "Philosopher", ("philosopher.exe", "philosopher", "philosopher-v*.exe", "philosopher_v*.exe"), r"philosopher"),
     KnownTool("mzmine", "MZmine", ("MZmine.exe", "mzmine"), r"mzmine"),
     KnownTool("openms", "OpenMS (FileInfo)", ("FileInfo.exe", "FileInfo"), r"openms"),
+    KnownTool("sage", "Sage", _exe_pair("sage"), r"sage"),
+    KnownTool("percolator", "Percolator", _exe_pair("percolator"), r"percolator"),
 )
 
 #: Programs that are not a tool of their own to find but sit in another one's install
@@ -113,7 +123,18 @@ class PosixSource:
         return [d for d in os.environ.get("PATH", "").split(os.pathsep) if d]
 
     def common_dirs(self) -> list[str]:
-        return ["/opt", "/usr/local"]
+        from topdown_agent.config import settings
+        from topdown_agent.launcher.paths import LauncherError, resolve_paths
+        from topdown_agent.launcher.scan_dirs import default_linux_scan_dirs, read_custom_scan_dirs
+
+        dirs = list(default_linux_scan_dirs())
+        try:
+            state_dir = settings.studio_state_dir_env() or resolve_paths().state_dir
+            if state_dir.is_dir():
+                dirs.extend(read_custom_scan_dirs(state_dir))
+        except (OSError, ValueError, LauncherError) as exc:
+            logger.warning("could not read custom scan directories: %s", exc)
+        return list(dict.fromkeys(dirs))
 
 
 def default_source() -> Source:

@@ -16,7 +16,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 
 from topdown_agent.agent.adapter import AgentAdapter
-from topdown_agent.agent.tools._shared import *  # noqa: F401, F403
+from topdown_agent.agent.tools._shared import *  # noqa: F403  reason: re-export shared tool helpers
 from topdown_agent.agent.tools._shared import exception_to_error, own_message, tool_error
 from topdown_agent.path_bounds import is_link_or_junction, str_within
 from topdown_agent.uniprot.exceptions import UniProtUpstreamError

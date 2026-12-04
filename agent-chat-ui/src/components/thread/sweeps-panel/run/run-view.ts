@@ -15,17 +15,18 @@ import type {
   SchedulerSnapshot,
   SteeringEntry,
   SweepCycle,
+  SweepObjective,
   SweepResults,
   SweepStatus,
   ToolConfig,
   Trial,
   TrialsView,
 } from "@/lib/sweep-types";
+import { replacesIncumbent, SUGGESTIVE_P } from "./objective-rules";
 
 /** evidence.RESOLVED_P — exact two-sided McNemar p for a resolved difference. */
 export const RESOLVED_P = 0.05;
-/** reflect.SUGGESTIVE_P / execute.REPLACE_P — one-sided p for a suggestive change. */
-export const SUGGESTIVE_P = 0.25;
+export { SUGGESTIVE_P };
 /** scheduler.PATIENCE / QUOTA. */
 export const PATIENCE = 2;
 export const QUOTA = 4;
@@ -124,6 +125,7 @@ export interface Headline {
 export interface Summary {
   state: SweepStatus["state"];
   mode: string | null;
+  objective: SweepObjective;
   engine3: boolean;
   headline: Headline;
   goal: number | null;
@@ -227,26 +229,26 @@ export function trialVerdict(t: Trial, parent: Trial | null, changes: ParamChang
   return "noise";
 }
 
-/** Mirror of execute._replaces_incumbent (ties by fewer changes are ignored). */
-function replaces(t: Trial, cur: Trial | null): boolean {
-  if (t.status !== "ok" || t.pfm == null) return false;
-  if (!cur || cur.pfm == null || cur.split !== t.split) return true;
-  if (t.pfm <= cur.pfm) return false;
-  if ((t.note ?? "").includes("suspect")) return false;
-  const p = t.paired;
-  return !!p && p.ref != null && (p.p_gain ?? 1) <= SUGGESTIVE_P;
-}
-
-export function buildTrialRows(view: TrialsView | null, incumbentId: string | null | undefined): TrialRow[] {
+export function buildTrialRows(
+  view: TrialsView | null,
+  incumbentId: string | null | undefined,
+  objective: SweepObjective = "balanced",
+): TrialRow[] {
   const trials = view?.trials ?? [];
   const byId = new Map(trials.map((t) => [t.trial_id, t]));
   const sel = view?.selection_split ?? "A";
+  const base = trials.find((t) => t.split === sel && t.role === "baseline") ?? null;
   let cur: Trial | null = null;
   return trials.map((t) => {
     const parent = t.parent_id ? byId.get(t.parent_id) ?? null : null;
     const changes = parent ? diffConfig(t.config, parent.config) : [];
     let became = false;
-    if (t.split === sel && t.role !== "verify" && t.role !== "final" && replaces(t, cur)) {
+    if (
+      t.split === sel
+      && t.role !== "verify"
+      && t.role !== "final"
+      && replacesIncumbent(t, cur, base, objective)
+    ) {
       cur = t;
       became = true;
     }
@@ -340,6 +342,7 @@ export function buildSummary(inp: RunInputs, rows: TrialRow[]): Summary {
   return {
     state: st.state,
     mode: st.mode ?? r?.mode ?? null,
+    objective: st.objective ?? r?.objective ?? r?.verification?.objective ?? "balanced",
     engine3,
     headline,
     goal: st.goal?.value ?? null,
@@ -545,7 +548,8 @@ function splitEvidence(e: ScratchEntry): { body: string; evidence: string } {
 // ─────────────────────────────── all ────────────────────────────────────────
 
 export function toRunView(inp: RunInputs): RunView {
-  const rows = buildTrialRows(inp.trials, inp.status.incumbent_id);
+  const objective = inp.status.objective ?? inp.results?.objective ?? inp.results?.verification?.objective ?? "balanced";
+  const rows = buildTrialRows(inp.trials, inp.status.incumbent_id, objective);
   return {
     summary: buildSummary(inp, rows),
     events: buildEvents(inp, rows),

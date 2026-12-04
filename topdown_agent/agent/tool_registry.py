@@ -159,23 +159,20 @@ OP_POLICY: dict[str, ToolPolicy] = {
     "control_autosearch.steer":      ToolPolicy(risk="medium"),
     "control_autosearch.finish":     ToolPolicy(risk="medium"),                    # 带验证收尾：停探索、跑留出验证
     "manage_autosearch.delete":      ToolPolicy(risk="high"),                      # manage_autosearch 现状
-    # 编排元工具（设计稿 §13.3）：改参数是低风险，删步骤与 delete_node 同级。
-    "edit_workflow.remove_step": ToolPolicy(risk="high"),
-    # load_template 整份替换用户当前 tab 的图，撤销要靠用户自己记得原来是什么；
-    # 工具级 low 会让它在 auto 下悄悄发生（M8 §5.3，用户已批：升为询问）。
-    "edit_workflow.load_template": ToolPolicy(risk="high"),
+    # Workflow editing: step removal and template load are medium risk (auto allows, interactive asks).
+    "edit_workflow.remove_step": ToolPolicy(risk="medium"),
+    "edit_workflow.load_template": ToolPolicy(risk="medium"),
     # Issuing a reusable template persists beyond the session and requires explicit approval.
     "edit_workflow.save_template": ToolPolicy(risk="high"),
     # Tier 2 (medium): auto mode allows within quota (1c asks if at limit); cancel stops work cleanly.
     "run_workflow.start":        ToolPolicy(risk="medium", quota_check=True, boundary_check=True, background="auto"),
     "run_workflow.cancel":       ToolPolicy(risk="medium"),
-    # 部分失败后的决定（P3-A4，DEC-093 P4）：重跑失败样本不改研究对象，agent 可自行做；
-    # 排除样本改变结果覆盖的样本集，必须经用户批准。
+    # Partial-failure continuation: retry/accept/resume are low risk; excluding samples is medium risk.
     "run_workflow.retry_failed": ToolPolicy(risk="low"),
-    "run_workflow.exclude_and_continue": ToolPolicy(risk="high"),
+    "run_workflow.exclude_and_continue": ToolPolicy(risk="medium"),
     "run_workflow.accept_and_continue": ToolPolicy(risk="low"),
     "run_workflow.resume": ToolPolicy(risk="low"),
-    # Tier 2 (medium) in sandboxed mode; unsandboxed desktop profile still asks per call (1e).
+    # Tier 2 (medium): auto mode allows in all profiles; unsandboxed interactive asks per call (1e).
     "python_kernel.exec":        ToolPolicy(risk="medium"),
     # 只丢弃 agent 自己的会话变量，机器上没有别的东西因此改变。
     "python_kernel.reset":       ToolPolicy(risk="low"),

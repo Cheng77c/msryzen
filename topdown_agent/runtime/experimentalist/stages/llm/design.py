@@ -9,9 +9,10 @@ from ...checkpoint import RunState
 from ...controller import StageOutput
 from ._client import LLMCallFailed, call_structured
 from ._ctx import SweepContext, fallback_meta
-from ._metric import OPTIMIZE_METRIC as _METRIC
 from .prompts import render_design_system, render_design_user
 from .schemas import DesignOutput
+
+_METRIC = "proteoform_pass_count"
 
 
 @dataclass(slots=True)
@@ -30,7 +31,7 @@ class LLMDesignStage:
                                metadata={"plans": [], "skipped": True})
         hypotheses = (prior_output.metadata or {}).get("hypotheses", []) if prior_output else []
         split = ctx.split
-        system = render_design_system(ctx.space, (block,), state, split)
+        system = render_design_system(ctx.space, (block,), state, split, objective=ctx.objective)
         user = render_design_user(
             # What the best score was actually achieved with — the basis every
             # change is relative to.

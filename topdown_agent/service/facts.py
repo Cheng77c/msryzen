@@ -92,7 +92,7 @@ from typing import Any
 
 from ..path_bounds import _key as _path_key
 from . import artifact_types, beneath_io, hookkit, toolsandbox_host
-from .declarative import _decoy_tag, _read_fasta, _read_table, decoy_rule, is_decoy
+from .declarative import _decoy_tag, _read_fasta, decoy_rule, is_decoy
 from .hookkit import SPECTRUM_COUNT_RE, count_mz_spectra, fasta_has_decoys, toppic_tsv_read
 
 
@@ -1536,7 +1536,7 @@ def _non_default_params(spec: Any, params: dict[str, Any]) -> dict | None:
         if getattr(pdef, "effect", "") != "result" or pdef.name not in params:
             continue
         value, default = params[pdef.name], pdef.default
-        norm = lambda v: list(v) if isinstance(v, tuple) else v  # noqa: E731
+        norm = lambda v: list(v) if isinstance(v, tuple) else v
         if norm(value) == norm(default):
             continue
         items.append({"name": pdef.name, "value": norm(value),

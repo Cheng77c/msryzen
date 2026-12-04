@@ -22,7 +22,7 @@ def test_p4_retry_is_allowed_on_the_agents_own_exclude_asks_the_user(mode) -> No
     assert retry.behavior == "allow", retry
     excl = permissions.decide("run_workflow", {"action": "exclude_and_continue", "id": "g",
                                                "exclude": ["B"]}, state, workspace_root=None)
-    assert excl.behavior == "ask", excl
+    assert excl.behavior == ("allow" if mode == "auto" else "ask"), excl
 
 
 def test_the_exclusion_card_is_a_permission_card_not_a_run_card() -> None:

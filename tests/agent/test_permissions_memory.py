@@ -121,9 +121,15 @@ def test_a_prefix_grant_does_not_stretch_to_another_subcommand(tmp_path):
     # git log 是同一条规则的另一个前缀，没被批准过
     d = decide("bash", {"commands": "git log"}, granted, workspace_root=ws)
     assert d.behavior == "allow"    # git-read 本来就自动放行，不靠授权
-    # 写操作则不然
-    d = decide("bash", {"commands": "git commit -m x"}, granted, workspace_root=ws)
-    assert d.behavior == "ask" and d.category == "bash:git-write:git"
+    # Destructive git still asks in auto; ordinary git-write asks in interactive.
+    d_dest = decide("bash", {"commands": "git reset --hard"}, granted, workspace_root=ws)
+    assert d_dest.behavior == "ask" and d_dest.category == "bash:git-destructive:git"
+    d_inter = decide(
+        "bash", {"commands": "git commit -m x"},
+        _st(approval_mode="interactive", approved_categories=["bash:git-read:git status"]),
+        workspace_root=ws,
+    )
+    assert d_inter.behavior == "ask" and d_inter.category == "bash:git-write:git"
 
 
 def test_preset_dual_root_mutations_are_denied_with_use_preset_workflow(tmp_path, monkeypatch):

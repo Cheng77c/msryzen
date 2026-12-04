@@ -89,7 +89,7 @@ Because `bundle.json` records `digest` and `digest_sha256` (and is itself hashed
 
 ## `files.sha256` Format & `conda-unpack` Interaction
 
-`files.sha256` uses standard `sha256sum` format (`<64-hex-sha256>  <posix-relative-path>\n`), sorted by path, matching `deploy/desktop-win/bundle_tool.py`.
+`files.sha256` uses standard `sha256sum` format (`<64-hex-sha256>  <posix-relative-path>\n`), sorted by path, matching `deploy/windows/bundle/bundle_tool.py`.
 
 - Covers regular files only (`stat.S_ISREG`); symlinks are not listed so stock `sha256sum -c files.sha256` works cleanly.
 - Covers 100% of regular files in `app/`, `chatui/`, `viewer/`, `bundle.json`, plus every regular file in `core/` and `viewer-env/` that `conda-unpack` does **not** rewrite.
@@ -101,6 +101,8 @@ Because `bundle.json` records `digest` and `digest_sha256` (and is itself hashed
 ## Dirty Git Tree Policy
 
 `build-core.sh` **refuses** to run when `git status --porcelain` is non-empty. Because `app/`, `chatui/`, `requirements.lock`, and `viewer_spa.py` are staged from `git archive HEAD` / `git show HEAD:...` while `core.lock`/`viewer.lock` are read from disk, refusing a dirty working tree prevents silent divergence between `source_commit` and the built artifacts.
+
+For the Windows native desktop release pipeline, see [`deploy/windows/README.md`](../windows/README.md).
 
 ## Reproducibility Notes
 

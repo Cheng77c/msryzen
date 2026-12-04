@@ -38,7 +38,6 @@ vi.mock("nuqs", () => ({
   useQueryState: () => [false, () => {}],
   parseAsBoolean: { withDefault: () => ({}) },
 }));
-vi.mock("@/components/thread/agent-inbox", () => ({ ThreadView: () => null }));
 
 it("取消或失败后，最后一条只有工具调用的 AI 消息仍能重新生成并切换分支", () => {
   const retry = vi.fn();

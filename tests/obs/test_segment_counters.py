@@ -180,7 +180,7 @@ async def test_graph_records_model_calls_and_tool_batch(tmp_path, segment_graph)
     assert len(row["repeat_fingerprint"]) == 64
 
 
-async def test_segment_records_zero_cache_supported_when_any_call_lacks_cache(tmp_path, segment_graph):
+async def test_segment_records_one_cache_supported_when_any_call_supports_cache(tmp_path, segment_graph):
     async def list_directory(dir_path: str) -> str:
         """Read a directory."""
         return json.dumps({"ok": True, "path": dir_path})
@@ -208,4 +208,21 @@ async def test_segment_records_zero_cache_supported_when_any_call_lacks_cache(tm
         _CONFIG,
     )
     row = await _recorded_segment(db)
-    assert (row["cache_write_tokens"], row["cache_supported"]) == (4, 0)
+    assert (row["cache_write_tokens"], row["cache_supported"]) == (4, 1)
+
+
+async def test_segment_records_zero_cache_supported_when_all_calls_lack_cache(segment_graph):
+    model = ScriptedModel([
+        AIMessage(
+            content="Done.",
+            response_metadata={"model_name": "gpt-test", "model_provider": "openai"},
+            usage_metadata={"input_tokens": 20, "output_tokens": 3, "total_tokens": 23, "input_token_details": {}},
+        ),
+    ])
+    compile_graph, db = segment_graph
+    await compile_graph(model).ainvoke(
+        {"messages": [HumanMessage(content="Check.", id="request")], "approval_mode": "auto"},
+        _CONFIG,
+    )
+    row = await _recorded_segment(db)
+    assert row["cache_supported"] == 0

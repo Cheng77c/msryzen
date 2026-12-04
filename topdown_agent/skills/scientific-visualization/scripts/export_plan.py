@@ -211,14 +211,10 @@ def validate_against_plan(
                 rel_tol=1e-12,
                 abs_tol=1e-9,
             )
-        ):
-            dpi_status = "fail"
-        elif (
+        ) or (
             dpi_rule.get("min_exclusive") is not None
             and effective_dpi <= float(dpi_rule["min_exclusive"])
-        ):
-            dpi_status = "fail"
-        elif (
+        ) or (
             dpi_rule.get("max") is not None
             and effective_dpi > float(dpi_rule["max"])
             and not math.isclose(

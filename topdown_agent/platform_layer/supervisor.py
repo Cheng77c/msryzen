@@ -328,7 +328,7 @@ class Supervisor:
         os.set_blocking(wake_w, False)
         signal.set_wakeup_fd(wake_w)
 
-        def on_signal(signum, frame):  # noqa: ARG001
+        def on_signal(signum, frame):
             self.signalled = True
         for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(s, on_signal)

@@ -1,0 +1,6 @@
+name: msryzen-sage
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - sage-proteomics=0.14.7

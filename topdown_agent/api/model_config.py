@@ -294,15 +294,13 @@ def get_model_config() -> JSONResponse:
     return _config_response(status, state_dir)
 
 
-async def put_role_config(
+def _apply_role_config(
     role: Role,
-    request: Request,
-    if_match: str | None = Header(default=None),
+    record: ModelRecord,
+    key_ref: KeyRef,
+    raw_secret: str | None,
+    if_match: str | None,
 ) -> JSONResponse:
-    role_input: _RoleInput = await _parse_body(request, _RoleInput)
-    record = _parse_role_record(role_input)
-    key_ref, raw_secret = _extract_secret_override(record.api_key, role_input.api_key_value)
-
     state_dir = app_settings.studio_state_dir()
     with _WRITE_LOCK:
         _check_if_match(if_match)
@@ -325,6 +323,17 @@ async def put_role_config(
         model_factory.activate(candidate, state_dir=state_dir, env_getter=app_settings.secret_env)
         updated_status = evaluate_models_config(candidate, state_dir=state_dir, env_getter=app_settings.secret_env)
         return _config_response(updated_status, state_dir, include_empty_warnings=True)
+
+
+async def put_role_config(
+    role: Role,
+    request: Request,
+    if_match: str | None = Header(default=None),
+) -> JSONResponse:
+    role_input: _RoleInput = await _parse_body(request, _RoleInput)
+    record = _parse_role_record(role_input)
+    key_ref, raw_secret = _extract_secret_override(record.api_key, role_input.api_key_value)
+    return await asyncio.to_thread(_apply_role_config, role, record, key_ref, raw_secret, if_match)
 
 
 def delete_vision_role(if_match: str | None = Header(default=None)) -> JSONResponse:

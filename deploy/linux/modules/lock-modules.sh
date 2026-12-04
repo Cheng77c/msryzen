@@ -62,7 +62,7 @@ if [ "$#" -gt 0 ]; then
     lock_one "$target"
   done
 else
-  for target in openms bu-tools easypqp stats-r java21 dotnet8; do
+  for target in openms sage philosopher easypqp stats-r java21 dotnet8; do
     lock_one "$target"
   done
 fi

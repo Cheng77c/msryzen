@@ -40,7 +40,7 @@ async def is_alive(identity: dict[str, Any] | None) -> bool | None:
         return None
     try:
         return bool(await _call(fn, identity))
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("is_alive failed")
         return None
 
@@ -55,7 +55,7 @@ async def terminate_residual(identity: dict[str, Any] | None) -> dict[str, Any]:
         return {"verified": False, "reason": "process layer has no residual termination"}
     try:
         res = await _call(fn, identity)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.exception("terminate_residual failed")
         return {"verified": False, "reason": f"termination raised {type(exc).__name__}: {exc}"}
     out = dict(res) if isinstance(res, dict) else {"result": res}

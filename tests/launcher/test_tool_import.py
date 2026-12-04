@@ -20,6 +20,7 @@ from tests.launcher.conftest import make_test_paths
 from topdown_agent.launcher import cli, tool_import
 from topdown_agent.launcher.config_gen import GENERATED_TOOL_SERVICE_TOML, generate_tool_service_config
 from topdown_agent.launcher.generations import (
+    INSTALL_LOCK_FILENAME,
     GenerationPointer,
     InstallSource,
     read_installed_modules,
@@ -39,7 +40,7 @@ from topdown_agent.launcher.tool_import import (
     import_restricted_tool,
     imported_restricted_version,
 )
-from topdown_agent.platform_layer import launcher_posix
+from topdown_agent.platform_layer import file_lock, launcher_posix
 from topdown_agent.service import registry, tool_settings, tool_supply
 from topdown_agent.service.service import ToolService
 from topdown_agent.service.specs import TOOL_SPECS
@@ -704,3 +705,144 @@ class TestRestrictedImportAttacks:
         tool_settings.set_path("msfragger-closed", None)
         assert "msfragger-closed" not in tool_settings.read_paths()
         assert create_dummy_module is not None and DummyModuleSpec is not None
+
+
+class TestRestrictedLinkMode:
+    def test_cli_parser_supports_tools_import_link_flag(self) -> None:
+        parser = cli.build_parser()
+        args = parser.parse_args(["tools", "import", "/opt/MSFragger-4.4.jar", "--link", "--accept-license"])
+        assert args.command == "tools"
+        assert args.tools_command == "import"
+        assert args.link is True
+        assert args.accept_license is True
+
+    def test_link_single_file_registers_in_place_ignores_sibling_bak_symlink_and_installs_runtime(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        jar_bytes = b"PK\x03\x04msfragger-link-single"
+        paths, _, _ = _seed_release(tmp_path, restricted=_msfragger_restricted(jar_bytes))
+        monkeypatch.setenv("STUDIO_STATE_DIR", str(paths.state_dir))
+
+        opt_dir = tmp_path / "opt-msfragger"
+        opt_dir.mkdir()
+        jar_path = opt_dir / "MSFragger-4.4.jar"
+        jar_path.write_bytes(jar_bytes)
+        (opt_dir / "MSFragger-4.3.jar.bak").symlink_to("/etc/passwd")
+
+        deps = InstallerDeps(out=io.StringIO(), err=io.StringIO(), conda_unpack_fn=lambda _p: None)
+        res = import_restricted_tool(
+            paths,
+            ToolsImportOptions(source=str(jar_path), accept_license=True, link=True),
+            deps=deps,
+        )
+        assert res.linked is True
+        assert res.binary_path == jar_path.resolve()
+        assert res.install_dir == opt_dir.resolve()
+        assert not (paths.data_dir / "tools").exists()
+        assert "java21" in res.installed_modules
+        state_reg = paths.state_dir / "registry"
+        assert tool_settings.read_paths(state_reg)["msfragger-closed"] == str(jar_path.resolve())
+        assert tool_settings.read_licenses(state_reg)["msfragger-closed"]["confirmed"] is True
+
+    def test_link_directory_registers_in_place_and_rejects_escaping_symlink(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        jar_bytes = b"PK\x03\x04msfragger-link-dir"
+        paths, _, _ = _seed_release(tmp_path, restricted=_msfragger_restricted(jar_bytes))
+        monkeypatch.setenv("STUDIO_STATE_DIR", str(paths.state_dir))
+
+        good_dir = tmp_path / "good-dir"
+        good_dir.mkdir()
+        jar_path = good_dir / "MSFragger-4.4.jar"
+        jar_path.write_bytes(jar_bytes)
+        deps = InstallerDeps(out=io.StringIO(), err=io.StringIO(), conda_unpack_fn=lambda _p: None)
+        res = import_restricted_tool(
+            paths,
+            ToolsImportOptions(source=str(good_dir), accept_license=True, link=True),
+            deps=deps,
+        )
+        assert res.linked is True
+        assert res.binary_path == jar_path.resolve()
+        assert res.install_dir == good_dir.resolve()
+        assert not (paths.data_dir / "tools").exists()
+
+        bad_dir = tmp_path / "bad-dir"
+        bad_dir.mkdir()
+        (bad_dir / "MSFragger-4.4.jar").write_bytes(jar_bytes)
+        (bad_dir / "escape").symlink_to("/etc/passwd")
+        with pytest.raises(LauncherError, match="symlink") as exc_escape:
+            import_restricted_tool(
+                paths,
+                ToolsImportOptions(source=str(bad_dir), accept_license=True, link=True),
+                deps=deps,
+            )
+        assert "--link" in str(exc_escape.value) and "file path" in str(exc_escape.value)
+
+        sym_dir = tmp_path / "sym-dir"
+        sym_dir.symlink_to(good_dir)
+        with pytest.raises(LauncherError, match="symlink"):
+            import_restricted_tool(
+                paths,
+                ToolsImportOptions(source=str(sym_dir), accept_license=True, link=True),
+                deps=deps,
+            )
+
+    def test_link_rejects_archives_symlink_file_and_lock_contention(self, tmp_path: Path) -> None:
+        jar_bytes = b"PK\x03\x04msfragger-link-guards"
+        paths, _, _ = _seed_release(tmp_path, restricted=_msfragger_restricted(jar_bytes))
+        deps = InstallerDeps(out=io.StringIO(), err=io.StringIO(), conda_unpack_fn=lambda _p: None)
+
+        archive = _make_zip(tmp_path / "MSFragger-4.4.zip", {"MSFragger-4.4/MSFragger-4.4.jar": jar_bytes})
+        with pytest.raises(LauncherError, match="archive"):
+            import_restricted_tool(
+                paths,
+                ToolsImportOptions(source=str(archive), accept_license=True, link=True),
+                deps=deps,
+            )
+
+        real_jar = tmp_path / "real.jar"
+        real_jar.write_bytes(jar_bytes)
+        sym_jar = tmp_path / "MSFragger-4.4.jar"
+        sym_jar.symlink_to(real_jar)
+        with pytest.raises(LauncherError, match="symlink"):
+            import_restricted_tool(
+                paths,
+                ToolsImportOptions(source=str(sym_jar), accept_license=True, link=True),
+                deps=deps,
+            )
+
+        plain_jar = tmp_path / "ok" / "MSFragger-4.4.jar"
+        plain_jar.parent.mkdir()
+        plain_jar.write_bytes(jar_bytes)
+        with (
+            file_lock.exclusive(paths.data_dir / INSTALL_LOCK_FILENAME, timeout=1.0),
+            pytest.raises(LauncherError, match="already in progress"),
+        ):
+            import_restricted_tool(
+                paths,
+                ToolsImportOptions(source=str(plain_jar), accept_license=True, link=True),
+                deps=deps,
+            )
+
+    def test_expected_tool_mismatch_rejected(self, tmp_path: Path) -> None:
+        msf_bytes = b"PK\x03\x04msfragger-exp"
+        iq_bytes = b"PK\x03\x04ionquant-exp"
+        restricted = {
+            **_msfragger_restricted(msf_bytes),
+            "ionquant": {
+                "version": "1.11.20",
+                "acquire": "import",
+                "accepted_sha256": [_sha256(iq_bytes)],
+                "requires": ["java21"],
+                "license_url": "https://ionquant.nesvilab.org/",
+                "official_url": "https://ionquant.nesvilab.org/",
+            },
+        }
+        paths, _, _ = _seed_release(tmp_path, restricted=restricted)
+        iq_file = tmp_path / "IonQuant-1.11.20.jar"
+        iq_file.write_bytes(iq_bytes)
+        with pytest.raises(LauncherError, match="expected restricted tool"):
+            import_restricted_tool(
+                paths,
+                ToolsImportOptions(source=str(iq_file), accept_license=True, expected_tool="msfragger"),
+            )

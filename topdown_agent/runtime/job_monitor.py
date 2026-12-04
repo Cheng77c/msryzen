@@ -64,6 +64,6 @@ async def run_monitor_loop(
             jm = job_manager_provider()
             if jm is not None:
                 await reconcile_once(jm)
-        except Exception:  # noqa: BLE001 — one bad pass must not kill the loop
+        except Exception:
             logger.exception("job_monitor: unhandled error during reconcile")
         await asyncio.sleep(interval_seconds)

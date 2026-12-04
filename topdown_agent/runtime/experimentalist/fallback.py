@@ -29,5 +29,5 @@ class FallbackAction(Enum):
 class FallbackExecutor:
     """STUB — full implementation in P6."""
 
-    async def execute(self, *args, **kwargs):  # noqa: ARG002
+    async def execute(self, *args, **kwargs):
         raise NotImplementedError("FallbackExecutor.execute — implement in P6")

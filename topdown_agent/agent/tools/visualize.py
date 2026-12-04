@@ -37,7 +37,7 @@ from topdown_agent import path_bounds
 from topdown_agent.agent import sensitive_paths
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools._schema_validation import TOOL_INPUT_EXAMPLES
-from topdown_agent.agent.tools._shared import *  # noqa: F401, F403
+from topdown_agent.agent.tools._shared import *  # noqa: F403  reason: re-export shared tool helpers
 from topdown_agent.agent.tools._shared import (
     ToolOptionalStr,
     _json,

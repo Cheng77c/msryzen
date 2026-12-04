@@ -2,11 +2,11 @@ import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ChevronDown, ChevronUp } from "lucide-react";
 
-function isComplexValue(value: any): boolean {
+function isComplexValue(value: unknown): boolean {
   return Array.isArray(value) || (typeof value === "object" && value !== null);
 }
 
-function isUrl(value: any): boolean {
+function isUrl(value: unknown): boolean {
   if (typeof value !== "string") return false;
   try {
     new URL(value);
@@ -16,14 +16,14 @@ function isUrl(value: any): boolean {
   }
 }
 
-function renderInterruptStateItem(value: any): React.ReactNode {
+function renderInterruptStateItem(value: unknown): React.ReactNode {
   if (isComplexValue(value)) {
     return (
       <code className="rounded bg-card px-2 py-1 font-mono text-sm">
         {JSON.stringify(value, null, 2)}
       </code>
     );
-  } else if (isUrl(value)) {
+  } else if (typeof value === "string" && isUrl(value)) {
     return (
       <a
         href={value}
@@ -42,7 +42,7 @@ function renderInterruptStateItem(value: any): React.ReactNode {
 export function GenericInterruptView({
   interrupt,
 }: {
-  interrupt: Record<string, any> | Record<string, any>[];
+  interrupt: Record<string, unknown> | Record<string, unknown>[];
 }) {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -51,7 +51,7 @@ export function GenericInterruptView({
   const shouldTruncate = contentLines.length > 4 || contentStr.length > 500;
 
   // Function to truncate long string values (but preserve URLs)
-  const truncateValue = (value: any): any => {
+  const truncateValue = (value: unknown): unknown => {
     if (typeof value === "string" && value.length > 100) {
       // Don't truncate URLs so they remain clickable
       if (isUrl(value)) {
@@ -125,7 +125,7 @@ export function GenericInterruptView({
                   {displayEntries.map((item, argIdx) => {
                     const [key, value] = Array.isArray(interrupt)
                       ? [argIdx.toString(), item]
-                      : (item as [string, any]);
+                      : (item as [string, unknown]);
                     return (
                       <tr key={argIdx}>
                         <td className="px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground">

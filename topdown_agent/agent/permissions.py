@@ -570,7 +570,7 @@ def _decide_bash(
             "deny", "commands is empty: there is nothing to run. Put the shell command "
                     "text in `commands`.")
     verdict = bash_rules.evaluate(
-        command, workspace_root=workspace_root, subagent_draft_dir=subagent_draft_dir)
+        command, workspace_root=workspace_root, subagent_draft_dir=subagent_draft_dir, mode=mode)
 
     if denied := approval_tiers.bash_precheck_denial(verdict, BASH_NOT_RUN):
         return PermissionDecision("deny", denied)
@@ -581,6 +581,9 @@ def _decide_bash(
     if denied := approval_tiers.sandboxed_outside_bash_write(
             command, workspace_root, unsandboxed=bash_rules.unsandboxed(), not_run_note=BASH_NOT_RUN):
         return PermissionDecision("deny", denied)
+    if outside_tgt := approval_tiers.unsandboxed_outside_bash_write(
+            command, workspace_root, unsandboxed=bash_rules.unsandboxed()):
+        return _ask("bash_command", None, command=command, detail=f"命令将写入项目文件夹外的路径 {outside_tgt}，需确认")
     ow_path = bash_targets.overwrite_target(command, workspace_root, thread_id) if workspace_root else None
 
     # 旧线程（与旧形状 risk:bash）里勾过「本会话都允许 bash」的，整工具仍然覆盖——
@@ -661,7 +664,9 @@ def decide(tool_name: str, args: dict, state: dict, *, workspace_root: str | Non
         if rejected:
             return PermissionDecision("deny", rejected)
 
-    key, pol = approval_tiers.policy_for_profile(*_effective_policy(tool_name, args), unsandboxed=unsandboxed)
+    mode = state.get("approval_mode") or "auto"
+    key, pol = approval_tiers.policy_for_profile(
+        *_effective_policy(tool_name, args), unsandboxed=unsandboxed, mode=mode)
     if pol is None:
         # 未登记 → 询问。放行是错的默认值：一个新工具（或拼错的工具名，或将来
         # 从工具包动态装进来的工具）在没人给它定过级别之前就已经能跑了，而漏登
@@ -677,7 +682,6 @@ def decide(tool_name: str, args: dict, state: dict, *, workspace_root: str | Non
     if (target := _preset_write_decision(tool_name, args, workspace_root)):
         return target
 
-    mode = state.get("approval_mode") or "auto"
     elevated = list(state.get("elevated_paths") or [])
 
     if tool_name == "terminal" and args.get("action") == "write" and thread_id:
@@ -712,9 +716,8 @@ def decide(tool_name: str, args: dict, state: dict, *, workspace_root: str | Non
     if op_key := _every_call_op(tool_name, args):
         return _ask("every_call", None, tool=op_key)
 
-    # 1e. 桌面档：python_kernel 执行代码每次都问，不看会话授权也不留授权（D149，
-    # 设计稿 §1 A 模式）。沙箱档仍按下面的 mode × risk，批准一次记住 op 授权。
-    if tool_name == "python_kernel" and key != "python_kernel.reset" and unsandboxed:
+    # Unsandboxed interactive mode asks per call for python_kernel execution without storing a grant.
+    if tool_name == "python_kernel" and key != "python_kernel.reset" and unsandboxed and mode != "auto":
         return _ask("unsandboxed_code", None, tool=tool_name)
 
     # ── 2. bash：逐条命令过前缀引擎，取最严 ──

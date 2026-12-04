@@ -27,7 +27,10 @@ import {
   MetricGridBlock,
 } from "./components/primitives";
 import { FileListBlock, TableBlock } from "./components/tables";
+import { ToolSetupCard, type ToolSetupCardProps } from "./components/ToolSetupCard";
 import { ViewerLinkBlock } from "./components/viewer-link";
+
+export type { ToolSetupCardProps };
 
 /** 信封里 `data.block_version` 的当前值。后端发了更大的版本就走降级卡。 */
 export const BLOCK_VERSION = 1;
@@ -101,6 +104,7 @@ export interface BlockPropsMap {
   file_list: FileListProps;
   callout: CalloutProps;
   viewer_link: ViewerLinkProps;
+  tool_setup_card: ToolSetupCardProps;
 }
 
 export type BlockComponentId = keyof BlockPropsMap;
@@ -243,6 +247,14 @@ const SCHEMAS: Record<BlockComponentId, object> = {
       },
     },
   },
+  tool_setup_card: {
+    type: "object",
+    properties: {
+      tools: { type: "array", items: { type: "string" } },
+      modules: { type: "array", items: { type: "string" } },
+      context: { type: "string" },
+    },
+  },
 };
 
 // ── 目录 ────────────────────────────────────────────────────────────────────
@@ -272,6 +284,11 @@ export const BLOCK_CATALOG: { [K in BlockComponentId]: BlockDef<K> } = {
   file_list: { id: "file_list", purpose: "a list of output files", component: FileListBlock },
   callout: { id: "callout", purpose: "a note, warning or conclusion", component: CalloutBlock },
   viewer_link: { id: "viewer_link", purpose: "a viewer dataset and the views it can open", component: ViewerLinkBlock },
+  tool_setup_card: {
+    id: "tool_setup_card",
+    purpose: "an interactive tool setup card for missing analysis tools or modules",
+    component: ToolSetupCard,
+  },
 };
 
 /** 目录里所有组件 id。漂移测试与后端技能卡都以它为准。 */

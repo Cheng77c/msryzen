@@ -77,19 +77,27 @@ def _assert_matches_snapshot(actual: str, snapshot_name: str) -> None:
     )
 
 
+def _tail_text(msgs: list) -> str:
+    return turn_block.platform_context_text(msgs[-1]) if turn_block.is_platform_context(msgs[-1]) else ""
+
+
 def _tail_empty(_mem_dir: Path) -> str:
     msgs = prompts.build_prompt_messages({}, [HumanMessage(content="hi")])
-    return turn_block.platform_context_text(msgs[-1])
+    return _tail_text(msgs)
 
 
 def _tail_tree_and_failures(_mem_dir: Path) -> str:
     msgs = prompts.build_prompt_messages(
         {},
         [HumanMessage(content="hi")],
-        tree_yaml="nodes:\n  - id: n1\n    tool: topfd\n    status: COMPLETED\n",
+        canvas_summary=(
+            '## Canvas: top-down · tab "td-1" [tab_id=t1] (origin=user, active)\n'
+            "1 steps · 0 edges · selected: none\n\n### Nodes\n"
+            "- deconv1: tool=topfd, params=0, status=COMPLETED"
+        ),
         unresolved_failures="## 待处理的失败\n- n2 (toppic): FAILED — missing FASTA",
     )
-    return turn_block.platform_context_text(msgs[-1])
+    return _tail_text(msgs)
 
 
 def _tail_wake(_mem_dir: Path) -> str:
@@ -101,7 +109,7 @@ def _tail_wake(_mem_dir: Path) -> str:
             HumanMessage(content=run_wake.notice_text("{}"), id=run_wake.notice_id("job-0001")),
         ],
     )
-    return turn_block.platform_context_text(msgs[-1])
+    return _tail_text(msgs)
 
 
 def _tail_explicit_skill(mem_dir: Path) -> str:
@@ -114,7 +122,7 @@ def _tail_explicit_skill(mem_dir: Path) -> str:
         assert len(injected) == 1
         msgs = prompts.build_prompt_messages({}, [user_msg, *injected])
     skills.reset_cache_for_tests()
-    return turn_block.platform_context_text(msgs[-1])
+    return _tail_text(msgs)
 
 
 _SAMPLE_WAKE_FACTS = {
@@ -229,8 +237,8 @@ def test_prompt_snapshots_match_byte_for_byte(isolated_prompt_env: Path, snapsho
 
 def test_build_prompt_messages_keeps_static_prefix_byte_identical(isolated_prompt_env: Path) -> None:
     empty_msgs = prompts.build_prompt_messages({}, [HumanMessage(content="hi")])
-    tree_msgs = prompts.build_prompt_messages({}, [HumanMessage(content="hi")], tree_yaml="nodes: []")
-    assert empty_msgs[0].content == tree_msgs[0].content
+    wf_msgs = prompts.build_prompt_messages({}, [HumanMessage(content="hi")], canvas_summary="## Canvas\n- s1: topfd")
+    assert empty_msgs[0].content == wf_msgs[0].content
     assert empty_msgs[0].content[0]["text"] == prompts.SYSTEM_PROMPT
     assert empty_msgs[0].content[1]["text"] == (prompts._build_cards_index_block() or "")
 

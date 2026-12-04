@@ -6,6 +6,7 @@ from typing import Any
 
 from ... import scheduler
 from ...config import TUNED_TOOLS
+from ...objective import DEFAULT_OBJECTIVE, Objective
 from ...search_space import SearchSpace
 
 
@@ -18,6 +19,7 @@ class SweepContext:
     #: `classic`: no model call at all — the control arm that measures what the
     #: model adds, and what a run falls back to while the model is unreachable.
     proposer: str = "hybrid"
+    objective: Objective = DEFAULT_OBJECTIVE
 
     @property
     def tuned_tools(self) -> tuple[str, ...]:

@@ -54,8 +54,7 @@ def test_prompt_asks_for_confirmation_only_when_the_list_is_used():
     assert 'load_skill("sample-manifest")' in line
     assert "按样本" in line and "确认" in line
     assert "分组" in line and "samples.tsv" in line
-    assert "直接读表" in line and "不提交" in line and "用户要求" in line
-    assert "其余" in line and "plex" in line and "propose_samples" in line
+    assert "plex" in line and "按卡内规则决定是否提交清单确认" in line
     assert "附文件名与 `samples.tsv` 确认" not in line
 
 

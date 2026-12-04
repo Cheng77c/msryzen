@@ -1,11 +1,9 @@
 """Restricted tool verification, safe unpacking, runtime install, and registration."""
 from __future__ import annotations
 
-import errno
 import fnmatch
 import hashlib
 import logging
-import os
 import shutil
 import stat
 import tarfile
@@ -44,8 +42,22 @@ from topdown_agent.launcher.manifest import (
     resolve_module_closure,
     sha256_file,
 )
-from topdown_agent.launcher.paths import LauncherError, LauncherPaths, load_current_runtime
+from topdown_agent.launcher.paths import InstallLockError, LauncherError, LauncherPaths, load_current_runtime
 from topdown_agent.launcher.state import SupervisorPhase, read_status
+from topdown_agent.launcher.tool_import_link import (
+    assert_expected_tool,
+    copy_dir_safe,
+    inspect_link_source,
+    is_archive_file,
+    is_tar_archive,
+    is_zip_archive,
+    iter_regular_tree_files,
+    iter_tree_files,
+    os_error_message,
+    unwrap_single_root_dir,
+    validate_dir_safe,
+    validate_link_dir_safe,
+)
 from topdown_agent.path_bounds import is_within
 from topdown_agent.platform_layer import file_lock, launcher_posix
 from topdown_agent.service import tool_discovery, tool_settings, tool_supply
@@ -54,8 +66,6 @@ logger = logging.getLogger(__name__)
 
 _NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _REDETECT_TIMEOUT_S = 15.0
-_MAX_SCAN_DEPTH = 4
-_TAR_SUFFIXES = (".tar.gz", ".tgz", ".tar")
 _SYNTHETIC_ROOT = Path("/stage")
 RESTRICTED_LICENSE_SUMMARIES: dict[str, str] = {
     "msfragger": "University of Michigan academic license — academic/non-commercial use only",
@@ -75,6 +85,8 @@ class ToolsImportOptions:
     offline: str | None = None
     accept_license: bool = False
     accept_vendor_licenses: bool = False
+    link: bool = False
+    expected_tool: str | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +100,7 @@ class ImportResult:
     registered_tools: tuple[str, ...]
     installed_modules: tuple[str, ...]
     reloaded_backend: bool
+    linked: bool = False
 
 
 ReloadBackendFn = Callable[[int, str], bool]
@@ -148,25 +161,6 @@ def _format_supported_tools(manifest: ReleaseManifest) -> str:
     return ", ".join(f"{name} {spec.version}" for name, spec in sorted(manifest.restricted.items()))
 
 
-def _is_zip_archive(path: Path) -> bool:
-    return path.name.lower().endswith(".zip")
-
-
-def _is_tar_archive(path: Path) -> bool:
-    low = path.name.lower()
-    return any(low.endswith(sfx) for sfx in _TAR_SUFFIXES)
-
-
-def _is_archive_file(path: Path) -> bool:
-    return _is_zip_archive(path) or _is_tar_archive(path)
-
-
-def _os_error_message(action: str, exc: OSError) -> str:
-    if exc.errno == errno.ENOSPC:
-        return f"{action}: insufficient disk space ({exc})"
-    return f"{action}: {exc}"
-
-
 def _validate_zip_member(info: zipfile.ZipInfo, dest_resolved: Path) -> Path | None:
     raw_name = info.filename
     if "\\" in raw_name or raw_name.startswith("/"):
@@ -214,7 +208,7 @@ def _extract_zip_safe(archive: Path, dest_dir: Path) -> None:
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
         raise LauncherError(f"corrupted or unreadable zip archive {archive.name}: {exc}") from exc
     except OSError as exc:
-        raise LauncherError(_os_error_message(f"failed to extract {archive.name}", exc)) from exc
+        raise LauncherError(os_error_message(f"failed to extract {archive.name}", exc)) from exc
 
 
 def _strip_leading_dot_slash(raw_name: str) -> str:
@@ -274,61 +268,7 @@ def _extract_tar_safe(archive: Path, dest_dir: Path) -> None:
     except (tarfile.TarError, EOFError) as exc:
         raise LauncherError(f"corrupted or unreadable tar archive {archive.name}: {exc}") from exc
     except OSError as exc:
-        raise LauncherError(_os_error_message(f"failed to extract {archive.name}", exc)) from exc
-
-
-def _copy_dir_safe(src_dir: Path, dest_dir: Path) -> None:
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    for root_str, dirnames, filenames in os.walk(src_dir, followlinks=False):
-        root_path = Path(root_str)
-        rel_root = root_path.relative_to(src_dir)
-        out_root = dest_dir / rel_root
-        out_root.mkdir(parents=True, exist_ok=True)
-        for name in sorted(dirnames):
-            candidate = root_path / name
-            if candidate.is_symlink():
-                raise LauncherError(f"symlink rejected inside import directory: {candidate}")
-        for name in sorted(filenames):
-            _copy_one_regular_file(root_path / name, out_root / name)
-
-
-def _check_regular_file(src_file: Path) -> None:
-    try:
-        st = os.lstat(src_file)
-    except OSError as exc:
-        raise LauncherError(f"cannot inspect {src_file}: {exc}") from exc
-    if stat.S_ISLNK(st.st_mode):
-        raise LauncherError(f"symlink rejected inside import directory: {src_file}")
-    if not stat.S_ISREG(st.st_mode):
-        raise LauncherError(f"unsupported non-regular file inside import directory: {src_file}")
-
-
-def _copy_one_regular_file(src_file: Path, dst_file: Path) -> None:
-    _check_regular_file(src_file)
-    try:
-        shutil.copy2(src_file, dst_file)
-    except OSError as exc:
-        raise LauncherError(_os_error_message(f"failed to copy {src_file.name}", exc)) from exc
-
-
-def _unwrap_single_root_dir(payload_dir: Path) -> Path:
-    children = [p for p in payload_dir.iterdir() if p.name != "__MACOSX"]
-    if len(children) == 1 and children[0].is_dir() and not children[0].is_symlink():
-        return children[0]
-    return payload_dir
-
-
-def _iter_tree_files(tree_root: Path) -> list[Path]:
-    found: list[Path] = []
-    for root_str, dirnames, filenames in os.walk(tree_root, followlinks=False):
-        root_path = Path(root_str)
-        depth = len(root_path.relative_to(tree_root).parts)
-        if depth >= _MAX_SCAN_DEPTH:
-            dirnames[:] = []
-        dirnames.sort()
-        for name in sorted(filenames):
-            found.append(root_path / name)
-    return found
+        raise LauncherError(os_error_message(f"failed to extract {archive.name}", exc)) from exc
 
 
 def _matches_any_restricted_glob(filename: str, manifest: ReleaseManifest) -> bool:
@@ -350,7 +290,7 @@ def _find_verified_binary_in_tree(
     sha_map: Mapping[str, RestrictedToolSpec],
 ) -> tuple[RestrictedToolSpec, Path]:
     matches: dict[str, tuple[RestrictedToolSpec, Path]] = {}
-    for file_path in _iter_tree_files(tree_root):
+    for file_path in iter_tree_files(tree_root):
         if not _matches_any_restricted_glob(file_path.name, manifest):
             continue
         spec = sha_map.get(sha256_file(file_path))
@@ -362,7 +302,7 @@ def _find_verified_binary_in_tree(
 
 
 def _find_binary_for_spec(tree_root: Path, spec: RestrictedToolSpec) -> Path:
-    for file_path in _iter_tree_files(tree_root):
+    for file_path in iter_tree_files(tree_root):
         if _matches_tool_filename(spec.name, file_path.name):
             return file_path.relative_to(tree_root)
     globs = ", ".join(_expected_binary_globs(spec.name))
@@ -372,11 +312,11 @@ def _find_binary_for_spec(tree_root: Path, spec: RestrictedToolSpec) -> Path:
 
 
 def _extract_archive_to_payload(source: Path, payload_dir: Path) -> Path:
-    if _is_zip_archive(source):
+    if is_zip_archive(source):
         _extract_zip_safe(source, payload_dir)
     else:
         _extract_tar_safe(source, payload_dir)
-    return _unwrap_single_root_dir(payload_dir)
+    return unwrap_single_root_dir(payload_dir)
 
 
 def _stage_file_source(
@@ -388,7 +328,7 @@ def _stage_file_source(
     file_sha = sha256_file(source)
     direct = sha_map.get(file_sha)
     if direct is not None:
-        if _is_archive_file(source):
+        if is_archive_file(source):
             root = _extract_archive_to_payload(source, payload_dir)
             return direct, root, _find_binary_for_spec(root, direct)
         _assert_filename_matches(source.name, direct)
@@ -396,10 +336,10 @@ def _stage_file_source(
         try:
             shutil.copy2(source, payload_dir / source.name)
         except OSError as exc:
-            raise LauncherError(_os_error_message(f"failed to copy {source.name}", exc)) from exc
+            raise LauncherError(os_error_message(f"failed to copy {source.name}", exc)) from exc
         return direct, payload_dir, Path(source.name)
 
-    if _is_archive_file(source):
+    if is_archive_file(source):
         root = _extract_archive_to_payload(source, payload_dir)
         spec, rel_bin = _find_verified_binary_in_tree(root, manifest, sha_map)
         return spec, root, rel_bin
@@ -416,8 +356,8 @@ def _identify_and_stage(
     sha_map = {sha: spec for spec in manifest.restricted.values() for sha in spec.accepted_sha256}
     payload_dir = stage_dir / "payload"
     if source.is_dir():
-        _copy_dir_safe(source, payload_dir)
-        root = _unwrap_single_root_dir(payload_dir)
+        copy_dir_safe(source, payload_dir)
+        root = unwrap_single_root_dir(payload_dir)
         spec, rel_bin = _find_verified_binary_in_tree(root, manifest, sha_map)
         return spec, root, rel_bin
     if source.is_file():
@@ -451,13 +391,13 @@ def _commit_unpacked_tool(
             payload_root.rename(final_dir)
         except OSError as exc:
             backup.rename(final_dir)
-            raise LauncherError(_os_error_message(f"failed to replace {final_dir}", exc)) from exc
+            raise LauncherError(os_error_message(f"failed to replace {final_dir}", exc)) from exc
         shutil.rmtree(backup, ignore_errors=True)
     else:
         try:
             payload_root.rename(final_dir)
         except OSError as exc:
-            raise LauncherError(_os_error_message(f"failed to commit {final_dir}", exc)) from exc
+            raise LauncherError(os_error_message(f"failed to commit {final_dir}", exc)) from exc
     _ensure_executable_if_native(final_binary)
     return final_dir, final_binary
 
@@ -574,21 +514,27 @@ def import_restricted_tool(
     deps: InstallerDeps | None = None,
     reload_backend_fn: ReloadBackendFn | None = None,
 ) -> ImportResult:
-    """Verify, unpack, install runtime modules for, and register a restricted tool."""
+    """Verify, unpack (or link in place), install runtime modules for, and register a restricted tool."""
     active = deps or InstallerDeps()
     reload_fn = reload_backend_fn or _post_redetect
     source_raw = Path(options.source)
-    if not source_raw.exists():
-        raise LauncherError(f"import source does not exist: {source_raw}")
-    source = source_raw.resolve()
+    if options.link:
+        inspect_link_source(source_raw)
+        source_arg = source_raw
+    else:
+        if not source_raw.exists():
+            raise LauncherError(f"import source does not exist: {source_raw}")
+        source_arg = source_raw.resolve()
 
     paths.data_dir.mkdir(parents=True, exist_ok=True)
     lock_path = paths.data_dir / INSTALL_LOCK_FILENAME
     try:
         with file_lock.exclusive(lock_path, timeout=0.0):
-            return _import_locked(paths, source, options, active, reload_fn)
+            if options.link:
+                return _link_locked(paths, source_arg, options, active, reload_fn)
+            return _import_locked(paths, source_arg, options, active, reload_fn)
     except file_lock.LockTimeout as exc:
-        raise LauncherError(f"another install or import is already in progress ({lock_path})") from exc
+        raise InstallLockError(f"another install or import is already in progress ({lock_path})") from exc
 
 
 def _sha256_stream(stream: IO[bytes]) -> str:
@@ -645,7 +591,7 @@ def _identify_zip_in_memory(
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:
         raise LauncherError(f"corrupted or unreadable zip archive {archive.name}: {exc}") from exc
     except OSError as exc:
-        raise LauncherError(_os_error_message(f"failed to read {archive.name}", exc)) from exc
+        raise LauncherError(os_error_message(f"failed to read {archive.name}", exc)) from exc
     return _select_single_match(matches, manifest)
 
 
@@ -677,40 +623,91 @@ def _identify_tar_in_memory(
     except (tarfile.TarError, EOFError) as exc:
         raise LauncherError(f"corrupted or unreadable tar archive {archive.name}: {exc}") from exc
     except OSError as exc:
-        raise LauncherError(_os_error_message(f"failed to read {archive.name}", exc)) from exc
+        raise LauncherError(os_error_message(f"failed to read {archive.name}", exc)) from exc
     return _select_single_match(matches, manifest)
-
-
-def _validate_dir_safe(src_dir: Path) -> None:
-    for root_str, dirnames, filenames in os.walk(src_dir, followlinks=False):
-        root_path = Path(root_str)
-        for name in sorted(dirnames):
-            if (candidate := root_path / name).is_symlink():
-                raise LauncherError(f"symlink rejected inside import directory: {candidate}")
-        for name in sorted(filenames):
-            _check_regular_file(root_path / name)
 
 
 def _identify_source_without_copy(source: Path, manifest: ReleaseManifest) -> RestrictedToolSpec:
     sha_map = {sha: spec for spec in manifest.restricted.values() for sha in spec.accepted_sha256}
     if source.is_dir():
-        _validate_dir_safe(source)
+        validate_dir_safe(source)
         return _find_verified_binary_in_tree(source, manifest, sha_map)[0]
     if not source.is_file():
         raise LauncherError(f"import source must be a regular file or directory: {source}")
     file_sha = sha256_file(source)
     direct = sha_map.get(file_sha)
     if direct is not None:
-        if not _is_archive_file(source):
+        if not is_archive_file(source):
             _assert_filename_matches(source.name, direct)
         return direct
-    if _is_zip_archive(source):
+    if is_zip_archive(source):
         return _identify_zip_in_memory(source, manifest, sha_map)
-    if _is_tar_archive(source):
+    if is_tar_archive(source):
         return _identify_tar_in_memory(source, manifest, sha_map)
     raise LauncherError(
         f"unsupported or unrecognized file {source.name!r} (sha256={file_sha}). "
         f"Supported restricted tools: {_format_supported_tools(manifest)}"
+    )
+
+
+def _identify_link_target(
+    source_raw: Path,
+    manifest: ReleaseManifest,
+) -> tuple[RestrictedToolSpec, Path, Path]:
+    kind = inspect_link_source(source_raw)
+    sha_map = {sha: spec for spec in manifest.restricted.values() for sha in spec.accepted_sha256}
+    if kind == "file":
+        file_sha = sha256_file(source_raw)
+        spec = sha_map.get(file_sha)
+        if spec is None:
+            raise LauncherError(
+                f"unsupported or unrecognized file {source_raw.name!r} (sha256={file_sha}). "
+                f"Supported restricted tools: {_format_supported_tools(manifest)}"
+            )
+        _assert_filename_matches(source_raw.name, spec)
+        resolved = source_raw.resolve()
+        return spec, resolved.parent, resolved
+    dir_resolved = source_raw.resolve()
+    validate_link_dir_safe(dir_resolved)
+    matches: dict[str, tuple[RestrictedToolSpec, Path]] = {}
+    for file_path in iter_regular_tree_files(dir_resolved):
+        if not _matches_any_restricted_glob(file_path.name, manifest):
+            continue
+        spec = sha_map.get(sha256_file(file_path))
+        if spec is None:
+            continue
+        _assert_filename_matches(file_path.name, spec)
+        matches.setdefault(spec.name, (spec, file_path.relative_to(dir_resolved)))
+    spec, rel_bin = _select_single_match(matches, manifest)
+    return spec, dir_resolved, (dir_resolved / rel_bin).resolve()
+
+
+def _link_locked(
+    paths: LauncherPaths,
+    source_raw: Path,
+    options: ToolsImportOptions,
+    deps: InstallerDeps,
+    reload_fn: ReloadBackendFn,
+) -> ImportResult:
+    pointer, manifest = _load_active_release(paths)
+    if not manifest.restricted:
+        raise LauncherError("current release declares no restricted tools for import")
+    spec, install_dir, binary_path = _identify_link_target(source_raw, manifest)
+    assert_expected_tool(spec, options.expected_tool)
+    if not confirm_restricted_license(spec, accept_flag=options.accept_license, deps=deps):
+        raise LauncherError(f"license for {spec.name} ({spec.version}) was not accepted")
+    installed_mods = _ensure_required_modules(paths, pointer, manifest, spec, options, deps)
+    registered = _register_in_tool_settings(paths, spec, binary_path)
+    reloaded = _refresh_running_backend(paths, reload_fn)
+    return ImportResult(
+        tool=spec.name,
+        version=spec.version,
+        install_dir=install_dir,
+        binary_path=binary_path,
+        registered_tools=registered,
+        installed_modules=installed_mods,
+        reloaded_backend=reloaded,
+        linked=True,
     )
 
 
@@ -725,12 +722,14 @@ def _import_locked(
     if not manifest.restricted:
         raise LauncherError("current release declares no restricted tools for import")
     identified = _identify_source_without_copy(source, manifest)
+    assert_expected_tool(identified, options.expected_tool)
     if not confirm_restricted_license(identified, accept_flag=options.accept_license, deps=deps):
         raise LauncherError(f"license for {identified.name} ({identified.version}) was not accepted")
 
     stage_dir = Path(tempfile.mkdtemp(prefix=".import-stage.", dir=paths.data_dir))
     try:
         spec, payload_root, rel_binary = _identify_and_stage(source, manifest, stage_dir)
+        assert_expected_tool(spec, options.expected_tool)
         installed_mods = _ensure_required_modules(paths, pointer, manifest, spec, options, deps)
         final_dir, final_binary = _commit_unpacked_tool(paths.data_dir, spec, payload_root, rel_binary)
     finally:
@@ -746,6 +745,7 @@ def _import_locked(
         registered_tools=registered,
         installed_modules=installed_mods,
         reloaded_backend=reloaded,
+        linked=False,
     )
 
 
@@ -769,9 +769,11 @@ def cmd_tools_import(
         else ""
     )
     reload_note = "; reloaded running backend" if result.reloaded_backend else ""
+    verb = "Linked" if result.linked else "Imported"
+    prep = "at" if result.linked else "into"
     write_line(
         active.out,
-        f"Imported {result.tool} {result.version} into {result.install_dir} "
+        f"{verb} {result.tool} {result.version} {prep} {result.install_dir} "
         f"(registered {', '.join(result.registered_tools)}){mods_note}{reload_note}.",
     )
     return 0

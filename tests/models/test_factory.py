@@ -292,9 +292,9 @@ def test_deepseek_public_parameters_and_effort_mapping(activate_records: Activat
 
 @pytest.mark.parametrize(
     ("details", "expected"),
-    [({"cache_read": 0}, True), ({"cache_creation": 5}, False), (None, False)],
+    [({"cache_read": 0}, True), ({"cache_creation": 5}, True), ({}, False), (None, False)],
 )
-def test_cache_supported_checks_cache_read_key(details: dict[str, int] | None, expected: bool) -> None:
+def test_cache_supported_checks_cache_keys(details: dict[str, int] | None, expected: bool) -> None:
     usage = None if details is None else {
         "input_tokens": 1, "output_tokens": 1, "total_tokens": 2, "input_token_details": details}
     assert factory.cache_supported(AIMessage(content="x", usage_metadata=usage)) is expected

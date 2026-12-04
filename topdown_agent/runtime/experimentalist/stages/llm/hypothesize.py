@@ -34,7 +34,7 @@ class LLMHypothesizeStage:
         try:
             out = await call_structured(
                 tool_name="emit_hypotheses", schema=HypothesisOutput,
-                system=render_hypothesize_system(), user=user,
+                system=render_hypothesize_system(objective=self.ctx.objective), user=user,
             )
         except LLMCallFailed as exc:
             return StageOutput(summary="hypothesize: model unreachable",

@@ -76,6 +76,11 @@ def _add_lifecycle_parsers(sub: argparse._SubParsersAction[argparse.ArgumentPars
         action="store_true",
         help="Accept vendor reader library licenses non-interactively",
     )
+    p_imp.add_argument(
+        "--link",
+        action="store_true",
+        help="Register an existing local binary or directory in place without copying",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -155,6 +160,7 @@ def _dispatch_lifecycle(args: argparse.Namespace, paths: LauncherPaths, env: Lau
                 offline=args.offline,
                 accept_license=args.accept_license,
                 accept_vendor_licenses=args.accept_vendor_licenses,
+                link=args.link,
             )
             return cmd_tools_import(paths, imp_opts)
     return None

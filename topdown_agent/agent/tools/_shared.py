@@ -566,7 +566,6 @@ _TRIAL_RESULT_LOW = (
 def _trial_result_fractions(nodes: list, facts: list[dict]) -> list[str]:
     """One ``tool: R result record(s) for N MS2 spectra (P%)`` per draft-tool step whose
     result records are abnormally few for the spectra it was given. Sync (reads inputs)."""
-    from pathlib import Path
 
     from topdown_agent.service import facts as fx
 

@@ -451,6 +451,7 @@ BOUND = {
     "msconvert": ["msconvert"], "toppic": ["toppic"], "topfd": ["topfd"],
     "philosopher": ["philosopher-database", "peptideprophet", "iprophet", "proteinprophet",
                     "philosopher-report", "freequant", "labelquant", "abacus"],
+    "sage": ["sage"], "percolator": ["percolator"],
 }
 DETECT_ONLY = ("comet", "msgfplus", "skyline", "mzmine")
 
@@ -516,7 +517,7 @@ def test_a_known_program_with_no_tool_definition_is_detect_only_and_says_why(kno
 
 def test_every_known_program_is_accounted_for():
     ids = {k.id for k in tool_discovery.KNOWN_TOOLS}
-    assert len(ids) == 13
+    assert len(ids) == 15
     assert ids == set(BOUND) | set(DETECT_ONLY) | {"fragpipe", "openms"}
     for known in ids:
         bound = tool_supply.bound_tools(known)
@@ -550,10 +551,10 @@ def test_a_link_called_like_the_tool_that_leads_elsewhere_is_refused(tmp_path):
 
 
 def test_a_tool_with_no_known_program_takes_only_the_file_its_definition_names(tmp_path):
-    spec = TOOL_SPECS["percolator"]                      # default_binary ends in `percolator`
-    right = _program(tmp_path, "pc/percolator")
-    wrong = _program(tmp_path, "pc/notepad")
-    assert tool_supply.known_id("percolator") is None
+    spec = TOOL_SPECS["easypqp"]                         # default_binary ends in `easypqp`
+    right = _program(tmp_path, "ep/easypqp")
+    wrong = _program(tmp_path, "ep/notepad")
+    assert tool_supply.known_id("easypqp") is None
     assert tool_supply.validate_path(spec, wrong)[0] is None
     assert tool_supply.validate_path(spec, right)[0] == os.path.realpath(right)
 

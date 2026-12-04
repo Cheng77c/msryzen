@@ -10,6 +10,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .objective import DEFAULT_OBJECTIVE, Objective
 from .scratch import ScratchPad
 from .stages.acquire import AcquireStage
 from .stages.execute import (
@@ -51,6 +52,7 @@ def make_stages(
     final_full_run: bool = True,
     proposer: str = "hybrid",
     ptm_min_occurrences: int | None = None,
+    objective: Objective = DEFAULT_OBJECTIVE,
 ) -> list:
     """Returns the 6 stages in canonical order (gap/hyp/des/acq/exec/refl).
 
@@ -61,7 +63,7 @@ def make_stages(
     if mzml_path is not None and topfd_runner is None:
         topfd_runner = SubprocessToppicRunner(binary="topfd")
     ctx = SweepContext(mode=mode, fixed_params=dict(fixed_params or {}),
-                       validation=validation, proposer=proposer)
+                       validation=validation, proposer=proposer, objective=objective)
     return [
         LLMGapStage(ctx=ctx),
         LLMHypothesizeStage(ctx=ctx),
@@ -81,6 +83,7 @@ def make_stages(
             mode=mode, validation=validation, split_salt=split_salt,
             fixed_params=dict(fixed_params or {}), depth_gate=depth_gate,
             final_full_run=final_full_run, ptm_min_occurrences=ptm_min_occurrences,
+            objective=objective,
         ),
         LLMReflectStage(scratch=scratch, ctx=ctx),
     ]

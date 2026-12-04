@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import os
 import re
 import stat
+import urllib.parse
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,10 +16,15 @@ from topdown_agent.launcher.paths import LauncherError
 
 DEFAULT_RELEASE_BASE_URL = "https://github.com/Cheng77c/msryzen/releases/latest/download"
 SUPPORTED_RELEASE_SCHEMA = 1
+ALLOWED_ACQUIRE_MODES = frozenset({"import", "direct_license", "nesvilab_upgrader", "url_or_import"})
+REMOTE_ACQUIRE_MODES = frozenset({"direct_license", "nesvilab_upgrader", "url_or_import"})
 
 _DIGEST_RE = re.compile(r"^[0-9a-f]{12}$")
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 _TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+_AGREEMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 _SAFE_REL_RE = re.compile(r"^[^\x00-\x1f\\]+$")
 _HASH_CHUNK_BYTES = 1 << 16
 
@@ -95,8 +102,19 @@ class RuntimeManifest:
 
 
 @dataclass(frozen=True)
+class AgreementSpec:
+    """One vendor/academic agreement checkbox required by a remote acquirer."""
+
+    id: str
+    field: str
+    value: str
+    label: str
+    url: str
+
+
+@dataclass(frozen=True)
 class RestrictedToolSpec:
-    """Restricted tool whitelist entry in ``release.json`` (§4.4)."""
+    """Restricted tool whitelist entry in ``release.json``."""
 
     name: str
     version: str
@@ -105,6 +123,12 @@ class RestrictedToolSpec:
     requires: tuple[str, ...]
     license_url: str
     official_url: str
+    download_url: str | None = None
+    register_url: str | None = None
+    endpoint: str | None = None
+    download_id: str | None = None
+    agreements: tuple[AgreementSpec, ...] = ()
+    allowed_download_hosts: tuple[str, ...] = ()
 
     @property
     def dir_name(self) -> str:
@@ -271,21 +295,212 @@ def _parse_runtime_manifest(raw: object) -> RuntimeManifest:
     return RuntimeManifest(digest=digest, archives=archives)
 
 
+def is_valid_domain_host(host: object) -> bool:
+    """Return True when ``host`` is a valid multi-label DNS domain name (never an IP literal)."""
+    if not isinstance(host, str) or not host or len(host) > 253 or host.endswith("."):
+        return False
+    low = host.lower()
+    try:
+        ipaddress.ip_address(low)
+    except ValueError:
+        pass
+    else:
+        return False
+    labels = low.split(".")
+    if len(labels) < 2 or labels[-1].isdigit():
+        return False
+    return all(_DOMAIN_LABEL_RE.fullmatch(label) is not None for label in labels)
+
+
+def is_valid_host_pattern(pattern: object) -> bool:
+    """Return True when ``pattern`` is a valid exact domain or ``*.domain.tld`` wildcard."""
+    if not isinstance(pattern, str) or not pattern:
+        return False
+    low = pattern.lower()
+    if low.startswith("*."):
+        return is_valid_domain_host(low[2:])
+    if "*" in low:
+        return False
+    return is_valid_domain_host(low)
+
+
+def host_matches_allowlist(host: str, patterns: Sequence[str]) -> bool:
+    """Return True when ``host`` is a valid domain matching any pattern in ``patterns``."""
+    low = host.lower()
+    if not is_valid_domain_host(low):
+        return False
+    for pat in patterns:
+        p = pat.lower()
+        if p.startswith("*."):
+            suffix = p[2:]
+            if low.endswith("." + suffix) and len(low) > len(suffix) + 1:
+                return True
+        elif low == p:
+            return True
+    return False
+
+
 def _validate_http_url(value: object, field: str) -> str:
     if not isinstance(value, str) or len(value) <= 8 or not value.startswith(("https://", "http://")):
         raise LauncherError(f"release.json: '{field}' must be an http(s) URL, got {value!r}")
     return value
 
 
+def _validate_https_url(value: object, field: str, *, require_trailing_slash: bool = False) -> tuple[str, str]:
+    if not isinstance(value, str) or not value or _CTRL_CHAR_RE.search(value) or any(ch.isspace() for ch in value):
+        raise LauncherError(f"release.json: '{field}' must be a valid https:// URL")
+    parsed = urllib.parse.urlsplit(value)
+    if parsed.scheme != "https":
+        raise LauncherError(f"release.json: '{field}' must use https://, got {value!r}")
+    if parsed.username is not None or parsed.password is not None:
+        raise LauncherError(f"release.json: '{field}' must not contain embedded credentials")
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise LauncherError(f"release.json: '{field}' contains an invalid port") from exc
+    if port is not None and port != 443:
+        raise LauncherError(f"release.json: '{field}' must use default HTTPS port 443")
+    host = (parsed.hostname or "").lower()
+    if not is_valid_domain_host(host):
+        raise LauncherError(f"release.json: '{field}' must specify a valid domain hostname, got {host!r}")
+    if require_trailing_slash and (parsed.query or parsed.fragment or not parsed.path.endswith("/")):
+        raise LauncherError(f"release.json: '{field}' must end with '/' and omit query/fragment")
+    return value, host
+
+
+def _parse_allowed_download_hosts(raw: object, acquire: str, field: str) -> tuple[str, ...]:
+    if raw is None:
+        if acquire in REMOTE_ACQUIRE_MODES:
+            raise LauncherError(f"release.json: '{field}' is required for acquire={acquire!r}")
+        return ()
+    if not isinstance(raw, list) or (acquire in REMOTE_ACQUIRE_MODES and not raw):
+        raise LauncherError(f"release.json: '{field}' must be a non-empty list of domain patterns")
+    hosts: list[str] = []
+    for idx, item in enumerate(raw):
+        if not is_valid_host_pattern(item):
+            raise LauncherError(f"release.json: '{field}[{idx}]' is not a valid domain pattern: {item!r}")
+        hosts.append(str(item).lower())
+    return tuple(hosts)
+
+
+def _parse_one_agreement(raw: object, field: str, seen_ids: set[str], seen_fields: set[str]) -> AgreementSpec:
+    if not isinstance(raw, dict):
+        raise LauncherError(f"release.json: '{field}' must be an object")
+    ag_id = raw.get("id")
+    if not isinstance(ag_id, str) or not _AGREEMENT_ID_RE.fullmatch(ag_id):
+        raise LauncherError(f"release.json: '{field}.id' is invalid: {ag_id!r}")
+    if ag_id in seen_ids:
+        raise LauncherError(f"release.json: duplicate agreement id {ag_id!r} at '{field}'")
+    seen_ids.add(ag_id)
+    form_field = raw.get("field")
+    if not isinstance(form_field, str) or not _AGREEMENT_ID_RE.fullmatch(form_field):
+        raise LauncherError(f"release.json: '{field}.field' is invalid: {form_field!r}")
+    if form_field in seen_fields:
+        raise LauncherError(f"release.json: duplicate agreement field {form_field!r} at '{field}'")
+    seen_fields.add(form_field)
+    value = raw.get("value")
+    label = raw.get("label")
+    if not isinstance(value, str) or not value.strip() or _CTRL_CHAR_RE.search(value):
+        raise LauncherError(f"release.json: '{field}.value' must be a non-empty string")
+    if not isinstance(label, str) or not label.strip() or _CTRL_CHAR_RE.search(label):
+        raise LauncherError(f"release.json: '{field}.label' must be a non-empty string")
+    url, _ = _validate_https_url(raw.get("url"), f"{field}.url")
+    return AgreementSpec(id=ag_id, field=form_field, value=value, label=label, url=url)
+
+
+def _parse_agreements(raw: object, acquire: str, field: str) -> tuple[AgreementSpec, ...]:
+    if raw is None:
+        if acquire == "nesvilab_upgrader":
+            raise LauncherError(f"release.json: '{field}' is required for nesvilab_upgrader")
+        return ()
+    if not isinstance(raw, list) or (acquire == "nesvilab_upgrader" and not raw):
+        raise LauncherError(f"release.json: '{field}' must be a non-empty list of agreements")
+    seen_ids: set[str] = set()
+    seen_fields: set[str] = set()
+    return tuple(
+        _parse_one_agreement(item, f"{field}[{idx}]", seen_ids, seen_fields)
+        for idx, item in enumerate(raw)
+    )
+
+
+def _parse_optional_https_field(
+    raw: dict[str, object],
+    key: str,
+    prefix: str,
+    *,
+    required: bool,
+    allowlist: tuple[str, ...] | None = None,
+    require_trailing_slash: bool = False,
+) -> str | None:
+    val = raw.get(key)
+    if val is None:
+        if required:
+            raise LauncherError(f"release.json: '{prefix}.{key}' is required")
+        return None
+    url, host = _validate_https_url(val, f"{prefix}.{key}", require_trailing_slash=require_trailing_slash)
+    if allowlist is not None and not host_matches_allowlist(host, allowlist):
+        raise LauncherError(f"release.json: '{prefix}.{key}' host {host!r} is not in allowed_download_hosts")
+    return url
+
+
+def _parse_download_id(raw: object, acquire: str, field: str) -> str | None:
+    if raw is None:
+        if acquire == "nesvilab_upgrader":
+            raise LauncherError(f"release.json: '{field}' is required for nesvilab_upgrader")
+        return None
+    if not isinstance(raw, str) or not raw.strip() or _CTRL_CHAR_RE.search(raw):
+        raise LauncherError(f"release.json: '{field}' must be a non-empty string without control chars")
+    return raw
+
+
 def _parse_restricted_spec(name: str, raw: object, seen_sha: dict[str, str]) -> RestrictedToolSpec:
     valid_name = validate_token(name, f"restricted.{name}")
+    prefix = f"restricted.{valid_name}"
     if not isinstance(raw, dict):
-        raise LauncherError(f"release.json: 'restricted.{valid_name}' must be an object")
-    version = validate_token(raw.get("version"), f"restricted.{valid_name}.version")
+        raise LauncherError(f"release.json: '{prefix}' must be an object")
+    version = validate_token(raw.get("version"), f"{prefix}.version")
     acquire = raw.get("acquire")
-    if acquire != "import":
-        raise LauncherError(f"release.json: 'restricted.{valid_name}.acquire' must be 'import', got {acquire!r}")
-    raw_shas = raw.get("accepted_sha256")
+    if not isinstance(acquire, str) or acquire not in ALLOWED_ACQUIRE_MODES:
+        allowed_str = ", ".join(sorted(ALLOWED_ACQUIRE_MODES))
+        raise LauncherError(f"release.json: '{prefix}.acquire' must be one of ({allowed_str}), got {acquire!r}")
+    shas = _parse_restricted_shas(raw.get("accepted_sha256"), valid_name, seen_sha)
+    requires = tuple(
+        validate_token(req, f"{prefix}.requires")
+        for req in _parse_string_list(raw.get("requires"), f"{prefix}.requires")
+    )
+    license_url = _validate_http_url(raw.get("license_url"), f"{prefix}.license_url")
+    official_url = _validate_http_url(raw.get("official_url"), f"{prefix}.official_url")
+    allowed_hosts = _parse_allowed_download_hosts(
+        raw.get("allowed_download_hosts"), acquire, f"{prefix}.allowed_download_hosts"
+    )
+    agreements = _parse_agreements(raw.get("agreements"), acquire, f"{prefix}.agreements")
+    download_url = _parse_optional_https_field(
+        raw, "download_url", prefix, required=acquire == "direct_license", allowlist=allowed_hosts,
+    )
+    register_url = _parse_optional_https_field(raw, "register_url", prefix, required=acquire == "url_or_import")
+    endpoint = _parse_optional_https_field(
+        raw, "endpoint", prefix, required=acquire == "nesvilab_upgrader", allowlist=allowed_hosts,
+        require_trailing_slash=True,
+    )
+    download_id = _parse_download_id(raw.get("download_id"), acquire, f"{prefix}.download_id")
+    return RestrictedToolSpec(
+        name=valid_name,
+        version=version,
+        acquire=acquire,
+        accepted_sha256=shas,
+        requires=requires,
+        license_url=license_url,
+        official_url=official_url,
+        download_url=download_url,
+        register_url=register_url,
+        endpoint=endpoint,
+        download_id=download_id,
+        agreements=agreements,
+        allowed_download_hosts=allowed_hosts,
+    )
+
+
+def _parse_restricted_shas(raw_shas: object, valid_name: str, seen_sha: dict[str, str]) -> tuple[str, ...]:
     if not isinstance(raw_shas, list) or not raw_shas:
         raise LauncherError(f"release.json: 'restricted.{valid_name}.accepted_sha256' must be a non-empty list")
     shas: list[str] = []
@@ -298,21 +513,7 @@ def _parse_restricted_spec(name: str, raw: object, seen_sha: dict[str, str]) -> 
             )
         seen_sha[sha] = valid_name
         shas.append(sha)
-    requires = tuple(
-        validate_token(req, f"restricted.{valid_name}.requires")
-        for req in _parse_string_list(raw.get("requires"), f"restricted.{valid_name}.requires")
-    )
-    license_url = _validate_http_url(raw.get("license_url"), f"restricted.{valid_name}.license_url")
-    official_url = _validate_http_url(raw.get("official_url"), f"restricted.{valid_name}.official_url")
-    return RestrictedToolSpec(
-        name=valid_name,
-        version=version,
-        acquire=acquire,
-        accepted_sha256=tuple(shas),
-        requires=requires,
-        license_url=license_url,
-        official_url=official_url,
-    )
+    return tuple(shas)
 
 
 def _parse_restricted_section(raw: object) -> dict[str, RestrictedToolSpec]:

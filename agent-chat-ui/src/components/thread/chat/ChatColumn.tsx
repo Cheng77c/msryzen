@@ -323,7 +323,13 @@ export function ChatColumn({
       return;
     }
     try {
-      const message = (stream.error as any).message;
+      const err = stream.error;
+      let message: string | undefined;
+      if (err instanceof Error) {
+        message = err.message;
+      } else if (typeof err === "object" && err !== null && "message" in err) {
+        message = String((err as { message?: unknown }).message ?? "");
+      }
       if (!message || lastError.current === message) {
         // Message has already been logged. do not modify ref, return early.
         return;

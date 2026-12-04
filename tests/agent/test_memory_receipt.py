@@ -413,7 +413,7 @@ def _model_view_ctx_and_blocks(messages):
         context_all={}, session_id="s1", pending_approval=None, plan=None,
     )
     blocks = reason_steps.ContextBlocks(
-        tree_yaml="", recent_ops_block="", failures_block="", listed=[],
+        recent_ops_block="", failures_block="", listed=[],
         background_jobs_block="", canvas_summary="", workspace_root=None,
         data_roots=[], project_memory_index=None, unavailable_block="", hook_cwd=".",
     )

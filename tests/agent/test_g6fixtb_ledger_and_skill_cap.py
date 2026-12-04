@@ -116,9 +116,9 @@ async def test_a_checkpoint_records_what_the_masked_span_read(monkeypatch):
     # the artifact ledger already names the file written; it is not listed again
     assert "write_file: analysis/out.tsv" in ctx["artifact_ledger"]
     assert "analysis/out.tsv" not in block
-    # fixed place: right after the artifact ledger, before the session state
-    assert tail.index("## 已压缩部分的工件") < tail.index("## 已压缩部分读过的内容") \
-        < tail.index("## Session state")
+    # Fixed order: read ledger follows the artifact ledger; Session state is removed.
+    assert tail.index("## 已压缩部分的工件") < tail.index("## 已压缩部分读过的内容")
+    assert "## Session state" not in tail
 
 
 def test_the_read_ledger_block_states_its_caps_and_how_to_reread():

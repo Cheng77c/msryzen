@@ -13,7 +13,6 @@ import pytest
 _ROOT = Path(__file__).resolve().parents[2]
 _DEV = _ROOT / "langgraph.json"
 _STANDALONE = _ROOT / "langgraph.standalone.json"
-_JUBAO = _ROOT / "deploy" / "jubao" / "langgraph.json"
 
 #: Below this the base image ships a langgraph-api with no
 #: DELTA_CHANNEL_SUPPORT, and `api_version` is what picks the base image tag.
@@ -24,7 +23,7 @@ def _load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-@pytest.mark.parametrize("path", [_DEV, _JUBAO], ids=["dev", "jubao"])
+@pytest.mark.parametrize("path", [_DEV], ids=["dev"])
 def test_no_ttl_section(path: Path) -> None:
     """A thread is the user's experiment record; nothing deletes it on a timer.
 
@@ -36,7 +35,7 @@ def test_no_ttl_section(path: Path) -> None:
     assert "ttl" not in _load(path).get("checkpointer", {})
 
 
-@pytest.mark.parametrize("path", [_DEV, _JUBAO], ids=["dev", "jubao"])
+@pytest.mark.parametrize("path", [_DEV], ids=["dev"])
 def test_keeps_the_custom_sqlite_checkpointer(path: Path) -> None:
     """Both of these run `langgraph dev`; the SQLite checkpointer is the point."""
     checkpointer = _load(path)["checkpointer"]
@@ -70,7 +69,7 @@ def test_the_two_configs_agree_on_everything_else() -> None:
 
 
 @pytest.mark.parametrize(
-    "path", [_DEV, _STANDALONE, _JUBAO], ids=["dev", "standalone", "jubao"]
+    "path", [_DEV, _STANDALONE], ids=["dev", "standalone"]
 )
 def test_config_passes_the_cli_validator(path: Path) -> None:
     """What `langgraph build -c <file>` runs before it writes a Dockerfile.
@@ -88,8 +87,8 @@ def test_config_passes_the_cli_validator(path: Path) -> None:
 
 @pytest.mark.parametrize(
     "path",
-    [_DEV, _STANDALONE, _JUBAO, _ROOT / "deploy" / "desktop" / "verify" / "langgraph.verify.json"],
-    ids=["dev", "standalone", "jubao", "desktop-verify"],
+    [_DEV, _STANDALONE],
+    ids=["dev", "standalone"],
 )
 def test_cors_exposes_the_download_headers(path: Path) -> None:
     """A cross-origin page can read the saved file's name only if CORS exposes it."""

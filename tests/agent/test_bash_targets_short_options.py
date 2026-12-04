@@ -199,7 +199,9 @@ def test_unzip_and_7z_filters_block_outside_and_keep_safe_asks(
         "7z a results/out.7z results -x!'results/*.tmp'",
         "7z a results/out.7z results -ir@list.txt",
     ]:
-        assert permissions.decide("bash", {"commands": cmd}, _state("auto"), workspace_root=str(ws)).behavior == "ask"
+        assert permissions.decide("bash", {"commands": cmd}, _state("auto"), workspace_root=str(ws)).behavior == "allow"
+        inter = permissions.decide("bash", {"commands": cmd}, _state("interactive"), workspace_root=str(ws))
+        assert inter.behavior == "ask"
 
 
 @_needs_parser
@@ -276,11 +278,11 @@ _PARITY_MATRIX = [
     ("python3 s.py -olink/dev/null", "standard", "allow", "ask"),
     ("python3 s.py -olink{ws}/x", "standard", "allow", "ask"),
     ("python3 s.py -volink/tmp/secret", "standard", "allow", "ask"),
-    ("chmod -w,u+r a.txt", "standard", "ask", "ask"),
-    ("zip -r results/out.zip results -x'*.pyc'", "standard", "ask", "ask"),
-    ("zip -r results/out.zip results -x'results/*.pyc'", "standard", "ask", "ask"),
-    ("unzip -o x.zip -x'*.pyc'", "standard", "ask", "ask"),
-    ("7z a results/out.7z results -x!'*.tmp'", "standard", "ask", "ask"),
+    ("chmod -w,u+r a.txt", "standard", "allow", "allow"),
+    ("zip -r results/out.zip results -x'*.pyc'", "standard", "allow", "allow"),
+    ("zip -r results/out.zip results -x'results/*.pyc'", "standard", "allow", "allow"),
+    ("unzip -o x.zip -x'*.pyc'", "standard", "allow", "allow"),
+    ("7z a results/out.7z results -x!'*.tmp'", "standard", "allow", "allow"),
     ("python3 s.py -p10.5", "standard", "allow", "allow"),
     ("python3 s.py -k1,2", "standard", "allow", "allow"),
     ("python3 s.py -m'Oxidation(M)'", "standard", "allow", "allow"),
@@ -310,7 +312,7 @@ _PARITY_MATRIX = [
     ("rm -f -olink=b", "standard", "ask", "deny"),
     ("unzip -xd{outside} x.zip", "standard", "ask", "deny"),
     ("unzip -oxd{outside} x.zip", "standard", "ask", "deny"),
-    ("unzip -x'*.pyc'", "standard", "ask", "ask"),
+    ("unzip -x'*.pyc'", "standard", "allow", "allow"),
     ("7z a results/out.7z -i!{outside}/secret", "standard", "ask", "deny"),
     ("7z a results/out.7z -ir!{outside}/secret", "standard", "ask", "deny"),
     ("7z a results/out.7z -ir-!{outside}/secret", "standard", "ask", "deny"),

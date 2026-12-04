@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
 import re
 import sys
+import urllib.parse
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -17,6 +19,11 @@ HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 MODULE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 VERSION_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 SAFE_REL_RE = re.compile(r"^[^\x00-\x1f\\]+$")
+AGREEMENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+ALLOWED_ACQUIRE_MODES = frozenset({"import", "direct_license", "nesvilab_upgrader", "url_or_import"})
+REMOTE_ACQUIRE_MODES = frozenset({"direct_license", "nesvilab_upgrader", "url_or_import"})
 DEFAULT_RESTRICTED_TABLE = Path(__file__).resolve().with_name("restricted-tools.json")
 
 
@@ -136,6 +143,181 @@ def _is_http_url(val: object) -> bool:
     return isinstance(val, str) and (val.startswith("https://") or val.startswith("http://")) and len(val) > 8
 
 
+def _is_valid_domain_host(host: object) -> bool:
+    if not isinstance(host, str) or not host or len(host) > 253 or host.endswith("."):
+        return False
+    low = host.lower()
+    try:
+        ipaddress.ip_address(low)
+    except ValueError:
+        pass
+    else:
+        return False
+    labels = low.split(".")
+    if len(labels) < 2 or labels[-1].isdigit():
+        return False
+    return all(DOMAIN_LABEL_RE.fullmatch(label) is not None for label in labels)
+
+
+def _is_valid_host_pattern(pattern: object) -> bool:
+    if not isinstance(pattern, str) or not pattern:
+        return False
+    low = pattern.lower()
+    if low.startswith("*."):
+        return _is_valid_domain_host(low[2:])
+    if "*" in low:
+        return False
+    return _is_valid_domain_host(low)
+
+
+def _host_matches_allowlist(host: str, patterns: Sequence[str]) -> bool:
+    low = host.lower()
+    if not _is_valid_domain_host(low):
+        return False
+    for pat in patterns:
+        p = pat.lower()
+        if p.startswith("*."):
+            suffix = p[2:]
+            if low.endswith("." + suffix) and len(low) > len(suffix) + 1:
+                return True
+        elif low == p:
+            return True
+    return False
+
+
+def _validate_https_url(val: object, *, require_trailing_slash: bool = False) -> tuple[str | None, str | None]:
+    if not isinstance(val, str) or not val or CTRL_CHAR_RE.search(val) or any(ch.isspace() for ch in val):
+        return None, "must be a valid https:// URL without whitespace"
+    parsed = urllib.parse.urlsplit(val)
+    if parsed.scheme != "https":
+        return None, "must use https://"
+    if parsed.username is not None or parsed.password is not None:
+        return None, "must not contain embedded credentials"
+    try:
+        port = parsed.port
+    except ValueError:
+        return None, "contains an invalid port"
+    if port is not None and port != 443:
+        return None, "must use default HTTPS port 443"
+    host = (parsed.hostname or "").lower()
+    if not _is_valid_domain_host(host):
+        return None, "must specify a valid domain hostname"
+    if require_trailing_slash and (parsed.query or parsed.fragment or not parsed.path.endswith("/")):
+        return None, "must end with '/' and have no query or fragment"
+    return host, None
+
+
+def _validate_allowed_hosts(entry: Mapping[str, object], acquire: object, prefix: str) -> tuple[list[str], list[str]]:
+    raw = entry.get("allowed_download_hosts")
+    if raw is None:
+        if acquire in REMOTE_ACQUIRE_MODES:
+            return [], [f"{prefix}.allowed_download_hosts: required non-empty list for acquire={acquire!r}"]
+        return [], []
+    if not isinstance(raw, list) or (acquire in REMOTE_ACQUIRE_MODES and not raw):
+        return [], [f"{prefix}.allowed_download_hosts: must be a non-empty list of domain patterns"]
+    errs: list[str] = []
+    hosts: list[str] = []
+    for idx, item in enumerate(raw):
+        if not _is_valid_host_pattern(item):
+            errs.append(f"{prefix}.allowed_download_hosts[{idx}]: invalid domain pattern {item!r}")
+        else:
+            hosts.append(str(item).lower())
+    return hosts, errs
+
+
+def _validate_agreements(entry: Mapping[str, object], acquire: object, prefix: str) -> list[str]:
+    raw = entry.get("agreements")
+    if raw is None:
+        if acquire == "nesvilab_upgrader":
+            return [f"{prefix}.agreements: required non-empty list for nesvilab_upgrader"]
+        return []
+    if not isinstance(raw, list) or (acquire == "nesvilab_upgrader" and not raw):
+        return [f"{prefix}.agreements: must be a non-empty list of agreement objects"]
+    errs: list[str] = []
+    seen_ids: set[str] = set()
+    seen_fields: set[str] = set()
+    for idx, item in enumerate(raw):
+        errs.extend(_validate_one_agreement(item, f"{prefix}.agreements[{idx}]", seen_ids, seen_fields))
+    return errs
+
+
+def _validate_one_agreement(
+    item: object,
+    label: str,
+    seen_ids: set[str],
+    seen_fields: set[str],
+) -> list[str]:
+    if not isinstance(item, Mapping):
+        return [f"{label}: expected object"]
+    errs: list[str] = []
+    ag_id = item.get("id")
+    if not isinstance(ag_id, str) or not AGREEMENT_ID_RE.fullmatch(ag_id):
+        errs.append(f"{label}.id: invalid agreement id {ag_id!r}")
+    elif ag_id in seen_ids:
+        errs.append(f"{label}.id: duplicate agreement id {ag_id!r}")
+    else:
+        seen_ids.add(ag_id)
+    field_name = item.get("field")
+    if not isinstance(field_name, str) or not AGREEMENT_ID_RE.fullmatch(field_name):
+        errs.append(f"{label}.field: invalid form field {field_name!r}")
+    elif field_name in seen_fields:
+        errs.append(f"{label}.field: duplicate form field {field_name!r}")
+    else:
+        seen_fields.add(field_name)
+    for key in ("value", "label"):
+        val = item.get(key)
+        if not isinstance(val, str) or not val.strip() or CTRL_CHAR_RE.search(val):
+            errs.append(f"{label}.{key}: must be a non-empty string without control chars")
+    _, url_err = _validate_https_url(item.get("url"))
+    if url_err is not None:
+        errs.append(f"{label}.url: {url_err}")
+    return errs
+
+
+def _validate_restricted_remote_fields(
+    entry: Mapping[str, object],
+    acquire: object,
+    prefix: str,
+) -> list[str]:
+    hosts, errs = _validate_allowed_hosts(entry, acquire, prefix)
+    errs.extend(_validate_agreements(entry, acquire, prefix))
+    errs.extend(_validate_optional_url_field(entry, "download_url", acquire == "direct_license", hosts, prefix))
+    errs.extend(_validate_optional_url_field(entry, "register_url", acquire == "url_or_import", None, prefix))
+    errs.extend(
+        _validate_optional_url_field(
+            entry, "endpoint", acquire == "nesvilab_upgrader", hosts, prefix, require_trailing_slash=True
+        )
+    )
+    dl_id = entry.get("download_id")
+    if acquire == "nesvilab_upgrader" and (
+        not isinstance(dl_id, str) or not dl_id.strip() or CTRL_CHAR_RE.search(dl_id)
+    ):
+        errs.append(f"{prefix}.download_id: required non-empty string for nesvilab_upgrader")
+    elif dl_id is not None and (not isinstance(dl_id, str) or not dl_id.strip() or CTRL_CHAR_RE.search(dl_id)):
+        errs.append(f"{prefix}.download_id: must be a non-empty string without control chars")
+    return errs
+
+
+def _validate_optional_url_field(
+    entry: Mapping[str, object],
+    field_name: str,
+    required: bool,
+    allowlist: Sequence[str] | None,
+    prefix: str,
+    *,
+    require_trailing_slash: bool = False,
+) -> list[str]:
+    val = entry.get(field_name)
+    if val is None:
+        return [f"{prefix}.{field_name}: required https URL"] if required else []
+    host, err = _validate_https_url(val, require_trailing_slash=require_trailing_slash)
+    if err is not None:
+        return [f"{prefix}.{field_name}: {err}"]
+    if allowlist is not None and host is not None and not _host_matches_allowlist(host, allowlist):
+        return [f"{prefix}.{field_name}: host {host!r} is not in allowed_download_hosts"]
+    return []
+
+
 def _validate_restricted_sha_list(
     entry: Mapping[str, object],
     name: str,
@@ -171,8 +353,10 @@ def _validate_restricted_entry(name: str, entry: object, seen_sha: dict[str, str
     ver = entry.get("version")
     if not isinstance(ver, str) or not VERSION_TOKEN_RE.fullmatch(ver) or ver in {".", ".."}:
         errs.append(f"{prefix}.version: must be a safe non-empty version token")
-    if entry.get("acquire") != "import":
-        errs.append(f"{prefix}.acquire: expected 'import', got {entry.get('acquire')!r}")
+    acquire = entry.get("acquire")
+    if acquire not in ALLOWED_ACQUIRE_MODES:
+        allowed_str = ", ".join(sorted(ALLOWED_ACQUIRE_MODES))
+        errs.append(f"{prefix}.acquire: expected one of ({allowed_str}), got {acquire!r}")
     errs.extend(_validate_restricted_sha_list(entry, name, prefix, seen_sha))
     reqs = entry.get("requires")
     if not isinstance(reqs, list) or not all(isinstance(r, str) and MODULE_NAME_RE.fullmatch(r) for r in reqs):
@@ -181,6 +365,7 @@ def _validate_restricted_entry(name: str, entry: object, seen_sha: dict[str, str
         errs.append(f"{prefix}.license_url: must be an http(s) URL")
     if not _is_http_url(entry.get("official_url")):
         errs.append(f"{prefix}.official_url: must be an http(s) URL")
+    errs.extend(_validate_restricted_remote_fields(entry, acquire, prefix))
     return errs
 
 
@@ -306,7 +491,7 @@ def restricted_from_table(table: Mapping[str, Any]) -> dict[str, dict[str, Any]]
         shas = entry.get("accepted_sha256")
         norm_shas = [str(s).strip().lower() for s in shas] if isinstance(shas, list) else shas
         reqs = entry.get("requires", [])
-        out[str(name)] = {
+        norm_entry: dict[str, Any] = {
             "version": entry.get("version"),
             "acquire": entry.get("acquire"),
             "accepted_sha256": norm_shas,
@@ -314,7 +499,27 @@ def restricted_from_table(table: Mapping[str, Any]) -> dict[str, dict[str, Any]]
             "license_url": entry.get("license_url"),
             "official_url": entry.get("official_url"),
         }
+        _copy_optional_restricted_fields(entry, norm_entry)
+        out[str(name)] = norm_entry
     return out
+
+
+def _copy_optional_restricted_fields(entry: Mapping[str, Any], target: dict[str, Any]) -> None:
+    for key in ("download_url", "register_url", "endpoint", "download_id"):
+        if key in entry and entry[key] is not None:
+            target[key] = entry[key]
+    if "allowed_download_hosts" in entry and entry["allowed_download_hosts"] is not None:
+        raw_hosts = entry["allowed_download_hosts"]
+        target["allowed_download_hosts"] = (
+            [str(h).strip().lower() for h in raw_hosts] if isinstance(raw_hosts, list) else raw_hosts
+        )
+    if "agreements" in entry and entry["agreements"] is not None:
+        raw_ags = entry["agreements"]
+        target["agreements"] = (
+            [dict(a) if isinstance(a, Mapping) else a for a in raw_ags]
+            if isinstance(raw_ags, list)
+            else raw_ags
+        )
 
 
 def assemble_release(

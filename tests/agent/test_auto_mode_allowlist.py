@@ -83,10 +83,13 @@ def test_writing_memory_via_file_tools_is_denied_and_memory_tool_is_op_gated(tmp
     ("rmdir build",                         "ask"),
     ("pip install requests",                "ask"),
     ("curl https://pypi.org/simple/",       "ask"),
-    ("git clone https://x/y",               "ask"),
-    ("git commit -m x",                     "ask"),
+    ("git clone https://x/y",               "allow"),
+    ("git commit -m x",                     "allow"),
+    ("git reset --hard",                    "ask"),
+    ("git clean -fdx",                      "ask"),
     ("python3 -c 'print(1)'",               "allow"),
-    ("bash -c 'echo hi'",                   "ask"),
+    ("bash -c 'echo hi'",                   "allow"),
+    ("bash -c 'rm -rf build'",              "ask"),
     ("echo 'unclosed",                      "allow"),
     ("rm -rf 'unclosed",                    "ask"),
     ("weirdtool --x",                       "allow"),
@@ -113,9 +116,8 @@ def test_bash_table(command: str, expected: str, tmp_path, monkeypatch):
     ([{"op": "fork_step", "step_id": "s"}],           "allow"),
     ([{"op": "pin_run", "step_id": "s"}],             "allow"),
     ([{"op": "save_template", "name": "x"}],          "ask"),
-    ([{"op": "remove_step", "step_id": "s"}],         "ask"),
-    # 整份替换用户当前 tab 的图：撤销要靠用户自己记得原来是什么
-    ([{"op": "load_template", "template_id": "t"}],   "ask"),
+    ([{"op": "remove_step", "step_id": "s"}],         "allow"),
+    ([{"op": "load_template", "template_id": "t"}],   "allow"),
 ])
 def test_workflow_edit_table(ops: list, expected: str):
     d = decide("edit_workflow", {"ops": ops}, _auto(), workspace_root=None)
@@ -206,7 +208,7 @@ def test_edit_workflow_rejects_top_level_op_action_and_case_bypasses():
         {"op": "noop", "ops": [{"op": "remove_step", "step_id": "s"}]},
         {"ops": [{"op": "REMOVE_STEP", "step_id": "s"}]},
     ):
-        d = decide("edit_workflow", args, _auto(), workspace_root=None)
+        d = decide("edit_workflow", args, _auto(approval_mode="interactive"), workspace_root=None)
         assert d.behavior == "ask", (args, d)
 
     for extra_args in (

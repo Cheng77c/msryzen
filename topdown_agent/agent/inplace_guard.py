@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from topdown_agent.agent import approval_tiers
+from topdown_agent.agent import approval_tiers, bash_sed_awk_guards
 from topdown_agent.service import bounded_walk
 from topdown_agent.workspace import layout, ledger
 from topdown_agent.workspace.paths import PathResolutionError, resolve_host
@@ -57,7 +57,6 @@ _AWK_OPTARG_LONG = frozenset({"--dump-variables", "--debug", "--lint", "--pretty
 _AWK_PROG_LONG = frozenset({"--file", "--source", "--exec"})
 _AWK_VAL_LONG = frozenset({"--field-separator", "--assign", "--load", "--include"})
 _AWK_W_NOARG = frozenset({"interactive", "compat", "copyleft", "usage", "dump", "posix_space"})
-_SED_SCRIPT_FLAGS = frozenset({"-e", "-f", "--expression", "--file"})
 _CREATED_FILES_LOCK = threading.Lock()
 _SESSION_CREATED_FILES: dict[tuple[str, str], set[str]] = {}
 
@@ -131,42 +130,6 @@ def _consume_long_flag(
             return name, args[idx + 1], False, idx + 2
         return name, None, True, idx + 1
     return name, None, True, idx + 1
-
-
-def _consume_sed_short(flags: str, args: list[str], idx: int) -> tuple[bool, bool, int]:
-    in_place, has_script = False, False
-    for pos, ch in enumerate(flags):
-        if ch == "i":
-            return True, has_script, idx + 1
-        if ch in ("e", "f"):
-            has_script = True
-            next_i = idx + 2 if pos == len(flags) - 1 and idx + 1 < len(args) else idx + 1
-            return in_place, has_script, next_i
-    return in_place, has_script, idx + 1
-
-
-def _sed_inplace_operands(args: list[str]) -> list[str]:
-    in_place, has_script, operands, i, stop = False, False, [], 0, False
-    while i < len(args):
-        tok = args[i]
-        if not stop and tok == "--":
-            stop, i = True, i + 1
-        elif not stop and tok.startswith("-") and tok != "-":
-            if tok in _SED_SCRIPT_FLAGS:
-                has_script, i = True, i + 2
-            elif tok.startswith(("--expression=", "--file=")):
-                has_script, i = True, i + 1
-            elif tok == "--in-place" or tok.startswith("--in-place="):
-                in_place, i = True, i + 1
-            elif not tok.startswith("--"):
-                hit_i, hit_s, i = _consume_sed_short(tok[1:], args, i)
-                in_place, has_script = in_place or hit_i, has_script or hit_s
-            else:
-                i += 1
-        else:
-            operands.append(tok)
-            i += 1
-    return (operands if has_script else operands[1:]) if in_place else []
 
 
 def _eval_awk_include(val: str | None) -> tuple[bool, bool]:
@@ -386,8 +349,7 @@ def _scan_inplace_details(
         tail = exps[-len(args) :] if exps is not None and args and len(exps) >= len(args) else None
         return _scan_awk(args, tail)
     if prog in {"sed", "gsed"}:
-        ops = _sed_inplace_operands(args)
-        return bool(ops), False, ops
+        return bash_sed_awk_guards.scan_sed_details(args)
     if prog == "sort":
         ops = _sort_inplace_operands(args)
         return bool(ops), False, ops
@@ -434,7 +396,9 @@ def cli_inplace_workspace_operands(
     """Classify only actual target files (not inline code) for ``cli-in-place`` rules."""
     if not eval_argv:
         return []
-    prog = os.path.basename(eval_argv[0])
+    from topdown_agent.agent import bash_rules
+
+    prog = bash_rules._program(eval_argv[0])
     return [(op, where_fn(op, ws_root, cwd)) for op in cli_inplace_operand_list(prog, eval_argv[1:], exps)]
 
 

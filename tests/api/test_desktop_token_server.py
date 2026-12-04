@@ -1,4 +1,4 @@
-"""Desktop local token against a live ``langgraph dev`` (docs/design/desktop-client.md §4.1).
+"""Desktop local token against a live ``langgraph dev``.
 
 Why a live server: the gate is added to OUR FastAPI app, and only langgraph-api
 decides whether that reaches its built-in routes (``/threads``, ``/threads/{id}/runs``,

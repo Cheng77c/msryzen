@@ -554,7 +554,7 @@ def _sharded_cell(ref: _Ref, row: Metric) -> dict:
     if gap is not None:
         return {"value": None, "reason": gap["reason"]}
     lead = cells[0]
-    meta = lambda c: json.dumps({k: c.get(k) for k in (*_BASIS_KEYS, "cut")}, sort_keys=True)  # noqa: E731
+    meta = lambda c: json.dumps({k: c.get(k) for k in (*_BASIS_KEYS, "cut")}, sort_keys=True)
     if any(meta(c) != meta(lead) for c in cells):
         return {"value": None, "reason": "SHARDS_DIFFER"}
     fact = ((ref.batch or {}).get("facts") or {}).get(row.fact)

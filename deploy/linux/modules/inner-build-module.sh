@@ -171,20 +171,11 @@ EOF
     finalize_module "$SPEC_JSON" "${PYTHON_BIN:-python3}" "gzip -n -6"
     ;;
 
-  topdown)
-    setup_build_tools
-    pack_locked_conda_env "openms" "openms"
-
-    step "Extract TopPIC Suite 1.8.1"
-    mkdir -p "$STAGE/toppic-suite"
-    tar -xzf "$TOPPIC_TAR" -C "$STAGE/toppic-suite"
-
+  raw-converter)
     step "Extract ProteoWizard_Win from wintools.tar"
     tar -xf "$WINTOOLS" -C "$STAGE" ProteoWizard_Win
 
-    step "Collect upstream licenses and vendor EULAs"
-    cp "$STAGE/toppic-suite/LICENSE" "$STAGE/licenses/toppic-LICENSE"
-    cp "$LIC_SRC/openms-BSD-3-Clause.txt" "$STAGE/licenses/"
+    step "Collect ProteoWizard license and vendor EULAs"
     cp "$LIC_SRC/proteowizard-Apache-2.0.txt" "$STAGE/licenses/"
     for eula in EULA.RawFileReader EULA.MHDAC EULA.TimsSDK; do
       cp "$STAGE/ProteoWizard_Win/$eula" "$STAGE/licenses/$eula"
@@ -193,19 +184,17 @@ EOF
 
     cat > "$SPEC_JSON" <<'EOF'
 {
-  "name": "topdown",
-  "version": "1.8.1+openms-3.5.0+pwiz-3.0.26058",
+  "name": "raw-converter",
+  "version": "3.0.26058",
   "depends": ["wine"],
   "default": true,
   "vendor_licenses": ["thermo", "agilent", "bruker", "sciex", "waters", "shimadzu"],
-  "conda_envs": ["openms"],
+  "conda_envs": [],
   "roots": {
     "proteowizard": "ProteoWizard_Win"
   },
   "env": {},
-  "env_paths": {
-    "OPENMS_DATA_PATH": "openms/share/OpenMS"
-  },
+  "env_paths": {},
   "runtimes": {},
   "tools": {
     "msconvert": {
@@ -214,7 +203,35 @@ EOF
       "version": "3.0.26058",
       "license": "Apache-2.0",
       "license_file": "licenses/proteowizard-Apache-2.0.txt"
-    },
+    }
+  }
+}
+EOF
+    finalize_module "$SPEC_JSON" "${PYTHON_BIN:-python3}" "gzip -n -6"
+    ;;
+
+  toppic)
+    step "Extract TopPIC Suite 1.8.1"
+    mkdir -p "$STAGE/toppic-suite"
+    tar -xzf "$TOPPIC_TAR" -C "$STAGE/toppic-suite"
+
+    step "Collect TopPIC license"
+    cp "$STAGE/toppic-suite/LICENSE" "$STAGE/licenses/toppic-LICENSE"
+    chmod 0644 "$STAGE/licenses/"*
+
+    cat > "$SPEC_JSON" <<'EOF'
+{
+  "name": "toppic",
+  "version": "1.8.1",
+  "depends": [],
+  "default": true,
+  "vendor_licenses": [],
+  "conda_envs": [],
+  "roots": {},
+  "env": {},
+  "env_paths": {},
+  "runtimes": {},
+  "tools": {
     "topfd": {
       "binary": "toppic-suite/bin/topfd",
       "version": "1.8.1",
@@ -226,7 +243,36 @@ EOF
       "version": "1.8.1",
       "license": "Apache-2.0",
       "license_file": "licenses/toppic-LICENSE"
-    },
+    }
+  }
+}
+EOF
+    finalize_module "$SPEC_JSON" "${PYTHON_BIN:-python3}" "gzip -n -6"
+    ;;
+
+  openms)
+    setup_build_tools
+    pack_locked_conda_env "openms" "openms"
+
+    step "Collect OpenMS license"
+    cp "$LIC_SRC/openms-BSD-3-Clause.txt" "$STAGE/licenses/"
+    chmod 0644 "$STAGE/licenses/"*
+
+    cat > "$SPEC_JSON" <<'EOF'
+{
+  "name": "openms",
+  "version": "3.5.0",
+  "depends": [],
+  "default": true,
+  "vendor_licenses": [],
+  "conda_envs": ["openms"],
+  "roots": {},
+  "env": {},
+  "env_paths": {
+    "OPENMS_DATA_PATH": "openms/share/OpenMS"
+  },
+  "runtimes": {},
+  "tools": {
     "flashdeconv": {
       "binary": "openms/bin/FLASHDeconv",
       "version": "3.5.0",
@@ -245,9 +291,43 @@ EOF
     finalize_module "$SPEC_JSON" "$BT_PY" "$PIGZ -n -4"
     ;;
 
-  bottomup-open)
+  sage)
     setup_build_tools
-    pack_locked_conda_env "bu-tools" "bu-tools"
+    pack_locked_conda_env "sage" "sage"
+
+    cp "$LIC_SRC/sage-MIT.txt" "$STAGE/licenses/"
+    chmod 0644 "$STAGE/licenses/"*
+
+    cat > "$SPEC_JSON" <<'EOF'
+{
+  "name": "sage",
+  "version": "0.14.7",
+  "depends": [],
+  "default": true,
+  "vendor_licenses": [],
+  "conda_envs": ["sage"],
+  "roots": {
+    "sage": "sage/bin"
+  },
+  "env": {},
+  "env_paths": {},
+  "runtimes": {},
+  "tools": {
+    "sage": {
+      "binary": "sage/bin/sage",
+      "version": "0.14.7",
+      "license": "MIT",
+      "license_file": "licenses/sage-MIT.txt"
+    }
+  }
+}
+EOF
+    finalize_module "$SPEC_JSON" "$BT_PY" "$PIGZ -n -4"
+    ;;
+
+  fragpipe-open)
+    setup_build_tools
+    pack_locked_conda_env "philosopher" "philosopher"
     pack_locked_conda_env "easypqp" "easypqp"
     step "Make easypqp entrypoint relocatable without PATH"
     "$BT_PY" -c '
@@ -265,32 +345,23 @@ if txt.startswith(old):
     tar -xzf "$PERCOLATOR_TAR" -C "$STAGE/percolator"
 
     cp "$STAGE/percolator/LICENSE" "$STAGE/licenses/percolator-LICENSE"
-    cp "$LIC_SRC/sage-MIT.txt" "$STAGE/licenses/"
     cp "$LIC_SRC/philosopher-GPL-3.0.txt" "$STAGE/licenses/"
     cp "$LIC_SRC/easypqp-BSD-3-Clause.txt" "$STAGE/licenses/"
     chmod 0644 "$STAGE/licenses/"*
 
     cat > "$SPEC_JSON" <<'EOF'
 {
-  "name": "bottomup-open",
-  "version": "philosopher-5.1.0+sage-0.14.7+percolator-3.08+easypqp-0.1.59",
+  "name": "fragpipe-open",
+  "version": "philosopher-5.1.0+percolator-3.08+easypqp-0.1.59",
   "depends": [],
-  "default": false,
+  "default": true,
   "vendor_licenses": [],
-  "conda_envs": ["bu-tools", "easypqp"],
-  "roots": {
-    "sage": "bu-tools/bin"
-  },
+  "conda_envs": ["philosopher", "easypqp"],
+  "roots": {},
   "env": {},
   "env_paths": {},
   "runtimes": {},
   "tools": {
-    "sage": {
-      "binary": "bu-tools/bin/sage",
-      "version": "0.14.7",
-      "license": "MIT",
-      "license_file": "licenses/sage-MIT.txt"
-    },
     "percolator": {
       "binary": "percolator/bin/percolator",
       "version": "3.08",
@@ -304,49 +375,49 @@ if txt.startswith(old):
       "license_file": "licenses/easypqp-BSD-3-Clause.txt"
     },
     "philosopher-database": {
-      "binary": "bu-tools/bin/philosopher",
+      "binary": "philosopher/bin/philosopher",
       "version": "5.1.0",
       "license": "GPL-3.0-only",
       "license_file": "licenses/philosopher-GPL-3.0.txt"
     },
     "philosopher-report": {
-      "binary": "bu-tools/bin/philosopher",
+      "binary": "philosopher/bin/philosopher",
       "version": "5.1.0",
       "license": "GPL-3.0-only",
       "license_file": "licenses/philosopher-GPL-3.0.txt"
     },
     "peptideprophet": {
-      "binary": "bu-tools/bin/philosopher",
+      "binary": "philosopher/bin/philosopher",
       "version": "5.1.0",
       "license": "GPL-3.0-only",
       "license_file": "licenses/philosopher-GPL-3.0.txt"
     },
     "proteinprophet": {
-      "binary": "bu-tools/bin/philosopher",
+      "binary": "philosopher/bin/philosopher",
       "version": "5.1.0",
       "license": "GPL-3.0-only",
       "license_file": "licenses/philosopher-GPL-3.0.txt"
     },
     "iprophet": {
-      "binary": "bu-tools/bin/philosopher",
+      "binary": "philosopher/bin/philosopher",
       "version": "5.1.0",
       "license": "GPL-3.0-only",
       "license_file": "licenses/philosopher-GPL-3.0.txt"
     },
     "abacus": {
-      "binary": "bu-tools/bin/philosopher",
+      "binary": "philosopher/bin/philosopher",
       "version": "5.1.0",
       "license": "GPL-3.0-only",
       "license_file": "licenses/philosopher-GPL-3.0.txt"
     },
     "freequant": {
-      "binary": "bu-tools/bin/philosopher",
+      "binary": "philosopher/bin/philosopher",
       "version": "5.1.0",
       "license": "GPL-3.0-only",
       "license_file": "licenses/philosopher-GPL-3.0.txt"
     },
     "labelquant": {
-      "binary": "bu-tools/bin/philosopher",
+      "binary": "philosopher/bin/philosopher",
       "version": "5.1.0",
       "license": "GPL-3.0-only",
       "license_file": "licenses/philosopher-GPL-3.0.txt"
@@ -370,7 +441,7 @@ EOF
   "name": "stats-r",
   "version": "4.3.3+limma-3.58.1",
   "depends": [],
-  "default": false,
+  "default": true,
   "vendor_licenses": [],
   "conda_envs": ["r"],
   "roots": {},

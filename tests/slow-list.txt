@@ -103,8 +103,6 @@ tests/invariants/test_i11_path_containment_scan.py::test_swapping_one_check_for_
 tests/invariants/test_run_table_single_writer.py::test_only_run_table_writes_the_runs_table  # >5s
 tests/invariants/test_sample_manifest_single_writer.py::test_only_the_owner_writes_the_manifest_tables  # >5s
 tests/invariants/test_staged_deletion_single_entry.py::test_no_test_file_defines_two_tests_of_one_name  # >5s
-tests/mcp/test_tools.py::test_list_workflow_templates_filters_and_excludes_unsupported  # >5s
-tests/mcp/test_transport.py::test_the_catalogue_still_works_after_a_pyopenms_call  # >5s
 tests/runtime/test_append_samples.py::test_a_known_key_given_another_file_is_not_reused[bu]  # >5s
 tests/runtime/test_append_samples.py::test_a_known_key_given_another_file_is_not_reused[td]  # >5s
 tests/runtime/test_append_samples.py::test_appended_samples_run_alone_and_the_search_and_its_downstream_rerun[bu]  # >5s

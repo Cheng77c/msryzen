@@ -73,7 +73,6 @@ import {
   type GraphCanvasHandle,
   type NodeInputs,
 } from "./GraphCanvas";
-import { ComparePane } from "./inspector/ComparePane";
 import { FactsSection } from "./inspector/FactsSection";
 import { InputsSection } from "./inspector/InputsSection";
 import { LineageSection } from "./inspector/LineageSection";
@@ -83,7 +82,6 @@ import { OutputsSection } from "./inspector/OutputsSection";
 import { ParamsSection } from "./inspector/ParamsSection";
 import { RunsSection, type StepRun } from "./inspector/RunsSection";
 import { useNodeDetailT, type NodeDetailT } from "@/i18n/node-detail";
-import { useCompareT } from "@/i18n/compare";
 import { NodeSummary, pickVerdict, type RunTimes } from "./inspector/NodeSummary";
 import "./inspector/node-detail.css";
 import { TemplateGallery } from "./TemplateGallery";
@@ -104,16 +102,11 @@ import {
   type TabDatasets,
 } from "./lib/dataSlots";
 import { forkStep } from "./lib/forkStep";
-import { displayStatus, LIVE_STATUSES } from "./lib/runStatus";
+import { displayStatus } from "./lib/runStatus";
 import { canConnect } from "./lib/typeCompat";
 import { useT, type TranslationKey } from "@/i18n";
 import { useWorkbenchTabsT } from "@/i18n/workbench-tabs";
 import { GraphSwitcher } from "./GraphSwitcher";
-import {
-  COMPARE_MAX, compareIds, compareReady, compareWithBase, nodeCompare, pruneCompare, setCompareBaseline,
-  toggleChosenStep, toggleCompareTab,
-  type ChosenStep, type CompareSel,
-} from "./lib/compareSel";
 import type { DockTabId } from "../../shell/dock-types";
 import { OutcomesEmpty } from "./OutcomesEmpty";
 import { useThreadOutcomes } from "./hooks/useThreadOutcomes";
@@ -328,9 +321,163 @@ export function workbenchPalette(
     }));
 }
 
-/** One panel per conversation: everything a panel holds (the ticked graphs, the comparison it
- *  asked for) belongs to the conversation it was made in, so a switch starts it afresh instead of
- *  letting a request go out with the old graphs under the new thread id. */
+const fetchUnfinishedRunGroups = async (params: {
+  threadId: string;
+  tabId: string;
+  panel: string;
+}): Promise<{ groups: string[]; timedOut: boolean }> => {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), Math.min(RUN_LOOKUP_TIMEOUT_MS, CANCEL_TIMEOUT_MS));
+  try {
+    const qs = new URLSearchParams({
+      thread_id: params.threadId,
+      tab_id: params.tabId,
+      panel: params.panel,
+    });
+    const r = await fetch(`/api/dag-tab-runs?${qs}`, { cache: "no-store", signal: ctl.signal });
+    if (!r.ok) return { groups: [], timedOut: false };
+    const body = (await r.json()) as {
+      runs?: { job_group_id?: string | null; finished_at?: string | null }[];
+    };
+    return { groups: unfinishedGroups(body.runs ?? []), timedOut: false };
+  } catch {
+    return { groups: [], timedOut: ctl.signal.aborted };
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const collectUpstreamPinned = (
+  steps: readonly WbStep[],
+  edges: readonly Edge[],
+  selectedStepId: string,
+): string[] =>
+  edges
+    .filter((e) => e.to === selectedStepId)
+    .flatMap((e) => steps.find((s) => s.step_id === e.from)?.pinned_run?.output_files ?? []);
+
+const applyScopedFields = (
+  body: SubmitDagBody,
+  args: {
+    steps: readonly WbStep[];
+    edges: readonly Edge[];
+    scope: DagRunScope | null;
+    selectedStepId: string | null;
+  },
+): SubmitDagBody => {
+  if (!args.scope || !args.selectedStepId) return body;
+  const upstreamPinned = collectUpstreamPinned(args.steps, args.edges, args.selectedStepId);
+  return {
+    ...body,
+    target_step_id: args.selectedStepId,
+    scope: args.scope,
+    ...(upstreamPinned.length > 0 ? { seed_overrides: { [args.selectedStepId]: upstreamPinned } } : {}),
+  };
+};
+
+const buildSubmitRequest = (args: {
+  threadId: string | null | undefined;
+  activeTabId: string;
+  activeTab: GraphTab | null | undefined;
+  steps: readonly WbStep[];
+  edges: readonly Edge[];
+  tabSamples: TabSamples | null;
+  tabRawPaths: readonly string[];
+  fastaPath: string | null;
+  annotationPath: string | null;
+  tabVersion: number;
+  scope: DagRunScope | null;
+  selectedStepId: string | null;
+}): SubmitDagBody => {
+  const base: SubmitDagBody = {
+    thread_id: args.threadId ?? "",
+    steps: [...args.steps],
+    edges: [...args.edges],
+    raw_paths: args.tabSamples ? [] : args.tabRawPaths.filter((p) => !isFasta(p)),
+    fasta_path: args.fastaPath ?? args.tabRawPaths.find(isFasta) ?? null,
+    panel: args.activeTab?.panel ?? "bottom-up",
+    tab_id: args.activeTabId,
+    tab_version: args.tabVersion,
+    dataset_context: args.activeTab?.dataset_context ?? {},
+    ...(args.annotationPath ? { annotation_path: args.annotationPath } : {}),
+    ...(args.activeTab?.template_id ? { template_id: args.activeTab.template_id } : {}),
+  };
+  return applyScopedFields(base, args);
+};
+
+const reportPreflightFailure = (args: {
+  preflight: Awaited<ReturnType<typeof preflightDag>>;
+  showRefusedFiles: (src: RefusedFiles) => boolean;
+  t: ReturnType<typeof useT>;
+  wp: ReturnType<typeof useWorkbenchPaletteT>;
+}): void => {
+  const { preflight, showRefusedFiles, t, wp } = args;
+  if (showRefusedFiles(preflight)) {
+    const rest = uncoveredIssues(
+      preflight.errors.map((e) => ({ code: e.code, detail: e.message.trim() })),
+      preflight.bad_files ?? [],
+    );
+    if (rest.length > 0) {
+      toast.error(
+        t("workbench.preflightFailed", {
+          errors: rest.map((i) => describeIssue(i.code, i.detail, wp)).join(t("common.semicolonSeparator")),
+        }),
+      );
+    }
+    return;
+  }
+  toast.error(
+    t("workbench.preflightFailed", {
+      errors: preflight.errors
+        .map((e) => describeIssue(e.code, e.message, wp))
+        .join(t("common.semicolonSeparator")),
+    }),
+  );
+};
+
+const reportSubmitRefusal = (args: {
+  res: Extract<Awaited<ReturnType<typeof submitDag>>, { ok: false }>;
+  showRefusedFiles: (src: RefusedFiles) => boolean;
+  cancelRuns: (group?: string) => void;
+  t: ReturnType<typeof useT>;
+  wp: ReturnType<typeof useWorkbenchPaletteT>;
+  lt: ReturnType<typeof useLifecycleT>;
+}): void => {
+  const { res, showRefusedFiles, cancelRuns, t, wp, lt } = args;
+  const kind = refusalKind(res);
+  if (kind === "RUN_ACTIVE") {
+    const group = res.job_group_id;
+    toast.error(lt("wbLife.submit.runActive"), {
+      action: {
+        label: lt("wbLife.submit.runActive.action"),
+        onClick: () => cancelRuns(group),
+      },
+    });
+    return;
+  }
+  if (kind === "RUN_RECORD_FAILED") {
+    toast.error(lt("wbLife.submit.recordFailed"));
+    return;
+  }
+  if (kind === "STALE_TAB_VERSION") {
+    toast.error(lt("wbLife.submit.staleTab"));
+    return;
+  }
+  if (showRefusedFiles(res)) {
+    const rest = uncoveredIssues(splitIssues(res.message), res.bad_files ?? []);
+    if (rest.length > 0) {
+      toast.error(
+        t("workbench.submitFailed", {
+          message: rest.map((i) => describeIssue(i.code, i.detail, wp)).join(t("common.semicolonSeparator")),
+        }),
+      );
+    }
+    return;
+  }
+  toast.error(t("workbench.submitFailed", { message: describeRefusal(res.message, wp) }));
+};
+
+/** One panel per conversation: transient UI state resets cleanly when switching threads. */
 type OpenDock = (id: DockTabId, params?: Record<string, string | null>) => void;
 
 export function WorkbenchPanel({ threadId, onClose, onOpenDock }: {
@@ -355,7 +502,6 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
   const [railTab, setRailTab] = useState<RailTab>("tools");
   const [toolQuery, setToolQuery] = useState("");
   const nd = useNodeDetailT();
-  const cmpT = useCompareT();
   const [inspectorTabId, setInspectorTabId] = useState<string>("overview");
   const plugin = useMemo<PanelPlugin>(() => ({
     id: "workbench",
@@ -587,67 +733,6 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
       dotDetail(tabStateOf(tabId), tabId === activeTabId ? activeSummary : otherSummaries.get(tabId) ?? null, rt),
     [tabStateOf, activeTabId, activeSummary, otherSummaries, rt],
   );
-  // Graphs ticked for comparison (D1). Local: the graph document is the shared,
-  // versioned write channel and is not touched by a transient choice (§5.1).
-  const [compareSel, setCompareSel] = useState<CompareSel | null>(null);
-  useEffect(() => setCompareSel((prev) => pruneCompare(prev, tabs)), [tabs]);
-  const comparing = compareReady(compareSel) ? compareSel : null;
-  // Nodes chosen on the canvas (D1b): steps of the active graph, by step id. Local,
-  // like the ticked graphs; a switch of graph drops both the choice and a node
-  // comparison, whose nodes belong to the graph that was left.
-  const [chosenSteps, setChosenSteps] = useState<string[]>([]);
-  useEffect(() => {
-    setChosenSteps([]);
-    setCompareSel((prev) => (prev?.kind === "nodes" ? null : prev));
-  }, [activeTabId]);
-  // True when the last choosing was refused because six nodes are chosen already.
-  const [chosenFull, setChosenFull] = useState(false);
-  const chosenSet = useMemo(() => new Set(chosenSteps), [chosenSteps]);
-  const chosenInfo = useMemo<ChosenStep[]>(
-    () => chosenSteps.flatMap((id) => {
-      const st = steps.find((x) => x.step_id === id);
-      if (!st) return [];
-      const run = nodeByStep.get(id);
-      return [{ stepId: id, tool: st.tool, nodeId: run?.node_id ?? null, sharded: !!run?.shards }];
-    }),
-    [chosenSteps, steps, nodeByStep],
-  );
-  const nodeCmp = useMemo(() => nodeCompare(chosenInfo), [chosenInfo]);
-  // A member's run starting or ending asks for the numbers again; nothing is polled.
-  const stepOfNode = useCallback(
-    (nodeId: string) => steps.find((x) => nodeByStep.get(x.step_id)?.node_id === nodeId)?.step_id ?? null,
-    [steps, nodeByStep],
-  );
-  // A step that was removed leaves the choice; a node comparison whose node is no longer
-  // the one the canvas shows (the step was run again or removed) is closed, like a switch of
-  // graph: pressing the button again asks for the new run.
-  useEffect(() => {
-    setChosenSteps((prev) => {
-      const kept = prev.filter((id) => steps.some((x) => x.step_id === id));
-      return kept.length === prev.length ? prev : kept;
-    });
-    setCompareSel((prev) =>
-      prev?.kind === "nodes" && prev.nodeIds.some((id) => !stepOfNode(id)) ? null : prev);
-  }, [steps, stepOfNode]);
-  const toggleChosen = useCallback((id: string) => {
-    const full = !chosenSteps.includes(id) && chosenSteps.length >= COMPARE_MAX;
-    setChosenFull(full);
-    if (!full) setChosenSteps(toggleChosenStep(chosenSteps, id));
-  }, [chosenSteps]);
-  const compareRefresh = comparing
-    ? compareIds(comparing).map((id) => {
-        if (comparing.kind === "nodes") {
-          const sid = stepOfNode(id);
-          return sid && LIVE_STATUSES.has(nodeByStep.get(sid)?.status ?? "") ? "1" : "0";
-        }
-        return tabStateOf(id) === "running" ? "1" : "0";
-      }).join("")
-    : "";
-  const closeCompare = useCallback(() => {
-    setCompareSel(null);
-    setInspectorTabId((cur) => (cur === "compare" ? "overview" : cur));
-  }, []);
-  const openCompare = useCallback(() => setInspectorTabId("compare"), []);
   const quickTabs = useMemo(
     () => pickQuickTabs(tabs, recent, activeTabId),
     [tabs, recent, activeTabId],
@@ -773,16 +858,6 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
   const resolveLabel = useCallback(
     (tool: string) => registry.byName[tool]?.label ?? tool,
     [registry.byName],
-  );
-  const compareTitles = useMemo(
-    () => comparing?.kind === "nodes"
-      ? Object.fromEntries(comparing.nodeIds.map((id) => {
-          const sid = stepOfNode(id);
-          const st = steps.find((x) => x.step_id === sid);
-          return [id, st ? `${resolveLabel(st.tool)} · ${st.step_id}` : id];
-        }))
-      : Object.fromEntries(tabs.map((x) => [x.tab_id, x.title])),
-    [tabs, comparing, steps, stepOfNode, resolveLabel],
   );
   const resolveFamily = useCallback(
     (tool: string) => groupOf(registry.byName[tool]),
@@ -1063,37 +1138,20 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
         toast.error(st(checked.adopted ? "samples.storedDiffers" : "samples.saveFailedNoRun"));
         return;
       }
-      const upstreamPinned = selectedStepId
-        ? edges
-            .filter((e) => e.to === selectedStepId)
-            .flatMap(
-              (e) =>
-                steps.find((s) => s.step_id === e.from)?.pinned_run?.output_files ?? [],
-            )
-        : [];
-      const request: SubmitDagBody = {
-        thread_id: threadId ?? "",
+      const request = buildSubmitRequest({
+        threadId,
+        activeTabId,
+        activeTab,
         steps,
         edges,
-        // The manifest's rows are the spectra; naming others as well is refused.
-        raw_paths: tabSamples ? [] : tabRawPaths.filter((p) => !isFasta(p)),
-        // The dataset bar's own field wins; a tab from before it existed still
-        // carries its FASTA inside raw_paths, so that stays the fallback.
-        fasta_path: fastaPath ?? tabRawPaths.find(isFasta) ?? null,
-        ...(annotationPath ? { annotation_path: annotationPath } : {}),
-        panel: activeTab?.panel ?? "bottom-up",
-        tab_id: activeTabId,
-        tab_version: checked.version,
-        dataset_context: activeTab?.dataset_context ?? {},
-        // A graph loaded from a template keeps its data requirements (PF-6).
-        ...(activeTab?.template_id ? { template_id: activeTab.template_id } : {}),
-        ...(scope && selectedStepId ? { target_step_id: selectedStepId, scope } : {}),
-        // A pinned upstream run supplies this step's inputs, so the runner
-        // uses that version's products instead of the newest ones.
-        ...(scope && selectedStepId && upstreamPinned.length > 0
-          ? { seed_overrides: { [selectedStepId]: upstreamPinned } }
-          : {}),
-      };
+        tabSamples,
+        tabRawPaths,
+        fastaPath,
+        annotationPath,
+        tabVersion: checked.version,
+        scope,
+        selectedStepId,
+      });
 
       const preflight = await preflightDag(request);
       const warned = preflight.warnings ?? [];
@@ -1101,28 +1159,7 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
         setWarnings({ tabId: activeTabId, items: warned });
       }
       if (!preflight.valid) {
-        if (showRefusedFiles(preflight)) {
-          // What the list does not already say still gets its message.
-          const rest = uncoveredIssues(
-            preflight.errors.map((e) => ({ code: e.code, detail: e.message.trim() })),
-            preflight.bad_files ?? [],
-          );
-          if (rest.length > 0) {
-            toast.error(
-              t("workbench.preflightFailed", {
-                errors: rest.map((i) => describeIssue(i.code, i.detail, wp)).join(t("common.semicolonSeparator")),
-              }),
-            );
-          }
-          return;
-        }
-        toast.error(
-          t("workbench.preflightFailed", {
-            errors: preflight.errors
-              .map((e) => describeIssue(e.code, e.message, wp))
-              .join(t("common.semicolonSeparator")),
-          }),
-        );
+        reportPreflightFailure({ preflight, showRefusedFiles, t, wp });
         return;
       }
       if (preflight.execution_plan.requires_confirmation) {
@@ -1153,41 +1190,14 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
         return;
       }
       if (!res.ok) {
-        // The run table's own refusals are told by their code, in words of ours,
-        // and a tab that already has a run gets the way out beside the refusal.
-        const kind = refusalKind(res);
-        if (kind === "RUN_ACTIVE") {
-          const group = res.job_group_id;
-          toast.error(lt("wbLife.submit.runActive"), {
-            action: {
-              label: lt("wbLife.submit.runActive.action"),
-              onClick: () => void cancelRunsRef.current(group),
-            },
-          });
-          return;
-        }
-        if (kind === "RUN_RECORD_FAILED") {
-          toast.error(lt("wbLife.submit.recordFailed"));
-          return;
-        }
-        if (kind === "STALE_TAB_VERSION") {
-          toast.error(lt("wbLife.submit.staleTab"));
-          return;
-        }
-        if (showRefusedFiles(res)) {
-          const rest = uncoveredIssues(splitIssues(res.message), res.bad_files ?? []);
-          if (rest.length > 0) {
-            toast.error(
-              t("workbench.submitFailed", {
-                message: rest.map((i) => describeIssue(i.code, i.detail, wp)).join(t("common.semicolonSeparator")),
-              }),
-            );
-          }
-          return;
-        }
-        // The backend's own words — e.g. "上游尚无已完成产物，无法续跑" — rather
-        // than a message of our own that would hide what it actually refused.
-        toast.error(t("workbench.submitFailed", { message: describeRefusal(res.message, wp) }));
+        reportSubmitRefusal({
+          res,
+          showRefusedFiles,
+          cancelRuns: (group) => void cancelRunsRef.current(group),
+          t,
+          wp,
+          lt,
+        });
         return;
       }
       pushTab({
@@ -1214,25 +1224,6 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
   );
 
   // ── Pinned versions ──────────────────────────────────────────────────────
-  // The 对比 page joins the inspector's sections while two or more graphs are
-  // ticked. With no step selected it is the only page, and the drawer shows only
-  // when it was asked for.
-  const shellPlugin = useMemo<PanelPlugin>(
-    () =>
-      comparing
-        ? {
-            ...plugin,
-            inspectorTabs: [
-              ...(selectedStepId ? plugin.inspectorTabs : []),
-              { id: "compare", label: cmpT("compare.tab"), render: NULL_TAB },
-            ],
-          }
-        : plugin,
-    [plugin, comparing, selectedStepId, cmpT],
-  );
-  const shellTabId = comparing
-    ? !selectedStepId && inspectorTabId !== "compare" ? null : inspectorTabId
-    : selectedStepId ? (inspectorTabId === "compare" ? "overview" : inspectorTabId) : null;
   const pinnedSteps = useMemo(
     () => new Set(steps.filter((s) => s.pinned_run).map((s) => s.step_id)),
     [steps],
@@ -1311,27 +1302,13 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
       let groups: string[] = known ? [known] : [];
       let lookupTimedOut = false;
       if (!known) {
-        const ctl = new AbortController();
-        const timer = setTimeout(() => ctl.abort(), Math.min(RUN_LOOKUP_TIMEOUT_MS, CANCEL_TIMEOUT_MS));
-        try {
-          const qs = new URLSearchParams({
-            thread_id: threadId ?? "",
-            tab_id: activeTabId ?? "",
-            panel: activeTab?.panel ?? "bottom-up",
-          });
-          const r = await fetch(`/api/dag-tab-runs?${qs}`, { cache: "no-store", signal: ctl.signal });
-          if (r.ok) {
-            const body = (await r.json()) as {
-              runs?: { job_group_id?: string | null; finished_at?: string | null }[];
-            };
-            groups = unfinishedGroups(body.runs ?? []);
-          }
-        } catch {
-          lookupTimedOut = ctl.signal.aborted;
-          // Fall back on the tab's own record of the runs it submitted.
-        } finally {
-          clearTimeout(timer);
-        }
+        const lookup = await fetchUnfinishedRunGroups({
+          threadId: threadId ?? "",
+          tabId: activeTabId ?? "",
+          panel: activeTab?.panel ?? "bottom-up",
+        });
+        groups = lookup.groups;
+        lookupTimedOut = lookup.timedOut;
       }
       if (groups.length === 0 && runOpen && tabRun) groups = [tabRun.job_group_id];
       if (groups.length === 0) {
@@ -1697,60 +1674,7 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
           onAdd={() => addTab()}
           onClose={closeGraph}
           onRename={renameTab}
-          compare={threadId ? {
-            selected: compareSel?.kind === "tabs" ? compareSel.tabIds : [],
-            max: COMPARE_MAX,
-            onToggle: (id) => setCompareSel((prev) => toggleCompareTab(prev, id, tabs)),
-            onOpen: openCompare,
-            onClear: closeCompare,
-            onOpenWithBase: (id) => {
-              const tab = tabs.find((x) => x.tab_id === id);
-              const sel = tab ? compareWithBase(tab, tabs) : null;
-              if (!sel) return;
-              setCompareSel(sel);
-              openCompare();
-            },
-          } : undefined}
         />
-        {chosenSteps.length > 0 && (
-          <div className="wb-nodecmp" data-testid="wb-node-compare-bar" role="group" aria-label={cmpT("compare.nodes.title")}>
-            <span>{cmpT("compare.nodes.chosen", { count: chosenSteps.length })}</span>
-            <button
-              type="button"
-              className="wb-ghost"
-              data-testid="wb-node-compare-open"
-              disabled={!nodeCmp.ok}
-              title={nodeCmp.ok ? undefined : cmpT(`compare.nodes.block.${nodeCmp.block}`)}
-              onClick={() => {
-                if (!nodeCmp.ok) return;
-                setCompareSel(nodeCmp.sel);
-                openCompare();
-              }}
-            >
-              {cmpT("compare.nodes.open")}
-            </button>
-            <button
-              type="button"
-              className="wb-ghost"
-              data-testid="wb-node-compare-clear"
-              onClick={() => {
-                setChosenSteps([]);
-                setChosenFull(false);
-                if (compareSel?.kind === "nodes") closeCompare();
-              }}
-            >
-              {cmpT("compare.clear")}
-            </button>
-            {chosenFull && (
-              <span className="wb-nodecmp__why" data-testid="wb-node-compare-max">{cmpT("compare.nodes.max")}</span>
-            )}
-            {!nodeCmp.ok && nodeCmp.block !== "needTwo" && (
-              <span className="wb-nodecmp__why" data-testid="wb-node-compare-why">
-                {cmpT(`compare.nodes.block.${nodeCmp.block}`)}
-              </span>
-            )}
-          </div>
-        )}
       </div>
       <div className="wb-head-actions">
         <button
@@ -2007,7 +1931,6 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
   const selectedMissing = selectedStepId ? missingByStep.get(selectedStepId) ?? [] : [];
   const selectedStatus = selectedRun?.status ?? null;
   const inspectorHead = selectedStep ? (
-    <>
     <NodeSummary
       title={resolveLabel(selectedStep.tool)}
       family={familyLabel(resolveFamily(selectedStep.tool))}
@@ -2040,14 +1963,6 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
       onClose={() => pushTab({ selection: [] })}
       onGo={setInspectorTabId}
     />
-    <div className="wb-nodecmp-add">
-      <button type="button" className="wb-ghost" data-testid="wb-node-compare-toggle"
-        onClick={() => toggleChosen(selectedStep.step_id)}>
-        {cmpT(chosenSet.has(selectedStep.step_id) ? "compare.nodes.remove" : "compare.nodes.add")}
-      </button>
-      <span data-testid="wb-node-compare-help">{cmpT("compare.nodes.help")}</span>
-    </div>
-    </>
   ) : null;
 
   const palette = (
@@ -2168,7 +2083,7 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
 
   return (
     <BasePanel
-      plugin={shellPlugin}
+      plugin={plugin}
       className={fullscreen ? "bu-shell--fullscreen" : undefined}
       header={header}
       palette={palette}
@@ -2186,21 +2101,10 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
       onInspectorResize={resizeInspector}
       inspectorResizeLabel={nd("nd.resize")}
       onInspectorMeasure={setInspectorMeasured}
-      activeTabId={shellTabId}
+      activeTabId={selectedStepId ? inspectorTabId : null}
       onActiveTabChange={setInspectorTabId}
       inspector={(tabId) => (
         <>
-          {tabId === "compare" && comparing && threadId && (
-            <ComparePane
-              target={{
-                threadId, tabIds: compareIds(comparing), baseline: comparing.baseline,
-                refresh: compareRefresh, titles: compareTitles,
-                by: comparing.kind,
-              }}
-              onBaselineChange={(id) => setCompareSel((prev) => setCompareBaseline(prev, id))}
-              onClose={closeCompare}
-            />
-          )}
           {tabId === "overview" && (
             <>
             <InputsSection
@@ -2310,8 +2214,6 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
             flashSteps={flashSteps}
             revealInset={selectedStepId ? inspectorMeasured || inspectorH : 0}
             onNodeClick={(id) => pushTab({ selection: [id] })}
-            onNodeToggle={toggleChosen}
-            chosenSteps={chosenSet}
             onNodeEnter={noop}
             onNodeLeave={noop}
             onAddEdge={handleAddEdge}

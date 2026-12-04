@@ -2,6 +2,7 @@
  * English dictionary; keys are pinned to `zh.ts` by `TranslationKey`
  * and re-checked at run time by `drift.test.ts`.
  */
+import { approvalCardsEn } from "./approval-cards";
 import type { TranslationKey } from "./zh";
 
 export const en: Record<TranslationKey, string> = {
@@ -177,16 +178,9 @@ export const en: Record<TranslationKey, string> = {
   "approval.op.write": "Send input",
   "approval.op.read": "Read output",
   "approval.op.close": "Close session",
-  "approval.deleteNodeTitle": "Delete node",
-  "approval.confirmDelete": "Confirm deletion",
   "approval.hint.immediate": "Runs immediately once approved · cannot be undone",
-  "approval.pipeline.topdown": "Top-down pipeline",
-  "approval.pipeline.ic": "Informed Proteomics pipeline",
-  "approval.pipeline.generic": "pipeline",
   "approval.badge.run": "Run",
   "approval.badge.authorize": "Authorize",
-  "approval.title.runPipeline": "Run the {pipeline}",
-  "approval.title.runPipelineWithCount": "Run the {pipeline} · {count} {count|tool|tools}",
   "approval.title.runWorkflow": "Run the workflow",
   "approval.title.runWorkflowWithCount": "Run the workflow · {count} {count|step|steps}",
   "approval.title.requestRun": "Requests to run",
@@ -203,9 +197,9 @@ export const en: Record<TranslationKey, string> = {
   "approval.cancel.scope": "Scope",
   "approval.cancel.scopeNode": "This step only",
   "approval.cancel.scopeJobGroup": "The whole run",
+  ...approvalCardsEn,
   "approval.reject": "Reject",
   "approval.submitting": "Submitting…",
-  "approval.cascade": "Cascade",
   "approval.cascadeCount": "Also deletes {count} downstream {count|node|nodes}",
   "approval.riskNote": "This operation carries a higher risk and is paused for confirmation.",
   "approval.noParams": "No parameters adjusted; all defaults used",
@@ -221,11 +215,8 @@ export const en: Record<TranslationKey, string> = {
   "approval.inputs.shared": "Shared data",
   "approval.inputs.unknown": "Location unknown",
   "approval.paramCount": "{count} {count|parameter|parameters}",
-  "approval.warningCount": "{count} {count|notice|notices}",
   "approval.stepBlocks": "This step blocks the run",
   "approval.noSteps": "There are no steps to run.",
-  "approval.changed": "(changed)",
-  "approval.defaultParams": "Using the default parameters",
   "approval.badge.register": "Register",
   "approval.title.registerTool": "Register {name} as a global tool",
   "approval.title.registerToolGeneric": "Register a global tool",

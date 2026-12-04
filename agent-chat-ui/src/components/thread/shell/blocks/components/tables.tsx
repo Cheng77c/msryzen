@@ -11,7 +11,6 @@ import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, FileText } from "lucide-react";
 
 import { useM10bT } from "@/i18n/m10b";
-import { cn } from "@/lib/utils";
 
 import type { FileListProps, TableProps } from "../catalog";
 import { formatValue } from "./primitives";

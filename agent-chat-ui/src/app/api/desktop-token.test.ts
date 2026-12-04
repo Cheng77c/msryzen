@@ -1,9 +1,8 @@
 // @vitest-environment node
 //
-// 桌面令牌（docs/design/desktop-client.md §4.1）：设了 DESKTOP_TOKEN 时，后端
-// 拒收一切不带 X-Topdown-Token 的请求。catch-all 代理原样转发浏览器带来的请求头，
-// 其余路由各自 fetch 后端——每一个都得自己带上令牌，漏一个，那条路由在桌面上
-// 就被后端拒掉。
+// Desktop local token: when DESKTOP_TOKEN is set, the backend rejects requests
+// without X-Topdown-Token. The catch-all proxy forwards browser headers as-is;
+// other routes fetch the backend directly and must attach the token themselves.
 //
 // 这里不逐个手写：把 src/app/api 下每个 route.ts 的每个 HTTP 方法都调一遍，
 // 断言它发往后端的每一次 fetch 都带着令牌。新加一条路由会自动进来。

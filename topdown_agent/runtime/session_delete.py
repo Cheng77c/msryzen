@@ -583,7 +583,7 @@ async def _flow(sv: Services, thread_id: str) -> Outcome | DeletionRefused:
         return exc
     except asyncio.CancelledError:
         raise
-    except BaseException as exc:  # noqa: BLE001
+    except BaseException as exc:
         logger.exception("session delete: %s failed", thread_id)
         _results[thread_id] = {"state": "refused", "code": "INTERNAL_ERROR", "message": str(exc), "details": []}
         return DeletionRefused("INTERNAL_ERROR", str(exc))
@@ -598,7 +598,7 @@ async def _run(sv: Services, thread_id: str) -> Outcome:
     if stage == "stopping":
         try:
             undo: dict = await sd.get_undo(sv.store, thread_id)     # a restart in the stop phase must not lose it
-        except Exception as exc:  # noqa: BLE001 — unreadable undo record: back out, not stuck in "stopping"
+        except Exception as exc:
             await _abort(sv, thread_id, {})
             raise DeletionRefused("INTERNAL_ERROR", f"could not read the undo record: {exc}") from exc
         try:
@@ -648,7 +648,7 @@ async def _abort(sv: Services, thread_id: str, undo: dict | None = None) -> None
                 await sm.restore_paused(run_id)
             except Exception as exc:  # noqa: BLE001
                 logger.warning("session delete: could not restore AutoSearch run %s: %s", run_id, exc)
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("session delete: could not restore the workers of %s", thread_id)
 
 

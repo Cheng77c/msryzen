@@ -582,7 +582,7 @@ def _long_task_history(rounds=32, usage=None, size=125):
 
 def _estimate(msgs, ctx):
     return compaction.measure_prompt_tokens(
-        {"messages": msgs, "context": ctx}, msgs, tree_yaml="",
+        {"messages": msgs, "context": ctx}, msgs,
         token_counter=count_tokens_approximately)
 
 
@@ -644,6 +644,18 @@ def test_usage_prompt_tokens_counts_cache_once():
         "input_token_details": {"cache_read": 700, "cache_creation": 100}})) == 1000
     assert compaction.usage_prompt_tokens(AIMessage(content="x")) == 0
     assert compaction.usage_prompt_tokens(HumanMessage(content="x")) == 0
+    raw_anthropic = AIMessage(
+        content="",
+        response_metadata={
+            "usage": {
+                "input_tokens": 5000,
+                "output_tokens": 25,
+                "cache_read_input_tokens": 3000,
+                "cache_creation_input_tokens": 1000,
+            }
+        },
+    )
+    assert compaction.usage_prompt_tokens(raw_anthropic) == 9000
 
 async def test_after_a_checkpoint_the_next_turns_do_not_checkpoint_again(monkeypatch):
     """Hysteresis: each later call reads the masked view (its usage says so) plus

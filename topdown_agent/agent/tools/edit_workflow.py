@@ -48,7 +48,7 @@ from topdown_agent.agent.tools._schema_validation import (
     EditWorkflowOp,
     dump_ops,
 )
-from topdown_agent.agent.tools._shared import *  # noqa: F401, F403
+from topdown_agent.agent.tools._shared import *  # noqa: F403  reason: re-export shared tool helpers
 from topdown_agent.agent.tools._shared import WorkspaceError, exception_to_error, own_message
 from topdown_agent.agent.tools.file_ops import _resolve_workspace
 from topdown_agent.runtime.graph_doc import GraphDocConflict, open_tabs
@@ -987,7 +987,7 @@ def _gated(ops: list[dict]) -> bool:
     from topdown_agent.agent.tool_registry import OP_POLICY
 
     return any(
-        (p := OP_POLICY.get(f"edit_workflow.{o.get('op')}")) is not None and p.risk == "high"
+        (p := OP_POLICY.get(f"edit_workflow.{o.get('op')}")) is not None and p.risk != "low"
         for o in ops if isinstance(o, dict)
     )
 
@@ -1078,7 +1078,6 @@ def build_edit_workflow_tools(adapter: AgentAdapter) -> list[BaseTool]:
         draft_tools: list[str] = [],
         config: RunnableConfig = None,
     ) -> str:
-        from topdown_agent.runtime.models import _utcnow
 
         thread_id = str((config or {}).get("configurable", {}).get("thread_id") or "")
         clean_draft_tools = [

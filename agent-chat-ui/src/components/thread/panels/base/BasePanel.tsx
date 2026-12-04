@@ -1,28 +1,20 @@
-// BasePanel — real 3-column DAG-panel shell (Phase 2, Option A minimal).
+// BasePanel — real 3-column DAG-panel shell.
 //
-// Phase 1 status: this file was a placeholder. Phase 2 wires it up as the
-// generic chrome the bottom-up panel renders inside; the top-down panel
-// keeps its bespoke header+tabs+floating-inspector layout (which does not
-// fit a 3-column grid) and only depends on BasePanelProvider for the
-// ReactFlowProvider wrap.
+// Generic 3-col chrome the workbench panel renders inside:
 //
-// What BasePanel renders, in order, when used as a 3-col host:
-//
-//   <ReactFlowProvider>
-//     <div column>
-//       {header}                       ← caller-supplied toolbar
-//       <div 3-col flex>
-//         <Palette plugin={...} />     ← reads plugin.palette.tools
-//         <main onDrop={dropHandler}>  ← uses plugin.acceptedTools
-//           {canvas(handlers)}         ← render-prop with onDragOver/onDrop
-//         </main>
-//         <aside inspector>            ← reads plugin.inspectorTabs (tabs)
-//           {inspector(activeTabId)}   ← caller renders tab body
-//         </aside>
-//       </div>
-//       {children}                     ← dialogs / overlays
+//   <div column>
+//     {header}                       ← caller-supplied toolbar
+//     <div 3-col flex>
+//       <Palette plugin={...} />     ← reads plugin.palette.tools
+//       <main onDrop={dropHandler}>  ← uses plugin.acceptedTools
+//         {canvas(handlers)}         ← render-prop with onDragOver/onDrop
+//       </main>
+//       <aside inspector>            ← reads plugin.inspectorTabs (tabs)
+//         {inspector(activeTabId)}   ← caller renders tab body
+//       </aside>
 //     </div>
-//   </ReactFlowProvider>
+//     {children}                     ← dialogs / overlays
+//   </div>
 //
 // The PanelPlugin interface (see ./types) is the only contract callers
 // extend through. acceptedTools/palette/inspectorTabs are consulted at
@@ -31,7 +23,6 @@
 "use client";
 
 import React, { useEffect, useRef, useState, type ReactNode, type DragEvent } from "react";
-import { ReactFlowProvider } from "@xyflow/react";
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { Palette } from "./Palette";
 import { useFlowDrop, type DroppedItem } from "./lib/useFlowDrop";
@@ -304,9 +295,5 @@ function BasePanelBody({
 }
 
 export function BasePanel(props: BasePanelProps) {
-  return (
-    <ReactFlowProvider>
-      <BasePanelBody {...props} />
-    </ReactFlowProvider>
-  );
+  return <BasePanelBody {...props} />;
 }

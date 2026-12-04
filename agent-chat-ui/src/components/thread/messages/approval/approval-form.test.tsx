@@ -18,82 +18,6 @@ function makeInterrupt(
 
 beforeEach(() => submit.mockClear());
 
-describe("ApprovalForm — delete", () => {
-  const iv: ApprovalInterruptValue = {
-    approval_id: "appr-1",
-    action: "delete",
-    tool_names: ["delete_node"],
-    rationale: "",
-    delete_target: {
-      node_id: "node_7f3a",
-      tool: "toppic",
-      status: "已完成",
-      cascade: true,
-      descendant_count: 3,
-    },
-  };
-
-  it("shows the concrete node id and cascade warning", () => {
-    render(<ApprovalForm interrupt={makeInterrupt(iv)} />);
-    expect(screen.getByText("node_7f3a")).toBeInTheDocument();
-    expect(screen.getByText("TopPIC")).toBeInTheDocument();
-    expect(screen.getByText(/连带删除 3 个下游节点/)).toBeInTheDocument();
-    expect(screen.getByText("确认删除")).toBeInTheDocument();
-  });
-
-  it("renders a capped descendant count with ≥", () => {
-    render(
-      <ApprovalForm
-        interrupt={makeInterrupt({
-          ...iv,
-          delete_target: {
-            ...iv.delete_target!,
-            descendant_count: 50,
-            descendant_count_capped: true,
-          },
-        })}
-      />,
-    );
-    expect(screen.getByText(/连带删除 ≥ 50 个下游节点/)).toBeInTheDocument();
-  });
-});
-
-describe("ApprovalForm — submit", () => {
-  const iv: ApprovalInterruptValue = {
-    approval_id: "appr-2",
-    action: "submit",
-    tool_names: ["submit_pipeline"],
-    rationale: "",
-    params_reviews: [
-      {
-        tool_name: "topfd",
-        display_params: { max_charge: 30, ms_one_sn_ratio: 3.0 },
-        param_catalog: { ms_one_sn_ratio: { default: 1.0 }, max_charge: { default: 30 } },
-        warnings: ["低信噪比可能引入噪声"],
-      },
-    ],
-  };
-
-  it("shows tool name and param count collapsed, expands on click", () => {
-    render(<ApprovalForm interrupt={makeInterrupt(iv)} />);
-    expect(screen.getByText("TopFD")).toBeInTheDocument();
-    expect(screen.getByText(/2 个参数/)).toBeInTheDocument();
-    // collapsed: params hidden
-    expect(screen.queryByText("max_charge")).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByText(/2 个参数/));
-    expect(screen.getByText("max_charge")).toBeInTheDocument();
-    // changed param flagged
-    expect(screen.getByText(/（已改）/)).toBeInTheDocument();
-    expect(screen.getByText("低信噪比可能引入噪声")).toBeInTheDocument();
-  });
-
-  it("uses the coral run button", () => {
-    render(<ApprovalForm interrupt={makeInterrupt(iv)} />);
-    expect(screen.getByText("批准并运行")).toBeInTheDocument();
-  });
-});
-
 describe("ApprovalForm — register_toolpack", () => {
   const HAN = /[㐀-䶿一-鿿豈-﫿]/;
   const iv: ApprovalInterruptValue = {
@@ -290,17 +214,17 @@ describe("ApprovalForm — fallback & actions", () => {
     expect(screen.queryByText("max_cycles")).not.toBeInTheDocument();
   });
 
-  it("does not crash when delete_target is missing", () => {
+  it("does not crash when structured detail is missing for an unknown action", () => {
     const iv: ApprovalInterruptValue = {
       approval_id: "appr-4",
-      action: "delete",
-      tool_names: ["delete_node"],
-      rationale: "删除一个节点",
+      action: "custom_action",
+      tool_names: ["write_file"],
+      rationale: "需要确认该操作",
     };
     expect(() =>
       render(<ApprovalForm interrupt={makeInterrupt(iv)} />),
     ).not.toThrow();
-    expect(screen.getByText("删除一个节点")).toBeInTheDocument();
+    expect(screen.getByText("需要确认该操作")).toBeInTheDocument();
   });
 
   it("resumes with approved + approval_id on confirm and reject", () => {
@@ -621,5 +545,220 @@ describe("ApprovalForm — preset issuance", () => {
     } as unknown as ApprovalInterruptValue;
     render(<ApprovalForm interrupt={makeInterrupt(plain)} />);
     expect(screen.queryByTestId("preset-issuance")).toBeNull();
+  });
+});
+
+describe("ApprovalForm — non-blank display contract", () => {
+  const HAN = /[㐀-䶿一-鿿豈-﫿]/;
+
+  afterEach(() => {
+    cleanup();
+    window.localStorage.clear();
+  });
+
+  it("renders structured workflow_edit body with target tab, ops, step delta, and preflight issues", async () => {
+    const iv = {
+      approval_id: "appr-we-1",
+      action: "edit_workflow",
+      tool_names: ["edit_workflow"],
+      rationale: "",
+      workflow_edit: {
+        tab_id: "tab-alpha",
+        new_tab: false,
+        ops: [
+          { op: "remove_step", step_id: "convert" },
+          { op: "set_params", step_id: "search", changed: ["threads"] },
+        ],
+        before: { steps: ["convert", "db", "search"], edges: [] },
+        after: { steps: ["db", "search"], edges: [] },
+        preflight: {
+          valid: false,
+          errors: [{ code: "MISSING_INPUT", field: "steps.search", message: "spectra input is missing" }],
+          warnings: [{ code: "PARAM_OVERRIDE", field: "steps.search.params", message: "database_path overridden" }],
+        },
+      },
+    } as unknown as ApprovalInterruptValue;
+
+    const { container } = render(<ApprovalForm interrupt={makeInterrupt(iv)} />);
+    const body = container.querySelector(".border-t.border-line.px-4.py-3");
+    expect(body).not.toBeNull();
+    expect((body?.textContent ?? "").trim().length).toBeGreaterThan(0);
+    expect(screen.getByTestId("workflow-edit-body")).toBeInTheDocument();
+    expect(screen.getByText("tab-alpha")).toBeInTheDocument();
+    expect(screen.getByText("convert")).toBeInTheDocument();
+    expect(screen.getByText(/3\s*→\s*2/)).toBeInTheDocument();
+    expect(screen.getByTestId("workflow-edit-errors")).toHaveTextContent("spectra input is missing");
+    expect(screen.getByTestId("workflow-edit-warnings")).toHaveTextContent("database_path overridden");
+    cleanup();
+
+    window.localStorage.setItem(LANG_STORAGE_KEY, "en");
+    const { container: enContainer } = render(
+      <LangProvider>
+        <ApprovalForm interrupt={makeInterrupt(iv)} />
+      </LangProvider>,
+    );
+    expect(await screen.findByTestId("workflow-edit-body")).toBeInTheDocument();
+    expect(HAN.test(enContainer.textContent ?? "")).toBe(false);
+  });
+
+  it("renders non-blank cancel body for whole-graph cancel when target is absent", async () => {
+    const iv: ApprovalInterruptValue = {
+      approval_id: "appr-cancel-whole",
+      action: "cancel_workflow",
+      tool_names: ["run_workflow"],
+      rationale: "",
+      cancel_target: { target: null, id: "run-9981" },
+    };
+
+    const { container } = render(<ApprovalForm interrupt={makeInterrupt(iv)} />);
+    const body = container.querySelector(".border-t.border-line.px-4.py-3");
+    expect(body).not.toBeNull();
+    expect((body?.textContent ?? "").trim().length).toBeGreaterThan(0);
+    expect(screen.getByText("run-9981")).toBeInTheDocument();
+    cleanup();
+
+    window.localStorage.setItem(LANG_STORAGE_KEY, "en");
+    const { container: enContainer } = render(
+      <LangProvider>
+        <ApprovalForm interrupt={makeInterrupt(iv)} />
+      </LangProvider>,
+    );
+    expect(await screen.findByText("run-9981")).toBeInTheDocument();
+    const enBody = enContainer.querySelector(".border-t.border-line.px-4.py-3");
+    expect((enBody?.textContent ?? "").trim().length).toBeGreaterThan(0);
+    expect(HAN.test(enContainer.textContent ?? "")).toBe(false);
+  });
+
+  it("renders non-blank fallback body when action is unknown and params/rationale are empty", async () => {
+    const iv: ApprovalInterruptValue = {
+      approval_id: "appr-fallback-empty",
+      action: "unknown_action",
+      tool_names: ["write_file"],
+      rationale: "",
+    };
+
+    const { container } = render(<ApprovalForm interrupt={makeInterrupt(iv)} />);
+    const body = container.querySelector(".border-t.border-line.px-4.py-3");
+    expect(body).not.toBeNull();
+    expect((body?.textContent ?? "").trim().length).toBeGreaterThan(0);
+    expect(screen.getByTestId("permission-fallback")).toBeInTheDocument();
+    cleanup();
+
+    window.localStorage.setItem(LANG_STORAGE_KEY, "en");
+    const { container: enContainer } = render(
+      <LangProvider>
+        <ApprovalForm interrupt={makeInterrupt(iv)} />
+      </LangProvider>,
+    );
+    expect(await screen.findByTestId("permission-fallback")).toBeInTheDocument();
+    expect(HAN.test(enContainer.textContent ?? "")).toBe(false);
+  });
+
+  it("highlights risky sub-command and reason in compound bash approvals while preserving full command", async () => {
+    const fullCmd = "ls -la && rm -rf build && echo done";
+    const iv = {
+      approval_id: "appr-bash-compound",
+      action: "permission",
+      tool_names: ["bash"],
+      rationale: "`rm -rf build`：删除目录需确认",
+      permission: {
+        category: "bash:rm:rm",
+        reason: "`rm -rf build`：删除目录需确认",
+        tool: "bash",
+        code: "bash_command",
+        args: { command: "rm -rf build", detail: "删除目录需确认" },
+      },
+      params: { commands: fullCmd },
+      bash: {
+        parsed: true,
+        reason: "删除目录需确认",
+        commands: [
+          { text: "ls -la", rule_id: "ls", decision: "allow", justification: "只读列目录" },
+          { text: "rm -rf build", rule_id: "rm", decision: "ask", justification: "删除目录需确认" },
+          { text: "echo done", rule_id: "echo", decision: "allow", justification: "纯输出" },
+        ],
+      },
+    } as unknown as ApprovalInterruptValue;
+
+    render(<ApprovalForm interrupt={makeInterrupt(iv)} />);
+    const flagged = screen.getByTestId("bash-flagged-commands");
+    expect(flagged).toHaveTextContent("rm -rf build");
+    expect(flagged).toHaveTextContent("删除目录需确认");
+    expect(flagged).not.toHaveTextContent("ls -la");
+    expect(screen.getByText(fullCmd)).toBeInTheDocument();
+    cleanup();
+
+    window.localStorage.setItem(LANG_STORAGE_KEY, "en");
+    const { container: enContainer } = render(
+      <LangProvider>
+        <ApprovalForm interrupt={makeInterrupt(iv)} />
+      </LangProvider>,
+    );
+    const enFlagged = await screen.findByTestId("bash-flagged-commands");
+    expect(enFlagged).toHaveTextContent("rm -rf build");
+    expect(screen.getByText(fullCmd)).toBeInTheDocument();
+    expect(HAN.test(enContainer.textContent ?? "")).toBe(false);
+  });
+
+  it("guarantees non-empty body across every real backend approval action", () => {
+    const payloads = [
+      {
+        approval_id: "m-run",
+        action: "run_workflow",
+        tool_names: ["run_workflow"],
+        rationale: "Run workflow (1 step)",
+        runner: { steps: [{ id: "topfd", tool: "topfd", display_params: {} }] },
+      },
+      {
+        approval_id: "m-cancel-whole",
+        action: "cancel_workflow",
+        tool_names: ["run_workflow"],
+        rationale: "Cancel workflow run",
+        cancel_target: { target: null, id: null },
+      },
+      {
+        approval_id: "m-edit",
+        action: "edit_workflow",
+        tool_names: ["edit_workflow"],
+        rationale: "Edit workflow (new tab)",
+        workflow_edit: {
+          tab_id: null,
+          new_tab: true,
+          ops: [{ op: "add_step", step_id: "s1", tool: "topfd" }],
+          before: { steps: [], edges: [] },
+          after: { steps: ["s1"], edges: [] },
+          preflight: { valid: true, errors: [], warnings: [] },
+        },
+      },
+      {
+        approval_id: "m-reg",
+        action: "register_toolpack",
+        tool_names: ["register_toolpack"],
+        rationale: "",
+        toolpack: {
+          name: "demo",
+          params_count: 1,
+          inputs: [],
+          outputs: [],
+          has_example: false,
+          available: true,
+          path: ".msryzen/toolpacks/demo",
+        },
+      },
+      {
+        approval_id: "m-perm",
+        action: "permission",
+        tool_names: ["python_kernel"],
+        rationale: "",
+      },
+    ] as unknown as ApprovalInterruptValue[];
+
+    for (const payload of payloads) {
+      const { container } = render(<ApprovalForm interrupt={makeInterrupt(payload)} />);
+      const body = container.querySelector(".border-t.border-line.px-4.py-3");
+      expect(body, payload.approval_id).not.toBeNull();
+      expect((body?.textContent ?? "").trim().length, payload.approval_id).toBeGreaterThan(0);
+      cleanup();
+    }
   });
 });

@@ -139,7 +139,7 @@ async def test_thread_activity_rows_are_filtered_by_owner(demo_env):
 async def test_thread_activity_focus_of_foreign_thread_is_hidden(demo_env):
     payload = {"version": 1, "now": "n", "threads": {B: {}}, "focus": {"thread_id": B, "title": "Other"}}
     async with _client(_gate(_json_app(payload))) as c:
-        body = (await c.get("/thread-activity", params={"thread_id": B})).json()
+        body = (await c.get("/thread-activity", params={"thread_id": A})).json()
         assert body["focus"] is None and body["threads"] == {}
     async with _client(_gate(_json_app(payload))) as c:
         body = (await c.get("/thread-activity", headers={"x-owned-threads": json.dumps([B])})).json()
@@ -361,3 +361,29 @@ def test_plain_env_reader_is_uncached_and_not_the_secret_reader(monkeypatch):
                         , raising=False)
     monkeypatch.setenv("STUDIO_DEMO_COOKIE_SECURE", "1")
     assert demo_owner._cookie_secure({}) is True
+
+
+@pytest.mark.parametrize("named", [B, E, B.upper()])
+async def test_thread_link_shows_that_threads_runs_and_activity_only(demo_env, named):
+    sweeps = {"runs": [{"run_id": "s1", "thread_id": A}, {"run_id": "s2", "thread_id": B},
+                       {"run_id": "s3", "thread_id": E}]}
+    activity = {"version": 1, "now": "n", "threads": {A: {}, B: {}, E: {}},
+                "focus": {"thread_id": named, "title": "Linked"}}
+    want = named.lower()
+    async with _client(_gate(_json_app(sweeps))) as c:
+        rows = (await c.get("/autosearch", params={"thread_id": named})).json()["runs"]
+        assert [r["thread_id"] for r in rows] == [want]
+        assert (await c.get("/autosearch")).json()["runs"] == []
+    async with _client(_gate(_json_app(activity))) as c:
+        body = (await c.get("/thread-activity", params={"thread_id": named})).json()
+        assert set(body["threads"]) == {want} and body["focus"]["thread_id"] == named
+
+
+async def test_thread_link_does_not_widen_other_listings_or_repeated_ids(demo_env):
+    deletions = {"deletions": [{"thread_id": B, "state": "x"}]}
+    sweeps = {"runs": [{"run_id": "s2", "thread_id": B}, {"run_id": "s1", "thread_id": A}]}
+    async with _client(_gate(_json_app(deletions))) as c:
+        assert (await c.get("/threads/deletions", params={"thread_id": B})).json()["deletions"] == []
+    async with _client(_gate(_json_app(sweeps))) as c:
+        two = (await c.get("/autosearch", params=[("thread_id", B), ("thread_id", A)])).json()["runs"]
+        assert two == []

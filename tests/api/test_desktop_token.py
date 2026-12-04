@@ -1,4 +1,4 @@
-"""Desktop local token middleware, in process (docs/design/desktop-client.md §4.1).
+"""Desktop local token middleware, in process.
 
 The live-server half — langgraph's built-in routes, their websocket, and the
 old-launch token — is in test_desktop_token_server.py. This file pins the

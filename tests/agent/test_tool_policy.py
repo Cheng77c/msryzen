@@ -66,7 +66,7 @@ def test_sweep_ops_keep_the_risk_of_the_tools_they_replace():
 
 def test_the_meta_tool_ops_carry_the_risk_of_the_tools_they_replace():
     from topdown_agent.agent.tool_registry import OP_POLICY
-    assert OP_POLICY["edit_workflow.remove_step"] == ToolPolicy(risk="high")  # delete_node
+    assert OP_POLICY["edit_workflow.remove_step"] == ToolPolicy(risk="medium")
     assert OP_POLICY["run_workflow.start"] == ToolPolicy(
         risk="medium", quota_check=True, boundary_check=True, background="auto",
     )

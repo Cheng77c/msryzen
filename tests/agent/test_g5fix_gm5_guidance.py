@@ -19,7 +19,7 @@ def test_skill_has_the_goal_mode_branch_and_keeps_the_user_confirmation_rule() -
 def test_system_prompt_mentions_both_modes_and_did_not_grow() -> None:
     from topdown_agent.agent.prompts import SYSTEM_PROMPT
 
-    assert "目标模式分组唯一则不提交" in SYSTEM_PROMPT
+    assert "按卡内规则决定是否提交清单确认" in SYSTEM_PROMPT
     assert 'load_skill("sample-manifest")' in SYSTEM_PROMPT and "提交清单" in SYSTEM_PROMPT
 
 

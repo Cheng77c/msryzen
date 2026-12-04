@@ -200,21 +200,31 @@ class Ledger:
                 return t
         return None
 
-    def best(self, split: str = "A", metric: str = "proteoform_pass_count") -> Trial | None:
-        """Highest score; ties go to higher named-PTM annotation counts, then
-        fewer changed knobs, then the earlier measurement."""
+    def best(
+        self,
+        split: str = "A",
+        metric: str = "proteoform_pass_count",
+        *,
+        objective: str = "balanced",
+        baseline_pfm: float | None = None,
+    ) -> Trial | None:
+        """Best selection-split trial ranked by the run objective."""
+        from .objective import parse_objective, selection_rank_key, within_annotation_pfm_tolerance
+
+        obj = parse_objective(objective)
         rows = [t for t in self.ok(split) if t.score(metric) is not None]
+        if obj == "annotation":
+            base_pfm = baseline_pfm
+            if base_pfm is None:
+                base_t = next((t for t in rows if t.role == "baseline"), None)
+                base_pfm = base_t.pfm if base_t is not None else None
+            if base_pfm is not None:
+                eligible = [t for t in rows if within_annotation_pfm_tolerance(t.pfm, base_pfm)]
+                if eligible:
+                    rows = eligible
         if not rows:
             return None
-        return max(
-            rows,
-            key=lambda t: (
-                t.score(metric),
-                resolved_named_ptm_count(t) or 0,
-                -_n_changes(t.config),
-                -t.cycle_id,
-            ),
-        )
+        return max(rows, key=lambda t: selection_rank_key(t, objective=obj))
 
     def varied_values(self, tool: str, param: str, split: str = "A") -> set[str]:
         k = knobs.get(tool, param)

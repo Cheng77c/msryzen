@@ -219,9 +219,12 @@ async def redetect_tools() -> dict[str, Any]:
     Runs already started keep the plan they were frozen with; the next status,
     preflight and agent turn see the new answer.
     """
+    svc = _service()
+    if svc is not None and callable(getattr(svc, "reload_config", None)):
+        await asyncio.to_thread(svc.reload_config)
     snap = await asyncio.to_thread(tool_supply.detect)
     view = await asyncio.to_thread(registry.view, None)
-    rev = await asyncio.to_thread(tool_status.revision, view, _service())
+    rev = await asyncio.to_thread(tool_status.revision, view, svc)
     return {"rev": rev, "complete": snap.complete, "seconds": snap.seconds,
             "found": len(snap.candidates), "warnings": await asyncio.to_thread(_settings_warnings)}
 

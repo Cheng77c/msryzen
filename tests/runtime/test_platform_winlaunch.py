@@ -1,7 +1,6 @@
 """winlaunch's platform-free half: the command line, the notification filter,
-the environment file and the result object — desktop/winbridge/protocol_test.go,
-case for case (desk-S4C). The Windows half runs on winpc
-(tests/runtime/test_platform_proc_windows.py, scripts/desk_s4c/winpc.sh)."""
+the environment file and the result object. The Windows half runs on a Windows host
+(tests/runtime/test_platform_proc_windows.py)."""
 from __future__ import annotations
 
 import json
@@ -54,7 +53,7 @@ def test_parse_refusals():
 
 
 def test_the_t4_legacy_invocation_is_not_carried_over():
-    # tdbridge.exe's T4 form (no --kind) serves only the frozen WSL path
+    # Invoking without --kind is rejected
     parse_err("--kind is required", "--result", r"C:\r.json", "--", "tool.exe")
 
 
@@ -107,7 +106,7 @@ def test_result_object_has_tdbridges_fields():
                 "leftover_at_main_exit", "mem_limit_bytes"):
         assert key in r, key
     assert r["file_size_limit"] == "unsupported" and r["exit_code"] is None
-    # tdbridge omits limits that were not set
+    # Optional limit fields are omitted when not set
     assert "cpu_limit_seconds" not in r and "wall_limit_seconds" not in r
 
 

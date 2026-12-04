@@ -16,7 +16,7 @@ from langchain_core.tools import BaseTool
 
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.prompt_budget import MAX_SKILL_LOADS_PER_SEGMENT
-from topdown_agent.agent.tools._shared import *  # noqa: F401, F403
+from topdown_agent.agent.tools._shared import *  # noqa: F403  reason: re-export shared tool helpers
 from topdown_agent.workspace import WorkspaceError
 
 logger = logging.getLogger(__name__)

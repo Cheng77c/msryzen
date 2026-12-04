@@ -16,7 +16,7 @@
 //    弹窗**内部**——`pickerContainer` 就是干这个的（原 SettingsSheet.tsx 的注释）。
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Blocks, Brain, Cpu, Package, Palette, Plug, ShieldCheck, SlidersHorizontal, Wrench } from "lucide-react";
 import { useQueryState } from "nuqs";
 
@@ -36,6 +36,7 @@ import { usePermissionsT } from "@/i18n/permissions";
 import { useToolTrustT } from "@/i18n/tool-trust";
 import { cn } from "@/lib/utils";
 import { useEngineReady } from "@/lib/engine-ready";
+import { fetchSupplyState } from "@/lib/tool-registry/supply";
 
 import { ExtensionsManagement } from "./extensions/ExtensionsManagement";
 import { InstalledPrograms } from "./InstalledPrograms";
@@ -54,6 +55,52 @@ import { useModelsT } from "@/i18n/models";
 export type SectionId =
   | "models" | "tools" | "installed" | "skills" | "memory" | "presets" | "extensions" | "permissions"
   | "appearance";
+
+type SectionContentProps = {
+  section: SectionId;
+  engine: ReturnType<typeof useEngineReady>["engine"];
+  threadId: string | null;
+  content: HTMLDivElement | null;
+  onSelectThread: (targetId: string) => void;
+};
+
+function SectionContent(props: SectionContentProps) {
+  const t = useT();
+  const ts = useSettingsShellT();
+  const { section, engine, threadId, content, onSelectThread } = props;
+
+  if (section !== "appearance" && engine !== "ready") {
+    return (
+      <p role="status" data-testid="settings-engine-waiting" className="text-sm text-fg-subtle">
+        {engine === "failed" ? t("engine.settingsFailed") : t("engine.settingsWaiting")}
+      </p>
+    );
+  }
+  switch (section) {
+    case "models":
+      return <ModelsSection />;
+    case "tools":
+      return <ToolManagement threadId={threadId} pickerContainer={content} />;
+    case "installed":
+      return <InstalledPrograms />;
+    case "skills":
+      return <SkillsManagement />;
+    case "memory":
+      return <MemoryReview threadId={threadId} onNavigateThread={onSelectThread} />;
+    case "presets":
+      return <PresetsManagement threadId={threadId} />;
+    case "extensions":
+      return <ExtensionsManagement />;
+    case "permissions":
+      return <PermissionsSettings />;
+    default:
+      return (
+        <SettingsPageFrame title={ts("settings.nav.appearance")}>
+          <AppearanceSettings />
+        </SettingsPageFrame>
+      );
+  }
+}
 
 export function SettingsView({
   open,
@@ -84,11 +131,29 @@ export function SettingsView({
   const [threadId, setThreadId] = useQueryState("threadId");
   // 默认停在工具管理：它是一期唯一有内容的一节。
   const [section, setSection] = useState<SectionId>(initialSection ?? "tools");
+  const [hideInstalled, setHideInstalled] = useState(false);
+
+  useEffect(() => {
+    if (!open || engine !== "ready") return;
+    let cancelled = false;
+    void fetchSupplyState()
+      .then((state) => {
+        if (!cancelled) setHideInstalled(state?.sandbox_profile === "sandbox");
+      })
+      .catch(() => {
+        // Keep installed programs visible when supply state cannot be fetched.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, engine]);
+
+  const activeSection: SectionId = hideInstalled && section === "installed" ? "tools" : section;
 
   const sections: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number }> }[] = [
     { id: "models", label: modelT("title"), icon: Cpu },
     { id: "tools", label: t("tools.title"), icon: Wrench },
-    { id: "installed", label: tt("settings.nav.installedPrograms"), icon: Package },
+    ...(hideInstalled ? [] : [{ id: "installed" as const, label: tt("settings.nav.installedPrograms"), icon: Package }]),
     { id: "skills", label: tk("settings.nav.skills"), icon: Blocks },
     { id: "memory", label: tm("settings.nav.memory"), icon: Brain },
     { id: "presets", label: tpr("settings.nav.presets"), icon: SlidersHorizontal },
@@ -145,11 +210,11 @@ export function SettingsView({
                 // 文案随语言变，e2e 不能按它定位——给一个稳定锚点。
                 data-testid={`settings-nav-${s.id}`}
                 // 选中态同时给了背景、字重与 `aria-current`——不只靠颜色。
-                aria-current={section === s.id ? "page" : undefined}
+                aria-current={activeSection === s.id ? "page" : undefined}
                 onClick={() => setSection(s.id)}
                 className={cn(
                   "flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring",
-                  section === s.id && "bg-selected font-medium text-foreground",
+                  activeSection === s.id && "bg-selected font-medium text-foreground",
                 )}
               >
                 <s.icon className="size-[18px] shrink-0" strokeWidth={1.6} aria-hidden />
@@ -159,45 +224,16 @@ export function SettingsView({
           </nav>
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col p-5 xl:p-6">
-            {section !== "appearance" && engine !== "ready" ? (
-              // 分析引擎还在后台启动：这些分区都要读后端，先显示等待说明，就绪后自动出现
-              <p role="status" data-testid="settings-engine-waiting" className="text-sm text-fg-subtle">
-                {engine === "failed" ? t("engine.settingsFailed") : t("engine.settingsWaiting")}
-              </p>
-            ) : section === "models" ? (
-              <ModelsSection />
-            ) : section === "tools" ? (
-              <ToolManagement threadId={threadId} pickerContainer={content} />
-            ) : section === "installed" ? (
-              // 进程级：确认记录对所有对话生效，不需要 threadId。
-              <InstalledPrograms />
-            ) : section === "skills" ? (
-              <SkillsManagement />
-            ) : section === "memory" || section === "presets" ? (
-              // Memory and presets share one branch; `&&` avoids one more nested ternary.
-              <>
-                {section === "memory" && (
-                  <MemoryReview
-                    threadId={threadId}
-                    onNavigateThread={(targetId) => {
-                      void setThreadId(targetId);
-                      onOpenChange(false);
-                    }}
-                  />
-                )}
-                {section === "presets" && <PresetsManagement threadId={threadId} />}
-              </>
-            ) : section === "extensions" ? (
-              // 连接是进程级的配置（`$STUDIO_WORKSPACE/.tool-registry/` 下那一份），
-              // 不随对话走，所以这一页不需要 threadId。
-              <ExtensionsManagement />
-            ) : section === "permissions" ? (
-              <PermissionsSettings />
-            ) : (
-              <SettingsPageFrame title={ts("settings.nav.appearance")}>
-                <AppearanceSettings />
-              </SettingsPageFrame>
-            )}
+            <SectionContent
+              section={activeSection}
+              engine={engine}
+              threadId={threadId}
+              content={content}
+              onSelectThread={(targetId) => {
+                void setThreadId(targetId);
+                onOpenChange(false);
+              }}
+            />
           </div>
         </div>
       </DialogContent>

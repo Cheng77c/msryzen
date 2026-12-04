@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import parse_qs
 
 import aiosqlite
 
@@ -41,6 +42,9 @@ _JSON_LISTS = {"/threads/deletions": "deletions", "/autosearch": "runs"}
 _FILTERED = frozenset({"/thread-activity", "/threads/deletions", "/run-summary", "/autosearch", "/thread-events"})
 _POSTED = frozenset({"/threads/search", "/threads/count"})
 _MERGED = _FILTERED | _POSTED | {"/thread-workspaces", "/projects"}
+#: Listings that also answer for the one thread a link names: the link already shows that
+#: conversation, so its own runs and activity show with it; every other thread stays filtered.
+_LINKED = frozenset({"/autosearch", "/thread-activity"})
 
 
 _DDL = (
@@ -137,6 +141,11 @@ async def _merged_scope(scope: dict[str, Any], token: str) -> dict[str, Any]:
     return {**scope, "headers": [*headers, (b"x-owned-threads", merged)]}
 
 
+def _linked_thread(path: str, query: str) -> set[str]:
+    ids = parse_qs(query).get("thread_id", []) if path in _LINKED else []
+    return {read_roots.thread_identity(ids[0].strip())} if len(ids) == 1 and ids[0].strip() else set()
+
+
 def _row_allowed(row: Any, allowed: set[str]) -> bool:
     tid = row.get("thread_id") if isinstance(row, dict) else None
     return isinstance(tid, str) and read_roots.thread_identity(tid) in allowed
@@ -185,14 +194,14 @@ class DemoOwnerGate:
             return await self.app(scope, receive, send_out)
         merged = await _merged_scope(scope, token)
         if path in _FILTERED:
+            query = (scope.get("query_string") or b"").decode("latin-1")
             try:
-                allowed = await _allowed(merged)
+                allowed = await _allowed(merged) | _linked_thread(path, query)
             except DemoConfigError:
                 from topdown_agent.api.thread_gate import _DEMO_UNAVAILABLE, ThreadWriteGate
                 return await ThreadWriteGate._reply(send_out, *_DEMO_UNAVAILABLE)
             if path == "/thread-events":
                 return await self.app(merged, receive, _SseFilter(send_out, allowed, scope, token))
-            query = (scope.get("query_string") or b"").decode("latin-1")
             return await self.app(merged, receive, _json_filter(send_out, path, query, allowed))
         await self.app(merged, receive, send_out)
 

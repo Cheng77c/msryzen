@@ -20,7 +20,6 @@ import base64
 import csv
 import hashlib
 import json
-import os
 import struct
 import sys
 import xml.etree.ElementTree as ET

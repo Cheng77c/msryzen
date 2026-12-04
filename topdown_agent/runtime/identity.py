@@ -364,7 +364,7 @@ def drift(stored: dict[str, Any] | None, current: dict[str, Any] | None,
         return []
     out: list[dict[str, Any]] = []
     # A stored identity went through JSON (a tuple came back a list): compare alike.
-    plain = lambda v: json.loads(json.dumps(v, sort_keys=True, default=str))  # noqa: E731
+    plain = lambda v: json.loads(json.dumps(v, sort_keys=True, default=str))
     sp, cp = plain(stored.get("params", {})), plain(current.get("params", {}))
     for name in sorted({*sp, *cp}):
         a, b = sp.get(name), cp.get(name)

@@ -639,6 +639,7 @@ def build_backend_env(
         "STUDIO_SANDBOX_PROFILE": REQUIRED_SANDBOX_PROFILE,
         "STUDIO_DESKTOP_PYTHON_BIN": str(python_bin),
         "STUDIO_DESKTOP_TOKEN": ctx.token,
+        "MSRYZEN_DATA_DIR": str(ctx.paths.data_dir),
         "STUDIO_STATE_DIR": str(ctx.paths.state_dir),
         "STUDIO_DB_PATH": str(ctx.paths.state_dir / "jobs.db"),
         "STUDIO_TRUST_DIR": str(ctx.paths.trust_dir),

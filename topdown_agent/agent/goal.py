@@ -19,7 +19,7 @@ from topdown_agent.agent import closing_report, goal_ledger, goal_progress, goal
 from topdown_agent.agent.goal_state import ACTIVE, STATUSES, TERMINAL_STATUSES, GoalError
 from topdown_agent.agent.goal_state import AGENT_STATUSES as AGENT_STATUSES
 from topdown_agent.agent.goal_state import AUDITED_STATUSES as AUDITED_STATUSES
-from topdown_agent.obs.usage import Usage, read_usage
+from topdown_agent.obs.usage import Usage, effective_input_tokens, read_usage
 from topdown_agent.path_bounds import is_within
 
 logger = logging.getLogger(__name__)
@@ -71,8 +71,8 @@ _AUTO_APPROVE_SANDBOXED = frozenset({"bash_command", "bash_commands"})
 
 #: Bash rules a goal never approves because they destroy data, chmod inputs, or rewrite git.
 _BASH_RULES_THE_USER_DECIDES = frozenset({
-    "rm", "rmdir-truncate", "find-destructive", "permission-change", "git-write", "sed-in-place", "cli-in-place",
-})
+    "rm", "rmdir-truncate", "find-destructive", "permission-change",
+    "git-destructive", "git-write", "sed-in-place", "cli-in-place"})
 
 
 def load(thread_id: str) -> dict | None:
@@ -662,12 +662,12 @@ def is_counted_call(message: object) -> bool:
 
 
 def _total_tokens(usage: Usage) -> int:
-    return max(0, int(usage.input_tokens)) + max(0, int(usage.output_tokens))
+    return int(effective_input_tokens(usage)) + max(0, int(usage.output_tokens))
 
 
 def cache_hit_tokens(usage: Usage) -> int:
-    """Return the budget's cached input count, bounded by the reported input."""
-    return max(0, min(int(usage.cache_read_tokens), int(usage.input_tokens)))
+    """Return the budget's cached input count, bounded by effective input tokens."""
+    return max(0, min(int(usage.cache_read_tokens), int(effective_input_tokens(usage))))
 
 
 def tokens_for_budget(usage: Usage) -> int:

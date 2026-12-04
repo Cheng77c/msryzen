@@ -10,6 +10,7 @@
 "use client";
 
 import { interpolate, useLang } from "./index";
+import { autosearchObjectiveEn, autosearchObjectiveZh } from "./autosearch-objective";
 
 const zh = {
   // 通用
@@ -318,6 +319,7 @@ const zh = {
   "as.live.best.same": "尚未超过默认配置",
   "as.live.best.changes": "与默认配置的差异：{list}",
   "as.live.best.more": "等 {n} 项",
+  ...autosearchObjectiveZh,
 } as const;
 
 export type AutosearchKey = keyof typeof zh;
@@ -619,6 +621,7 @@ const en: Record<AutosearchKey, string> = {
   "as.live.best.same": "Not yet above the default configuration",
   "as.live.best.changes": "Differences from default: {list}",
   "as.live.best.more": "and {n} more",
+  ...autosearchObjectiveEn,
 };
 
 export { zh as autosearchZh, en as autosearchEn };

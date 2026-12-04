@@ -4,9 +4,10 @@
 # Usage:
 #   deploy/linux/modules/build-module.sh <module> [options]
 #
-# Modules:
-#   Default:     wine | topdown | informed-proteomics
-#   Optional:    bottomup-open | stats-r | java21 | dotnet8
+# Modules (all default: false; installed on demand or via dependency closure):
+#   Native:      toppic | openms | sage | fragpipe-open
+#   Wine-backed: wine | raw-converter | informed-proteomics
+#   Runtimes:    stats-r | java21 | dotnet8
 #
 # Options:
 #   --out-dir <dir>         Output directory (default: <repo>/dist/linux-modules)
@@ -62,7 +63,7 @@ abs_file() {
 mkdir -p "$OUT_DIR"
 OUT_ABS="$(cd "$OUT_DIR" && pwd)"
 
-# 1. wine delegates to L-5's build-wine-module.sh (no container needed).
+# 1. wine delegates to build-wine-module.sh (no container needed).
 if [ "$MODULE" = "wine" ]; then
   WINE_ARGS=(--out-dir "$OUT_ABS")
   if [ -n "$CACHE_DIR" ]; then
@@ -71,23 +72,40 @@ if [ "$MODULE" = "wine" ]; then
   exec bash "$DEPLOY_LINUX/wine/build-wine-module.sh" "${WINE_ARGS[@]}"
 fi
 
-# 2. informed-proteomics is pure tarball assembly (no conda / container needed).
-if [ "$MODULE" = "informed-proteomics" ]; then
-  [ -n "$WINTOOLS_TAR" ] || die "informed-proteomics requires --wintools <wintools.tar>"
-  WINTOOLS_ABS="$(abs_file "$WINTOOLS_TAR")"
-  exec bash "$HERE/inner-build-module.sh" \
-    --module informed-proteomics \
-    --repo "$REPO" \
-    --out "$OUT_ABS" \
-    --wintools "$WINTOOLS_ABS" \
-    --host-mode
-fi
+# 2. Pure tarball assembly modules (no conda / container needed).
+case "$MODULE" in
+  raw-converter|informed-proteomics)
+    [ -n "$WINTOOLS_TAR" ] || die "${MODULE} requires --wintools <wintools.tar>"
+    WINTOOLS_ABS="$(abs_file "$WINTOOLS_TAR")"
+    exec bash "$HERE/inner-build-module.sh" \
+      --module "$MODULE" \
+      --repo "$REPO" \
+      --out "$OUT_ABS" \
+      --wintools "$WINTOOLS_ABS" \
+      --host-mode
+    ;;
+  toppic)
+    [ -n "$TOPPIC_TAR" ] || die "toppic requires --toppic-tar <toppic-suite-1.8.1-ubuntu22.04-x86_64.tar.gz>"
+    TOPPIC_ABS="$(abs_file "$TOPPIC_TAR")"
+    exec bash "$HERE/inner-build-module.sh" \
+      --module toppic \
+      --repo "$REPO" \
+      --out "$OUT_ABS" \
+      --toppic-tar "$TOPPIC_ABS" \
+      --host-mode
+    ;;
+esac
 
 # 3. Conda-based modules run inside a clean ubuntu:22.04 container from explicit locks.
 case "$MODULE" in
-  topdown|bottomup-open|stats-r|java21|dotnet8) ;;
+  openms|sage|fragpipe-open|stats-r|java21|dotnet8) ;;
   *) die "unsupported module: $MODULE" ;;
 esac
+
+if [ "$MODULE" = "fragpipe-open" ]; then
+  [ -n "$PERCOLATOR_TAR" ] || die "fragpipe-open requires --percolator-tar <percolator-3.08-ubuntu22.04-x86_64.tar.gz>"
+  PERCOLATOR_ABS="$(abs_file "$PERCOLATOR_TAR")"
+fi
 
 MICROMAMBA_VERSION="2.10.0"
 MICROMAMBA_SHA256="701f39c06f8e6a670a0e186c8479b9e5c0502a2f0cda6cef65d83bdd2875e8bd"
@@ -147,17 +165,8 @@ DOCKER_ARGS=(
 
 INNER_ARGS=(--module "$MODULE" --repo /src/repo --out /out)
 
-if [ "$MODULE" = "topdown" ]; then
-  [ -n "$WINTOOLS_TAR" ] || die "topdown requires --wintools <wintools.tar>"
-  [ -n "$TOPPIC_TAR" ] || die "topdown requires --toppic-tar <toppic-suite-1.8.1-ubuntu22.04-x86_64.tar.gz>"
-  DOCKER_ARGS+=(-v "$(abs_file "$WINTOOLS_TAR"):/in/wintools.tar:ro")
-  DOCKER_ARGS+=(-v "$(abs_file "$TOPPIC_TAR"):/in/toppic.tar.gz:ro")
-  INNER_ARGS+=(--wintools /in/wintools.tar --toppic-tar /in/toppic.tar.gz)
-fi
-
-if [ "$MODULE" = "bottomup-open" ]; then
-  [ -n "$PERCOLATOR_TAR" ] || die "bottomup-open requires --percolator-tar <percolator-3.08-ubuntu22.04-x86_64.tar.gz>"
-  DOCKER_ARGS+=(-v "$(abs_file "$PERCOLATOR_TAR"):/in/percolator.tar.gz:ro")
+if [ "$MODULE" = "fragpipe-open" ]; then
+  DOCKER_ARGS+=(-v "${PERCOLATOR_ABS}:/in/percolator.tar.gz:ro")
   INNER_ARGS+=(--percolator-tar /in/percolator.tar.gz)
 fi
 

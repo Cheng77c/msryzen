@@ -27,6 +27,7 @@ class StartSweepBody(BaseModel):
     # deconvolution, TopPIC fixed) or "joint" (both). Omitted → inferred:
     # dataset_path given → toppic, mzml_path alone → joint.
     mode: Literal["toppic", "topfd", "joint"] | None = None
+    objective: Literal["balanced", "depth", "annotation"] | None = None
     # .msalign for mode=toppic. Not accepted by topfd/joint: their baseline is
     # deconvoluted in the loop with the default TopFD parameters.
     dataset_path: str | None = None
@@ -115,6 +116,7 @@ async def _start(sm, body: StartSweepBody, thread_id: str, outputs_root):
         thread_id=thread_id,
         outputs_root=outputs_root,
         mode=body.mode,
+        objective=body.objective,
         validation=body.validation,
         fixed_params=body.fixed_params,
         depth_gate=body.depth_gate,

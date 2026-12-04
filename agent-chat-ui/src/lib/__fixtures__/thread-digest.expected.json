@@ -50,13 +50,13 @@
    "output": 0
   },
   "totals": {
-   "input": 25450,
-   "cached": 12900,
+   "input": 26350,
+   "cached": 13700,
    "output": 562,
    "calls": 28
   },
-  "cache_hit_recent": 0.5092411893008839,
-  "cache_supported": false
+  "cache_hit_recent": 0.5278899683440672,
+  "cache_supported": true
  },
  "registrations": 2,
  "has_terminal": true,

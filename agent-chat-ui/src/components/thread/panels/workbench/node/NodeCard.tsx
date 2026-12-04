@@ -23,8 +23,6 @@ export type NodeCardData = {
   paramsCount: number;
   dimmed: boolean;
   selected: boolean;
-  /** Chosen on the canvas for comparison (D1b). */
-  chosen?: boolean;
   dataMissing: boolean;
   runStatus: string | null;
   /** Why the step failed (the backend's error message, whole); shown as its
@@ -160,7 +158,6 @@ export function NodeCard({ data, familyColor }: { data: NodeCardData; familyColo
   const cls =
     "bu-node" +
     (data.selected ? " bu-node--selected" : "") +
-    (data.chosen ? " bu-node--chosen" : "") +
     (data.flash ? " bu-node--flash" : "") +
     // 连线进行中：合法落点用与 :hover 同款的提升（非蓝框），见 base-panel.css。
     (hint === "valid" ? " bu-node--connectable" : "") +

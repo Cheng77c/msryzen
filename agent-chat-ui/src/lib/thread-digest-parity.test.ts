@@ -159,4 +159,95 @@ describe("thread digest: frontend pure functions vs the recorded answer", () => 
       expect(frontendDigest(visible).title).toBe("Visible when platform_context is malformed");
     }
   });
+
+  it("matches backend on multi-provider response_metadata cache extraction and external cache denominator", () => {
+    const providerMessages = [
+      {
+        id: "m-ext",
+        type: "ai",
+        usage_metadata: {
+          input_tokens: 500,
+          output_tokens: 20,
+          input_token_details: { cache_read: 4000, cache_creation: 1000 },
+        },
+      },
+      {
+        id: "m-ds",
+        type: "ai",
+        response_metadata: {
+          token_usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            prompt_cache_hit_tokens: 700,
+          },
+        },
+      },
+      {
+        id: "m-oa",
+        type: "ai",
+        response_metadata: {
+          token_usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            prompt_tokens_details: { cached_tokens: 500 },
+          },
+        },
+      },
+      {
+        id: "m-anth",
+        type: "ai",
+        response_metadata: {
+          usage: {
+            input_tokens: 200,
+            output_tokens: 15,
+            cache_read_input_tokens: 800,
+            cache_creation_input_tokens: 100,
+          },
+        },
+      },
+    ];
+    const digest = frontendDigest(providerMessages);
+    expect(digest.token.cache_supported).toBe(true);
+    expect(digest.token.latest).toEqual({ input: 1100, cached: 800, output: 15 });
+    expect(digest.token.totals).toEqual({ input: 8600, cached: 6000, output: 55, calls: 4 });
+    expect(digest.token.cache_hit_recent).toBeCloseTo(6000 / 8600);
+  });
+
+  it("matches backend on non-cache prompt_tokens_details and raw Anthropic input_tokens >= cache", () => {
+    for (const details of [{}, { audio_tokens: 0 }, { cached_tokens: null }]) {
+      const digest = frontendDigest([
+        {
+          id: "oa-nocache",
+          type: "ai",
+          response_metadata: {
+            token_usage: {
+              prompt_tokens: 500,
+              completion_tokens: 10,
+              prompt_tokens_details: details,
+            },
+          },
+        },
+      ]);
+      expect(digest.token.cache_supported).toBe(false);
+      expect(digest.token.latest).toEqual({ input: 500, cached: 0, output: 10 });
+    }
+
+    const rawAnthropic = frontendDigest([
+      {
+        id: "anth-large-uncached",
+        type: "ai",
+        response_metadata: {
+          usage: {
+            input_tokens: 5000,
+            output_tokens: 25,
+            cache_read_input_tokens: 3000,
+            cache_creation_input_tokens: 1000,
+          },
+        },
+      },
+    ]);
+    expect(rawAnthropic.token.cache_supported).toBe(true);
+    expect(rawAnthropic.token.latest).toEqual({ input: 9000, cached: 3000, output: 25 });
+    expect(rawAnthropic.token.totals).toEqual({ input: 9000, cached: 3000, output: 25, calls: 1 });
+  });
 });

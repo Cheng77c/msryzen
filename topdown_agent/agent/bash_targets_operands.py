@@ -48,7 +48,7 @@ _CHMOD_SYM_RE = re.compile(
 # Match `./` before `/` so `-o./rel` preserves `./rel` instead of splitting at `/`.
 _SHORT_PATH_RE = re.compile(r"file://|@|~|\.\.?/|(?<![.])\.\.$|/", re.IGNORECASE)
 _TAR_FLAGS = frozenset("cruvzjJtfx0M")
-_7Z_FILTER_RE = re.compile(r"^-(?:a?[ix])(?:r[-0]?)?([!@])(.*)$")
+_7Z_FILTER_RE = re.compile(r"^-(?:a?[ix])(?:r[-0]?)?([!@])(.*)$", re.IGNORECASE)
 _EXTRA_ARG_SHORT = {
     "tar": "gCTXfFLbHVIKN", "jar": "fC", "unzip": "dOI", "zip": "xbntiP", "7z": "owpm", "sed": "efl",
     "mkdir": "m", "touch": "drt", "truncate": "rs", "cpio": "FHOIDER", "gzip": "S", "xz": "T",
@@ -214,8 +214,16 @@ def _iter_option_operands(prog: str, tokens: list[str]) -> list[tuple[str, str, 
     return [(tok, *item) for tok in before_dd if (item := _parse_option_token(prog, tok)) is not None]
 
 
+def _prog_name(argv: list[str]) -> str:
+    if not argv:
+        return ""
+    from topdown_agent.agent import bash_rules, bash_wrappers
+
+    return bash_wrappers.normalize_program(argv[0], windows=bash_rules._windows())
+
+
 def _extract_workspace_operand_items(argv: list[str]) -> list[tuple[str, bool, bool]]:
-    prog, items, after_dd = (Path(argv[0]).name if argv else ""), [], False
+    prog, items, after_dd = _prog_name(argv), [], False
     for tok in argv[1:]:
         if not after_dd and tok == "--":
             after_dd = True
@@ -240,7 +248,7 @@ def _is_ws_prefixed(norm: str, ws_root: str) -> bool:
         return False
 
 
-def _classify_target(
+def _classify_single_target(
     val: str, ws_ctx: _WsCtx, inbounds_fn: Callable[[str], bool],
     *, option_val: bool = False, enforce_clean: bool = True,
 ) -> str:
@@ -254,6 +262,25 @@ def _classify_target(
         return loc
     tgt_loc = "in" if inbounds_fn(target) else where_fn(target, ws_root, cwd)
     return loc if _LOC_ORDER[loc] >= _LOC_ORDER[tgt_loc] else tgt_loc
+
+
+def _classify_target(
+    val: str, ws_ctx: _WsCtx, inbounds_fn: Callable[[str], bool],
+    *, option_val: bool = False, enforce_clean: bool = True,
+) -> str:
+    if not (enforce_clean and option_val) and "{" in val and "," in val and "}" in val:
+        from topdown_agent.agent import bash_rules
+
+        expanded = bash_rules._braces(val)
+        if len(expanded) >= 64 or any("{" in item and "," in item and "}" in item for item in expanded):
+            return "out"
+        return max(
+            (_classify_single_target(
+                item, ws_ctx, inbounds_fn, option_val=option_val, enforce_clean=enforce_clean,
+            ) for item in expanded),
+            key=lambda loc: _LOC_ORDER[loc],
+        )
+    return _classify_single_target(val, ws_ctx, inbounds_fn, option_val=option_val, enforce_clean=enforce_clean)
 
 
 def _cp_workspace_operands(
@@ -299,7 +326,7 @@ def _ro_flag_file_ref_denials(
     ro_ok = (not unsandboxed and bool(ws_root) and len(argv) >= 2 and argv[0] in sa._PYTHON_INTERPS
              and not argv[1].startswith("-") and sa._is_literal_tool_integration_script(script, ws_root, cwd))
     ro, before_dd = sa._TOOL_INTEGRATION_RO_FLAGS, (tail[:tail.index("--")] if "--" in tail else tail)
-    prog, denials = (Path(argv[0]).name if argv else ""), []
+    prog, denials = _prog_name(argv), []
     for i, tok in enumerate(before_dd):
         p = _parse_option_token(prog, tok)
         val = (p[1][0] if p and not p[2] and "=" in tok and p[0] in ro and p[1]
@@ -329,7 +356,7 @@ def _interp_workspace_operands(
     )
     script, tail, saw_inline = sa._extract_interp_head(argv, inline_flags)
     no_script = saw_inline or script is None
-    opt_items = _iter_option_operands(Path(argv[0]).name if argv else "", tail)
+    opt_items = _iter_option_operands(_prog_name(argv), tail)
     if (no_script and saw_inline and len(argv) > 1 and opt_items and opt_items[0][0] == argv[1]
             and _is_pathless_inline_code(argv[1], inline_flags)):
         opt_items = opt_items[1:]

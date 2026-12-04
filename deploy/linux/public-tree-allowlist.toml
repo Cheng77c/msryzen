@@ -682,6 +682,11 @@ rule = "personal_name"
 reason = "Public release repository URL under the publishing account; intended to be public."
 
 [[allow]]
+path = "docs/linux/RELEASE-NOTES-0.2.0-beta.1.md"
+rule = "personal_name"
+reason = "Public release repository URL under the publishing account; intended to be public."
+
+[[allow]]
 path = "topdown_agent/launcher/manifest.py"
 rule = "personal_name"
 reason = "Public release repository URL under the publishing account; intended to be public."

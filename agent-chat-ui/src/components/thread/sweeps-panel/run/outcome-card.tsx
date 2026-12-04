@@ -38,12 +38,28 @@ function decisionWhy(as: ReturnType<typeof useAutosearchT>, r: SweepResults): st
   const v = r.verification;
   if (!v) return null;
   const hp = v.heldout_paired;
+  if (v.decision === "tuned" && v.adopted_by === "annotation") {
+    const ann = v.heldout_annotation_paired;
+    const gain = ann?.delta ?? ann?.gained ?? null;
+    if (gain != null && ann?.p_gain != null) {
+      return as("as.live.best.adoptedAnnotation", { n: gain, p: fmtP(ann.p_gain) });
+    }
+    return as("as.live.best.adoptedAnnotationNoP");
+  }
   if (v.decision === "tuned" && hp) return as("as.out.whyTuned", { g: hp.gained, l: hp.lost, p: fmtP(hp.p_gain) });
   if (v.decision !== "default") return v.reason ?? null;
   if (v.suspect) return as("as.out.whySuspect");
   if (v.reason?.startsWith("baseline") && v.reason.includes("depth gate")) return as("as.out.whyDepth");
   if (v.reason?.includes("no configuration beat")) return as("as.out.whyNoWinner");
   if (v.reason?.includes("selection bias")) return as("as.out.whyBias");
+  const ann = v.heldout_annotation_paired;
+  if (v.reason?.includes("annotation gain not resolved") && ann)
+    return as("as.out.whyAnnotationUnresolved", {
+      g: ann.gained ?? 0,
+      l: ann.lost ?? 0,
+      p: fmtP(ann.p_gain),
+      gate: fmtP(v.adopt_annotation_p),
+    });
   if (v.reason?.includes("not resolved") && hp)
     return as("as.out.whyUnresolved", { g: hp.gained, l: hp.lost, p: fmtP(hp.p_gain), gate: fmtP(v.adopt_p) });
   if (v.reason?.includes("verification search failed")) return as("as.out.whyFailed");

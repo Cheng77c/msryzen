@@ -97,7 +97,6 @@ groups = build_groups(selected, protein_peptides, SAMPLE_MAP)
 picked = picked_group_fdr(groups)
 
 report = pd.DataFrame(picked).sort_values('score', ascending=False)
-report
 
 passing = report[(~report['is_decoy']) & (report['qvalue'] <= FDR_CUTOFF)]
 print(f'\nProtein groups passing {FDR_CUTOFF:.0%} picked-group FDR: {len(passing)}')

@@ -50,7 +50,7 @@ import { useWorkspaceDock } from "./shell/useWorkspaceDock";
  */
 export function Thread() {
   const [artifactContext, setArtifactContext] = useArtifactContext();
-  const [artifactOpen, closeArtifact] = useArtifactOpen();
+  const [, closeArtifact] = useArtifactOpen();
 
   const [threadId, _setThreadId] = useRegisteredThreadId();
   useStartupWorkbenchProbe(threadId);

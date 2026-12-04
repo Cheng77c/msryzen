@@ -614,7 +614,8 @@ def test_miscore_without_work_dir_raises_and_ptm_prior_is_consumed(tmp_path: Pat
     assert var_cands, cands
     pair_idx = next(i for i, c in enumerate(cands) if "toppic.min_shift" in c.changes)
     var_idx = cands.index(var_cands[0])
-    assert pair_idx < var_idx
+    # Cycle-1 promotes UniProt PTM prior ahead of untried shift-bound axes so 4-cycle sweeps test PTMs.
+    assert var_idx < pair_idx
 
 
 @pytest.mark.asyncio

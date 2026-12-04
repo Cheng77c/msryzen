@@ -338,6 +338,28 @@
           }
         }
       }
+    },
+    {
+      "id": "tool_setup_card",
+      "purpose": "interactive setup card for missing tools/modules (install, acquire, scan, continue)",
+      "fields": {
+        "tools": "optional: array of required tool names, e.g. [\"msfragger\", \"toppic\"]",
+        "modules": "optional: array of required module ids, e.g. [\"bottomup-open\", \"topdown\"]",
+        "context": "optional: short plain-language explanation of why these tools are needed for the current task"
+      },
+      "example": {
+        "tools": ["msfragger"],
+        "modules": ["bottomup-open"],
+        "context": "Required for bottom-up peptide identification."
+      },
+      "schema": {
+        "type": "object",
+        "properties": {
+          "tools": {"type": "array", "items": {"type": "string"}},
+          "modules": {"type": "array", "items": {"type": "string"}},
+          "context": {"type": "string"}
+        }
+      }
     }
   ]
 }

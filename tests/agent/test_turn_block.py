@@ -30,7 +30,6 @@ from topdown_agent.agent import (
 )
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.graph import (
-    _parse_selected_node_id,
     _patch_tool_call_args,
     _trim_prompt_for_overflow,
     _turn_inlined_chars,
@@ -170,7 +169,7 @@ def test_volatile_tail_is_platform_context_human_message_without_skill_index(
             {},
             [HumanMessage(content="hi", id="u-1")],
             workspace_root="/ws",
-            tree_yaml="nodes: []\n",
+            canvas_summary='## Canvas: top-down · tab "t1" [tab_id=t1] (origin=user, active)\n- s1: tool=topfd',
             background_jobs="## 后台作业\n- job-1",
         )
         tail = msgs[-1]
@@ -180,11 +179,12 @@ def test_volatile_tail_is_platform_context_human_message_without_skill_index(
         text = tail.content[0]["text"]
         assert text.startswith(turn_block.PLATFORM_CONTEXT_HEADER + "\n\n")
         assert "## Available Skills" not in text
-        assert "## Workspace" in text and "## 后台作业" in text
+        assert "## Workspace" in text and "## 后台作业" in text and "## Active Workflow" in text
         pc = (tail.additional_kwargs or {}).get("platform_context")
         assert isinstance(pc, dict) and pc.get("v") == 1
         kinds = [item.get("kind") for item in pc.get("items", [])]
-        assert "session_state" in kinds and "background_jobs" in kinds and "tree_yaml" in kinds
+        assert "background_jobs" in kinds and "canvas_summary" in kinds
+        assert "session_state" not in kinds and "tree_yaml" not in kinds
     finally:
         skills.reset_cache_for_tests()
 
@@ -553,11 +553,11 @@ async def test_adjacent_requests_strict_prefix_without_compaction(
     ])
     adapter = AgentAdapter(Mock(), Mock(), tmp_path)
     for name in (
-        "build_recent_user_ops_block", "build_canvas_summary",
+        "build_recent_user_ops_block",
         "build_unresolved_failures_block", "build_background_jobs_block", "build_active_sweeps_block",
     ):
         setattr(adapter, name, AsyncMock(return_value=""))
-    adapter.build_tree_context_cached = AsyncMock(side_effect=lambda *_a, **_kw: trees[tree_idx[0]])
+    adapter.build_canvas_summary = AsyncMock(side_effect=lambda *_a, **_kw: trees[tree_idx[0]])
     adapter.get_workspace_for_thread = AsyncMock(return_value=None)
     graph = request_scope.compile_agent_graph(
         build_agent_graph(model, [step_check], adapter, annotate_model=_SpyChatModel()),
@@ -581,7 +581,7 @@ async def test_adjacent_requests_strict_prefix_without_compaction(
 
 def test_no_change_no_block_and_incremental_diff() -> None:
     m1 = prompts.build_prompt_messages(
-        {}, [HumanMessage(content="hi", id="u1")], workspace_root="/ws", tree_yaml="nodes: [a]\n",
+        {}, [HumanMessage(content="hi", id="u1")], workspace_root="/ws", canvas_summary="## Canvas\n- s1: a\n",
     )
     ctx1 = m1[-1]
     assert turn_block.is_platform_context(ctx1)
@@ -589,45 +589,48 @@ def test_no_change_no_block_and_incremental_diff() -> None:
     assert "更新" not in turn_block.platform_context_text(ctx1)
 
     hist2 = [HumanMessage(content="hi", id="u1"), ctx1, AIMessage(content="ok", id="a1")]
-    m2 = prompts.build_prompt_messages({}, hist2, workspace_root="/ws", tree_yaml="nodes: [a, b]\n")
+    m2 = prompts.build_prompt_messages({}, hist2, workspace_root="/ws", canvas_summary="## Canvas\n- s1: b\n")
     ctx2 = m2[-1]
     assert turn_block.is_platform_context(ctx2) and ctx2 is not ctx1
     t2 = turn_block.platform_context_text(ctx2)
-    assert "更新" in t2 and "Current Pipeline Trees" in t2
+    assert "更新" in t2 and "Active Workflow" in t2
     assert "## Workspace" not in t2 and "## Session state" not in t2
 
     hist3 = hist2 + [ctx2, AIMessage(content="", id="a2", tool_calls=[{"id": "c1", "name": "t", "args": {}}]),
                      ToolMessage(content="res", tool_call_id="c1", id="tm1")]
-    m3 = prompts.build_prompt_messages({}, hist3, workspace_root="/ws", tree_yaml="nodes: [a, b]\n")
+    m3 = prompts.build_prompt_messages({}, hist3, workspace_root="/ws", canvas_summary="## Canvas\n- s1: b\n")
     assert m3[-1] is hist3[-1]
 
     hist4 = hist3 + [HumanMessage(content="next", id="u2")]
-    m4 = prompts.build_prompt_messages({}, hist4, workspace_root="/ws", tree_yaml="")
+    m4 = prompts.build_prompt_messages({}, hist4, workspace_root="/ws", canvas_summary="")
     ctx4 = m4[-1]
     assert turn_block.is_platform_context(ctx4) and "本段当前为空" in turn_block.platform_context_text(ctx4)
 
     hist5 = hist4 + [ctx4, AIMessage(content="done", id="a3")]
-    assert prompts.build_prompt_messages({}, hist5, workspace_root="/ws", tree_yaml="")[-1] is hist5[-1]
+    assert prompts.build_prompt_messages({}, hist5, workspace_root="/ws", canvas_summary="")[-1] is hist5[-1]
 
 
 def test_post_compaction_reemits_all_sections_once() -> None:
     u1 = HumanMessage(content="hi", id="u1")
-    ctx1 = prompts.build_prompt_messages({}, [u1], workspace_root="/ws", tree_yaml="nodes: [a]\n")[-1]
+    ctx1 = prompts.build_prompt_messages({}, [u1], workspace_root="/ws", canvas_summary="## Canvas\n- s1: a\n")[-1]
     a1 = AIMessage(content="", id="a1", tool_calls=[{"id": "c1", "name": "export_job_context", "args": {}}])
     t1 = ToolMessage(content="X" * 3000, tool_call_id="c1", name="export_job_context", id="t1")
 
     masked_view = compaction.build_view([u1, ctx1, a1, t1], {"compaction": {"masked_until": "t1"}})
     rebuilt_mask = prompts.build_prompt_messages(
-        {}, [*masked_view, HumanMessage(content="u2", id="u2")], workspace_root="/ws", tree_yaml="nodes: [a]\n",
+        {}, [*masked_view, HumanMessage(content="u2", id="u2")],
+        workspace_root="/ws", canvas_summary="## Canvas\n- s1: a\n",
     )
     assert "## Workspace" in turn_block.platform_context_text(rebuilt_mask[-1])
-    assert "## Session state" in turn_block.platform_context_text(rebuilt_mask[-1])
+    assert "## Active Workflow" in turn_block.platform_context_text(rebuilt_mask[-1])
 
     summary_view = compaction.build_view(
         [u1, ctx1, a1, t1, HumanMessage(content="u2", id="u2")],
         {"running_summary": {"summary": "sum", "summarized_ids": ["u1", ctx1.id, "a1", "t1"]}},
     )
-    rebuilt_sum = prompts.build_prompt_messages({}, summary_view, workspace_root="/ws", tree_yaml="nodes: [a]\n")
+    rebuilt_sum = prompts.build_prompt_messages(
+        {}, summary_view, workspace_root="/ws", canvas_summary="## Canvas\n- s1: a\n",
+    )
     assert "## Workspace" in turn_block.platform_context_text(rebuilt_sum[-1])
     assert "更新" not in turn_block.platform_context_text(rebuilt_sum[-1])
 
@@ -636,7 +639,7 @@ def test_turn_block_separate_block_after_human() -> None:
     from langchain_anthropic import ChatAnthropic
 
     view = prompts.build_prompt_messages(
-        {}, [HumanMessage(content="user question", id="u1")], tree_yaml="nodes: []\n",
+        {}, [HumanMessage(content="user question", id="u1")], canvas_summary="## Canvas\n- s1: a\n",
     )
     assert isinstance(view[-2], HumanMessage) and not turn_block.is_platform_context(view[-2])
     assert turn_block.is_platform_context(view[-1])
@@ -690,7 +693,6 @@ async def test_graph_and_continuation_skip_platform_context(monkeypatch: pytest.
     turn_ctx = prompts.build_prompt_messages({}, [HumanMessage(content="hi", id="u1")], workspace_root="/ws")[-1]
     nid = "12345678-1234-1234-1234-123456789abc"
     u_sel = HumanMessage(content=f"[context: user selected node {nid} (topfd, COMPLETED)]\nhi", id="u1")
-    assert _parse_selected_node_id([u_sel, turn_ctx]) == nid
     assert continuation.origin([u_sel, turn_ctx]) == ("u1", "hi")
     turn = [u_sel, AIMessage(content="x"), turn_ctx]
     assert continuation.turn_messages(turn) == turn

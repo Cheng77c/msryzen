@@ -169,21 +169,19 @@ def test_cli_inplace_commands_ask_and_trigger_overwrite(tmp_path: Path, monkeypa
     assert verdict.decision == "ask" and verdict.read_only is False
     assert permissions.is_read_only("bash", {"commands": cmd}) is False
 
-    for tool_name, args in (
-        ("bash", {"commands": cmd}),
-        ("terminal", {"action": "write", "session_id": "s1", "text": cmd}),
-    ):
+    calls = (("bash", {"commands": cmd}), ("terminal", {"action": "write", "session_id": "s1", "text": cmd}))
+    for tool_name, args in calls:
         dec = permissions.decide(tool_name, args, _auto_state(), workspace_root=ws, thread_id="t-ow")
         assert (dec.behavior, dec.code) == ("ask", "bash_overwrite"), (tool_name, cmd, dec)
         assert (dec.code_args or {}).get("path") == "existing.fasta"
 
     record_write(tmp_path, "t-led", target, "write_file")
-    for tool_name, args in (
-        ("bash", {"commands": cmd}),
-        ("terminal", {"action": "write", "session_id": "s1", "text": cmd}),
-    ):
+    inter_st = {"approval_mode": "interactive", "approved_categories": [], "elevated_paths": []}
+    for tool_name, args in calls:
         dec = permissions.decide(tool_name, args, _auto_state(), workspace_root=ws, thread_id="t-led")
-        assert (dec.behavior, dec.code) == ("ask", "bash_command"), (tool_name, cmd, dec)
+        assert dec.behavior == "allow"
+        inter = permissions.decide(tool_name, args, inter_st, workspace_root=ws, thread_id="t-led")
+        assert (inter.behavior, inter.code) == ("ask", "bash_command"), (tool_name, cmd, inter)
 
 
 @_NEEDS_PARSER
@@ -254,14 +252,16 @@ async def test_goal_mode_declines_terminal_write_rm_and_cli_inplace_and_allows_s
         tool="terminal", args=rm_args, workspace_root=str(ws),
     ) == "decline"
 
-    for cmd in (
-        "perl -pi -e 's/a/b/' existing.tsv",
-        "perl -pi -e 's/a/b/' fresh.tsv",
-        "ruby -pi -e 'gsub(/a/, \"b\")' fresh.tsv",
-        "gawk -i inplace '{print $1}' fresh.tsv",
-        "sed -i 's/a/b/' fresh.tsv",
+    inter_st = {"approval_mode": "interactive", "approved_categories": [], "elevated_paths": []}
+    for cmd, mode in (
+        ("perl -pi -e 's/a/b/' existing.tsv", "auto"),
+        ("perl -pi -e 's/a/b/' fresh.tsv", "interactive"),
+        ("ruby -pi -e 'gsub(/a/, \"b\")' fresh.tsv", "interactive"),
+        ("gawk -i inplace '{print $1}' fresh.tsv", "interactive"),
+        ("sed -i 's/a/b/' fresh.tsv", "interactive"),
     ):
-        dec = permissions.decide("bash", {"commands": cmd}, _auto_state(), workspace_root=str(ws), thread_id="g-l2f5")
+        st = _auto_state() if mode == "auto" else inter_st
+        dec = permissions.decide("bash", {"commands": cmd}, st, workspace_root=str(ws), thread_id="g-l2f5")
         assert dec.behavior == "ask"
         assert goal.review_ask(
             "g-l2f5", dec.code, unsandboxed=False, code_args=dec.code_args,

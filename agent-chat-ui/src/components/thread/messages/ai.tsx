@@ -19,9 +19,7 @@ import { getUiBlock, shouldHideToolResult, ToolCalls, ToolResult } from "./tool-
 import { getArtifactDescriptor } from "./artifacts/lib/collect-artifacts";
 import { MessageContentComplex } from "@langchain/core/messages";
 import { Fragment } from "react/jsx-runtime";
-import { isAgentInboxInterruptSchema } from "@/lib/agent-inbox-interrupt";
 import { isParamsReviewInterrupt } from "@/lib/params-review-interrupt";
-import { ThreadView } from "../agent-inbox";
 import { useQueryState, parseAsBoolean } from "nuqs";
 import { GenericInterruptView } from "./generic-interrupt";
 import { useArtifact } from "../artifact";
@@ -67,18 +65,18 @@ function parseAnthropicStreamedToolCalls(
   const toolCallContents = content.filter((c) => c.type === "tool_use" && c.id);
 
   return toolCallContents.map((tc) => {
-    const toolCall = tc as Record<string, any>;
-    let json: Record<string, any> = {};
-    if (toolCall?.input) {
+    const toolCall = tc as Record<string, unknown>;
+    let json: Record<string, unknown> = {};
+    if (typeof toolCall?.input === "string") {
       try {
-        json = parsePartialJson(toolCall.input) ?? {};
+        json = (parsePartialJson(toolCall.input) as Record<string, unknown> | null) ?? {};
       } catch {
         // Pass
       }
     }
     return {
-      name: toolCall.name ?? "",
-      id: toolCall.id ?? "",
+      name: typeof toolCall.name === "string" ? toolCall.name : "",
+      id: typeof toolCall.id === "string" ? toolCall.id : "",
       args: json,
       type: "tool_call",
     };
@@ -97,9 +95,9 @@ function Interrupt({
   hasNoAIOrToolMessages,
 }: InterruptProps) {
   const fallbackValue = Array.isArray(interrupt)
-    ? (interrupt as Record<string, any>[])
+    ? (interrupt as Record<string, unknown>[])
     : (((interrupt as { value?: unknown } | undefined)?.value ??
-        interrupt) as Record<string, any>);
+        interrupt) as Record<string, unknown>);
 
   // The LangGraph SDK returns a synthetic {when: "breakpoint"} sentinel (with no
   // .value property) when __interrupt__ is an empty array in the stream values.
@@ -115,14 +113,9 @@ function Interrupt({
 
   return (
     <>
-      {isAgentInboxInterruptSchema(interrupt) &&
-        (isLastMessage || hasNoAIOrToolMessages) && (
-          <ThreadView interrupt={interrupt} />
-        )}
       {/* params-review approvals render in the composer popover (see Thread footer),
           not inline — so the interrupt is intentionally skipped here. */}
       {interrupt &&
-      !isAgentInboxInterruptSchema(interrupt) &&
       !isParamsReviewInterrupt(interrupt) &&
       (isLastMessage || hasNoAIOrToolMessages) ? (
         <GenericInterruptView interrupt={fallbackValue} />

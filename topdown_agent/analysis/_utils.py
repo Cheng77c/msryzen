@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from statistics import quantiles
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
 
 def percentiles(values: list) -> dict:

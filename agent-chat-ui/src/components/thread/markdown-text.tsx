@@ -2,10 +2,10 @@
 
 import "./markdown-styles.css";
 
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { FC, memo, useState, useEffect, useLayoutEffect, useRef } from "react";
-import { CheckIcon, CopyIcon, FileText } from "lucide-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/thread/tooltip-icon-button";
 import { useT } from "@/i18n";
@@ -103,7 +103,7 @@ function MarkdownTable({ className, ...props }: { className?: string }) {
   );
 }
 
-const defaultComponents: any = {
+const defaultComponents: Components = {
   h1: ({ className, ...props }: { className?: string }) => (
     <h1 className={cn("mt-6 mb-3 scroll-m-20 text-xl font-semibold first:mt-0 last:mb-0", className)} {...props} />
   ),
@@ -171,7 +171,7 @@ const defaultComponents: any = {
     ...props
   }: {
     className?: string;
-    children: React.ReactNode;
+    children?: React.ReactNode;
   }) => {
     const match = /language-(\w+)/.exec(className || "");
 

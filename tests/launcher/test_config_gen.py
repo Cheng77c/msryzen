@@ -70,6 +70,7 @@ def test_build_service_specs_sets_required_clean_env_and_supports_tool_hook(
     assert be_env["VIEWER_TD_PUBLIC_BASE_URL"] == "http://127.0.0.1:51013"
     assert fe_env["TOPDOWN_BACKEND_URL"] == "http://127.0.0.1:51014"
     assert be_env["TOOL_SERVICE_CONFIG"] == str(paths.run_dir / "tool_service.toml")
+    assert be_env["MSRYZEN_DATA_DIR"] == str(paths.data_dir)
     assert be_env["TOOL_SERVICE_CONFIG"] != str(runtime.tool_service_toml)
     assert (paths.run_dir / "tool_service.toml").is_file()
     assert be_env["STUDIO_WORKSPACE"] == str(workspace)

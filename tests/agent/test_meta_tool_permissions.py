@@ -36,12 +36,12 @@ def _state(mode: str = "interactive", approved: tuple[str, ...] = ()) -> dict:
 
 
 def test_the_op_policies_match_the_design_table() -> None:
-    assert OP_POLICY["edit_workflow.remove_step"] == ToolPolicy(risk="high")
+    assert OP_POLICY["edit_workflow.remove_step"] == ToolPolicy(risk="medium")
     assert OP_POLICY["run_workflow.start"] == ToolPolicy(
         risk="medium", quota_check=True, boundary_check=True, background="auto",
     )
     assert OP_POLICY["run_workflow.cancel"] == ToolPolicy(risk="medium")
-    # Tool level: everything edit_workflow does apart from deleting is low.
+    # Tool level: everything edit_workflow does apart from registered ops is low.
     assert policy_for("edit_workflow").risk == "low"
 
 
@@ -52,34 +52,35 @@ def test_editing_params_is_low_but_deleting_a_step_is_not() -> None:
     params = {"ops": [{"op": "set_params", "step_id": "a", "params": {}}]}
     remove = {"ops": [{"op": "remove_step", "step_id": "a"}]}
 
-    assert decide("edit_workflow", params, _state("auto"), workspace_root=None).behavior == "allow"
-    d = decide("edit_workflow", remove, _state("auto"), workspace_root=None)
+    assert decide("edit_workflow", params, _state("interactive"), workspace_root=None).behavior == "allow"
+    d = decide("edit_workflow", remove, _state("interactive"), workspace_root=None)
     assert d.behavior == "ask"
     assert d.category == "op:edit_workflow.remove_step"
+    assert decide("edit_workflow", remove, _state("auto"), workspace_root=None).behavior == "allow"
 
 
 def test_approving_set_params_does_not_approve_remove_step() -> None:
     """The point of keying approval on the op: a standing yes to editing
-    parameters must not silently authorise deleting a step."""
-    after_params = _state("auto", approved=("tool:edit_workflow",))
+    parameters must not silently authorise deleting a step in interactive mode."""
+    after_params = _state("interactive", approved=("tool:edit_workflow",))
     d = decide("edit_workflow", {"ops": [{"op": "remove_step", "step_id": "a"}]},
                after_params, workspace_root=None)
     assert d.behavior == "ask"
 
-    approved = _state("auto", approved=("op:edit_workflow.remove_step",))
+    approved = _state("interactive", approved=("op:edit_workflow.remove_step",))
     d = decide("edit_workflow", {"ops": [{"op": "remove_step", "step_id": "a"}]},
                approved, workspace_root=None)
     assert d.behavior == "allow"
 
 
 def test_a_batch_is_judged_by_its_riskiest_op() -> None:
-    """Ops apply as one batch, so a delete hidden among edits must still gate."""
+    """Ops apply as one batch, so a riskier op hidden among edits still decides the category."""
     mixed = {"ops": [
         {"op": "add_step", "tool": "msconvert"},
         {"op": "remove_step", "step_id": "a"},
         {"op": "set_params", "step_id": "b", "params": {}},
     ]}
-    d = decide("edit_workflow", mixed, _state("auto"), workspace_root=None)
+    d = decide("edit_workflow", mixed, _state("interactive"), workspace_root=None)
     assert d.behavior == "ask"
     assert d.category == "op:edit_workflow.remove_step"
 

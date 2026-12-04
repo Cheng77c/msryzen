@@ -55,21 +55,151 @@ function positive(v: unknown, fallback: number): number {
 }
 
 function rec(v: unknown): Record<string, unknown> | null {
-  return v && typeof v === "object" ? (v as Record<string, unknown>) : null;
+  return v && typeof v === "object" && !Array.isArray(v)
+    ? (v as Record<string, unknown>)
+    : null;
 }
+
+const hasOwn = (obj: Record<string, unknown> | null, key: string): boolean =>
+  obj !== null && Object.prototype.hasOwnProperty.call(obj, key);
+
+const hasNonNull = (
+  obj: Record<string, unknown> | null,
+  keys: readonly string[],
+): boolean =>
+  obj !== null && keys.some((k) => obj[k] !== null && obj[k] !== undefined);
+
+const firstFinite = (
+  candidates: readonly [Record<string, unknown> | null, string][],
+): number => {
+  for (const [obj, key] of candidates) {
+    if (obj === null || !Object.prototype.hasOwnProperty.call(obj, key)) {
+      continue;
+    }
+    const value = obj[key];
+    if (typeof value === "number" && Number.isFinite(value)) return value;
+  }
+  return 0;
+};
+
+const hasCacheSignal = (
+  details: Record<string, unknown> | null,
+  tokenUsage: Record<string, unknown> | null,
+  promptDetails: Record<string, unknown> | null,
+  rawUsage: Record<string, unknown> | null,
+): boolean => {
+  if (hasOwn(details, "cache_read") || hasOwn(details, "cache_creation")) {
+    return true;
+  }
+  if (hasNonNull(promptDetails, ["cached_tokens"])) return true;
+  if (
+    hasNonNull(tokenUsage, [
+      "prompt_cache_hit_tokens",
+      "prompt_cache_miss_tokens",
+    ])
+  ) {
+    return true;
+  }
+  return hasNonNull(rawUsage, [
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+  ]);
+};
+
+const isRawAnthropicUsage = (
+  u: Record<string, unknown> | null,
+  tokenUsage: Record<string, unknown> | null,
+  rawUsage: Record<string, unknown> | null,
+): boolean =>
+  u === null &&
+  tokenUsage === null &&
+  hasNonNull(rawUsage, [
+    "cache_read_input_tokens",
+    "cache_creation_input_tokens",
+  ]);
+
+const effectiveInputTokens = (
+  inputTokens: number,
+  cacheRead: number,
+  cacheWrite: number,
+  cacheExclusive = false,
+): number => {
+  const tokens = Math.max(0, inputTokens);
+  const cache = Math.max(0, cacheRead) + Math.max(0, cacheWrite);
+  if (cacheExclusive) return tokens + cache;
+  return tokens >= cache ? tokens : tokens + cache;
+};
+
+const resolveCacheSupported = (
+  baseSupported: boolean | null,
+  fresh: readonly Call[],
+): boolean | null => {
+  const freshSupported = fresh.length
+    ? fresh.some((c) => c.cacheSupported)
+    : null;
+  if (baseSupported === true || freshSupported === true) {
+    return true;
+  }
+  if (baseSupported === false || freshSupported === false) {
+    return false;
+  }
+  return null;
+};
 
 function callOf(message: unknown): Call | null {
   const m = rec(message);
   if (!m || m.type !== "ai") return null;
   const u = rec(m.usage_metadata);
-  if (!u) return null;
-  const input = num(u.input_tokens);
-  const output = num(u.output_tokens);
-  const details = rec(u.input_token_details);
-  const cached = Math.min(num(details?.cache_read), input);
+  const resp = rec(m.response_metadata);
+  const tokenUsage = rec(resp?.token_usage);
+  const rawUsage = rec(resp?.usage);
+  if (!u && !tokenUsage && !rawUsage) return null;
+
+  const details = rec(u?.input_token_details);
+  const promptDetails = rec(tokenUsage?.prompt_tokens_details);
+  const rawInput = firstFinite([
+    [u, "input_tokens"],
+    [tokenUsage, "prompt_tokens"],
+    [rawUsage, "input_tokens"],
+  ]);
+  const output = Math.max(
+    0,
+    firstFinite([
+      [u, "output_tokens"],
+      [tokenUsage, "completion_tokens"],
+      [rawUsage, "output_tokens"],
+    ]),
+  );
+  const cacheRead = Math.max(
+    0,
+    firstFinite([
+      [details, "cache_read"],
+      [promptDetails, "cached_tokens"],
+      [tokenUsage, "prompt_cache_hit_tokens"],
+      [rawUsage, "cache_read_input_tokens"],
+    ]),
+  );
+  const cacheWrite = Math.max(
+    0,
+    firstFinite([
+      [details, "cache_creation"],
+      [rawUsage, "cache_creation_input_tokens"],
+    ]),
+  );
+  const input = effectiveInputTokens(
+    rawInput,
+    cacheRead,
+    cacheWrite,
+    isRawAnthropicUsage(u, tokenUsage, rawUsage),
+  );
   if (!input && !output) return null;
-  const cacheSupported =
-    details !== null && Object.prototype.hasOwnProperty.call(details, "cache_read");
+  const cached = Math.min(cacheRead, input);
+  const cacheSupported = hasCacheSignal(
+    details,
+    tokenUsage,
+    promptDetails,
+    rawUsage,
+  );
   return { input, cached, output, cacheSupported };
 }
 
@@ -169,15 +299,7 @@ export function summarizeTokenUsage(
     : null;
   const baseSupported =
     typeof base?.cache_supported === "boolean" ? base.cache_supported : null;
-  const freshSupported = fresh.length
-    ? fresh.every((c) => c.cacheSupported)
-    : null;
-  let cacheSupported: boolean | null = null;
-  if (baseSupported === false || freshSupported === false) {
-    cacheSupported = false;
-  } else if (baseSupported === true || freshSupported === true) {
-    cacheSupported = true;
-  }
+  const cacheSupported = resolveCacheSupported(baseSupported, fresh);
   const contextTokens = latest?.input ?? 0;
   return {
     latest,

@@ -5,9 +5,8 @@ here verbatim since the runner now goes through proc —
 kernel_host.kill_process_tree, the runner's prlimit/setrlimit choice) and the
 platform layer against the same real process and compares what the process
 saw. Every test first proves its precondition (the grandchild exists, the
-output is there) before judging the outcome. On Windows these are skipped one
-by one (tests/_platform_skips.py, PROC_POSIX); the Windows half is
-test_platform_proc_windows.py.
+output is there) before judging the outcome. On Windows these are skipped
+(POSIX-only); the Windows half is test_platform_proc_windows.py.
 """
 from __future__ import annotations
 

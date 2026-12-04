@@ -24,7 +24,6 @@ vi.mock("nuqs", () => ({
   useQueryState: () => [false, () => {}],
   parseAsBoolean: { withDefault: () => ({}) },
 }));
-vi.mock("../agent-inbox", () => ({ ThreadView: () => null }));
 
 import { ArtifactProvider } from "@/components/thread/artifact";
 import { MessageList } from "./MessageList";

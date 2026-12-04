@@ -3,7 +3,15 @@
  * how the best configuration compares with the default one, and which trial
  * is running. No React, so each rule is testable on its own.
  */
-import type { SweepStatus, TrialsView } from "@/lib/sweep-types";
+import type {
+  AdoptedBy,
+  PairedComparison,
+  SweepObjective,
+  SweepResults,
+  SweepStatus,
+  Trial,
+  TrialsView,
+} from "@/lib/sweep-types";
 import { diffConfig, fmtValue } from "./run-view";
 
 /** Without a heartbeat for this long a RUNNING run is shown as possibly stopped. */
@@ -74,6 +82,7 @@ export function overallProgress(status: SweepStatus): Overall {
 }
 
 export interface BestComparison {
+  objective: SweepObjective;
   base: number | null;
   best: number | null;
   delta: number | null;
@@ -81,11 +90,29 @@ export interface BestComparison {
   pct: number | null;
   /** strictly above the default */
   better: boolean;
+  namedBase: number | null;
+  namedBest: number | null;
+  namedDelta: number | null;
+  namedBetter: boolean;
+  adoptedBy: AdoptedBy | null;
+  heldoutPaired: PairedComparison | null;
+  heldoutAnnotationPaired: PairedComparison | null;
   /** knob values that differ from the default, as "tool.param = value" */
   changes: string[];
 }
 
-export function bestComparison(status: SweepStatus, trials: TrialsView | null): BestComparison | null {
+const trialNamedPtm = (t: Trial | undefined): number | null => {
+  if (!t) return null;
+  if (t.named_ptm_count != null) return t.named_ptm_count;
+  const diag = t.diagnostics?.named_ptm_proteoform_count;
+  return diag != null ? diag : null;
+};
+
+export function bestComparison(
+  status: SweepStatus,
+  trials: TrialsView | null,
+  results: SweepResults | null = null,
+): BestComparison | null {
   const base = status.baseline_pfm ?? null;
   const best = status.best_proteoform_pass_count ?? null;
   if (base == null && best == null) return null;
@@ -94,11 +121,34 @@ export function bestComparison(status: SweepStatus, trials: TrialsView | null): 
   const byId = new Map((trials?.trials ?? []).map((t) => [t.trial_id, t]));
   const inc = status.incumbent_id ? byId.get(status.incumbent_id) : undefined;
   const ref = status.baseline_id ? byId.get(status.baseline_id) : undefined;
+  const ver = results?.verification ?? null;
+  const objective: SweepObjective = status.objective ?? results?.objective ?? ver?.objective ?? "balanced";
+  const namedBase = status.baseline_named_ptm ?? ver?.baseline_selection_named_ptm ?? trialNamedPtm(ref);
+  const namedBest = status.incumbent_named_ptm ?? ver?.incumbent_selection_named_ptm ?? trialNamedPtm(inc);
+  const namedDelta = namedBase != null && namedBest != null ? namedBest - namedBase : null;
+  const adoptedBy = status.adopted_by ?? ver?.adopted_by ?? null;
+  const heldoutPaired = status.heldout_paired ?? ver?.heldout_paired ?? null;
+  const heldoutAnnotationPaired = status.heldout_annotation_paired ?? ver?.heldout_annotation_paired ?? null;
   const changes =
     inc && ref && inc.trial_id !== ref.trial_id
       ? diffConfig(inc.config, ref.config).map((c) => `${c.tool}.${c.param} = ${fmtValue(c.to) ?? "—"}`)
       : [];
-  return { base, best, delta, pct, better: delta != null && delta > 0, changes };
+  return {
+    objective,
+    base,
+    best,
+    delta,
+    pct,
+    better: delta != null && delta > 0,
+    namedBase,
+    namedBest,
+    namedDelta,
+    namedBetter: namedDelta != null && namedDelta > 0,
+    adoptedBy,
+    heldoutPaired,
+    heldoutAnnotationPaired,
+    changes,
+  };
 }
 
 /** The trial the run is on: the k+1-th chosen one when k have finished. */

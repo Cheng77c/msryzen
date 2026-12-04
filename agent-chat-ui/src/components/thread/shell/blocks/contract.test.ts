@@ -65,6 +65,19 @@ const CASES: Array<{ component: BlockComponentId; props: unknown; why: string }>
     why: "series 缺 points" },
   { component: "viewer_link", props: {},
     why: "viewer_link 全是可选字段，空对象两边都该放行" },
+  { component: "tool_setup_card", props: {},
+    why: "tool_setup_card optional fields allow an empty object on both sides" },
+  { component: "tool_setup_card",
+    props: { tools: ["msfragger"], modules: ["bottomup-open"], context: "Required for peptide search." },
+    why: "tool_setup_card full valid props" },
+  { component: "tool_setup_card", props: { tools: "msfragger" },
+    why: "tool_setup_card tools must be an array" },
+  { component: "tool_setup_card", props: { tools: [123] },
+    why: "tool_setup_card tools items must be strings" },
+  { component: "tool_setup_card", props: { modules: "bottomup-open" },
+    why: "tool_setup_card modules must be an array" },
+  { component: "tool_setup_card", props: { context: 42 },
+    why: "tool_setup_card context must be a string" },
 ];
 
 interface Probe {

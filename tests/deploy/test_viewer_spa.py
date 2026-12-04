@@ -1,4 +1,4 @@
-"""Tests for the desktop token and Host gate in deploy/jubao/viewer_spa.py."""
+"""Tests for the desktop token and Host gate in deploy/viewer/viewer_spa.py."""
 from __future__ import annotations
 
 import asyncio
@@ -14,7 +14,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.testclient import TestClient, WebSocketDenialResponse
 
-VIEWER_SPA_PATH = Path(__file__).resolve().parents[2] / "deploy" / "jubao" / "viewer_spa.py"
+VIEWER_SPA_PATH = Path(__file__).resolve().parents[2] / "deploy" / "viewer" / "viewer_spa.py"
 GOOD = "viewer-token-this-launch-8a1d"
 VALID_HOST = "127.0.0.1:51005"
 ALLOWED_HOSTS = ("127.0.0.1", "127.0.0.1:80", "127.0.0.1:7000", "127.0.0.1:51005", "127.0.0.1:65535")
@@ -39,7 +39,7 @@ BAD_TOKENS = {"none": None, "wrong": "wrong-token", "old": "viewer-token-old-lau
 
 
 def _load_viewer_spa(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ModuleType:
-    """Import deploy/jubao/viewer_spa.py against an in-memory stub of the external viewer app."""
+    """Import deploy/viewer/viewer_spa.py against an in-memory stub of the external viewer app."""
     dist = tmp_path / "front" / "dist"
     dist.mkdir(parents=True)
     (dist / "index.html").write_text("<html><body>viewer-spa</body></html>", encoding="utf-8")

@@ -186,6 +186,10 @@ def _concise_report(
         out["failure_reason"] = status["failure_reason"]
     if (decision := ver.get("decision") or res.get("decision")) is not None:
         out["decision"] = decision
+    if (obj := res.get("objective") or ver.get("objective") or status.get("objective")) is not None:
+        out["objective"] = obj
+    if ver.get("adopted_by") is not None:
+        out["adopted_by"] = ver["adopted_by"]
     if (pfm := fin.get("pfm") if fin.get("pfm") is not None else ver.get("final_full_pfm")) is not None:
         out["final_full_pfm"] = pfm
     if res.get("best_metric_values") is not None:

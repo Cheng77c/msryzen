@@ -26,7 +26,6 @@ from contextlib import contextmanager
 import json
 import logging
 import os
-import random
 import re
 import shlex
 # Only for `subprocess.TimeoutExpired`: the ToppicRunner protocol reports a
@@ -47,13 +46,13 @@ from topdown_agent.platform_layer import proc
 from topdown_agent.runtime import run_io
 from topdown_agent.service import beneath_io, staging
 from topdown_agent.analysis.ptm_discovery import analyze_proteoform_tsv, OpenSearchAccumulator
+from topdown_agent.runtime.experimentalist import domain_priors
 from topdown_agent.runtime.experimentalist import evidence as E, ptm_evidence as ptm_ev, scheduler, trials as T
 from topdown_agent.runtime.experimentalist.capabilities import ObservedOptions as _ObservedOptions, read_help_options
 from topdown_agent.runtime.experimentalist.checkpoint import RunState
 from topdown_agent.runtime.experimentalist.config import (
     DEFAULT_DEPTH_GATE,
     PIPELINE_TOOLS,
-    TOPPIC_TIMEOUT_SECONDS,
     TUNED_TOOLS,
 )
 from topdown_agent.runtime.experimentalist.controller import StageOutput, WallBudgetExhausted
@@ -95,7 +94,8 @@ from topdown_agent.runtime.experimentalist.stages.execute_io import (
     tool_identity,
     topfd_idempotency_key,
 )
-from topdown_agent.runtime.experimentalist.stages.llm._metric import OPTIMIZE_METRIC
+from topdown_agent.runtime.experimentalist import objective as obj_mod
+from topdown_agent.runtime.experimentalist.objective import DEFAULT_OBJECTIVE, Objective
 
 
 METRIC_NAME = "proteoform_pass_count"
@@ -533,6 +533,7 @@ class ExecuteStage:
     depth_gate: int = 0
     final_full_run: bool = True
     ptm_min_occurrences: int | None = None
+    objective: Objective = DEFAULT_OBJECTIVE
     # Last cycle's results (for Reflect to consume)
     last_results: list["ToppicResult"] = field(default_factory=list)
     # Cross-cycle blind open-search accumulation (FR-6).
@@ -723,8 +724,8 @@ class ExecuteStage:
         # One value per cycle for the plateau goal — recorded here because this is
         # where the cycle's candidate count is known.
         record_cycle_best(
-            state, OPTIMIZE_METRIC,
-            candidates=sum(1 for r in results if r.metrics.get(OPTIMIZE_METRIC) is not None),
+            state, METRIC_NAME,
+            candidates=sum(1 for r in results if r.metrics.get(METRIC_NAME) is not None),
         )
 
         failures = [result for result, trial in outcomes if trial.status != "skipped"]
@@ -749,16 +750,18 @@ class ExecuteStage:
                 continue
             state.metric_history.setdefault(mname, []).append(float(mval))
         if self._replaces_incumbent(state, trial):
-            state.best_metric_values[OPTIMIZE_METRIC] = float(trial.score(OPTIMIZE_METRIC))
+            state.best_metric_values[METRIC_NAME] = float(trial.score(METRIC_NAME))
             state.best_config = {t: dict(p) for t, p in trial.config.items()}
             state.best_params = flat_params(state.best_config)
             state.incumbent_id = trial.trial_id
             for row in state.trials:
                 if row.get("trial_id") == trial.trial_id:
                     row["incumbent"] = True
+            domain_priors.refresh_mass_error_if_topfd_incumbent(state, trial, roots=self._run_roots())
         # Full diagnostic metric set (FR-11) — steering signals, not targets.
         for dname, dval in res.diagnostic_metrics.items():
             state.diagnostic_metrics.setdefault(dname, []).append(float(dval))
+        domain_priors.record_observed_ptms(state, trial, roots=self._run_roots())
         state.cpu_hours_used += res.cpu_seconds / 3600.0
         if res.fdr_anomaly:
             state.comparability_uncertain = True
@@ -783,54 +786,24 @@ class ExecuteStage:
         base_pfm = self._baseline_pfm(led, state)
         return base_pfm is not None and base_pfm < self.LOW_DEPTH_EXPLORATORY_MAX_PFM
 
-    def _replaces_incumbent(self, state: RunState, trial: T.Trial) -> bool:
-        """Whether a scored trial becomes the incumbent.
+    def _mark_suspect_topfd(self, inc: T.Trial, trial: T.Trial) -> bool:
+        if not _suspect_topfd_gain(inc, trial):
+            return False
+        inc_iso = inc.diagnostics.get("isotope_error_fraction", 0)
+        tr_iso = trial.diagnostics.get("isotope_error_fraction", 0)
+        note = f"suspect: isotope-shift share {inc_iso:.2f} → {tr_iso:.2f}; not adopted as incumbent"
+        trial.note = f"{trial.note}; {note}" if trial.note else note
+        return True
 
-        Not the raw maximum: a higher score must also be supported by the paired
-        comparison on the same spectra (one-sided exact McNemar p ≤ REPLACE_P, or
-        LOW_DEPTH_REPLACE_P in low-depth exploratory mode). Without both result
-        tables there is no evidence, and no replacement. A TopFD change whose
-        gain comes with a rise in isotope-shifted identifications is suspect and
-        never replaces the incumbent. Equal scores go to the configuration with
-        fewer changed knobs.
-        """
-        score = trial.score(OPTIMIZE_METRIC)
-        if trial.status != "ok" or score is None:
-            return False
+    def _replaces_incumbent(self, state: RunState, trial: T.Trial) -> bool:
+        """Whether a scored trial becomes the incumbent under ``self.objective``."""
         ledger = T.Ledger(state.trials)
-        inc = ledger.get(state.incumbent_id)
-        if inc is None or inc.split != trial.split or inc.score(OPTIMIZE_METRIC) is None:
-            return True
-        cur = inc.score(OPTIMIZE_METRIC)
-        if score < cur:
-            return False
-        if _suspect_topfd_gain(inc, trial):
-            trial.note = (trial.note + "; " if trial.note else "") + (
-                "suspect: isotope-shift share "
-                f"{inc.diagnostics.get('isotope_error_fraction', 0):.2f} → "
-                f"{trial.diagnostics.get('isotope_error_fraction', 0):.2f}; not adopted as incumbent")
-            return False
-        if score == cur:
-            return ptm_ev.replaces_on_tie(inc, trial, roots=self._run_roots())
-        if OPTIMIZE_METRIC != METRIC_NAME:
-            return True                       # the paired test is over proteoforms
-        if not inc.result_tsv or not trial.result_tsv:
-            logger.warning("    no result table to pair %s with %s: incumbent kept",
-                           trial.trial_id, inc.trial_id)
-            return False
-        roots = self._run_roots()
-        paired = E.mcnemar(
-            E.passing_keys(inc.result_tsv, roots=roots),
-            E.passing_keys(trial.result_tsv, roots=roots),
+        replace_p = self.LOW_DEPTH_REPLACE_P if self._is_low_depth_exploratory(state, ledger) else REPLACE_P
+        sel = obj_mod.SelectionInput(
+            self.objective, trial, ledger.get(state.incumbent_id),
+            self._baseline_pfm(ledger, state), replace_p, self._run_roots(),
         )
-        replace_p = (
-            self.LOW_DEPTH_REPLACE_P
-            if self._is_low_depth_exploratory(state, ledger)
-            else REPLACE_P
-        )
-        if paired["delta"] > 0 and paired["p_gain"] <= replace_p:
-            return True
-        return ptm_ev.gains_named_ptms(inc, trial, roots=roots)
+        return obj_mod.replaces_incumbent(sel, check_suspect=self._mark_suspect_topfd)
 
     def _shift_masses_in_dir(self, wdir: Path, ptm_evidence: Any) -> list[float]:
         if not self._run_roots():
@@ -950,9 +923,10 @@ class ExecuteStage:
                 state.metric_history["_ptm_min_occurrences"] = self.effective_ptm_min_occurrences
             if existing.result_tsv:
                 self._read_shift_evidence(state, [existing])
+            domain_priors.load_domain_evidence(state, self.fasta_path, existing)
             self._load_ptm_prior(state)
             pfm = existing.pfm or 0.0
-            state.depth_gate_tripped = self.depth_gate > 0 and pfm < self.depth_gate
+            domain_priors.configure_topfd_bootstrap(state, mode=self.mode, baseline_pfm=pfm, depth_gate=self.depth_gate)
             return {"baseline_pfm": pfm, "split": split, "depth_gate": self.depth_gate,
                     "depth_gate_tripped": state.depth_gate_tripped}
 
@@ -960,12 +934,7 @@ class ExecuteStage:
         """Load an on-disk UniProt PTM prior snapshot into state.evidence when present."""
         if not self._run_roots():
             return
-        from topdown_agent.runtime.experimentalist.ptm_prior import PtmPriorSnapshot
-        snap = PtmPriorSnapshot.load_if_present(self.work_root)
-        if snap is not None:
-            ids = snap.variable_ptm_ids()
-            if ids:
-                state.evidence["ptm_prior"] = ids
+        domain_priors.load_ptm_prior_into_state(state, self.work_root)
 
     def _check_identity(self, *, require_existing: bool = False) -> None:
         """Refuse to resume a run whose inputs, binaries or protocol changed.
@@ -1018,51 +987,48 @@ class ExecuteStage:
         if (vb.split != "B" or vi.split != "B" or vb.fingerprint != base.fingerprint
                 or vi.fingerprint != inc.fingerprint):
             raise RuntimeError("verification trials do not match the held-out configurations")
-        decision.update(baseline_heldout=vb.pfm, incumbent_heldout=vi.pfm, adopt_p=ADOPT_HELDOUT_P)
+        ann_p = None if self.objective == "depth" else obj_mod.ADOPT_ANNOTATION_P
+        decision.update(
+            baseline_heldout=vb.pfm, incumbent_heldout=vi.pfm,
+            adopt_p=ADOPT_HELDOUT_P, adopt_annotation_p=ann_p,
+        )
         decision["baseline_heldout_result_tsv"] = existing_file_beneath(vb.result_tsv, roots=roots)
         decision["incumbent_heldout_result_tsv"] = existing_file_beneath(vi.result_tsv, roots=roots)
-        hp, ann_ok, ann_hp = None, False, None
+        hp, ann_hp = None, None
         if vb.pfm is not None and vi.pfm is not None and vb.result_tsv and vi.result_tsv:
             hp = E.mcnemar(E.passing_keys(vb.result_tsv, roots=roots), E.passing_keys(vi.result_tsv, roots=roots))
-            ann_fields, ann_ok, ann_hp = ptm_ev.heldout_annotation_verdict(
-                vb, vi, hp, roots=roots, adopt_p=ADOPT_HELDOUT_P,
+            ann_fields, _ann_ok, ann_hp = ptm_ev.heldout_annotation_verdict(
+                vb, vi, hp, roots=roots, adopt_p=obj_mod.ADOPT_ANNOTATION_P,
             )
             decision.update(heldout_paired=hp, heldout_resolvable=E.resolvable(hp), **ann_fields)
         if vb.pfm is None or vi.pfm is None or hp is None:
-            decision.update(decision="unverified", reason="a verification search failed")
+            decision.update(decision="unverified", adopted_by=None, reason="a verification search failed")
             return base, None
         if _suspect_topfd_gain(vb, vi):
             decision.update(
-                decision="default", heldout_gain=vi.pfm - vb.pfm, suspect=True,
+                decision="default", adopted_by=None, heldout_gain=vi.pfm - vb.pfm, suspect=True,
                 reason=("held-out gain came with a rise in isotope-shifted identifications "
                         f"({vb.diagnostics.get('isotope_error_fraction', 0):.2f} → "
                         f"{vi.diagnostics.get('isotope_error_fraction', 0):.2f}); not adopted"),
             )
             return base, None
-        return self._apply_heldout_adoption(decision, (base, inc), (vb, vi), hp, (ann_ok, ann_hp)), None
+        return self._apply_heldout_adoption(decision, (base, inc), (vb, vi), hp, ann_hp), None
 
-    @staticmethod
     def _apply_heldout_adoption(
-        decision: dict[str, Any], candidates: tuple[T.Trial, T.Trial], heldout: tuple[T.Trial, T.Trial],
-        hp: dict[str, Any], ann: tuple[bool, dict[str, Any] | None],
+        self, decision: dict[str, Any], candidates: tuple[T.Trial, T.Trial],
+        heldout: tuple[T.Trial, T.Trial], hp: dict[str, Any], ann_hp: dict[str, Any] | None,
     ) -> T.Trial:
         base, inc = candidates
         vb, vi = heldout
-        ann_ok, ann_hp = ann
         assert vb.pfm is not None and vi.pfm is not None
-        if vi.pfm > vb.pfm and hp["delta"] > 0 and hp["p_gain"] <= ADOPT_HELDOUT_P:
-            adopted, msg = inc, (f"incumbent beat the baseline on the held-out half "
-                                 f"(+{hp['gained']}/−{hp['lost']}, one-sided exact p={hp['p_gain']:.3g})")
-        elif ann_ok and ann_hp is not None:
-            adopted, msg = inc, (f"incumbent showed held-out annotation gain (+{ann_hp['gained']}/−{ann_hp['lost']} "
-                                 f"dictionary named PTMs, one-sided exact p={ann_hp['p_gain']:.3g})")
-        elif vi.pfm > vb.pfm:
-            adopted, msg = base, (f"held-out gain not resolved (+{hp['gained']}/−{hp['lost']}, "
-                                  f"p={hp['p_gain']:.3g} > {ADOPT_HELDOUT_P}): defaults kept")
-        else:
-            adopted, msg = base, "incumbent won on the selection half but not on the held-out half (selection bias)"
-        decision.update(decision="tuned" if adopted is inc else "default", heldout_gain=vi.pfm - vb.pfm, reason=msg)
-        return adopted
+        verdict = obj_mod.evaluate_heldout_adoption(obj_mod.HoldoutInput(
+            self.objective, base.pfm, inc.pfm, vb.pfm, vi.pfm, hp, ann_hp,
+        ))
+        decision.update(
+            decision=verdict.decision, adopted_by=verdict.adopted_by, adopt_p=verdict.adopt_p,
+            adopt_annotation_p=verdict.adopt_annotation_p, heldout_gain=vi.pfm - vb.pfm, reason=verdict.reason,
+        )
+        return inc if verdict.adopt_incumbent else base
 
     async def _finalize_full_run(
         self,
@@ -1121,6 +1087,8 @@ class ExecuteStage:
 
             decision: dict[str, Any] = {
                 "validation": self.validation,
+                "objective": self.objective,
+                "adopted_by": None,
                 "baseline_selection": base.pfm, "incumbent_selection": inc.pfm,
                 "incumbent_config": inc.config, "baseline_config": base.config,
                 **ptm_ev.selection_annotation_fields(base, inc, roots=roots),
@@ -1143,8 +1111,8 @@ class ExecuteStage:
                 state.adopted_config = base.config
                 state.verification = decision
                 return decision
-
             low_depth_exploratory = self._is_low_depth_exploratory(state, ledger)
+            domain_priors.enforce_unresolved_topfd_rescue(state)
             if state.depth_gate_tripped:
                 decision.update(decision="default", reason=(
                     f"baseline {base.pfm:.0f} < depth gate {self.depth_gate} on split "
@@ -1186,8 +1154,15 @@ class ExecuteStage:
             else:
                 b_n = decision.get("baseline_selection_named_ptm") or 0
                 i_n = decision.get("incumbent_selection_named_ptm") or 0
-                note = "annotation gain: " if (inc.pfm == base.pfm and i_n > b_n) else ""
-                decision.update(decision="tuned", reason=f"validation=none: {note}selected and reported on all spectra")
+                ann_win = (self.objective == "annotation" and i_n > b_n) or (
+                    self.objective == "balanced" and inc.pfm == base.pfm and i_n > b_n
+                )
+                note = "annotation gain: " if ann_win else ""
+                decision.update(
+                    decision="tuned",
+                    adopted_by="annotation" if ann_win else "depth",
+                    reason=f"validation=none: {note}selected and reported on all spectra",
+                )
                 adopted = inc
 
             decision["adopted_config"] = adopted.config
@@ -1729,7 +1704,8 @@ class ExecuteStage:
         proposer are not part of it — they may change between sessions."""
         with self._exec_scope():
             ident: dict[str, Any] = {
-                "mode": self.mode, "validation": self.validation, "split_salt": self.split_salt,
+                "mode": self.mode, "objective": self.objective,
+                "validation": self.validation, "split_salt": self.split_salt,
                 "fasta": file_identity(self.fasta_path),
                 "toppic": tool_identity(self.runner),
                 "fixed_params": self.fixed_params, "extra_args": list(self.extra_args),

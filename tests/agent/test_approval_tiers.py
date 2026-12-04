@@ -64,12 +64,17 @@ def test_unsandboxed_has_no_b_mode_bypass(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setenv("STUDIO_SANDBOX_PROFILE", "desktop")
     resp = TestClient(app).post("/threads/t-b/full-access", json={"enabled": True, "confirmed": True})
     bash_dec = permissions.decide(
-        "bash", {"commands": "awk 'BEGIN{print 1}'"}, _state("auto"),
+        "bash", {"commands": "awk 'BEGIN{print 1}'"}, _state("interactive"),
         workspace_root=str(tmp_path), thread_id="t-b",
     )
     assert bash_dec.behavior == "ask" and bash_dec.category is None
+    rm_dec = permissions.decide(
+        "bash", {"commands": "rm -rf build"}, _state("auto"),
+        workspace_root=str(tmp_path), thread_id="t-b",
+    )
+    assert rm_dec.behavior == "ask" and rm_dec.category is None
     kernel_dec = permissions.decide(
-        "python_kernel", {"action": "exec", "code": "print(1)"}, _state("auto"),
+        "python_kernel", {"action": "exec", "code": "print(1)"}, _state("interactive"),
         workspace_root=str(tmp_path), thread_id="t-b",
     )
     assert kernel_dec.behavior == "ask" and kernel_dec.category is None
@@ -152,8 +157,7 @@ def test_p2_missing_treesitter_fails_closed(tmp_path: Path, monkeypatch: pytest.
 @_needs_parser
 @pytest.mark.parametrize("cmd", [
     'eval "$CMD"',
-    "sh -c 'rm -rf /tmp/x'",
-    "bash -c 'echo hi'",
+    "sh -c 'rm -rf build'",
     "LD_PRELOAD=./x.so ls",
     "LD_LIBRARY_PATH=/tmp python3 s.py",
     "PATH=.:$PATH ls",
@@ -255,8 +259,11 @@ async def test_p7_demo_terminal_open_attaches_plan_and_keeps_bash_gates(_demo_ws
 ])
 def test_p8_unsandboxed_asks_without_grant(cmd: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STUDIO_SANDBOX_PROFILE", "desktop")
-    dec = permissions.decide("bash", {"commands": cmd}, _state("auto"), workspace_root=str(tmp_path))
+    dec = permissions.decide("bash", {"commands": cmd}, _state("interactive"), workspace_root=str(tmp_path))
     assert dec.behavior == "ask" and dec.category is None
+    auto_dec = permissions.decide("bash", {"commands": cmd}, _state("auto"), workspace_root=str(tmp_path))
+    want = "allow" if cmd == "weirdtool --x" else "ask"
+    assert auto_dec.behavior == want
 
 
 # ── P9 & P10: customer overwrite checks for bash and file tools ───────────────
@@ -779,7 +786,7 @@ def test_tier4_unsandboxed_asks_without_grant_and_file_tools_unchanged(
     "nohup rm x",
     "busybox rm x",
     r"\rm -f a",
-    "nohup bash -c 'printf x > results.tsv'",
+    "nohup bash -c 'rm -rf results.tsv'",
     "command rm x",
     "command -p rm x",
     "timeout -k 5 60 rm -rf data",
@@ -823,8 +830,6 @@ def test_wrapped_forbidden_or_outside_commands_deny(tmp_path: Path, cmd: str) ->
     "bash -o posix -c 'rm -rf data'",
     "bash -O extglob -c 'rm -rf data'",
     "sh +o noglob -c 'rm -rf data'",
-    "bash -o pipefail -c 'echo hi'",
-    "bash +O extglob -c 'echo hi'",
 ])
 def test_shell_options_before_inline_c_still_ask(tmp_path: Path, cmd: str) -> None:
     """Shell -o/-O/+o/+O options with arguments do not stop inline -c scanning."""
@@ -834,6 +839,13 @@ def test_shell_options_before_inline_c_still_ask(tmp_path: Path, cmd: str) -> No
         "terminal", {"action": "open", "command": cmd}, _state("auto"), workspace_root=str(tmp_path),
     )
     assert term_dec.behavior == "ask" and term_dec.category is None, (cmd, term_dec)
+    for safe_cmd in ("bash -o pipefail -c 'echo hi'", "bash +O extglob -c 'echo hi'"):
+        assert permissions.decide(
+            "bash", {"commands": safe_cmd}, _state("interactive"), workspace_root=str(tmp_path),
+        ).behavior == "ask"
+        assert permissions.decide(
+            "bash", {"commands": safe_cmd}, _state("auto"), workspace_root=str(tmp_path),
+        ).behavior == "allow"
 
 
 @_needs_parser
@@ -908,10 +920,12 @@ def test_tier4_symlinked_scratch_outside_workspace_is_not_inbounds(
 def test_p8_unsandboxed_keeps_high_risk_downgrades_gated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, args: dict,
 ) -> None:
-    """Tier 2 downgrades apply only inside the sandbox; unsandboxed auto still asks."""
+    """Tier 2 downgrades allow in auto even when unsandboxed, while interactive still asks."""
     monkeypatch.setenv("STUDIO_SANDBOX_PROFILE", "desktop")
     dec = permissions.decide(tool, args, _state("auto"), workspace_root=str(tmp_path))
-    assert dec.behavior == "ask" and dec.code == "high_risk_auto", (tool, args, dec)
+    assert dec.behavior == "allow", (tool, args, dec)
+    inter = permissions.decide(tool, args, _state("interactive"), workspace_root=str(tmp_path))
+    assert inter.behavior == "ask" and inter.code == "needs_approval", (tool, args, inter)
     pause_dec = permissions.decide(
         "control_autosearch", {"run_id": "r-1", "action": "pause"}, _state("auto"), workspace_root=str(tmp_path),
     )

@@ -29,7 +29,6 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 from pydantic import ConfigDict, model_validator
 
-from topdown_agent import yaml_fast
 from topdown_agent.agent.tools._shared import (
     Field,
     StableStructuredTool,

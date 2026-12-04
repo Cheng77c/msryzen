@@ -90,7 +90,6 @@ vi.mock("./ProjectPicker", () => ({ ProjectPicker: () => null }));
 vi.mock("./ThreadMenu", () => ({ ThreadMenu: () => null }));
 vi.mock("./ViewerHubButton", () => ({ ViewerHubButton: () => null }));
 vi.mock("../../settings/SettingsSheet", () => ({ SettingsButton: () => null }));
-vi.mock("../agent-inbox", () => ({ ThreadView: () => null }));
 
 import { ArtifactProvider } from "@/components/thread/artifact";
 import { LangProvider } from "@/i18n";

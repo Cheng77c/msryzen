@@ -20,6 +20,10 @@ export type CycleStatus = "ok" | "degraded" | "aborted";
 
 export type ScratchSection = "high_leverage" | "pitfalls" | "not_a_lever";
 
+export type SweepObjective = "balanced" | "depth" | "annotation";
+
+export type AdoptedBy = "depth" | "annotation";
+
 export interface SweepRun {
   run_id: string;
   thread_id?: string | null;
@@ -30,6 +34,7 @@ export interface SweepRun {
   finished_at: string | null;
   /** list summary (absent on old backends) */
   mode?: SweepMode | null;
+  objective?: SweepObjective | null;
   cycles?: number;
   best_pfm?: number | null;
   baseline_pfm?: number | null;
@@ -61,6 +66,7 @@ export interface SweepStatus {
   log_path: string;
   // ── overview (absent on older backends / runs) ──
   mode?: SweepMode | null;
+  objective?: SweepObjective | null;
   validation?: "holdout" | "none" | null;
   goal?: { metric: string; op: string; value: number } | null;
   budget?: {
@@ -75,6 +81,11 @@ export interface SweepStatus {
   baseline_id?: string | null;
   incumbent_id?: string | null;
   baseline_pfm?: number | null;
+  baseline_named_ptm?: number | null;
+  incumbent_named_ptm?: number | null;
+  adopted_by?: AdoptedBy | null;
+  heldout_paired?: PairedComparison | null;
+  heldout_annotation_paired?: PairedComparison | null;
   depth_gate_tripped?: boolean;
   stop_reason?: string | null;
   decision?: SweepVerification["decision"] | null;
@@ -138,6 +149,9 @@ export interface Trial {
   status: string;
   pfm: number | null;
   ptm_masses_recovered?: number | null;
+  named_ptm_count?: number | null;
+  unknown_shift_count?: number | null;
+  incumbent?: boolean;
   pfm_std?: number;
   decoy_hits?: number | null;
   effective_fdr?: number | null;
@@ -266,6 +280,7 @@ export type SweepMode = "toppic" | "topfd" | "joint";
 export interface StartSweepBody {
   /** What to tune; omitted → inferred (msalign → toppic, mzML alone → joint). */
   mode?: SweepMode | null;
+  objective?: SweepObjective | null;
   /** holdout (default): select on half the spectra, adopt only if the other half agrees. */
   validation?: "holdout" | "none" | null;
   /** .msalign for mode=toppic; topfd/joint deconvolute the mzML themselves. */
@@ -316,6 +331,7 @@ export interface SweepResults {
   adopted_config?: Record<string, Record<string, unknown>> | null;
   verification?: SweepVerification | null;
   mode?: SweepMode;
+  objective?: SweepObjective | null;
   n_trials?: number;
   /** diagnostics of the best-scoring search (coherent with best_params). */
   diagnostic_metrics_best: Record<string, number>;
@@ -343,24 +359,33 @@ export interface SweepFinal {
 /** Held-out check of the selection-split winner (results.json `verification`). */
 export interface SweepVerification {
   decision: "tuned" | "default" | "error" | "none";
+  objective?: SweepObjective | null;
+  adopted_by?: AdoptedBy | null;
+  adopt_annotation_p?: number | null;
   reason?: string;
   validation?: "holdout" | "none";
   low_depth_exploratory?: boolean;
   baseline_selection?: number | null;
   incumbent_selection?: number | null;
+  baseline_selection_named_ptm?: number | null;
+  incumbent_selection_named_ptm?: number | null;
   baseline_heldout?: number | null;
   incumbent_heldout?: number | null;
+  baseline_heldout_named_ptm?: number | null;
+  incumbent_heldout_named_ptm?: number | null;
   heldout_gain?: number | null;
   /** paired comparison on the held-out half: identifications gained/lost,
    * exact one-sided McNemar p for a gain / a loss, two-sided p. */
   heldout_paired?: {
     gained: number;
     lost: number;
+    delta?: number;
     z: number;
     p_gain?: number;
     p_loss?: number;
     p_two_sided?: number;
   } | null;
+  heldout_annotation_paired?: PairedComparison | null;
   /** exact two-sided p ≤ 0.05 — the held-out difference is resolved. */
   heldout_resolvable?: boolean | null;
   /** the adoption gate: one-sided exact p on the held-out half. */

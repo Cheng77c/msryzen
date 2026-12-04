@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 
-from topdown_agent.agent.prompts import SYSTEM_PROMPT, _state_snapshot, build_prompt_messages
+from topdown_agent.agent.prompts import SYSTEM_PROMPT, build_prompt_messages
 
 
 def test_old_analysis_tools_removed() -> None:
@@ -48,7 +48,7 @@ def test_disambiguation_instruction_present() -> None:
 
 def test_disambiguation_reads_the_tree_before_acting() -> None:
     assert 'Multi-Job Disambiguation' in SYSTEM_PROMPT
-    assert 'Pipeline Trees' in SYSTEM_PROMPT
+    assert 'Active Workflow' in SYSTEM_PROMPT
 
 def test_branch_rerun_guidance_present() -> None:
     # Changing params and re-running is a fork, so the original stays intact.
@@ -99,8 +99,11 @@ def test_pipeline_overview_preserved() -> None:
     assert 'topfd' in SYSTEM_PROMPT
     assert 'toppic' in SYSTEM_PROMPT
 
-def test_collapsed_trees_mentioned() -> None:
-    assert 'collapsed' in SYSTEM_PROMPT
+def test_active_workflow_and_run_history_replace_collapsed_trees() -> None:
+    assert 'Active Workflow' in SYSTEM_PROMPT
+    assert 'run_history' in SYSTEM_PROMPT
+    assert 'collapsed' not in SYSTEM_PROMPT
+    assert 'Current Pipeline Trees' not in SYSTEM_PROMPT
 
 
 def test_retired_tool_names_are_gone_from_the_prompt() -> None:
@@ -115,23 +118,6 @@ def test_the_three_meta_tools_are_taught() -> None:
     for name in ('find_tools', 'edit_workflow', 'run_workflow'):
         assert name in SYSTEM_PROMPT, name
 
-def test_state_snapshot_keeps_approval_mode() -> None:
-    snapshot = _state_snapshot({'approval_mode': 'interactive'})
-    assert '"approval_mode": "interactive"' in snapshot
-    # active_job_count was dropped (redundant with the tree / failures blocks)
-    assert 'active_job_count' not in snapshot
-
-def test_state_snapshot_no_old_fields() -> None:
-    snapshot = _state_snapshot({'jobs': {'run-1': {'status': 'COMPLETED'}}, 'artifacts': {}, 'analysis_cache': {}})
-    assert 'jobs' not in snapshot
-    assert 'artifacts' not in snapshot
-    assert 'analysis_cache' not in snapshot
-
-def test_state_snapshot_has_pending_approval_flag() -> None:
-    s_with = _state_snapshot({'pending_approval': {'approval_id': 'x'}})
-    s_without = _state_snapshot({'pending_approval': None})
-    assert '"has_pending_approval": true' in s_with
-    assert '"has_pending_approval": false' in s_without
 
 def test_build_prompt_messages_starts_with_system_prompt() -> None:
     from topdown_agent.agent.turn_block import platform_context_text
@@ -188,9 +174,9 @@ def test_build_prompt_messages_caps_a_long_data_directory_list() -> None:
 
     dirs = [f'/data/run{i:03d}' for i in range(130)]
     tail = platform_context_text(build_prompt_messages({}, [HumanMessage(content='hi')], data_roots=dirs)[-1])
-    assert '/data/run099`' in tail
-    assert '/data/run100`' not in tail
-    assert '… and 30 more' in tail
+    assert '/data/run019`' in tail
+    assert '/data/run020`' not in tail
+    assert '… and 110 more' in tail
 
 def test_build_prompt_messages_omits_data_directories_block_when_none() -> None:
     from topdown_agent.agent.turn_block import platform_context_text
@@ -414,7 +400,7 @@ def test_conversation_summary_block_has_continuation_preamble():
 
 def test_system_prompt_names_no_run_ledger_tool() -> None:
     assert "recall_run_experience" not in SYSTEM_PROMPT
-    assert "调参与工具结果解读" in SYSTEM_PROMPT
+    assert 'load_skill("result-analysis")' in SYSTEM_PROMPT
 
 
 def test_system_prompt_has_rollback_guidance_for_project_memory() -> None:
@@ -529,20 +515,17 @@ def test_path_discipline_allows_relative_paths_and_matches_run_workflow() -> Non
     assert "output_files" in path_line and "完整绝对路径" in path_line
 
 
-def test_selected_node_marker_and_collapsed_trees_are_separated() -> None:
-    tree_line = next(ln for ln in SYSTEM_PROMPT.splitlines() if "collapsed" in ln or "折叠树" in ln)
-    assert "[context: user selected node" not in tree_line
-    selected_line = next(ln for ln in SYSTEM_PROMPT.splitlines() if "[context: user selected node" in ln)
-    assert "用户消息前" in selected_line and "权威指针" in selected_line
-    assert "折叠树缺 `output_files`" in SYSTEM_PROMPT and "bash" in SYSTEM_PROMPT
+def test_selected_node_marker_and_collapsed_trees_are_replaced() -> None:
+    assert "[context: user selected node" not in SYSTEM_PROMPT
+    assert "collapsed" not in SYSTEM_PROMPT
+    assert "Active Workflow" in SYSTEM_PROMPT and "run_history" in SYSTEM_PROMPT and "bash" in SYSTEM_PROMPT
 
 
 def test_auto_background_and_sample_context_routing() -> None:
     p5 = SYSTEM_PROMPT.partition("## 工具与编排\n")[2].partition("\n## ")[0]
     assert "超过阈值的工具会自动转后台并在完成时唤醒你；转后台后结束本轮即可" in p5
     p6 = SYSTEM_PROMPT.partition("## 场景入口\n")[2].partition("\n## ")[0]
-    diag_lines = [ln for ln in p6.splitlines() if "ms-parameter-diagnosis" in ln or "调参与工具结果解读" in ln]
-    assert not any("样本上下文" in ln for ln in diag_lines)
+    assert "ms-parameter-diagnosis" not in p6
     ra_block = p6[p6.index("结果解读"):]
     assert "样本上下文" in ra_block and "追问礼仪" in ra_block and 'load_skill("result-analysis")' in ra_block
 
@@ -551,3 +534,13 @@ def test_system_prompt_parameter_sources_include_history_presets_and_workspace_m
     """RSI-5: non-default parameter reporting names history runs, verified presets, and workspace memory."""
     expected = "凡与默认值不同的参数，说明参数、取值与来源（用户指定、题面、历史运行、已验证预设、工作区记忆、你的判断）"
     assert expected in SYSTEM_PROMPT
+
+
+def test_missing_tools_guidance_uses_tool_setup_card() -> None:
+    """Missing analysis tools must route through show_result(tool_setup_card) instead of bash downloads."""
+    tools_section = SYSTEM_PROMPT.partition("## 工具与编排\n")[2].partition("\n## ")[0]
+    assert "tool_setup_card" in tools_section
+    assert "show_result" in tools_section
+    assert "bash" in tools_section
+    line = next(ln for ln in tools_section.splitlines() if "tool_setup_card" in ln)
+    assert "命令行" in line or "bash" in line

@@ -59,13 +59,6 @@ def test_linux_tool_service_points_easypqp_at_its_own_environment():
     assert resolved.binary == "/opt/easypqp-env/bin/easypqp" and resolved.launcher is None
 
 
-def test_the_image_installs_the_lock_into_that_environment():
-    df = (REPO / "deploy/jubao/Dockerfile.agent").read_text(encoding="utf-8")
-    assert re.search(r"uv venv /opt/easypqp-env\b", df)
-    assert re.search(r"uv pip sync /app/deploy/easypqp-env/requirements\.lock\s*\\\s*--python /opt/easypqp-env/bin/python"
-                     r"\s*\\\s*--require-hashes", df)
-
-
 def _argv0s(launcher: str | None) -> list[list[str]]:
     p = {n: d.default for n, d in TOOL_SPECS["easypqp"].param_defs.items() if d.default is not None}
     p["binary_path"] = "/x/easypqp_cli.py"

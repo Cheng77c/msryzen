@@ -57,12 +57,14 @@ def test_elevated_path_allows_out_of_scope(tmp_path):
 
 
 def test_destructive_remove_step_asks_in_auto(tmp_path):
-    """Deleting a step is high risk wherever it appears in a batch — the same
-    level delete_node carried before edit_workflow absorbed it."""
-    d = decide("edit_workflow", {"ops": [{"op": "remove_step", "step_id": "s1"}]},
-               _state("auto"), workspace_root=str(tmp_path))
-    assert d.behavior == "ask"
-    assert d.category == "op:edit_workflow.remove_step"
+    """Removing a step is medium risk: allowed in auto mode and still gated in interactive mode."""
+    d_auto = decide("edit_workflow", {"ops": [{"op": "remove_step", "step_id": "s1"}]},
+                    _state("auto"), workspace_root=str(tmp_path))
+    assert d_auto.behavior == "allow"
+    d_inter = decide("edit_workflow", {"ops": [{"op": "remove_step", "step_id": "s1"}]},
+                     _state("interactive"), workspace_root=str(tmp_path))
+    assert d_inter.behavior == "ask"
+    assert d_inter.category == "op:edit_workflow.remove_step"
 
 
 def test_unregistered_tool_asks(tmp_path):

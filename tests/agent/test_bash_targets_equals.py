@@ -648,7 +648,7 @@ def test_tar_attached_directory_flags_keep_extract_outside_reason(
 @_needs_parser
 @pytest.mark.parametrize(("cmd", "space_cmd", "expected_behavior"), [
     ("tar --exclude='*.tmp' -czf results/out.tar.gz results/",
-     "tar --exclude '*.tmp' -czf results/out.tar.gz results/", "ask"),
+     "tar --exclude '*.tmp' -czf results/out.tar.gz results/", "allow"),
     (r"sed -i -e's/a\/b/c/' a.txt", r"sed -i -e 's/a\/b/c/' a.txt", "ask"),
     ("sed -i --expression='s/[0-9]/x/g' a.txt", "sed -i --expression 's/[0-9]/x/g' a.txt", "ask"),
     ("tar --exclude='*.tmp' -czf /etc/out.tar.gz results/",
@@ -781,11 +781,11 @@ def test_tier4_inbounds_excludes_workspace_realpath_under_tmp(monkeypatch: pytes
 
 @_needs_parser
 @pytest.mark.parametrize(("cmd", "expect", "unsandboxed"), [
-    ("chmod -w,u+r a.txt", "ask", False),
-    ("chmod -w,u=r a.txt", "ask", False),
-    ("chmod -rwx a.txt", "ask", False),
-    ("chmod -R -w,u+r results", "ask", False),
-    ("chmod -w,u+r a.txt", "ask", True),
+    ("chmod -w,u+r a.txt", "allow", False),
+    ("chmod -w,u=r a.txt", "allow", False),
+    ("chmod -rwx a.txt", "allow", False),
+    ("chmod -R -w,u+r results", "allow", False),
+    ("chmod -w,u+r a.txt", "allow", True),
     ("chmod -w,u+r /etc/passwd", "deny", False),
     ("chmod -w,u+r ~/secret", "deny", False),
     ("chmod +x --reference=/etc/passwd a.txt", "deny", False),
@@ -794,19 +794,21 @@ def test_tier4_inbounds_excludes_workspace_realpath_under_tmp(monkeypatch: pytes
 def test_chmod_symbolic_mode_stays_ask_like_baseline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cmd: str, expect: str, unsandboxed: bool,
 ) -> None:
-    """Symbolic chmod mode flags stay ask while outside targets remain denied."""
+    """Symbolic chmod mode flags allow inside workspace in auto, ask in interactive, and deny outside."""
     ws, _ = _setup_ws(tmp_path, monkeypatch, unsandboxed=unsandboxed)
     dec = permissions.decide("bash", {"commands": cmd}, _state(), workspace_root=str(ws))
     assert dec.behavior == expect, (cmd, dec)
+    inter = permissions.decide("bash", {"commands": cmd}, _state("interactive"), workspace_root=str(ws))
+    assert inter.behavior == ("deny" if expect == "deny" else "ask"), (cmd, inter)
 
 
 @_needs_parser
 @pytest.mark.parametrize(("cmd", "space_cmd", "expected_behavior"), [
-    ("zip -r results/out.zip results -x'*.pyc'", "zip -r results/out.zip results -x '*.pyc'", "ask"),
+    ("zip -r results/out.zip results -x'*.pyc'", "zip -r results/out.zip results -x '*.pyc'", "allow"),
     ("zip -r results/out.zip results -x'results/*.pyc'",
-     "zip -r results/out.zip results -x 'results/*.pyc'", "ask"),
-    ("unzip -o x.zip -x'*.pyc'", "unzip -o x.zip -x '*.pyc'", "ask"),
-    ("7z a results/out.7z results -x!'*.tmp'", "7z a results/out.7z results -x '!*.tmp'", "ask"),
+     "zip -r results/out.zip results -x 'results/*.pyc'", "allow"),
+    ("unzip -o x.zip -x'*.pyc'", "unzip -o x.zip -x '*.pyc'", "allow"),
+    ("7z a results/out.7z results -x!'*.tmp'", "7z a results/out.7z results -x '!*.tmp'", "allow"),
     ("rm -f -o'*.tmp' a.txt", "rm -f -o '*.tmp' a.txt", "ask"),
     ("rm -f -o{a,b} a.txt", "rm -f -o {a,b} a.txt", "ask"),
     ("rm -f -a{x,y}=1 a.txt", "rm -f -a {x,y}=1 a.txt", "ask"),
@@ -848,7 +850,9 @@ def test_archive_unclean_attached_short_and_allow_rules_gate_unclean_values(
         "unzip -o x.zip -x'*.pyc'",
         "7z a results/out.7z results -x!'*.tmp'",
     ]:
-        assert permissions.decide("bash", {"commands": cmd}, _state(), workspace_root=str(ws)).behavior == "ask"
+        inter = permissions.decide("bash", {"commands": cmd}, _state("interactive"), workspace_root=str(ws))
+        assert inter.behavior == "ask"
+        assert permissions.decide("bash", {"commands": cmd}, _state("auto"), workspace_root=str(ws)).behavior == "allow"
     monkeypatch.setattr(bash_rules, "unsandboxed", lambda: False)
     monkeypatch.delenv("STUDIO_SANDBOX_PROFILE", raising=False)
     for cmd in ["mkdir -o'*.py' out", "python3 s.py -o'*.py'", "python3 s.py -o{a,b}", "python3 s.py -o$(echo 1)"]:

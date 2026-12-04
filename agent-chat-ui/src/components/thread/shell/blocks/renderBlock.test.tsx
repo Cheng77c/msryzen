@@ -5,9 +5,15 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { resetToolRegistry } from "@/lib/tool-registry/registry";
+import { resetToolSetupStore } from "@/lib/tool-registry/setup-store";
 import { RenderBlock, isUiBlockData } from "./renderBlock";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  resetToolSetupStore();
+  resetToolRegistry();
+});
 
 const METRIC = {
   block_version: 1,
@@ -200,5 +206,27 @@ describe("目录里的组件各自能渲染", () => {
       />,
     );
     expect(screen.getByTestId("block-key-values").textContent).toContain("/ws");
+  });
+
+  it("tool_setup_card renders through RenderBlock without throwing outside StreamProvider", () => {
+    render(
+      <RenderBlock
+        data={{
+          block_version: 1,
+          component: "tool_setup_card",
+          props: {
+            tools: ["msfragger"],
+            modules: ["bottomup-open"],
+            context: "Needed for peptide identification.",
+          },
+        }}
+      />,
+    );
+    expect(screen.getByTestId("ui-block")).toHaveAttribute(
+      "data-component",
+      "tool_setup_card",
+    );
+    expect(screen.getByTestId("block-tool-setup-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("block-fallback")).toBeNull();
   });
 });

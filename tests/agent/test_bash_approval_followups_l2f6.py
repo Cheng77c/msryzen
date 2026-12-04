@@ -106,7 +106,9 @@ def test_in_place_and_filter_bypass_forms_never_auto_allow(
     cmd: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ws, _ = _setup_ws(tmp_path, monkeypatch)
+    (ws / "raw.tsv").write_text("col\n1\n", encoding="utf-8")
     assert _behavior(cmd, ws) in {"ask", "deny"}
+    assert _behavior(cmd, ws, mode="interactive") in {"ask", "deny"}
 
 
 @_needs_parser

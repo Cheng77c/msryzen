@@ -118,29 +118,3 @@ pyteomics
 # 网页抓取（web_fetch）的 Crawl4AI **不在这里**，见 requirements-web.txt：它硬依赖
 # 独立工具包以及浏览器/模型重依赖栈，装在独立 venv 里，由
 # STUDIO_WEB_FETCH_PYTHON 指向。理由与实测见那个文件。
-
-# ─────────────────────────────────────────────────────────────────────────────
-# [mcp]
-# The read-only domain MCP server, `topdown_mcp/` — a separate process an
-# external MCP client connects to (docs/design/m6-extensions.md §5). It is not
-# part of the agent server's import graph, which is why these are a group and
-# not base requirements: the packaging contract
-# (tests/deploy/test_runtime_dependencies.py) then refuses to let anything
-# under topdown_agent/ start importing them.
-#
-# `mcp` itself is already a base requirement (the client half, m6-a) and the
-# FastMCP bundled with it is what this server is built on — no second MCP
-# implementation is pulled in for the server side.
-#
-# pyopenms is already in the lock transitively (via easypqp), so it costs
-# nothing; declaring it makes the direct import a direct dependency.
-#
-# matchms is pinned low on purpose. Every release from 0.30 on requires
-# numpy>=2.0, and this project's lock is numpy==1.26.4 with sixteen consumers
-# (pyopenms, pandas, scipy, scikit-learn, statsmodels, numba, matplotlib, …);
-# 0.28/0.29 avoid that but cap numba below the locked 0.67.0. Resolved against
-# the existing lock as a constraint set, uv picks 0.21.1 and moves nothing:
-# seven packages added (matchms, deprecated, lxml, networkx, pickydict,
-# pyteomics, sparsestack), zero changed.
-pyopenms
-matchms>=0.21.1,<0.22

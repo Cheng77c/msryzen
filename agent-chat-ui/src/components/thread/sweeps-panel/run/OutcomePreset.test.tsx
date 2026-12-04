@@ -176,3 +176,24 @@ describe("签发弹窗", () => {
     expect(calls).toHaveLength(1);
   });
 });
+
+describe("default-kept reason", () => {
+  it("explains an unresolved held-out named-PTM gain with the annotation counts and gate", () => {
+    const base = finishedResults("default");
+    const results = {
+      ...base,
+      verification: {
+        ...base.verification,
+        decision: "default",
+        reason: "held-out annotation gain not resolved (+4/−0 dictionary named PTMs, p=0.0625 > 0.05): defaults kept",
+        adopt_p: 0.1,
+        adopt_annotation_p: 0.05,
+        heldout_paired: { gained: 1, lost: 1, delta: 0, p_gain: 0.75 },
+        heldout_annotation_paired: { gained: 4, lost: 0, delta: 4, p_gain: 0.0625 },
+      },
+    } as unknown as SweepResults;
+    renderCard(results);
+    expect(screen.getByText(/\+4\/−0/)).toBeInTheDocument();
+    expect(screen.queryByText(/selection bias|选择偏差/)).not.toBeInTheDocument();
+  });
+});

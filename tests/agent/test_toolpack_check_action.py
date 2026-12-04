@@ -398,8 +398,8 @@ def test_check_action_permission_registry_tier_and_register_asks(
     ).behavior == "ask"
 
     monkeypatch.setattr(bash_rules, "unsandboxed", lambda: True)
-    unsandboxed_dec = permissions.decide("register_toolpack", check_args, auto_state, workspace_root=ws_root)
-    assert unsandboxed_dec.behavior == "ask"
+    assert permissions.decide("register_toolpack", check_args, auto_state, workspace_root=ws_root).behavior == "allow"
+    assert permissions.decide("register_toolpack", check_args, ask_state, workspace_root=ws_root).behavior == "ask"
 
 
 @pytest.mark.asyncio

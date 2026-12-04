@@ -34,7 +34,7 @@ from topdown_agent.agent import run_wake
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.capabilities import with_integration_route
 from topdown_agent.agent.goal_ledger import compute_launch_refusal
-from topdown_agent.agent.tools._shared import *  # noqa: F401, F403 - re-exported shared helpers for workflow callers
+from topdown_agent.agent.tools._shared import *  # noqa: F403 - re-exported shared helpers for workflow callers
 from topdown_agent.agent.tools._shared import _emit, key_run_parameters, model_display_path, own_message
 from topdown_agent.agent.tools.run_workflow_resume import execute_resume
 from topdown_agent.path_bounds import is_within

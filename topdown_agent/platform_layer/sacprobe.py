@@ -1,12 +1,12 @@
 """sacprobe: what the desktop shell asks Windows about Smart App Control (SAC).
 
-desk-S4D (docs/design/desktop-native-windows.md §7). On a machine with SAC
-enforced, unsigned third-party files of the bundle (wheel ``.pyd``, PG
-extension ``.dll``, PortableGit's msys programs, vendor ``.dll``) may be refused
-by Code Integrity, and the same hash has been refused on one load and allowed
-on a later one, most often the first time the file is seen after install
-(desk-S4C). The shell therefore loads every such file once at install time,
-retries the refused ones after a pause, and names what is still refused.
+On a machine with Smart App Control (SAC) enforced, unsigned third-party files
+of the bundle (wheel ``.pyd``, PG extension ``.dll``, PortableGit's msys
+programs, vendor ``.dll``) may be refused by Code Integrity, and the same hash
+has been refused on one load and allowed on a later one, most often the first
+time the file is seen after install. The shell therefore loads every such file
+once at install time, retries the refused ones after a pause, and names what is
+still refused.
 
 Run by the bundled, PSF-signed ``python.exe`` with ``-I`` through the launcher
 (``--kind task``), like ``winlaunch.py``: standard library only, one JSON
@@ -31,8 +31,8 @@ only. What is new here is the preload (``map``).
         excepted, see ``_console_launchers``) as an image: ``LoadLibraryExW`` with
         ``DONT_RESOLVE_DLL_REFERENCES``. Code Integrity judges the image when
         its section is created, but no dependency is resolved and no entry
-        point runs (the method of the desk-S4C audit, scripts/desk_s4c/
-        mapprobe.py, which got WinError 4551 for exactly the files SAC blocks).
+        point runs (the image-mapping probe method, which got WinError 4551
+        for exactly the files SAC blocks).
         ``LOAD_LIBRARY_AS_IMAGE_RESOURCE`` is not used: a resource mapping is
         not an executable image and is not what a later import does.
         ``blocked`` are refusals by policy (4551, 577); ``other`` are files
@@ -359,7 +359,7 @@ def read_events(hours: float, limit: int, reader=None) -> dict:
     try:
         if reader is None:
             sac = _sac()
-            reader = lambda h, n: sac._event_xml(int(h * 3600), n, EVENT_IDS)  # noqa: E731
+            reader = lambda h, n: sac._event_xml(int(h * 3600), n, EVENT_IDS)
         xmls = reader(hours, limit)
     except Exception as exc:  # noqa: BLE001 - "not readable here" is an answer
         return {"readable": False, "error": f"{type(exc).__name__}: {exc}", "events": []}

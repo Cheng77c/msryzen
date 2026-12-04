@@ -107,17 +107,204 @@ describe("summarizeTokenUsage", () => {
     expect(switchedLarge.contextWindow).toBe(1_000_000);
   });
 
-  it("识别 cache_supported：含 cache_read 键为 true，缺省为 false，无调用为 null", () => {
+  it("supports cache when any call reports cache fields, false when all lack cache, null when no calls", () => {
     expect(summarizeTokenUsage([], {}).cacheSupported).toBeNull();
     expect(summarizeTokenUsage([ai(1000, 0)], {}).cacheSupported).toBe(true);
     const noCache = { type: "ai", usage_metadata: { input_tokens: 1000, output_tokens: 20 } };
     expect(summarizeTokenUsage([noCache], {}).cacheSupported).toBe(false);
-    expect(summarizeTokenUsage([ai(1000, 500), noCache], {}).cacheSupported).toBe(false);
+    expect(summarizeTokenUsage([noCache, noCache], {}).cacheSupported).toBe(false);
+    expect(summarizeTokenUsage([ai(1000, 500), noCache], {}).cacheSupported).toBe(true);
     const withBase = summarizeTokenUsage(
       [ai(500, 100)],
       {},
       { latest: { input: 100, cached: 0, output: 10 }, recent: [], totals: { input: 100, cached: 0, output: 10 }, calls: 1, cache_supported: false },
     );
-    expect(withBase.cacheSupported).toBe(false);
+    expect(withBase.cacheSupported).toBe(true);
+    const allUnsupportedWithBase = summarizeTokenUsage(
+      [noCache],
+      {},
+      { latest: { input: 100, cached: 0, output: 10 }, recent: [], totals: { input: 100, cached: 0, output: 10 }, calls: 1, cache_supported: false },
+    );
+    expect(allUnsupportedWithBase.cacheSupported).toBe(false);
+  });
+
+  it("handles turn-1 cache_creation only or missing details followed by turn-2 cache hit", () => {
+    const turn1Creation = {
+      type: "ai",
+      usage_metadata: {
+        input_tokens: 19581,
+        output_tokens: 1,
+        input_token_details: { cache_creation: 2897 },
+      },
+    };
+    const turn2Hit = {
+      type: "ai",
+      usage_metadata: {
+        input_tokens: 19581,
+        output_tokens: 1,
+        input_token_details: { cache_creation: 0, cache_read: 19564 },
+      },
+    };
+    const s1 = summarizeTokenUsage([turn1Creation, turn2Hit], {});
+    expect(s1.cacheSupported).toBe(true);
+    expect(s1.cacheHitLatest).toBeCloseTo(19564 / 19581);
+    expect(s1.cacheHitRecent).toBeCloseTo(19564 / (19581 * 2));
+
+    const turn1NoDetails = {
+      type: "ai",
+      usage_metadata: { input_tokens: 1000, output_tokens: 10 },
+    };
+    const s2 = summarizeTokenUsage([turn1NoDetails, ai(1000, 800, 10)], {});
+    expect(s2.cacheSupported).toBe(true);
+    expect(s2.cacheHitLatest).toBeCloseTo(0.8);
+    expect(s2.cacheHitRecent).toBeCloseTo(0.4);
+  });
+
+  it("extracts cache usage from provider response_metadata fallbacks", () => {
+    const deepseek = {
+      type: "ai",
+      response_metadata: {
+        token_usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 10,
+          prompt_cache_hit_tokens: 700,
+        },
+      },
+    };
+    const openai = {
+      type: "ai",
+      response_metadata: {
+        token_usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 10,
+          prompt_tokens_details: { cached_tokens: 500 },
+        },
+      },
+    };
+    const anthropic = {
+      type: "ai",
+      response_metadata: {
+        usage: {
+          input_tokens: 200,
+          output_tokens: 15,
+          cache_read_input_tokens: 800,
+          cache_creation_input_tokens: 100,
+        },
+      },
+    };
+    const s = summarizeTokenUsage([deepseek, openai, anthropic], {});
+    expect(s.cacheSupported).toBe(true);
+    expect(s.latest).toEqual({ input: 1100, cached: 800, output: 15 });
+    expect(s.totals).toEqual({ input: 3100, cached: 2000, output: 35, calls: 3 });
+  });
+
+  it("normalizes external cache counts into total input tokens", () => {
+    const external = {
+      type: "ai",
+      usage_metadata: {
+        input_tokens: 500,
+        output_tokens: 20,
+        input_token_details: { cache_read: 4000, cache_creation: 1000 },
+      },
+    };
+    const s = summarizeTokenUsage([external], {});
+    expect(s.cacheSupported).toBe(true);
+    expect(s.latest).toEqual({ input: 5500, cached: 4000, output: 20 });
+    expect(s.contextTokens).toBe(5500);
+    expect(s.cacheHitLatest).toBeCloseTo(4000 / 5500);
+    expect(s.cacheHitRecent).toBeCloseTo(4000 / 5500);
+  });
+
+  it("treats empty, audio-only, or null cached_tokens prompt_tokens_details as cache unsupported", () => {
+    for (const details of [{}, { audio_tokens: 0 }, { cached_tokens: null }]) {
+      const msg = {
+        type: "ai",
+        response_metadata: {
+          token_usage: {
+            prompt_tokens: 500,
+            completion_tokens: 10,
+            prompt_tokens_details: details,
+          },
+        },
+      };
+      const s = summarizeTokenUsage([msg], {});
+      expect(s.cacheSupported).toBe(false);
+      expect(s.latest).toEqual({ input: 500, cached: 0, output: 10 });
+    }
+    const zeroCached = {
+      type: "ai",
+      response_metadata: {
+        token_usage: {
+          prompt_tokens: 500,
+          completion_tokens: 10,
+          prompt_tokens_details: { cached_tokens: 0 },
+        },
+      },
+    };
+    expect(summarizeTokenUsage([zeroCached], {}).cacheSupported).toBe(true);
+  });
+
+  it("adds cache tokens for raw Anthropic response_metadata.usage even when input_tokens >= cache", () => {
+    const rawAnthropic = {
+      type: "ai",
+      response_metadata: {
+        usage: {
+          input_tokens: 5000,
+          output_tokens: 25,
+          cache_read_input_tokens: 3000,
+          cache_creation_input_tokens: 1000,
+        },
+      },
+    };
+    const s = summarizeTokenUsage([rawAnthropic], {});
+    expect(s.cacheSupported).toBe(true);
+    expect(s.latest).toEqual({ input: 9000, cached: 3000, output: 25 });
+    expect(s.cacheHitLatest).toBeCloseTo(3000 / 9000);
+  });
+
+  it("preserves base + fresh === full recomputation associativity when switching models mid-thread", () => {
+    const state = {
+      context: {
+        compaction_limits: {
+          trigger_tokens: 150000,
+          target_tokens: 80000,
+          model_id: "p1::claude",
+          context_window: 200000,
+        },
+      },
+    };
+    const activeModel = {
+      modelId: "p2::local-nocache",
+      contextWindow: 64000,
+    };
+    const cachedMsg = ai(1000, 800, 20);
+    const noCacheMsg = {
+      type: "ai",
+      usage_metadata: { input_tokens: 1200, output_tokens: 10 },
+    };
+
+    const pairs: [unknown, unknown, boolean][] = [
+      [cachedMsg, noCacheMsg, true],
+      [noCacheMsg, cachedMsg, true],
+      [noCacheMsg, noCacheMsg, false],
+    ];
+    for (const [m1, m2, expectedSupported] of pairs) {
+      const first = summarizeTokenUsage([m1], state, null, activeModel);
+      const baseFromFirst = {
+        latest: first.latest,
+        recent: first.latest ? [first.latest] : [],
+        totals: {
+          input: first.totals.input,
+          cached: first.totals.cached,
+          output: first.totals.output,
+        },
+        calls: first.totals.calls,
+        cache_supported: first.cacheSupported,
+      };
+      const incremental = summarizeTokenUsage([m2], state, baseFromFirst, activeModel);
+      const full = summarizeTokenUsage([m1, m2], state, null, activeModel);
+      expect(incremental.cacheSupported).toBe(expectedSupported);
+      expect(incremental).toEqual(full);
+    }
   });
 });

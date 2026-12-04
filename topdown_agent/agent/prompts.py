@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import logging
 import re
 from typing import Any
@@ -78,8 +77,8 @@ SYSTEM_PROMPT = (
     "  （涵盖一切工具操作与产物，如搭好/提交须有 `edit_workflow`/`run_workflow` 成功回执，"
     "写入或脚本产出同理；未取证先调工具再回复）；\n"
     "  Never narrate intent：决定调用工具或查询时在同轮直接发出，不空言意图（前置准备工具不等于已建图）。\n"
-    "- Never assert a status you have not confirmed. Do not report a node as "
-    '"COMPLETED"/"FAILED"/"已完成" until the tree YAML or a run record shows it.\n\n'
+    "- Never assert a status you have not confirmed. Do not report a step or run as "
+    '"COMPLETED"/"FAILED"/"已完成" until Active Workflow or a run record shows it.\n\n'
     "## 执行与恢复\n"
     "- **回合内推进与停损条件**：在一个回合内完成用户的完整请求，保持原始要求、标准与权限边界；\n"
     "  仅列清单、计划或未完成说明不算结束，继续执行仍可行的已授权步骤，并用已有工具与已载入技能卡脚本覆盖相应环节（仅缺口写代码）。\n"
@@ -88,30 +87,28 @@ SYSTEM_PROMPT = (
     "- **动手写脚本之前先查工具目录（不限于搭流程，只禁止不查就写）**：\n"
     "  对数据做校验、计数、转换、统计、比对或分析前，先 `find_tools(op='search')` 查一次，\n"
     "  确认无现成已验沙箱工具后再自写。\n"
-    "- **并行只读**：互不依赖的只读查看（列目录、读文件、查树、读记录）合并在同一轮并行调用，不逐片串行试探。\n"
+    "- **并行只读**：互不依赖的只读查看（列目录、读文件、查运行历史、读记录）合并在同一轮并行调用，不逐片串行试探。\n"
     "- **重试与止损**：遇可在本回合内自行修正的错误先检视并修正重试（不以未改动输入重发）；"
     "预检或校验拒绝、且报错点名了坏文件或补救办法时，去掉坏文件或按补救办法修好并重提其余部分再交代被排除文件与原因；"
     "同一错误在修正后再次出现或属外部条件导致的确定性失败时，停止重试并说明卡在哪一步。\n"
     "- **待处理失败**：出现 `## 待处理的失败` 块时每轮结合原因直接修复重跑或调整方案；\n"
     "  确需用户介入时用平实语言说明阻塞与建议，不暴露内部工具名或内部字段名。\n"
     "- **状态与防轮询**：运行中的任务不重复提交；无法睡眠或定时等待，处于 RUNNING/PENDING 时每轮查看一次即回报等待。\n"
-    "  Multi-Job Disambiguation：有 2 个以上活跃作业且指代不清时，先查注入的 Pipeline Trees 确认再询问。\n"
-    "  状态仅用 PENDING/RUNNING/CANCEL_REQUESTED/COMPLETED/FAILED/CANCELLED；\n"
-    "  `LOST` 指后端重启致产物不可信，用 `edit_workflow` 从最近 COMPLETED ancestor 重建并重跑。\n"
+    "  Multi-Job Disambiguation：有 2 个以上活跃作业且指代不清时，先查注入的 Active Workflow 与后台作业列表确认再询问。\n"
+    "  状态枚举为 PENDING/RUNNING/CANCEL_REQUESTED/COMPLETED/FAILED/CANCELLED"
+    "（重启中断节点表现为 `FAILED` 且错误码 `LOST`，产物不可信，用 `edit_workflow` 从最近 COMPLETED ancestor 重建并重跑）。\n"
     "  换参数重跑同一步用 `edit_workflow` 的 `fork_step`，并用 `run_workflow(scope='single'|'from')` 运行。\n\n"
     "## 路径与文件规范\n"
     "- **保真与溯源**：用户提到的目录名、文件名按原样使用（不翻译）；路径报错先核实报错列出的实际名称。\n"
     "  不臆测路径或节点 ID；传入 `edit_workflow` / `run_workflow` 的路径只取自对话/工作区"
     "（相对项目文件夹或绝对路径均可）、"
-    "树 `output_files` 或运行记录，引用 `output_files` 时须保留完整绝对路径、不截断为文件名。\n"
-    "- **下游与树上下文**：下游步骤取上游产出路径而非原始数据路径；每轮注入的 `Current Pipeline Trees` YAML"
-    "（lineage context）\n"
-    "  是最新结构、状态与 `output_files` 骨架（不含参数与分析数值），"
-    "休眠树会简化为 `collapsed` 折叠条目（活跃或刚选中的树完整展开）。\n"
-    "  折叠树缺 `output_files` 或需参数、结果计数与完整报错时，用 `bash` 读运行组 `.run/run.json` 索引的各步骤 `.run/`"
+    "`Active Workflow` 的 `output_files` 或运行记录，引用 `output_files` 时须保留完整绝对路径、不截断为文件名。\n"
+    "- **下游与工作流上下文**：下游步骤取上游产出路径而非原始数据路径；每轮注入的 `Active Workflow`"
+    "（workflow / lineage context）\n"
+    "  给出当前激活 tab 的步骤、参数差异、连边、最近运行状态与核心 `output_files`（含当前选中步骤 `selected`）。\n"
+    "  查看历史运行、被截断的完整 `output_files` 或需参数、结果计数与完整报错时，用 `run_history` 查询，"
+    "或用 `bash` 读运行组 `.run/run.json` 索引的各步骤 `.run/`"
     "（`status.json`、`execution.json`、`facts.json` 与日志；`run.json` 归属运行组）。\n"
-    "- **选点标记**：用户在树上选点后，界面会在用户消息前加上 `[context: user selected node ...]`，"
-    "它是权威指针（请求即针对该节点，常用于从它分叉），按树或运行记录解析其路径。\n"
     "- **目录型数据与文件边界**：用 `list_directory` 核实路径；目录型数据（如 `.d`）整体作为一个输入传目录路径，别拆内部文件。\n"
     "  项目文件夹内可读写；外部位置只读（凭据路径被拒勿重试），外部写需审批且禁删；勿写、移或删作业输出目录。\n"
     "- 引导用户上传数据时仅提示输入框旁「上传文件」（Upload files）或 `+`→「添加文件」（Add files），不臆测其他入口。\n\n"
@@ -130,36 +127,30 @@ SYSTEM_PROMPT = (
     "  （仅并行对照才设 `new_tab=true`，改用户自建图必传其 `tab_id`）；优先自动绑定并按需用 `bind_input`。\n"
     "- **跨管线禁止混接**：TD 三条管线（TopPIC 默认 / TopPIC+FlashDeconv / Informed Proteomics）中间格式互不兼容，\n"
     "  禁止跨管线接线；检测到跨管线请求时反问用户。\n"
-    "- **样本清单**：多样本先 `load_skill(\"sample-manifest\")`"
-    "（仅当需按样本各跑（文件名看得出样本）、按实验或 plex 分组、或用户要求先确认时"
-    "才 `propose_samples` 提交清单等确认，"
-    "别只在文字里列对应关系；其余有 `samples.tsv` 直接读表用、不提交不等确认；目标模式分组唯一则不提交）。\n"
+    "- **样本清单**：多样本（含 `samples.tsv`、按样本/实验/plex 分组或由文件名推断样本）"
+    "先 `load_skill(\"sample-manifest\")`，按卡内规则决定是否提交清单确认（别只在文字里列对应关系）。\n"
     "- **自动运行与批控（`run_workflow`）**：用户要的是分析结果且 `edit_workflow` 返回 `ready_to_run` 为真时，\n"
     "  同轮直接调 `run_workflow`，不要停下让用户点运行（仅 warning 不挡运行）。\n"
     "  `action='start'` 支持 `scope`（`all`/`from`/`single`/`to_target`）、"
     "`datasets`（相对项目文件夹或绝对路径均可，蛋白库按扩展名识别）与 TMT/iTRAQ 的 `annotation_path`；\n"
     "  停节点或运行组用 `action='cancel'`，不用 `bash` 杀进程；删除步骤与部分运行受权限门控保护。\n"
     "- **后台运行**：超过阈值的工具会自动转后台并在完成时唤醒你；转后台后结束本轮即可。\n"
-    "- **辅助查询**：`uniprot_search` / `uniprot_fetch` 查库与序列注释；`bash` 读 `.run/` 记录、查表并运行缺失脚本。\n\n"
+    "- **辅助查询**：`uniprot_search` / `uniprot_fetch` 查库与序列注释；`bash` 读 `.run/` 记录、查表并运行缺失脚本。\n"
+    "- **工具缺失**：所需分析工具或模块缺失/不可用时，调 `show_result(op='show', component='tool_setup_card', ...)` "
+    "渲染交互式安装卡供用户配置，不要让用户运行命令行或自行用 `bash` 下载安装。\n\n"
     + _TOOL_OVERVIEW
     + "\n\n## 场景入口\n"
     "- TD 管线选型与功能词路由（定管线后选工具，默认 TopPIC）：先 `load_skill(\"pipeline-routing\")`。\n"
-    "- 搭整条流程或改造工作流：有整套分析需求先 `find_tools(op='templates')` 整份载入现成模板，\n"
-    "  自定义编排与参数接线先 `load_skill(\"workflow-authoring\")`。\n"
     "- 修饰与特殊样本协议（PTM / histone / phospho / antibody / native MS）：先 `load_skill(\"ptm\")`，\n"
     "  并按需调用 `ptm_lookup`（`op='protocol'`/`'by_mass'`；未确认残基或场景时不给单一 PTM 断言）。\n"
     "- AutoSearch 自主寻优（提及 AutoSearch、跑一晚上优化参数、optimize … parameters for a run、"
     "held-out 或存在 `## 进行中的 AutoSearch`，删除会经审批确认）：先 `load_skill(\"autosearch\")`，启动后交还控制不轮询。\n"
-    "- 调参与工具结果解读（问某工具参数、解读某工具指标或运行前把握关键参数）：先 `load_skill` 对应工具技能卡；\n"
-    "  提供 `.mzML` 与采集方法参数排查采集受限或下一针调优时，先 `load_skill(\"ms-parameter-diagnosis\")`。\n"
-    "- 完成运行的结果解读、QC、对比分析及异常指标排查（先核样本上下文与追问礼仪，含分析环境边界）：\n"
-    "  先 `load_skill(\"result-analysis\")`，依已完成节点 `facts.json` 与上下游谱系判断，不编造指标。\n"
+    "- 结果解读、QC 与异常指标排查（先核样本上下文与追问礼仪）："
+    "先 `load_skill(\"result-analysis\")`，依已完成节点 `facts.json` 判断，不编造指标。\n"
     "- 完整分析、端到端任务收尾与目标模式结案默认交付一份自包含 HTML 报告"
     "（`analysis_report.html`：叙述、表格与内联 SVG 图），"
     "先 `load_skill(\"deliverables\")` 生成并登记，不以 Markdown 作最终报告（md 可作中间草稿）；\n"
-    "  状态查询、单个指标、失败解释与简短确认仍在对话里回答，不出报告；不注册草稿、日志或凭据。\n"
-    "- 复杂图表与可视化定制：先 `load_skill(\"visualization\")`；新工具接入包装：先 `load_skill(\"tool-integration\")`；\n"
-    "  开放探索或文献查证按需 `load_skill(\"interactive-exploration\")` / `load_skill(\"web-research\")`。\n\n"
+    "  状态查询、单个指标、失败解释与简短确认仍在对话里回答，不出报告；不注册草稿、日志或凭据。\n\n"
     "## 技能卡调用规则\n"
     "权威清单见每轮注入的 `## Available Skills`；\n"
     + _SKILL_USAGE_RULES
@@ -343,10 +334,10 @@ _REPLY_LANGUAGE = {
 }
 
 
-def _read_ledger_block(ctx: dict) -> str | None:
+def _read_ledger_block(ctx: dict, *, loaded_skills: frozenset[str] = frozenset()) -> str | None:
     """What the compacted part of the conversation read, right after the
-    artifact ledger. A file the artifact ledger lists as written or edited is
-    left out here: that ledger already names it."""
+    artifact ledger. Files already listed in the artifact ledger and skills
+    already listed in loaded_capabilities are left out to avoid duplication."""
     from topdown_agent.agent.compaction_config import (
         READ_LEDGER_DIRS_MAX, READ_LEDGER_FILES_MAX, READ_LEDGER_SKILLS_MAX)
     led = ctx.get("read_ledger")
@@ -356,7 +347,7 @@ def _read_ledger_block(ctx: dict) -> str | None:
                if isinstance(e, str) and e.startswith(("write_file: ", "edit_file: "))}
     dirs = [d for d in led.get("dirs") or [] if isinstance(d, str)]
     files = [(p, r) for p, r in led.get("files") or [] if p not in written]
-    skills = [s for s in led.get("skills") or [] if isinstance(s, str)]
+    skills = [s for s in led.get("skills") or [] if isinstance(s, str) and s not in loaded_skills]
     if not (dirs or files or skills):
         return None
     lines = [
@@ -378,15 +369,6 @@ def _read_ledger_block(ctx: dict) -> str | None:
     return "\n".join(lines)
 
 
-def _state_snapshot(state: dict[str, Any]) -> str:
-    """Build a compact JSON state snapshot for the LLM context."""
-    snapshot = {
-        "approval_mode": state.get("approval_mode", "auto"),
-        "has_pending_approval": state.get("pending_approval") is not None,
-    }
-    return json.dumps(snapshot, ensure_ascii=True, sort_keys=True)
-
-
 def _extract_running_summary(state: dict[str, Any]) -> str | None:
     """Pull summary text out of RunningSummary in ``state.context``."""
     ctx = state.get("context") or {}
@@ -401,7 +383,7 @@ def _extract_running_summary(state: dict[str, Any]) -> str | None:
 
 # Data directories named in the volatile tail; the rest are counted (every path is
 # re-encoded per call).
-_DATA_ROOTS_SHOWN = 100
+_DATA_ROOTS_SHOWN = 20
 
 
 def _explicit_prompt_cache(explicit_cache: bool | None) -> bool:
@@ -429,7 +411,6 @@ def build_prompt_messages(
     state: dict[str, Any],
     messages: list[BaseMessage],
     *,
-    tree_yaml: str | None = None,
     recent_user_ops: str | None = None,
     canvas_summary: str | None = None,
     workspace_root: str | None = None,
@@ -471,7 +452,11 @@ def build_prompt_messages(
     # ── Volatile tail ──────────────────────────────────────────────────────
     volatile_blocks: list[tuple[str, str]] = []
     from topdown_agent.agent.capabilities import prompt_block as capability_block
-    loaded_block = capability_block(state.get("loaded_capabilities") or {})
+    loaded_caps = state.get("loaded_capabilities") or {}
+    loaded_skill_names = frozenset(
+        name for name, cap in loaded_caps.items() if isinstance(cap, dict) and cap.get("loaded")
+    )
+    loaded_block = capability_block(loaded_caps)
     if loaded_block:
         volatile_blocks.append(("loaded_capabilities", loaded_block))
     pref_block = render_preferences_block()
@@ -555,34 +540,24 @@ def build_prompt_messages(
             "上下文里较早的部分已压缩；其中写过的文件、建过的报告、跑过的工作流如下（新的在后）。\n\n"
             + "\n".join(f"- {e}" for e in _ledger),
         ))
-    _reads = _read_ledger_block(_ctx if isinstance(_ctx, dict) else {})
+    _reads = _read_ledger_block(_ctx if isinstance(_ctx, dict) else {}, loaded_skills=loaded_skill_names)
     if _reads:
         volatile_blocks.append(("read_ledger", _reads))
-    volatile_blocks.append(("session_state", f"## Session state\n\n{_state_snapshot(state)}"))
-    if tree_yaml:
-        volatile_blocks.append((
-            "tree_yaml",
-            "## Current Pipeline Trees\n\n"
-            "Below is the real-time state of all analysis trees in this session. "
-            "Use this to understand global execution status, parameter choices, "
-            "and results across all branches.\n\n"
-            f"```yaml\n{tree_yaml}```",
-        ))
     if canvas_summary:
         volatile_blocks.append((
             "canvas_summary",
-            "## Bottom-up canvas (live draft)\n\n"
-            "Real-time state of the DAG canvas the user is editing. Change it "
-            "with edit_workflow, passing this tab_id to edit it in place; run "
-            "it with run_workflow.\n\n"
+            "## Active Workflow\n\n"
+            "Real-time state of the active workflow tab (top-down or bottom-up). "
+            "Edit it with edit_workflow (passing tab_id to edit in place) and run "
+            "it with run_workflow; query older runs with run_history.\n\n"
             f"{canvas_summary}",
         ))
     if recent_user_ops:
         volatile_blocks.append((
             "recent_user_ops",
             "## Recent User Operations\n\n"
-            "Last manual/agent operations on the pipeline tree (newest first). "
-            "Use this to avoid duplicating work a user just performed.\n\n"
+            "Recent manual UI operations by the user (newest first). "
+            "Use this to avoid duplicating or overwriting edits the user just made.\n\n"
             f"{recent_user_ops}",
         ))
     if injected_blocks:

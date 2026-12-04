@@ -461,7 +461,7 @@ class JobManager:
             except BaseException as exc:
                 try:
                     await self._mark_submit_failed(node_id, tool, output_dir, params, exc)
-                except Exception:  # noqa: BLE001 - a bookkeeping error must not replace
+                except Exception:
                     # the real one (a cancel above all); the startup close-out ends the node
                     logger.exception("could not finish %s after its submit was refused", node_id)
                 # Mirror the failure onto v1 so the version-history panel matches
@@ -963,7 +963,7 @@ class JobManager:
                 # (cancelled at once) or taken over by a live backend (R1: only the request is booked)
                 res = await self.reconcile_orphan(run_id=record["run_id"], cancelled=True,
                                                   reason=reason)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.exception("could not close the runner-less run %s", job_group_id)
                 res = {"outcome": "error"}
         finally:
@@ -1002,7 +1002,7 @@ class JobManager:
             nodes = await self._store.list_nodes_by_job_group(job_group_id)
             await self._store.finish_run(
                 run["run_id"], aggregate_status=cancelled_tab_status(n.status for n in nodes))
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("could not close the runner-less run %s", job_group_id)
 
     async def _mark_run_cancelling(
@@ -1028,7 +1028,7 @@ class JobManager:
                 run_id=run["run_id"], to=to, reason=reason or "cancelled")
         except run_table.IllegalRunTransition:
             pass        # the run ended between the read and the write: nothing to cancel
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("could not book the cancel of run %s", job_group_id)
 
     async def settle_cancelled_manifest(self, job_group_id: str) -> None:
@@ -1084,7 +1084,7 @@ class JobManager:
             manifest["interrupted"] = "cancelled"
             await asyncio.to_thread(beneath_io.call_with_anchor, anc, run_records.write_run_manifest, base, manifest)
             await asyncio.to_thread(beneath_io.call_with_anchor, anc, provenance.write_crate, base)
-        except Exception:  # noqa: BLE001 - the cancel itself has succeeded
+        except Exception:
             logger.exception("could not settle run.json of cancelled run %s", job_group_id)
 
     # ── Query ────────────────────────────────────────────────────────────────
@@ -1203,23 +1203,23 @@ class JobManager:
                     continue
                 try:
                     self._report(report, node.node_id, await self._closeout(node, source="startup"))
-                except Exception:  # noqa: BLE001 — one node must not keep the backend from starting
+                except Exception:
                     logger.exception("close-out of %s failed", node.node_id)
             # Neither step may keep the backend from starting: a damaged record
             # costs that one run its summary, not the whole startup.
             try:
                 await self._replay_bookkeeping()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.exception("startup bookkeeping replay failed")
             try:
                 await self.recover_tab_runs()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.exception("startup tab-run recovery failed")
             if hasattr(self._store, "database"):
                 try:
                     from topdown_agent.runtime.experimentalist.agent_bridge import reap_dead_autosearch_runs
                     await reap_dead_autosearch_runs(self._store)
-                except Exception:  # noqa: BLE001 -- startup reap is best-effort and must not abort boot
+                except Exception:
                     logger.exception("startup autosearch reap failed")
         return report
 
@@ -1350,14 +1350,14 @@ class JobManager:
                 try:
                     self._report(report, node.node_id,
                                  await self._closeout(node, source="monitor", handle=handle))
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.exception("close-out of %s failed", node.node_id)
             for row in await self._store.list_finished_active_runs():
                 if row["node_id"] in self._starting or row["node_id"] in self._closing:
                     continue
                 try:
                     await self._release_finished(row, replay_files=False)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.exception("release of %s failed", row["node_id"])
         return report
 
@@ -1530,7 +1530,7 @@ class JobManager:
                 continue
             try:
                 await self._release_finished(row, replay_files=True)
-            except Exception:  # noqa: BLE001 - one node must not stop the scan
+            except Exception:
                 logger.exception("bookkeeping replay failed for %s", row["node_id"])
 
     def classify_run(self, run: dict[str, Any]) -> str:
@@ -1568,13 +1568,13 @@ class JobManager:
                 # record's: leave the run open for the next start to sum up (DEC-012c §7).
                 logger.exception("recovery of tab run %s failed; left for the next start",
                                  run.get("run_id"))
-            except Exception as exc:  # noqa: BLE001 — one damaged run.json must not end the loop
+            except Exception as exc:
                 logger.exception("recovery of tab run %s failed", run.get("run_id"))
                 try:    # and the run is not left open for ever
                     await self._store.finish_run(
                         run["run_id"], aggregate_status="FAILED",
                         reason=f"运行记录损坏（{type(exc).__name__}）")
-                except Exception:  # noqa: BLE001
+                except Exception:
                     logger.exception("could not close tab run %s", run.get("run_id"))
         return done
 
@@ -1975,7 +1975,7 @@ class JobManager:
             failed = await self._store.get_node(node_id)
             if failed is not None:
                 await self._write_final_records(failed)
-        except Exception:  # noqa: BLE001 — the startup close-out finishes what is left
+        except Exception:
             logger.exception("could not finish %s after a failed registration", node_id)
 
     async def _register_run(self, node_id: str, handle: Any, node_run_id: str) -> None:
@@ -2050,7 +2050,7 @@ class JobManager:
                 try:
                     from topdown_agent.runtime import integrity_marks
                     await integrity_marks.apply(self._store, node_pre, result)
-                except Exception:  # noqa: BLE001 — the node is finished either way
+                except Exception:
                     logger.exception("integrity marks not written for %s", node_id)
 
             # The files. The database already says the node is finished; if the

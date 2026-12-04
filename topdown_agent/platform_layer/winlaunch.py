@@ -1,11 +1,9 @@
 """winlaunch: the one launcher every program the product starts on Windows goes through.
 
-Design §3, §3.1 (docs/design/desktop-native-windows.md). It is the Python
-successor of ``desktop/winbridge`` (tdbridge.exe, kept as the reference): the
-same command line, control channel, result JSON, lifecycle kinds, job nesting,
-restricted token, hidden console, limits and disk watchdog — run by the
-bundled, PSF-signed ``python.exe`` so the release carries no binary of its own
-that Smart App Control would have to judge (desk-S4C).
+Run by the bundled, PSF-signed ``python.exe`` so the release carries no binary
+of its own that Smart App Control would have to judge: provides the command
+line, control channel, result JSON, lifecycle kinds, job nesting, restricted
+token, hidden console, limits and disk watchdog.
 
     python.exe -I <this file> --kind task|session|shared|service|host
                (--control-handle H | --parent-pid PID)...
@@ -93,9 +91,7 @@ Every kind ends its whole tree when the main process exits; ``service`` and
 ``host`` take no limits. What "cancel one call" means for a ``shared`` process
 is the caller's business: it simply does not send ``cancel``.
 
-Not carried over from tdbridge: the T4 legacy invocation (no ``--kind``) and
-``--localappdata``, used only by the frozen WSL path (service/winbridge.py),
-which keeps its own tdbridge.exe.
+``--kind`` is always required.
 """
 from __future__ import annotations
 
@@ -309,7 +305,7 @@ def read_env_file(path: str) -> dict[str, str]:
 
 
 def new_result(o: Options) -> dict:
-    """The result object, in tdbridge's field order; omitted fields are added when set."""
+    """Build the result object in stable field order; optional limit fields are added when set."""
     r: dict = {"kind": o.kind, "reason": "", "exit_code": None}
     if o.mem_limit:
         r["mem_limit_bytes"] = o.mem_limit
@@ -509,9 +505,8 @@ def child_token(mode: str) -> tuple[int | None, bool]:
 
 
 def _normal_user_token(cur) -> int:
-    """What a UAC-filtered desktop user has, the way pg_ctl's CreateRestrictedProcess
-    (and tdbridge's token_windows.go) build it: Administrators and Power Users
-    deny-only, every privilege but SeChangeNotify dropped, the user's own SID as
+    """What a UAC-filtered desktop user has, matching pg_ctl's CreateRestrictedProcess:
+    Administrators and Power Users deny-only, every privilege but SeChangeNotify dropped, the user's own SID as
     owner and in the default DACL (without it the child cannot open its own
     process or token: initdb's "could not open process token: error code 5"),
     integrity Medium."""

@@ -19,7 +19,7 @@ from topdown_agent.platform_layer import IS_WINDOWS
 from topdown_agent.service.sandbox import is_desktop
 
 # ── Re-export shared utilities (keep backward-compat for any direct imports) ──
-from topdown_agent.agent.tools._shared import *  # noqa: F401, F403
+from topdown_agent.agent.tools._shared import *  # noqa: F403  reason: re-export shared tool helpers
 
 # ── Domain builders ────────────────────────────────────────────────────────────
 from topdown_agent.agent.tools.file_ops import (  # noqa: F401
@@ -33,27 +33,27 @@ from topdown_agent.agent.tools.file_ops import (  # noqa: F401
     FileDeleteSchema,
 )
 from topdown_agent.agent.tools.library import build_library_tools
-from topdown_agent.agent.tools.artifact_ops import build_artifact_tools  # noqa: F401
-from topdown_agent.agent.tools.bash_ops import build_bash_tools  # noqa: F401
-from topdown_agent.agent.tools.python_kernel import build_python_kernel_tools  # noqa: F401
-from topdown_agent.agent.tools.terminal import build_terminal_tools  # noqa: F401
-from topdown_agent.agent.tools.sweep import build_sweep_tools  # noqa: F401
-from topdown_agent.agent.tools.knowledge import build_knowledge_tools  # noqa: F401
+from topdown_agent.agent.tools.artifact_ops import build_artifact_tools
+from topdown_agent.agent.tools.bash_ops import build_bash_tools
+from topdown_agent.agent.tools.python_kernel import build_python_kernel_tools
+from topdown_agent.agent.tools.terminal import build_terminal_tools
+from topdown_agent.agent.tools.sweep import build_sweep_tools
+from topdown_agent.agent.tools.knowledge import build_knowledge_tools
 from topdown_agent.agent.tools.memory import build_memory_tools
 from topdown_agent.agent.tools.run_history import build_run_history_tools
-from topdown_agent.agent.tools.find_tools import build_find_tools  # noqa: F401
-from topdown_agent.agent.tools.edit_workflow import build_edit_workflow_tools  # noqa: F401
-from topdown_agent.agent.tools.run_workflow import build_run_workflow_tools  # noqa: F401
-from topdown_agent.agent.tools.meta import build_meta_tools  # noqa: F401
-from topdown_agent.agent.tools.web import build_web_tools  # noqa: F401
-from topdown_agent.agent.tools.vision import build_vision_tools  # noqa: F401
-from topdown_agent.agent.tools.visualize import build_visualize_tools  # noqa: F401
-from topdown_agent.agent.tools.ui_blocks import build_ui_block_tools  # noqa: F401
-from topdown_agent.agent.tools.toolpack import build_toolpack_tools  # noqa: F401
-from topdown_agent.agent.tools.plan import build_plan_tools  # noqa: F401
-from topdown_agent.agent.tools.goal import build_goal_tools  # noqa: F401
-from topdown_agent.agent.tools.task import build_task_tools  # noqa: F401
-from topdown_agent.agent.tools.mcp_tool import build_mcp_tools  # noqa: F401
+from topdown_agent.agent.tools.find_tools import build_find_tools
+from topdown_agent.agent.tools.edit_workflow import build_edit_workflow_tools
+from topdown_agent.agent.tools.run_workflow import build_run_workflow_tools
+from topdown_agent.agent.tools.meta import build_meta_tools
+from topdown_agent.agent.tools.web import build_web_tools
+from topdown_agent.agent.tools.vision import build_vision_tools
+from topdown_agent.agent.tools.visualize import build_visualize_tools
+from topdown_agent.agent.tools.ui_blocks import build_ui_block_tools
+from topdown_agent.agent.tools.toolpack import build_toolpack_tools
+from topdown_agent.agent.tools.plan import build_plan_tools
+from topdown_agent.agent.tools.goal import build_goal_tools
+from topdown_agent.agent.tools.task import build_task_tools
+from topdown_agent.agent.tools.mcp_tool import build_mcp_tools
 
 __all__ = ["build_agent_tools"]
 
@@ -74,10 +74,9 @@ def build_agent_tools(adapter: AgentAdapter) -> list[BaseTool]:
     tools += build_bash_tools(adapter)
     tools += build_python_kernel_tools(adapter)
     if not IS_WINDOWS and not is_desktop():
-        # A PTY session has no Windows counterpart here, and stage 1 opens no
-        # execution at all (docs/design/desktop-native-windows.md §4.3, §9):
-        # the tool is not offered rather than offered and refused. Nor on the
-        # Linux desktop profile (D134, terminal.DESKTOP_REFUSAL says why).
+        # A PTY session has no Windows counterpart here, so the tool is not
+        # offered rather than offered and refused. Nor on the Linux desktop
+        # profile (terminal.DESKTOP_REFUSAL says why).
         tools += build_terminal_tools(adapter)
     tools += build_sweep_tools(adapter)
     tools += build_knowledge_tools(adapter)

@@ -327,7 +327,7 @@ def _make_stages(cfg: RunConfig, outputs_dir: Path) -> list:
         fixed_params=cfg.fixed_params,
         depth_gate=cfg.effective_depth_gate,
         final_full_run=cfg.final_full_run,
-        proposer=cfg.proposer, ptm_min_occurrences=cfg.ptm_min_occurrences,
+        proposer=cfg.proposer, ptm_min_occurrences=cfg.ptm_min_occurrences, objective=cfg.objective,
     )
 
 

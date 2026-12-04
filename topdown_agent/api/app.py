@@ -95,7 +95,7 @@ async def reconcile_stale_runs(client, boot_ts: float) -> int:
     n = 0
     try:
         threads = await client.threads.search(status="busy", limit=1000)
-    except Exception:  # noqa: BLE001
+    except Exception:
         logger.exception("stale-run reconcile: listing threads failed")
         return 0
     for th in threads:
@@ -116,7 +116,7 @@ async def reconcile_stale_runs(client, boot_ts: float) -> int:
                                r["run_id"], tid)
             if cut:
                 await _settle_thread_status(client, tid)
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("stale-run reconcile: thread %s skipped", tid)
     return n
 
@@ -193,6 +193,19 @@ async def _startup_auto_resume(get_jm: Any) -> None:
         await _auto_resume.resume_startup(jm, launcher=lambda r: _resume_via_adapter(lambda: jm, r))
 
 
+async def _startup_detect() -> None:
+    from topdown_agent.runtime import env_fingerprint as _env_fp
+    from topdown_agent.service import tool_supply as _tool_supply
+
+    try:
+        if _tool_supply.discovery_status() != "scanning":
+            await asyncio.to_thread(_tool_supply.detect)
+        await asyncio.to_thread(_env_fp.refresh_base, os.environ.get("STUDIO_WORKSPACE") or None)
+    except Exception:
+        # isolation point: startup discovery failures must not abort backend lifespan.
+        logger.exception("startup tool detection failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     import time as _time
@@ -223,16 +236,6 @@ async def lifespan(app: FastAPI):
     # TOPDOWN_TOOL_DETECT=0 turns it off (test fixtures, as with the GC above).
     detect_task: asyncio.Task | None = None
     if os.environ.get("TOPDOWN_TOOL_DETECT", "1") != "0":
-        from topdown_agent.service import tool_supply as _tool_supply
-
-        async def _startup_detect() -> None:
-            try:
-                await asyncio.to_thread(_tool_supply.detect)
-                from topdown_agent.runtime import env_fingerprint as _env_fp
-                await asyncio.to_thread(_env_fp.refresh_base, os.environ.get("STUDIO_WORKSPACE") or None)
-            except Exception:  # noqa: BLE001
-                logger.exception("startup tool detection failed")
-
         detect_task = asyncio.create_task(_startup_detect(), name="tool-detect")
 
     # Orphan-reconciliation monitor (periodic status reconcile). Enabled by default;
@@ -274,7 +277,7 @@ async def lifespan(app: FastAPI):
                 from topdown_agent.runtime import session_delete as _session_delete
 
                 await _session_delete.resume_pending(_thread_delete.default_services())
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.exception("session-delete resume failed")
 
             from topdown_agent.api.deps import get_job_manager as _get_jm_wake
@@ -356,7 +359,7 @@ async def _interrupt_owned_runs() -> None:
         return
     try:
         await jm.interrupt_owned(run_table.BACKEND_SHUTDOWN)
-    except Exception:  # noqa: BLE001 - isolation point: the stop goes on; the next start sums the runs up
+    except Exception:
         logger.exception("could not book this process's runs as interrupted")
 
 
@@ -400,7 +403,7 @@ async def _path_out_of_bounds(request: Request, exc: PathBoundsError):
 # hoists this to the global stack too, so its own routes are covered. SSE is
 # excluded by Starlette (a buffered stream would stall), and so are raw file
 # downloads, which are large and gain little.
-from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware  # noqa: E402
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES, GZipMiddleware
 
 GZIP_EXCLUDED = DEFAULT_EXCLUDED_CONTENT_TYPES + ("application/octet-stream",)
 
@@ -538,79 +541,84 @@ app.add_middleware(
 
 # Added last so it is the outermost of our middleware. langgraph-api hoists it
 # to the global stack, so it also guards the built-in langgraph routes.
-from topdown_agent.api.desktop_token import DesktopTokenMiddleware  # noqa: E402
+from topdown_agent.api.desktop_token import DesktopTokenMiddleware
 
 app.add_middleware(DesktopTokenMiddleware)
 
 
 
-from topdown_agent.api import logs as _logs  # noqa: E402
+from topdown_agent.api import logs as _logs
 
 app.include_router(_logs.router)
 
-from topdown_agent.api import demo_presets as _demo_presets  # noqa: E402
+from topdown_agent.api import demo_presets as _demo_presets
 
 app.include_router(_demo_presets.router)
 
-from topdown_agent.api import trees as _trees  # noqa: E402
+from topdown_agent.api import trees as _trees
 
 app.include_router(_trees.router)
 
-from topdown_agent.api import uploads as _uploads  # noqa: E402
+from topdown_agent.api import uploads as _uploads
 
 app.include_router(_uploads.router)
 
 # Before the threads router: "/threads/deletions" must win over "/threads/{thread_id}".
-from topdown_agent.api import thread_delete as _thread_delete  # noqa: E402
+from topdown_agent.api import thread_delete as _thread_delete
 
 app.include_router(_thread_delete.router)
 
-from topdown_agent.api import threads as _threads  # noqa: E402
+from topdown_agent.api import threads as _threads
 
 app.include_router(_threads.router)
 
-from topdown_agent.api import thread_activity as _thread_activity  # noqa: E402
+from topdown_agent.api import thread_activity as _thread_activity
 
 app.include_router(_thread_activity.router)
 
-from topdown_agent.api import permission_settings as _permission_settings  # noqa: E402
+from topdown_agent.api import permission_settings as _permission_settings
 app.include_router(_permission_settings.router)
 
-from topdown_agent.api import goal as _goal  # noqa: E402
+from topdown_agent.api import goal as _goal
 
 app.include_router(_goal.router)
 
-from topdown_agent.api import browse as _browse  # noqa: E402
+from topdown_agent.api import browse as _browse
 
 app.include_router(_browse.router)
 
-from topdown_agent.api import drafts as _drafts  # noqa: E402
+from topdown_agent.api import drafts as _drafts
 
 app.include_router(_drafts.router)
 
-from topdown_agent.api import runs as _runs  # noqa: E402
+from topdown_agent.api import runs as _runs
 
 app.include_router(_runs.router)
 
-from topdown_agent.api import system as _system  # noqa: E402
+from topdown_agent.api import system as _system
 
 app.include_router(_system.router)
 
-from topdown_agent.api import sweeps as _sweeps  # noqa: E402
+from topdown_agent.api import sweeps as _sweeps
 
 app.include_router(_sweeps.router)
 
-from topdown_agent.api import sweep_store_rpc as _sweep_store_rpc  # noqa: E402
+from topdown_agent.api import sweep_store_rpc as _sweep_store_rpc
 
 app.include_router(_sweep_store_rpc.router)
 
-from topdown_agent.api import tools_meta as _tools_meta  # noqa: E402
+# Before tools_meta: "/api/tools/catalog", "/api/tools/tasks", etc. must win over "/api/tools/{name}".
+from topdown_agent.api import tools_setup as _tools_setup
+
+app.include_router(_tools_setup.router)
+
+from topdown_agent.api import tools_meta as _tools_meta
 
 app.include_router(_tools_meta.router)
 app.include_router(_tools_meta.types_router)
 app.include_router(_tools_meta.trust_router)
 
-from topdown_agent.api import templates as _templates  # noqa: E402
+from topdown_agent.api import templates as _templates
 
 app.include_router(_templates.router)
 
@@ -618,57 +626,57 @@ from topdown_agent.api import presets as _presets
 
 app.include_router(_presets.router)
 
-from topdown_agent.api import skills as _skills_api  # noqa: E402
+from topdown_agent.api import skills as _skills_api
 
 app.include_router(_skills_api.router)
 
-from topdown_agent.api import memory as _memory  # noqa: E402
+from topdown_agent.api import memory as _memory
 
 app.include_router(_memory.router)
 
-from topdown_agent.api import extensions as _extensions  # noqa: E402
+from topdown_agent.api import extensions as _extensions
 
 app.include_router(_extensions.router)
 
-from topdown_agent.api import dag as _dag  # noqa: E402
+from topdown_agent.api import dag as _dag
 
 app.include_router(_dag.router)
 
-from topdown_agent.api import sample_manifests as _sample_manifests  # noqa: E402
+from topdown_agent.api import sample_manifests as _sample_manifests
 
 app.include_router(_sample_manifests.router)
 
-from topdown_agent.api import node_output as _node_output  # noqa: E402
+from topdown_agent.api import node_output as _node_output
 
 app.include_router(_node_output.router)
 
-from topdown_agent.api import diagnostics as _diagnostics  # noqa: E402
+from topdown_agent.api import diagnostics as _diagnostics
 
 app.include_router(_diagnostics.router)
 
-from topdown_agent.api import artifacts as _artifacts  # noqa: E402
+from topdown_agent.api import artifacts as _artifacts
 
 app.include_router(_artifacts.router)
 
-from topdown_agent.api import workspace_file as _workspace_file  # noqa: E402
+from topdown_agent.api import workspace_file as _workspace_file
 
 app.include_router(_workspace_file.router)
 
-from topdown_agent.api import thread_messages as _thread_messages  # noqa: E402
+from topdown_agent.api import thread_messages as _thread_messages
 
 app.include_router(_thread_messages.router)
 
-from topdown_agent.api import thread_digest as _thread_digest  # noqa: E402
-from topdown_agent.api import thread_state_lite as _thread_state_lite  # noqa: E402
+from topdown_agent.api import thread_digest as _thread_digest
+from topdown_agent.api import thread_state_lite as _thread_state_lite
 
 app.include_router(_thread_digest.router)
 app.include_router(_thread_state_lite.router)
 
-from topdown_agent.api import threads_prune as _threads_prune  # noqa: E402
+from topdown_agent.api import threads_prune as _threads_prune
 
 app.include_router(_threads_prune.router)
 
-from topdown_agent.api import visualize as _visualize  # noqa: E402
+from topdown_agent.api import visualize as _visualize
 
 app.include_router(_visualize.router)
 

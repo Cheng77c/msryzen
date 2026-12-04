@@ -50,7 +50,7 @@ version = "1.1.7867"
 [tools.mspathfindert.limits]
 rss_percent = 90        # MSPathFinderT is memory-hungry — allow more headroom
 
-# easypqp: its own environment (deploy/easypqp-env/requirements.lock, built in Dockerfile.agent), not the
+# easypqp: its own environment (deploy/easypqp-env/requirements.lock), not the
 # backend's: scikit-learn 1.9.1 / pandas 3 break easypqp 0.1.59.
 [tools.easypqp]
 binary = "/opt/easypqp-env/bin/easypqp"

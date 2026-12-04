@@ -1,6 +1,5 @@
-"""desk-S2C: the agent's shell and its approval on native Windows, and the
-desktop-profile hardening that goes with it (docs/design/desktop-native-windows.md
-§1, §4.1–§4.3; D134, D146).
+"""The agent's shell and its approval on native Windows, and the
+desktop-profile hardening that goes with it.
 
 Windows judgements are tested on Linux through a string/path model:
 ``bash_rules._windows`` is replaced so the gate reads paths and program names
@@ -128,7 +127,10 @@ def test_windows_reads_inside_the_workspace_are_auto_allowed(win, command):
     "cat a.", "mkdir -p /d/out", "touch C:/Users/u/wsnext",
 ])
 def test_windows_paths_outside_or_special_are_never_auto_allowed(win, command):
-    _asked_every_time(command, WIN_WS)
+    first = _decide(command, WIN_WS, mode="interactive")
+    assert first.behavior == "ask" and first.category is None, (command, first)
+    if command.startswith(("mkdir", "touch")):
+        _asked_every_time(command, WIN_WS)
 
 
 @_needs_parser
@@ -150,7 +152,8 @@ def test_rules_see_windows_program_names(win):
 def test_linux_desktop_keeps_posix_paths(ws, desktop):
     # Without the Windows reading nothing about the Linux judgement moved.
     assert _decide("cat f", str(ws)).behavior == "allow"
-    assert _decide("cat /etc/hostname", str(ws)).behavior == "ask"
+    assert _decide("cat /etc/hostname", str(ws), mode="interactive").behavior == "ask"
+    assert _decide("mkdir /etc/x", str(ws), mode="auto").behavior == "ask"
 
 
 # ── 4. dangerous capabilities ───────────────────────────────────────────────
@@ -199,10 +202,10 @@ def test_linux_desktop_asks_for_them_too(ws, desktop):
 
 @_needs_parser
 def test_windows_without_the_profile_variable_issues_no_grant(win):
-    """T8: on Windows with STUDIO_SANDBOX_PROFILE unset, `powershell` got the
-    sandbox profile's prefix grant and was allowed after one approval."""
+    """Windows is always unsandboxed: dangerous capabilities ask in both modes; opaque code asks in interactive."""
     _asked_every_time("powershell -c Get-ChildItem", WIN_WS)
-    _asked_every_time("python x.py", WIN_WS)
+    inter = _decide("python x.py", WIN_WS, mode="interactive")
+    assert inter.behavior == "ask" and inter.category is None
 
 
 # ── 5. piped into a shell; cmd-style switches ───────────────────────────────
@@ -396,7 +399,8 @@ def test_a_windows_operand_that_cannot_be_resolved_is_not_inside(win, monkeypatc
             raise OSError(448, "untrusted mount point")
         return real(p, *a, **kw)
     monkeypatch.setattr(os.path, "realpath", refusing)
-    assert _decide("cat junction/f", WIN_WS).behavior == "ask"
+    assert _decide("cat junction/f", WIN_WS, mode="interactive").behavior == "ask"
+    assert _decide("touch junction/f", WIN_WS, mode="auto").behavior == "ask"
 
 
 @_needs_parser

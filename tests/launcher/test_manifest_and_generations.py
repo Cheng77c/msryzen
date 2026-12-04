@@ -179,6 +179,133 @@ class TestManifestValidation:
         with pytest.raises(LauncherError, match="unsafe relative path"):
             verify_files_sha256(rt.root)
 
+    def test_parse_restricted_acquire_modes_and_agreements(self) -> None:
+        raw = _sample_release_dict()
+        raw["restricted"] = {
+            "diann": {
+                "version": "1.8.1.8",
+                "acquire": "import",
+                "accepted_sha256": ["1" * 64],
+                "requires": [],
+                "license_url": "https://example.org/diann/lic",
+                "official_url": "https://example.org/diann",
+            },
+            "directtool": {
+                "version": "1.0",
+                "acquire": "direct_license",
+                "accepted_sha256": ["2" * 64],
+                "requires": [],
+                "license_url": "https://dl.example.org/lic",
+                "official_url": "https://example.org/direct",
+                "download_url": "https://dl.example.org/tool.zip",
+                "allowed_download_hosts": ["dl.example.org"],
+            },
+            "msfragger": {
+                "version": "4.4",
+                "acquire": "nesvilab_upgrader",
+                "accepted_sha256": ["3" * 64],
+                "requires": ["java21"],
+                "license_url": "https://msfragger-upgrader.nesvilab.org/msfragger/LICENSE-ACADEMIC.pdf",
+                "official_url": "https://msfragger.nesvilab.org/",
+                "endpoint": "https://msfragger-upgrader.nesvilab.org/upgrader/",
+                "download_id": "Release 4.4$zip",
+                "allowed_download_hosts": ["msfragger-upgrader.nesvilab.org"],
+                "agreements": [
+                    {
+                        "id": "academic",
+                        "field": "transfer",
+                        "value": "academic",
+                        "label": "MSFragger Academic License",
+                        "url": "https://msfragger-upgrader.nesvilab.org/msfragger/LICENSE-ACADEMIC.pdf",
+                    }
+                ],
+            },
+            "maxquant": {
+                "version": "2.8.1.0",
+                "acquire": "url_or_import",
+                "accepted_sha256": ["4" * 64],
+                "requires": ["dotnet8"],
+                "license_url": "https://maxquant.org/",
+                "official_url": "https://maxquant.org/",
+                "register_url": "https://maxquant.org/download_asset/maxquant/latest",
+                "allowed_download_hosts": ["maxquant.org", "*.maxquant.org"],
+            },
+        }
+        manifest = parse_release_manifest(raw)
+        assert manifest.restricted["directtool"].download_url == "https://dl.example.org/tool.zip"
+        assert manifest.restricted["msfragger"].endpoint == "https://msfragger-upgrader.nesvilab.org/upgrader/"
+        assert manifest.restricted["msfragger"].download_id == "Release 4.4$zip"
+        assert manifest.restricted["msfragger"].agreements[0].field == "transfer"
+        assert manifest.restricted["maxquant"].register_url == "https://maxquant.org/download_asset/maxquant/latest"
+        assert manifest.restricted["maxquant"].allowed_download_hosts == ("maxquant.org", "*.maxquant.org")
+
+    @pytest.mark.parametrize(
+        ("entry", "expected_msg"),
+        [
+            (
+                {
+                    "version": "1.0",
+                    "acquire": "direct_license",
+                    "accepted_sha256": ["1" * 64],
+                    "requires": [],
+                    "license_url": "https://example.org/lic",
+                    "official_url": "https://example.org/",
+                    "download_url": "http://example.org/tool.zip",
+                    "allowed_download_hosts": ["example.org"],
+                },
+                "download_url",
+            ),
+            (
+                {
+                    "version": "1.0",
+                    "acquire": "nesvilab_upgrader",
+                    "accepted_sha256": ["1" * 64],
+                    "requires": [],
+                    "license_url": "https://example.org/lic",
+                    "official_url": "https://example.org/",
+                    "endpoint": "https://example.org/upgrader/",
+                    "download_id": "1.0$zip",
+                    "allowed_download_hosts": ["example.org"],
+                    "agreements": [],
+                },
+                "agreements",
+            ),
+            (
+                {
+                    "version": "1.0",
+                    "acquire": "url_or_import",
+                    "accepted_sha256": ["1" * 64],
+                    "requires": [],
+                    "license_url": "https://example.org/lic",
+                    "official_url": "https://example.org/",
+                    "register_url": "https://example.org/register",
+                    "allowed_download_hosts": ["*.org"],
+                },
+                "allowed_download_hosts",
+            ),
+            (
+                {
+                    "version": "1.0",
+                    "acquire": "url_or_import",
+                    "accepted_sha256": ["1" * 64],
+                    "requires": [],
+                    "license_url": "https://example.org/lic",
+                    "official_url": "https://example.org/",
+                    "register_url": "https://example.org/register",
+                    "allowed_download_hosts": [".".join(("10", "0", "0", "1"))],
+                },
+                "allowed_download_hosts",
+            ),
+        ],
+    )
+    def test_parse_restricted_rejects_invalid_remote_fields(
+        self, entry: dict[str, object], expected_msg: str,
+    ) -> None:
+        raw = _sample_release_dict()
+        raw["restricted"] = {"toolx": entry}
+        with pytest.raises(LauncherError, match=expected_msg):
+            parse_release_manifest(raw)
+
 
 class TestGenerationStateMachine:
     @pytest.mark.parametrize(

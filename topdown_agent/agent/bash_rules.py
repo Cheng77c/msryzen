@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from topdown_agent import yaml_fast
-from topdown_agent.agent import approval_tiers, bash_platform_tools, inplace_guard, subagent_allowances
+from topdown_agent.agent import approval_tiers, bash_platform_tools, bash_wrappers, inplace_guard, subagent_allowances
 
 Decision = Literal["allow", "ask", "deny"]
 
@@ -40,7 +40,7 @@ _SHELLS = frozenset({
 })
 # 解释器 + -c / -e：要执行什么在运行时才知道，规则看不见。
 _INTERPRETERS = frozenset({
-    "python", "python3", "perl", "ruby", "node", "Rscript", "julia",
+    "python", "python3", "perl", "ruby", "node", "R", "Rscript", "julia",
     "sh", "bash", "zsh", "ksh", "dash",
 })
 # 写重定向的目标是这些时不算落盘（`2>/dev/null` 到处都是）。
@@ -83,7 +83,7 @@ _LAUNCHERS = frozenset({
 _WIN_SHELLS = frozenset({"powershell", "pwsh", "cmd", "iex", "invoke-expression"})
 _WIN_EVAL_TOKENS = frozenset({"iex", "invoke-expression"})
 _WIN_EXTS = (".exe", ".cmd", ".bat", ".com")
-_UNKNOWN_PROGRAM = re.compile(r"[$`*?\[]")
+_UNKNOWN_PROGRAM = re.compile(r"[$`*?\[{]")
 # cmd 风格的单字母开关（`/s` `/q`）。在 Git Bash 里它们是盘符根目录（`/s` = S:\），
 # 所以不能当成越界路径直接拒（`rmdir /s /q build` 会被误判），也不能当成无害的开关
 # 放过（`rm -rf /c` 就是删 C 盘）：这类命令每次都问、B 模式也不放行，卡片上写明。
@@ -318,16 +318,13 @@ def _parser_available() -> bool:
 
 
 _ARGV_SKIP = frozenset({
-    "file_redirect", "heredoc_redirect", "herestring_redirect",
-    "variable_assignment", "comment",
-})
+    "file_redirect", "heredoc_redirect", "herestring_redirect", "variable_assignment", "comment"})
 _VALUE_TYPES = frozenset({
-    "word", "string", "raw_string", "concatenation", "simple_expansion",
-    "expansion", "command_substitution", "number", "ansi_c_string",
-})
+    "word", "string", "raw_string", "concatenation", "simple_expansion", "expansion",
+    "command_substitution", "number", "ansi_c_string", "translated_string"})
 
 
-def _token(node: Any) -> tuple[str, bool]:
+def _token(node: Any, *, mark_ansi_c: bool = True) -> tuple[str, bool]:
     """(渲染出的 token, 是否含未展开的变量 / 命令替换)。"""
     t = node.type
     text = node.text.decode("utf-8", "replace")
@@ -338,14 +335,16 @@ def _token(node: Any) -> tuple[str, bool]:
         var = any(c.type in ("simple_expansion", "expansion", "command_substitution")
                   for c in node.children)
         return inner, var
-    if t in ("simple_expansion", "expansion", "command_substitution"):
+    if t in ("simple_expansion", "expansion", "command_substitution") or (
+            mark_ansi_c and t in ("ansi_c_string", "translated_string")):
         return text, True
     if t == "concatenation":
         parts, var = [], False
-        for c in node.children:
-            s, v = _token(c)
+        kids = node.children
+        for idx, c in enumerate(kids):
+            s, v = _token(c, mark_ansi_c=mark_ansi_c)
             parts.append(s)
-            var = var or v
+            var = var or v or (mark_ansi_c and c.type == "$" and idx + 1 < len(kids) and kids[idx + 1].type == "string")
         return "".join(parts), var
     return text, False
 
@@ -390,10 +389,10 @@ def _redirect_target_info(node: Any) -> tuple[str, bool, str] | None:
             target = c
     if op is None or op not in _WRITE_REDIRECTS or target is None:
         return None
-    tgt, has_exp = _token(target)
+    tgt, has_exp = _token(target, mark_ansi_c=False)
     if not tgt:
         return None
-    if not has_exp:
+    if not has_exp and target.type != "translated_string":
         return tgt, False, tgt
     prefix = _static_prefix(target)
     if "$" in prefix and "/" in prefix:
@@ -470,10 +469,13 @@ def _single_literal(root: Any) -> list[str] | None:
 
 def _argv_of(node: Any, out: _Parsed | None = None) -> tuple[list[str], bool]:
     """一个 command 节点的 (argv, 是否含未展开的变量 / 命令替换)。"""
-    nodes = (c.children[0] if c.type == "command_name" and c.children else c
-             for c in node.children if c.type not in _ARGV_SKIP)
-    pairs = [_token(src) for src in nodes if src.type in _VALUE_TYPES]
-    argv, unexpanded = [s for s, _v in pairs], any(v for _s, v in pairs)
+    raw = [c.children[0] if c.type == "command_name" and c.children else c
+           for c in node.children if c.type not in _ARGV_SKIP]
+    srcs = [src for src in raw if src.type in _VALUE_TYPES]
+    pairs = [(s, v or (i > 0 and raw[i - 1].type == "$" and raw[i - 1].end_byte == src.start_byte))
+             for i, src in enumerate(raw) if src.type in _VALUE_TYPES for s, v in (_token(src),)]
+    argv = bash_wrappers.win_ast_program_argv(srcs, pairs, _token, _windows())
+    unexpanded = any(v for _s, v in pairs)
     if out is not None and argv:
         out.argvs.append((argv, unexpanded, node.start_byte))
         out.exps[node.start_byte] = tuple(v for _s, v in pairs)
@@ -681,22 +683,28 @@ def _win_operand(raw: str, workspace_root: str) -> str | None:
 
 def _program(argv0: str) -> str:
     """规则表按它比第 0 位：Linux 是 basename；Windows 是程序身份。"""
-    return _identity(argv0) if _windows() else os.path.basename(argv0)
+    return bash_wrappers.normalize_program(argv0, windows=_windows())
 
 
 def _matches(rule: Rule, argv: list[str], exps: tuple[bool, ...] | None = None) -> bool:
     if len(argv) < len(rule.pattern):
         return False
+    is_win = _windows()
     for i, want in enumerate(rule.pattern):
         got = _program(argv[i]) if i == 0 else argv[i]
         alts = want if isinstance(want, tuple) else (want,)
-        if not any(fnmatch.fnmatchcase(got, a) for a in alts):
+        if not any(fnmatch.fnmatchcase(got, a.lower() if (i == 0 and is_win) else a) for a in alts):
             return False
     if rule.args_contain and not (set(rule.args_contain) & set(argv[1:])):
         return False
-    if rule.id == inplace_guard.CLI_INPLACE_RULE_ID:
-        return inplace_guard.is_cli_inplace(_program(argv[0]), argv[1:], exps)
-    return True
+    if rule.id == "git-push":
+        return bash_wrappers.is_git_push(argv)
+    if rule.id == "git-network":
+        return bash_wrappers.is_git_network(argv)
+    if rule.id == "git-destructive":
+        return bash_wrappers.is_git_destructive(argv)
+    return (True if rule.id != inplace_guard.CLI_INPLACE_RULE_ID
+            else inplace_guard.is_cli_inplace(_program(argv[0]), argv[1:], exps))
 
 
 #: What `find … -exec` may run and still be a read: none of these writes, deletes or
@@ -775,7 +783,7 @@ def _python_module(argv: list[str]) -> str | None:
     一个参数（紧连或下一项），`-c` 与 `-m` 结束选项，第一个非选项参数就是脚本、
     其后都是脚本自己的参数，`--` 之后也是脚本。
     """
-    if not argv or not fnmatch.fnmatchcase(os.path.basename(argv[0]), "python*"):
+    if not argv or not fnmatch.fnmatchcase(_program(argv[0]), "python*"):
         return None
     i = 1
     while i < len(argv):
@@ -931,8 +939,8 @@ def _cd(s: _Cwd, target: str, workspace_root: str) -> _Cwd:
     return _Cwd(frozenset(out), (True if absolute else s.known) and pinned)
 
 
-def _track_cwd(parsed: _Parsed, command: str,
-               workspace_root: str) -> tuple[dict[int, _Cwd], dict[int, _Cwd]]:
+def _track_cwd(parsed: _Parsed, command: str, workspace_root: str,
+               initial_cwd: _Cwd | None = None) -> tuple[dict[int, _Cwd], dict[int, _Cwd]]:
     """每条简单命令与每个写重定向执行时可能的工作目录，按起始字节索引。
 
     `&&` 与 `;`（换行）按顺序累积；`;` 之后 cd 可能失败、命令仍在原目录里跑，
@@ -988,7 +996,7 @@ def _track_cwd(parsed: _Parsed, command: str,
 
     # 函数体在调用处执行，调用处的目录可能已被 cd 改过：有任何目录切换时按不确定判。
     moves = any(n.type == "command" and effect(n) is not None for n in nodes(root))
-    if not moves:
+    if not moves and initial_cwd is None:
         return cmds, redirs           # 没有目录切换：与以前一样按 workspace 根判
 
     def mark_redirects(node: Any, s: _Cwd) -> None:
@@ -1068,7 +1076,7 @@ def _track_cwd(parsed: _Parsed, command: str,
             return (s, s) if not changes(node) else (_Cwd(s.paths, False),) * 2
         return opaque(node, s)
 
-    start = _Cwd(frozenset({workspace_root if _windows() else os.path.normpath(workspace_root)}))
+    start = initial_cwd or _Cwd(frozenset({workspace_root if _windows() else os.path.normpath(workspace_root)}))
     walk(root, start)
     return cmds, redirs
 
@@ -1177,8 +1185,7 @@ def archive_listing(argv: list[str]) -> bool:
     """这条命令是否只**列出或校验**压缩包内容、不解压也不写任何文件。"""
     if not argv:
         return False
-    base = os.path.basename(argv[0])
-    args = list(argv[1:])
+    base, args = _program(argv[0]), list(argv[1:])
     if base == "unzip":
         return _unzip_listing(args, zipinfo=False)
     if base == "zipinfo":
@@ -1213,8 +1220,7 @@ ARCHIVE_CREATE_UNSURE_ZH = (
 
 def _archive_outputs(argv: list[str]) -> tuple[str, ...]:
     """Candidate archive output paths written when creating an archive."""
-    base = os.path.basename(argv[0])
-    args = argv[1:]
+    base, args = _program(argv[0]), argv[1:]
     if base == "zip":
         first = next((a for a in args if not a.startswith("-")), None)
         return (first,) if first is not None else ()
@@ -1228,8 +1234,7 @@ def _archive_outputs(argv: list[str]) -> tuple[str, ...]:
 
 def _archive_creates(argv: list[str]) -> bool:
     """这条归档命令是在创建（或追加）归档，而不是解压或查看。"""
-    base = os.path.basename(argv[0])
-    args = argv[1:]
+    base, args = _program(argv[0]), argv[1:]
     from topdown_agent.agent import bash_targets
     shorts = bash_targets.archive_short_flags(base, args)
     if base == "zip":
@@ -1370,11 +1375,11 @@ def _expansion_only_denial(tgt: str, has_expansion: bool, static_prefix: str,
 
 
 def _judge(argv: list[str], unexpanded: bool, redirects: list[tuple[str, _Cwd | None]],
-           rules: tuple[Rule, ...], default: Decision,
-           workspace_root: str | None,
+           rules: tuple[Rule, ...], default: Decision, workspace_root: str | None,
            single: list[str] | None = None, cwd: _Cwd | None = None,
            redirect_meta: list[tuple[bool, str]] | None = None,
-           subagent_draft_dir: Path | None = None, exps: tuple[bool, ...] | None = None) -> SimpleCmd:
+           subagent_draft_dir: Path | None = None, exps: tuple[bool, ...] | None = None,
+           mode: str = "interactive", depth: int = 0) -> SimpleCmd:
     """*cwd*：这条命令执行时可能的工作目录（:func:`_track_cwd`）；None 即 workspace 根。"""
     eval_argv, wrapped, unresolvable = approval_tiers.unwrap_command(argv, windows=_windows())
     rule = _first_match(rules, eval_argv, exps)
@@ -1398,11 +1403,8 @@ def _judge(argv: list[str], unexpanded: bool, redirects: list[tuple[str, _Cwd | 
     if listing:
         decision, read_only = "allow", True
 
-    # 非选项参数当路径校验：越界升一档（allow→ask，ask→deny）。未展开的变量
-    # 与 ~ 算不能证明在内——`rm -rf $HOME` 的值要到运行时才知道。
-    # 理由的语言跟着去向走：deny 的理由回给模型（英文），ask 的理由只进审批卡
-    # （中文界面按 approval.reason.bash_command 逐字显示它）。
-    always_ask, outside, unsure = False, [], []
+    # Check non-option path operands against workspace root; outside escalates by one tier.
+    always_ask, switches, outside, unsure = False, [], [], []
     if rule is not None and rule.operands == "workspace" and workspace_root and not listing:
         where = inplace_guard.workspace_operands_for_rule(
             rule.id, eval_argv, (workspace_root, cwd, _where), unsandboxed=unsandboxed(), exps=exps)
@@ -1430,12 +1432,19 @@ def _judge(argv: list[str], unexpanded: bool, redirects: list[tuple[str, _Cwd | 
                 f"参数 {unsure[0]} 的位置取决于同一条命令里无法静态确定的 cd"
                 "（只跟踪以 ./、../ 或 / 开头的字面量路径），需确认"))
 
-    base = _program(eval_argv[0]) if eval_argv else ""
-    decision, read_only, reason, grant = approval_tiers.apply_command_guards(
-        (decision, read_only, reason, _grant(rule, eval_argv)),
-        (base, eval_argv, wrapped, unresolvable),
-        unsandboxed=unsandboxed(), interpreters=_INTERPRETERS, stricter_fn=_stricter,
-    )
+    base, rule_id = _program(eval_argv[0]) if eval_argv else "", rule.id if rule else "default"
+    g_state = bash_wrappers.InlineShellState(
+        decision, read_only, reason, _grant(rule, eval_argv), rule_id, network, always_ask)
+    g_ctx = bash_wrappers.InlineShellContext(
+        evaluate, _stricter, workspace_root, subagent_draft_dir, cwd, mode, depth, exps, unexpanded, _where)
+    op_flags = (bool(outside or unsure or switches), bool(rule and rule.operands == "workspace"),
+                bool(workspace_root), bash_wrappers.uses_xargs_wrapper(argv, windows=_windows()))
+    g = bash_wrappers.finalize_command_guards(
+        g_state, (base, eval_argv, wrapped, unresolvable), g_ctx,
+        unsandboxed=unsandboxed(), interpreters=_INTERPRETERS, operand_flags=op_flags)
+    decision = g.decision  # type: ignore[assignment]: InlineShellState.decision is a Decision literal
+    read_only, reason, grant, rule_id, network, always_ask = (
+        g.read_only, g.reason, g.grant, g.rule_id, g.network, g.always_ask)
     if (not unsandboxed() and subagent_draft_dir is not None and rule is not None
             and rule.id == "permission-change" and not unexpanded and not wrapped
             and not unresolvable and not listing and not outside and not unsure
@@ -1446,12 +1455,9 @@ def _judge(argv: list[str], unexpanded: bool, redirects: list[tuple[str, _Cwd | 
         decision = _stricter(decision, "ask")
         reason = reason or "参数里有未展开的变量，值在运行时才确定"
 
-    # 桌面档（D149，设计稿 §1 A 模式）：只有严格字面量白名单里的单条命令按上面的
-    # 规则表判定；其余一律当看不透的代码——至少 ask、不算只读。桌面档不发任何
-    # 前缀授权（grant 为空），批准只放行这一次调用。沙箱档不进这里。
     if unsandboxed():
         grant = ""
-        if not _desktop_autoallow(single, workspace_root):
+        if mode != "auto" and not _desktop_autoallow(single, workspace_root):
             if decision != "deny":
                 decision = _stricter(decision, "ask")
                 reason = f"{reason}；{DESKTOP_OPAQUE_REASON}" if reason else DESKTOP_OPAQUE_REASON
@@ -1499,8 +1505,7 @@ def _judge(argv: list[str], unexpanded: bool, redirects: list[tuple[str, _Cwd | 
                   "build dependencies must also be prepared locally")
 
     return SimpleCmd(
-        argv=tuple(argv), decision=decision,
-        rule_id=rule.id if rule else "default",
+        argv=tuple(argv), decision=decision, rule_id=rule_id,
         read_only=read_only, network=network,
         justification=rule.justification if rule else "没有匹配的前缀规则",
         reason=reason, redirects=tuple(t for t, _c in redirects), grant=grant,
@@ -1838,19 +1843,16 @@ def _close_heredocs(command: str) -> str | None:
     return command.rstrip("\n") + "".join(f"\n{d}" for d in reversed(missing)) + "\n"
 
 
-def evaluate(command: str, *, workspace_root: str | None = None, subagent_draft_dir: Path | None = None) -> BashVerdict:
+def evaluate(command: str, *, workspace_root: str | None = None, subagent_draft_dir: Path | None = None,
+             mode: str = "interactive", _depth: int = 0, _initial_cwd: _Cwd | None = None) -> BashVerdict:
     """整次调用的判定：逐条拆、逐条判、取最严。"""
     rules, default = load_rules()
-    default = approval_tiers.effective_default(default, unsandboxed=unsandboxed())
+    default = approval_tiers.effective_default(default, unsandboxed=unsandboxed(), mode=mode)
     if not isinstance(command, str) or not command.strip():
         return BashVerdict("ask", "没有可判定的命令", (), True, False, False)
 
-    # D146（纵深防御）：桌面档没有 bwrap 的禁读兜底，命令里提到凭据位置就直接拒，
-    # 两种审批模式都一样。解析之前做：解析不了的命令也照拒。
-    if unsandboxed():
-        cred = credential_reference(command, workspace_root=workspace_root)
-        if cred is not None:
-            return BashVerdict("deny", credential_denial(cred), (), True, False, False)
+    if unsandboxed() and (cred := credential_reference(command, workspace_root=workspace_root)) is not None:
+        return BashVerdict("deny", credential_denial(cred), (), True, False, False)
 
     parsed = _parse(command)
     if parsed is not None and parsed.has_error:
@@ -1877,7 +1879,7 @@ def evaluate(command: str, *, workspace_root: str | None = None, subagent_draft_
     # 重定向节点是命令的兄弟而不是子节点（`echo x > /etc/passwd` 的 command 只有
     # ['echo','x']），按源码位置归给它前面最近的那条命令。
     starts = [start for _argv, _unexp, start in parsed.argvs]
-    cwds, redirect_cwds = (_track_cwd(parsed, command, workspace_root)
+    cwds, redirect_cwds = (_track_cwd(parsed, command, workspace_root, _initial_cwd)
                            if workspace_root and parsed.tree is not None else ({}, {}))
     meta = (parsed.redirect_meta if len(parsed.redirect_meta) == len(parsed.redirects)
             else [(False, tgt) for tgt, _pos in parsed.redirects])
@@ -1897,7 +1899,8 @@ def evaluate(command: str, *, workspace_root: str | None = None, subagent_draft_
             and _first_match(rules, argv) is None) else
         _judge(argv, unexpanded, per_cmd[i], rules, default, workspace_root,
                parsed.single_literal, cwds.get(pos),
-               redirect_meta=per_meta[i], subagent_draft_dir=subagent_draft_dir, exps=parsed.exps.get(pos))
+               redirect_meta=per_meta[i], subagent_draft_dir=subagent_draft_dir, exps=parsed.exps.get(pos),
+               mode=mode, depth=_depth)
         for i, (argv, unexpanded, pos) in enumerate(parsed.argvs)
     ]
     cmds = approval_tiers.apply_env_prefixes(parsed.tree, parsed.argvs, cmds, _stricter)

@@ -51,8 +51,8 @@ export function resolveSdkApiUrl(explicit?: string | null): string {
 }
 
 /**
- * Header that carries the desktop shell's per-launch token
- * (docs/design/desktop-client.md §4.1). Same name the backend checks.
+ * Header that carries the desktop shell's per-launch token. Same name the
+ * backend checks.
  */
 export const DESKTOP_TOKEN_HEADER = "X-Topdown-Token";
 

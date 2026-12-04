@@ -55,12 +55,17 @@ def test_adoption_is_by_config_identity_not_decision_value():
     assert rec["trial_id"] == "b" and rec["adopted"] is True
 
 
-def test_metric_follows_optimize_metric(monkeypatch):
-    from topdown_agent.runtime.experimentalist import controller
-    monkeypatch.setattr(controller, "OPTIMIZE_METRIC", "ptm_masses_recovered")
-    trials = [_t("b", 10, {}, "baseline", ptm=1), _t("c", 5, A, ptm=7)]
-    rec = _rec(trials, "b", {}, "default")
-    assert rec["trial_id"] == "c" and rec["score"] == 7 and rec["adopted"] is False
+def test_best_scoring_trial_respects_objective():
+    from topdown_agent.runtime.experimentalist.controller import best_scoring_trial_record
+
+    base = _t("b", 50, {}, "baseline")
+    base["named_ptm_count"] = 0
+    cand = _t("c", 49, A)
+    cand["named_ptm_count"] = 7
+    rec_ann = best_scoring_trial_record([base, cand], "b", {}, {"decision": "default"}, objective="annotation")
+    assert rec_ann["trial_id"] == "c" and rec_ann["named_ptm_proteoform_count"] == 7 and rec_ann["adopted"] is False
+    rec_dep = best_scoring_trial_record([base, cand], "b", {}, {"decision": "default"}, objective="depth")
+    assert rec_dep["trial_id"] == "b" and rec_dep["adopted"] is True
 
 
 def test_nan_missing_and_failed_trials_never_win():

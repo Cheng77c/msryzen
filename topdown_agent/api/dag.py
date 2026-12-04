@@ -639,7 +639,7 @@ async def preflight_dag(body: DagPreflightBody) -> JSONResponse:
             overrides=body.overrides,
         )
         return JSONResponse(report, status_code=200 if report["valid"] else 400)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.exception("/dag/preflight failed")
         return JSONResponse(
             {
@@ -712,10 +712,10 @@ async def submit_dag(body: SubmitDagBody) -> JSONResponse:
                     "tab_id": body.tab_id,
                 },
             )
-        except Exception:  # noqa: BLE001
+        except Exception:
             logger.exception("/dag/submit: user-ops log failed after the run started")
         return JSONResponse({"ok": True, "pre_ref": pre_ref})
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         logger.exception("/dag/submit failed")
         from topdown_agent.workspace import WorkspaceNotSelectedError, WorkspacePathNotFoundError
         if isinstance(exc, WorkspaceNotSelectedError):

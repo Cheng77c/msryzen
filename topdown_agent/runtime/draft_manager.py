@@ -40,7 +40,6 @@ from topdown_agent.runtime.models import (
     NodeLineageError,
     ToolName,
     VALID_PARENT_STATES,
-    _utcnow,
 )
 
 if TYPE_CHECKING:

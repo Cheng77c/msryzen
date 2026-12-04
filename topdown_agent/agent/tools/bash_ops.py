@@ -472,9 +472,7 @@ def _python_ast_rewrite_targets(code: str) -> set[str]:
                     files_arg = node.args[0] if node.args else next((kw.value for kw in node.keywords if kw.arg == "files"), None)
                     if files_arg is not None:
                         in_place.update(_resolve_paths(files_arg))
-            elif fn.attr == "replace" and isinstance(fn.value, ast.Name) and fn.value.id == "os" and len(node.args) >= 2:
-                writes.update(_resolve_paths(node.args[1]))
-            elif fn.attr == "move" and isinstance(fn.value, ast.Name) and fn.value.id == "shutil" and len(node.args) >= 2:
+            elif fn.attr == "replace" and isinstance(fn.value, ast.Name) and fn.value.id == "os" and len(node.args) >= 2 or fn.attr == "move" and isinstance(fn.value, ast.Name) and fn.value.id == "shutil" and len(node.args) >= 2:
                 writes.update(_resolve_paths(node.args[1]))
     return in_place | (reads & writes)
 
@@ -1321,10 +1319,10 @@ def background_report(commands: str, out: str, *, workspace: str, sandboxed: boo
 
 # ── LLM-visible tool ────────────────────────────────────────────────────────
 
-from langchain_core.runnables import RunnableConfig  # noqa: E402
-from langchain_core.tools import BaseTool  # noqa: E402
+from langchain_core.runnables import RunnableConfig
+from langchain_core.tools import BaseTool
 
-from topdown_agent.agent.tools._shared import (  # noqa: E402
+from topdown_agent.agent.tools._shared import (
     Field,
     StableStructuredTool,
     ToolArgsSchema,
@@ -1332,7 +1330,7 @@ from topdown_agent.agent.tools._shared import (  # noqa: E402
     own_message,
     tool_error,
 )
-from topdown_agent.agent.tools.file_ops import _resolve_workspace  # noqa: E402
+from topdown_agent.agent.tools.file_ops import _resolve_workspace
 
 
 class BashSchema(ToolArgsSchema):

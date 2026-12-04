@@ -1,7 +1,6 @@
 """Persist observations of loaded skills separately from lossy conversation summaries."""
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 
@@ -46,26 +45,25 @@ def capture(calls: list, results: list, previous: dict) -> dict:
         manifest = found.get(name)
         if not manifest or not str(result.content) or outcome(result) is Outcome.FAILED:
             continue
-        loaded[name] = {"loaded": True, "source": str(manifest.dir / "SKILL.md"),
-                        "sha256": hashlib.sha256(skills.render_skill_for_llm(manifest).encode()).hexdigest(),
-                        "scripts": [str(manifest.dir / rel) for rel in manifest.resources if rel.startswith("scripts/")]}
+        loaded[name] = {
+            "loaded": True,
+            "scripts": [str(manifest.dir / rel) for rel in manifest.resources if rel.startswith("scripts/")],
+        }
     return loaded
 
 
 def prompt_block(loaded: dict) -> str:
-    rows = []
+    lines: list[str] = []
     for name, cap in sorted(loaded.items()):
-        if not cap.get("loaded"):
+        if not isinstance(cap, dict) or not cap.get("loaded"):
             continue
-        rows.append({"skill": name, "loaded": True, "source": cap["source"],
-                     "sha256": cap["sha256"], "executable_scripts": cap["scripts"]})
-    if not rows:
+        scripts = [str(s) for s in (cap.get("scripts") or ()) if s]
+        lines.append(f"- {name}: scripts=" + ", ".join(scripts) if scripts else f"- {name}")
+    if not lines:
         return ""
-    return ("## Loaded executable capabilities\n\n"
-            "These skills were actually loaded in this conversation. Their scripts are available "
-            "to execute through the existing execution tools, even after the full card leaves the "
-            "summary. A script path is evidence of an available capability, not evidence that its "
-            "dependencies or results have been verified. Reload the card if detailed steps are missing. "
-            "Use each tool or script for the part it covers and write only the missing integration; "
-            "the absence of a single tool covering the full request does not prevent composition.\n"
-            + json.dumps(rows, ensure_ascii=False))
+    return (
+        "## Loaded executable capabilities\n\n"
+        "Skills loaded in this conversation (their scripts remain available to execute even after "
+        "compaction; reload the skill if detailed steps are missing):\n"
+        + "\n".join(lines)
+    )

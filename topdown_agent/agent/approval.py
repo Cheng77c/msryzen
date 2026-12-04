@@ -36,6 +36,7 @@ from typing import Any
 
 from langchain_core.messages import ToolMessage
 
+from topdown_agent.agent import approval_summary
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools._shared import error_envelope, exception_to_error, own_message, tool_error
 from topdown_agent.workspace import WorkspaceError
@@ -102,7 +103,6 @@ EXPECTED_RUN_FPS: contextvars.ContextVar[dict[str, str] | None] = contextvars.Co
 
 STALE_MESSAGE = ("The workflow changed after it was approved, so this run was not started. "
                  "Issue run_workflow again; the user will be shown the run as it is now.")
-
 
 
 def stale_message(changed: list[str] | None = None) -> str:
@@ -322,7 +322,7 @@ def build_runner_pending(
         "approval_id": approval_id,
         "action": action,
         "tool_names": [action],
-        "rationale": "",
+        "rationale": approval_summary.summarize_runner(action, steps, meta),
         "runner": {"steps": steps, **meta},
         "created_at": _now_iso(),
         "expires_at": _now_iso_plus_hours(24),
@@ -442,7 +442,7 @@ async def build_edit_workflow_approval(
             graph=graph_fingerprint(plan["tab"])),
         "action": "edit_workflow",
         "tool_names": ["edit_workflow"],
-        "rationale": "",
+        "rationale": approval_summary.summarize_workflow_edit(plan),
         "workflow_edit": {
             # A tab the call opens has its id minted when the approved call
             # runs — the one this preview drew would never be the one written
@@ -481,7 +481,7 @@ async def build_run_workflow_approval(
             "approval_id": compute_approval_id(thread_id, "run_workflow", tc_args),
             "action": "cancel_workflow",
             "tool_names": ["run_workflow"],
-            "rationale": "",
+            "rationale": approval_summary.summarize_cancel_target(tc_args.get("target"), tc_args.get("id")),
             "cancel_target": {"target": tc_args.get("target"), "id": tc_args.get("id")},
             "created_at": _now_iso(),
             "expires_at": _now_iso_plus_hours(24),
@@ -804,7 +804,7 @@ def build_generic_approval(
     # Carry the call's args so the form can show WHAT is being approved. A
     # generic gated tool has no submit-style framing to hide, so pass the args
     # as-is (the frontend drops null/empty).
-    display_params = dict(tc_args)
+    reason = approval_summary.nonempty_rationale(tc_name, reason, code)
     pending = {
         "approval_id": approval_id,
         "action": "permission",
@@ -812,7 +812,7 @@ def build_generic_approval(
         "rationale": reason,
         "permission": {"category": category, "reason": reason, "tool": tc_name,
                        "code": code, "args": dict(code_args or {})},
-        "params": display_params,
+        "params": dict(tc_args),
         "created_at": _now_iso(),
         "expires_at": _now_iso_plus_hours(24),
     }

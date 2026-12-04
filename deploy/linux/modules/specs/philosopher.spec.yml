@@ -1,0 +1,6 @@
+name: msryzen-philosopher
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - philosopher=5.1.0

@@ -13,14 +13,29 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from topdown_agent.agent import bash_rules, bash_targets_operands, inplace_guard
+from topdown_agent.agent import bash_rules, bash_targets_operands, bash_wrappers, inplace_guard
 from topdown_agent.agent.bash_targets_operands import _SORT_FLAGS, _TRANSFER_FLAGS
 from topdown_agent.agent.bash_targets_operands import normalize_options as _normalize_options
 from topdown_agent.path_bounds import str_within
 from topdown_agent.workspace.ledger import customer_overwrite, record_file_write
 from topdown_agent.workspace.paths import PathResolutionError, resolve_host
 
-_WRITE_COMMANDS = frozenset({"cp", "mv", "install", "ln", "tee", "sort", *inplace_guard.ALL_INPLACE_PROGS})
+_WRITE_COMMANDS = frozenset({
+    "cp", "mv", "install", "ln", "tee", "sort", "xxd", "tree", *inplace_guard.ALL_INPLACE_PROGS,
+})
+_XARGS_UNCERTAIN_COMMANDS = frozenset({
+    "cp", "mv", "install", "ln", "tee", "sort", "xxd", "tree", "touch", "mkdir", "find",
+    "chmod", "chown", "chgrp", "setfacl", "chattr",
+    "tar", "unzip", "zip", "7z", "cpio", "gzip", "gunzip", "bzip2", "xz", "jar",
+    "python", "python3", "perl", "ruby", "node", "rscript", "Rscript", "julia",
+    "sh", "bash", "zsh", "dash", "ksh",
+    *inplace_guard.ALL_INPLACE_PROGS,
+})
+_XXD_ARG_OPTS = frozenset({
+    "-c", "-cols", "--cols", "-g", "-groupsize", "--groupsize", "-l", "-len", "--len",
+    "-n", "-name", "--name", "-o", "-offset", "--offset", "-s", "-seek", "--seek", "-R",
+})
+_TREE_ARG_SHORT = frozenset("LPITH")
 _FOOTER_OK = "[Command succeeded with exit code 0]"
 
 
@@ -72,7 +87,19 @@ def _rel_hint(path: Path, root: Path) -> str:
     return "."
 
 
+def _win_literal_path(raw: str, cwd: bash_rules._Cwd | None, root: Path) -> Path | None:
+    if not raw or raw in bash_rules._NULL_SINKS or any(ch in raw for ch in "$`*?[{~"):
+        return None
+    base = _base_dir(cwd, root)
+    if base is None:
+        return None
+    resolved = bash_rules._win_operand(raw, str(base))
+    return Path(resolved) if resolved is not None else None
+
+
 def _literal_path(raw: str, cwd: bash_rules._Cwd | None, root: Path) -> Path | None:
+    if bash_rules._windows():
+        return _win_literal_path(raw, cwd, root)
     lit, _pat, has_glob, has_dynamic = _unescape(raw)
     if not lit or lit in bash_rules._NULL_SINKS or has_glob or has_dynamic or "{" in lit:
         return None
@@ -84,6 +111,11 @@ def _literal_path(raw: str, cwd: bash_rules._Cwd | None, root: Path) -> Path | N
 
 
 def _expand_item(item: str, base: Path) -> tuple[list[Path], bool]:
+    if bash_rules._windows():
+        if not item or any(ch in item for ch in "$`*?[{~"):
+            return [], True
+        resolved = bash_rules._win_operand(item, str(base))
+        return ([Path(resolved)], False) if resolved is not None else ([], True)
     lit, pat, has_glob, has_dynamic = _unescape(item)
     if has_dynamic or not lit or "{" in lit:
         return [], True
@@ -212,12 +244,12 @@ def _strip_nice(rest: list[str]) -> tuple[list[str], bool]:
 def _strip_xargs(rest: list[str]) -> tuple[list[str], bool]:
     i = 0
     arg_flags = {
-        "-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "--replace", "-L", "-n", "-P", "-s",
+        "-a", "--arg-file", "-d", "--delimiter", "-E", "-I", "-L", "-n", "-P", "-s",
         "--max-args", "--max-procs", "--max-chars", "--max-lines", "--process-slot-var",
     }
     noarg_flags = {
         "-0", "--null", "-p", "--interactive", "-r", "--no-run-if-empty", "-t", "--verbose",
-        "-x", "--exit", "--no-exit", "-o", "--open-tty", "--show-limits",
+        "-x", "--exit", "--no-exit", "-o", "--open-tty", "--show-limits", "--replace",
     }
     opt_eq = (
         "--arg-file=", "--delimiter=", "--eof=", "--replace=", "--max-lines=",
@@ -293,10 +325,11 @@ def _strip_one_wrapper(
 def _strip_wrappers(
     argv: list[str], cwd: bash_rules._Cwd | None, root: Path, *, split_short_eq: bool = True,
 ) -> tuple[list[str], bash_rules._Cwd | None, bool, bool]:
-    inner, via_xargs = list(argv), False
+    inner, via_xargs, is_win = list(argv), False, bash_rules._windows()
     while inner:
         matched, nxt, cwd, via_xargs, err = _strip_one_wrapper(
-            Path(inner[0]).name, inner[1:], cwd, root, via_xargs, split_short_eq=split_short_eq,
+            bash_wrappers.normalize_program(inner[0], windows=is_win),
+            inner[1:], cwd, root, via_xargs, split_short_eq=split_short_eq,
         )
         if not matched:
             return inner, cwd, via_xargs, False
@@ -433,6 +466,104 @@ def _sort_targets(args: list[str], cwd: bash_rules._Cwd | None, root: Path) -> t
     return _eval_with_short_eq_variants(args, _SORT_FLAGS[0], lambda norm: _sort_targets_once(norm, cwd, root))
 
 
+def _resolve_output_list(
+    raws: list[str], cwd: bash_rules._Cwd | None, root: Path,
+) -> tuple[list[Path], bool, str | None]:
+    paths: list[Path] = []
+    for raw in raws:
+        path = _literal_path(raw, cwd, root)
+        if path is None:
+            if _unescape(raw)[0] not in bash_rules._NULL_SINKS:
+                return [], True, "."
+            continue
+        paths.append(path)
+    return paths, False, None
+
+
+def _xxd_targets(args: list[str], cwd: bash_rules._Cwd | None, root: Path) -> tuple[list[Path], bool, str | None]:
+    pos: list[str] = []
+    i, n = 0, len(args)
+    while i < n:
+        tok = args[i]
+        if tok == "--":
+            pos.extend(args[i + 1 :])
+            break
+        if tok in _XXD_ARG_OPTS:
+            i += 2
+        elif tok.startswith("-") and tok != "-":
+            i += 1
+        else:
+            pos.append(tok)
+            i += 1
+    if len(pos) < 2:
+        return [], False, None
+    if len(pos) > 2:
+        return [], True, "."
+    return ([], False, None) if pos[1] == "-" else _resolve_output_list([pos[1]], cwd, root)
+
+
+def _step_tree_short(args: list[str], i: int, outputs: list[str]) -> tuple[int, bool]:
+    tok = args[i]
+    for j, ch in enumerate(tok[1:], 1):
+        if ch == "o":
+            if j + 1 < len(tok):
+                outputs.append(tok[j + 1 :])
+                return i + 1, False
+            if i + 1 >= len(args):
+                return i + 1, True
+            outputs.append(args[i + 1])
+            return i + 2, False
+        if ch in _TREE_ARG_SHORT:
+            return (i + 1 if j + 1 < len(tok) else i + 2), False
+    return i + 1, False
+
+
+def _tree_targets(args: list[str], cwd: bash_rules._Cwd | None, root: Path) -> tuple[list[Path], bool, str | None]:
+    outputs: list[str] = []
+    i, n = 0, len(args)
+    while i < n:
+        tok = args[i]
+        if tok == "--":
+            break
+        if tok == "--output":
+            if i + 1 >= n:
+                return [], True, "."
+            outputs.append(args[i + 1])
+            i += 2
+        elif tok.startswith("--output="):
+            outputs.append(tok.split("=", 1)[1])
+            i += 1
+        elif tok.startswith("--") or not tok.startswith("-") or len(tok) == 1:
+            i += 1
+        else:
+            i, err = _step_tree_short(args, i, outputs)
+            if err:
+                return [], True, "."
+    return _resolve_output_list(outputs, cwd, root) if outputs else ([], False, None)
+
+
+def _is_xargs_uncertain(name: str) -> bool:
+    return name in _XARGS_UNCERTAIN_COMMANDS or name.lower().startswith("python")
+
+
+def _extract_cmd_targets(
+    name: str, args: list[str], eff_cwd: bash_rules._Cwd | None, root: Path, exps: Any,
+) -> tuple[list[Path], bool, str | None] | None:
+    if name in _TRANSFER_FLAGS:
+        return _transfer_targets(name, args, eff_cwd, root)
+    if name == "tee":
+        return _tee_targets(args, eff_cwd, root)
+    if name == "sort":
+        return _sort_targets(args, eff_cwd, root)
+    if name == "xxd":
+        return _xxd_targets(args, eff_cwd, root)
+    if name == "tree":
+        return _tree_targets(args, eff_cwd, root)
+    if name in inplace_guard.ALL_INPLACE_PROGS:
+        return inplace_guard.cli_targets(name, args, (eff_cwd, root), _expand_operands, exps)
+    return None
+
+
 def _operand_targets_once(
     argv: list[str],
     stripped: tuple[list[str], bash_rules._Cwd | None, bool, bool],
@@ -440,24 +571,19 @@ def _operand_targets_once(
     exps: Any = None,
 ) -> tuple[list[Path], bool, str | None]:
     inner, eff_cwd, via_xargs, wrap_err = stripped
+    is_win = bash_rules._windows()
     if wrap_err:
-        if any(Path(tok).name in _WRITE_COMMANDS for tok in argv):
+        if any(bash_wrappers.normalize_program(tok, windows=is_win) in _WRITE_COMMANDS for tok in argv):
             return [], True, "."
         return [], False, None
     if not inner:
         return [], False, None
-    name = Path(inner[0]).name
-    if name in _TRANSFER_FLAGS:
-        paths, uncertain, hint = _transfer_targets(name, inner[1:], eff_cwd, root)
-    elif name == "tee":
-        paths, uncertain, hint = _tee_targets(inner[1:], eff_cwd, root)
-    elif name == "sort":
-        paths, uncertain, hint = _sort_targets(inner[1:], eff_cwd, root)
-    elif name in inplace_guard.ALL_INPLACE_PROGS:
-        paths, uncertain, hint = inplace_guard.cli_targets(name, inner[1:], (eff_cwd, root), _expand_operands, exps)
-    else:
-        return [], False, None
-    if via_xargs and (name in {"cp", "mv", "install", "ln", "tee"} or uncertain):
+    name = bash_wrappers.normalize_program(inner[0], windows=is_win)
+    extracted = _extract_cmd_targets(name, inner[1:], eff_cwd, root, exps)
+    if extracted is None:
+        return ([], True, ".") if (via_xargs and _is_xargs_uncertain(name)) else ([], False, None)
+    paths, uncertain, hint = extracted
+    if via_xargs and (_is_xargs_uncertain(name) or uncertain):
         return paths, True, hint or "."
     return paths, uncertain, hint
 
@@ -473,7 +599,41 @@ def _operand_targets(
     return _merge_target_outcomes(first, _operand_targets_once(argv, raw_res, root, exps))
 
 
-def analyze_write_targets(command: str, root: Path) -> TargetReport:
+def _inline_shell_targets(
+    argv: list[str],
+    expanded: bool,
+    cwd: bash_rules._Cwd | None,
+    root: Path,
+    exps: tuple[bool, ...] | None,
+    depth: int,
+) -> tuple[list[Path], bool, str | None]:
+    eval_argv, _wrapped, unresolvable = bash_wrappers.unwrap_command(argv, windows=bash_rules._windows())
+    if unresolvable or not eval_argv:
+        return [], False, None
+    extracted = bash_wrappers.inline_shell_script_candidates(
+        bash_rules._program(eval_argv[0]), eval_argv, exps=exps, unexpanded=expanded,
+    )
+    if extracted is None:
+        return [], False, None
+    cands, opaque = extracted
+    if depth >= bash_wrappers.MAX_INLINE_SHELL_DEPTH or opaque or not cands:
+        return [], True, "."
+    inner_root = _base_dir(cwd, root)
+    paths: list[Path] = []
+    uncertain, hint = False, None
+    for script in cands:
+        sub = analyze_write_targets(script, inner_root or root, _depth=depth + 1)
+        if inner_root is None:
+            if sub.targets or sub.uncertain:
+                uncertain, hint = True, hint or sub.hint or "."
+        else:
+            paths.extend(sub.targets)
+            if sub.uncertain:
+                uncertain, hint = True, hint or sub.hint
+    return list(dict.fromkeys(paths)), uncertain, hint
+
+
+def analyze_write_targets(command: str, root: Path, _depth: int = 0) -> TargetReport:
     """Extract literal/expanded write targets and report when a target cannot be resolved."""
     parsed = bash_rules.parse_write_targets(command)
     if parsed is None and "<<" in command:
@@ -493,12 +653,17 @@ def analyze_write_targets(command: str, root: Path) -> TargetReport:
             paths.append(path)
         elif _unescape(raw)[0] not in bash_rules._NULL_SINKS and _unescape(raw)[2]:
             uncertain, hint = True, hint or "."
-    for argv, _expanded, pos in parsed.argvs:
+    for argv, expanded, pos in parsed.argvs:
         cmd_paths, cmd_uncertain, cmd_hint = _operand_targets(argv, command_cwds.get(pos), root, parsed.exps.get(pos))
         paths.extend(cmd_paths)
         if cmd_uncertain:
-            uncertain = True
-            hint = hint or cmd_hint
+            uncertain, hint = True, hint or cmd_hint
+        sh_paths, sh_uncertain, sh_hint = _inline_shell_targets(
+            argv, expanded, command_cwds.get(pos), root, parsed.exps.get(pos), _depth,
+        )
+        paths.extend(sh_paths)
+        if sh_uncertain:
+            uncertain, hint = True, hint or sh_hint
     return TargetReport(tuple(dict.fromkeys(paths)), uncertain, hint)
 
 

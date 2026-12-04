@@ -32,9 +32,7 @@ _SECTION_LABELS: dict[str, str] = {
     "conversation_summary": "Conversation summary",
     "artifact_ledger": "已压缩部分的工件",
     "read_ledger": "Read ledger",
-    "session_state": "Session state",
-    "tree_yaml": "Current Pipeline Trees",
-    "canvas_summary": "Bottom-up canvas (live draft)",
+    "canvas_summary": "Active Workflow",
     "recent_user_ops": "Recent User Operations",
     "reply_language": "Reply language",
 }

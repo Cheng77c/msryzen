@@ -48,7 +48,7 @@ from topdown_agent.agent.turn_block import (
     thinking_strip_end,
 )
 from topdown_agent.config.settings import CompactionSettings, studio_compaction_settings
-from topdown_agent.obs.usage import read_usage
+from topdown_agent.obs.usage import effective_input_tokens, read_usage
 
 _log = logging.getLogger(__name__)
 
@@ -433,20 +433,18 @@ def read_summary_state(state: dict) -> tuple[str | None, set[str]]:
 def measure_prompt_tokens(
     state: dict,
     llm_view: list[BaseMessage], *,
-    tree_yaml: str | None,
+    canvas_summary: str | None = None,
     token_counter: Callable[[list[BaseMessage]], int],
 ) -> int:
-    """Count tokens for the dominant prompt blocks (Spec A §7.1):
-    SYSTEM_PROMPT + tool-knowledge cards + messages (llm_view) + tree_yaml +
-    running summary. A few volatile blocks added by the reason node
-    (canvas_summary, recent_user_ops, workspace listing, session-jobs,
-    L3 injected_blocks) are NOT included — this is a deliberate conservative
-    under-count. The unmeasured blocks are small relative to the 1M window, so
-    L2 triggers slightly later than the exact threshold, which is fine.
+    """Count tokens for the dominant prompt blocks:
+    SYSTEM_PROMPT + skill catalog + messages (llm_view) + active workflow summary +
+    running summary. A few smaller volatile blocks added by the reason node
+    (recent_user_ops, workspace listing, background jobs, injected blocks) are
+    excluded as a deliberate conservative under-count.
     Imported lazily to avoid a prompts↔compaction import cycle.
     """
     from topdown_agent.agent.prompts import build_prompt_messages
-    prompt_msgs = build_prompt_messages(state, llm_view, tree_yaml=tree_yaml)
+    prompt_msgs = build_prompt_messages(state, llm_view, canvas_summary=canvas_summary)
     return token_counter(prompt_msgs)
 
 
@@ -458,10 +456,7 @@ def usage_prompt_tokens(message: BaseMessage) -> int:
     the cache parts are added back. 0 when the message carries no usage."""
     if not isinstance(message, AIMessage):
         return 0
-    usage = read_usage(message)
-    inp = int(usage.input_tokens)
-    cache = int(usage.cache_read_tokens) + int(usage.cache_write_tokens)
-    return inp if inp >= cache else inp + cache
+    return int(effective_input_tokens(read_usage(message)))
 
 
 def tool_schema_tokens(tools: list) -> int:

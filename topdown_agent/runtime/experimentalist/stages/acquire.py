@@ -44,9 +44,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .. import scheduler, trials as T
-from ..search_space import effective_config
 from ..checkpoint import RunState
 from ..controller import StageOutput
+from ..domain_priors import diagnostic_topfd_knobs, prioritizes_heavy_topfd, should_try_fixed_mod
+from ..search_space import effective_config
 from .llm._ctx import SweepContext
 
 logger = logging.getLogger(__name__)
@@ -169,6 +170,7 @@ class AcquireStage:
                 pool: list[Candidate]) -> None:
         space = ctx.space
         ledger = T.Ledger(state.trials)
+        has_shift_evidence = bool(state.metric_history.get("_shift_ptm_candidates"))
         seen: set[str] = set()
         for c in pool:
             by_tool, dropped = space.validate_changes(c.changes, tools=(block,))
@@ -189,7 +191,9 @@ class AcquireStage:
             if not changed:
                 c.status, c.detail = "noop", "identical to the incumbent"
                 continue
-            if rejected := _inactive_or_unpaired(changed, c.config, space):
+            if rejected := _inactive_or_unpaired(
+                changed, c.config, space, has_shift_evidence=has_shift_evidence,
+            ):
                 c.status, c.detail = rejected
                 continue
             fp = T.config_fingerprint(T.normalize(c.config))
@@ -236,8 +240,9 @@ class AcquireStage:
 _SHIFT_BOUND_PARAMS = ("min_shift", "max_shift")
 
 
-def _inactive_or_unpaired(changed: list[tuple], config: T.Config,
-                          space: Any) -> tuple[str, str] | None:
+def _inactive_or_unpaired(
+    changed: list[tuple], config: T.Config, space: Any, *, has_shift_evidence: bool = False,
+) -> tuple[str, str] | None:
     reasons = [r for tool, param, _a, _b in changed
                if (r := space.inactive_reason(tool, param, config))]
     if reasons:
@@ -245,6 +250,14 @@ def _inactive_or_unpaired(changed: list[tuple], config: T.Config,
     changed_toppic = {param for tool, param, _a, _b in changed if tool == "toppic"}
     if ("min_shift" in changed_toppic) != ("max_shift" in changed_toppic):
         return "invalid", "min_shift and max_shift must change together as a pair"
+    toppic_cfg = config.get("toppic") or {}
+    try:
+        num_shift = int(toppic_cfg.get("num_shift", 1))
+    except (TypeError, ValueError, OverflowError):
+        num_shift = 1
+    max_ptms_for_ns2 = 3 if has_shift_evidence else 2
+    if num_shift >= 2 and len(_config_ptm_tokens(config)) > max_ptms_for_ns2:
+        return "inactive", "num_shift >= 2 with many variable PTMs risks combinatorial explosion"
     return None
 
 
@@ -296,12 +309,16 @@ def _c1_ptm_candidates(ledger: T.Ledger, split: str, by_param: dict,
     return out, handled
 
 
-def _trial_ptm_tokens(trial: T.Trial) -> list[str]:
-    raw = (trial.config.get("toppic") or {}).get("variable_ptms")
+def _config_ptm_tokens(config: T.Config | dict[str, Any]) -> list[str]:
+    raw = (config.get("toppic") or {}).get("variable_ptms")
     if not raw:
         return []
     items = raw if isinstance(raw, (list, tuple)) else str(raw).split("+")
     return [str(x).strip() for x in items if str(x).strip()]
+
+
+def _trial_ptm_tokens(trial: T.Trial) -> list[str]:
+    return _config_ptm_tokens(trial.config)
 
 
 def _ref_pfm_for(trial: T.Trial, ledger: T.Ledger, base: T.Trial | None) -> float | None:
@@ -330,10 +347,23 @@ def _is_stepdown_source(tokens: list[str], target: set[str]) -> bool:
     return bool(token_set) and (token_set <= target or len(token_set) >= 2)
 
 
+def _toppic_cycle_index(state: RunState, ledger: T.Ledger, split: str) -> int:
+    """1-based TopPIC cycle counter; keeps raw cycle_id unless TopFD ran upstream first."""
+    if not (state.evidence or {}).get("topfd_upstream_first"):
+        return state.cycle_id
+    prior_toppic_cycles = {
+        t.cycle_id for t in ledger.all()
+        if t.split == split and 0 < t.cycle_id < state.cycle_id and t.block == "toppic"
+    }
+    return len(prior_toppic_cycles) + 1
+
+
 def _c1_ptm_stepdown_reason(
     state: RunState, ledger: T.Ledger, split: str, recs: list[str],
+    *, toppic_cycle: int | None = None,
 ) -> str | None:
-    if not recs or state.cycle_id < 2:
+    eff_cycle = state.cycle_id if toppic_cycle is None else toppic_cycle
+    if not recs or eff_cycle < 2:
         return None
     target = set(recs)
     base = ledger.get(state.baseline_id)
@@ -371,20 +401,22 @@ def _c2_combo_candidate(ptm_val: str, cycle_id: int) -> Candidate:
 
 def _c2_ptm_followup(
     state: RunState, ledger: T.Ledger, split: str, by_param: dict, recs: list[str],
+    *, toppic_cycle: int | None = None,
 ) -> tuple[list[Candidate], set[str], dict[str, Any] | None]:
-    if not recs or state.cycle_id < 2:
+    eff_cycle = state.cycle_id if toppic_cycle is None else toppic_cycle
+    if not recs or eff_cycle < 2:
         return [], set(), None
-    reason = _c1_ptm_stepdown_reason(state, ledger, split, recs)
+    reason = _c1_ptm_stepdown_reason(state, ledger, split, recs, toppic_cycle=eff_cycle)
     ptm_val = "+".join(recs)
     if reason is None:
         if "num_shift" in by_param and "variable_ptms" in by_param:
-            return [_c2_combo_candidate(ptm_val, state.cycle_id)], set(), None
+            return [_c2_combo_candidate(ptm_val, eff_cycle)], set(), None
         return [], set(), None
     handled = {"toppic.variable_ptms"}
     if len(recs) > 1 and "variable_ptms" in by_param and not _has_tried_var_ptm(ledger, split, recs[0]):
         cand = Candidate(
             changes={"toppic.variable_ptms": recs[0]}, source="classic",
-            kind="measured_prior" if state.cycle_id == 2 else "interaction", plan_kind="explore",
+            kind="measured_prior" if eff_cycle == 2 else "interaction", plan_kind="explore",
             reason=f"step-down to Top-1 ({recs[0]}): {reason}", knob="toppic.variable_ptms", order=1,
         )
         return [cand], handled, {"from": ptm_val, "to": recs[0], "reason": reason, "cycle_id": state.cycle_id}
@@ -392,7 +424,7 @@ def _c2_ptm_followup(
         handled.add("toppic.num_shift")
         cand = Candidate(
             changes={"toppic.num_shift": 2}, source="classic",
-            kind="measured_prior" if state.cycle_id == 2 else "untried_axis", plan_kind="explore",
+            kind="measured_prior" if eff_cycle == 2 else "untried_axis", plan_kind="explore",
             reason=f"step-down to num_shift=2 only: {reason}", knob="toppic.num_shift", order=1,
         )
         return [cand], handled, {"from": ptm_val, "to": "num_shift=2", "reason": reason, "cycle_id": state.cycle_id}
@@ -406,7 +438,8 @@ def _record_ptm_stepdown(
         return None
     recs = list(state.metric_history.get("_shift_ptm_candidates") or [])
     by_param = {k.param: k for k in ctx.space.tunable_knobs((block,))}
-    _, _, info = _c2_ptm_followup(state, ledger, ctx.split, by_param, recs)
+    toppic_cycle = _toppic_cycle_index(state, ledger, ctx.split)
+    _, _, info = _c2_ptm_followup(state, ledger, ctx.split, by_param, recs, toppic_cycle=toppic_cycle)
     if info is not None:
         prev = (state.evidence or {}).get("ptm_stepdown")
         if not (isinstance(prev, dict) and prev.get("from") == info["from"]
@@ -431,6 +464,63 @@ def _c2_tol_candidate(
     )
 
 
+def _c1_ptm_prior_candidate(
+    ledger: T.Ledger, split: str, by_param: dict, prior: list[str],
+) -> tuple[list[Candidate], set[str]]:
+    if not prior or "variable_ptms" not in by_param:
+        return [], set()
+    if len(ledger.varied_values("toppic", "variable_ptms", split)) > 1:
+        return [], set()
+    ptm_val = "+".join(prior[:3])
+    cand = Candidate(
+        changes={"toppic.variable_ptms": ptm_val}, source="classic", kind="measured_prior",
+        plan_kind="explore", reason=f"UniProt PTM prior recommends {ptm_val}",
+        knob="toppic.variable_ptms", order=0,
+    )
+    return [cand], {"toppic.variable_ptms"}
+
+
+def _c2_ptm_prior_prune_candidate(
+    state: RunState, ledger: T.Ledger, split: str, by_param: dict,
+    *, toppic_cycle: int | None = None,
+) -> tuple[list[Candidate], set[str]]:
+    eff_cycle = state.cycle_id if toppic_cycle is None else toppic_cycle
+    if eff_cycle != 2 or "variable_ptms" not in by_param:
+        return [], set()
+    pool = list((state.evidence or {}).get("ptm_prior_pool") or [])
+    if not pool:
+        return [], set()
+    obs_map = (state.evidence or {}).get("ptm_observed_counts") or {}
+    c1_trial = min(
+        (t for t in ledger.ok(split) if 0 < t.cycle_id < state.cycle_id and _trial_ptm_tokens(t)),
+        key=lambda t: t.cycle_id,
+        default=None,
+    )
+    if c1_trial is None:
+        return [], set()
+    tried_tokens = _trial_ptm_tokens(c1_trial)
+    counts = obs_map.get(c1_trial.trial_id) or {}
+    kept = [tok for tok in tried_tokens if int(counts.get(tok, 0)) > 0]
+    dropped = [tok for tok in tried_tokens if int(counts.get(tok, 0)) == 0]
+    if not kept or not dropped:
+        return [], set()
+    seen = {tok for tr in ledger.all() if tr.split == split for tok in _trial_ptm_tokens(tr)}
+    extras = [tok for tok in pool if tok not in seen]
+    if not extras:
+        return [], set()
+    new_tokens = (kept + extras)[:3]
+    if new_tokens == tried_tokens:
+        return [], set()
+    added = [tok for tok in new_tokens if tok not in kept]
+    cand = Candidate(
+        changes={"toppic.variable_ptms": "+".join(new_tokens)},
+        source="classic", kind="measured_prior", plan_kind="explore",
+        reason=f"prune 0-hit prior PTMs ({'+'.join(dropped)}) and add {'+'.join(added)}",
+        knob="toppic.variable_ptms", order=0,
+    )
+    return [cand], {"toppic.variable_ptms"}
+
+
 def _priority_candidates(state: RunState, ledger: T.Ledger, split: str, block: str,
                          specs: list, inc: dict[str, Any]) -> tuple[list[Candidate], set[str]]:
     if block != "toppic":
@@ -438,20 +528,35 @@ def _priority_candidates(state: RunState, ledger: T.Ledger, split: str, block: s
     by_param = {k.param: k for k in specs}
     recs = list(state.metric_history.get("_shift_ptm_candidates") or [])
     ptm_val = "+".join(recs) if recs else None
+    prior = list((state.evidence or {}).get("ptm_prior") or [])
     me = (state.evidence or {}).get("mass_error") or {}
     tol = me.get("suggested_tolerance_ppm")
     tol_diff = bool(tol and "mass_error_tolerance" in by_param
                     and float(inc.get("mass_error_tolerance", 10)) != float(tol))
-    if ptm_val and state.cycle_id == 1:
+    eff_cycle = _toppic_cycle_index(state, ledger, split)
+    if ptm_val and eff_cycle == 1:
         out, handled = _c1_ptm_candidates(ledger, split, by_param, ptm_val)
         if tol_diff:
             out.append(_tolerance_prior_candidate(me, tol, len(out)))
         return out, handled
+    if not ptm_val and prior and eff_cycle == 1:
+        out, handled = _c1_ptm_prior_candidate(ledger, split, by_param, prior)
+        if tol_diff:
+            out.append(_tolerance_prior_candidate(me, tol, len(out)))
+        return out, handled
     out, handled = ([_tolerance_prior_candidate(me, tol, 0)], set()) if tol_diff else ([], set())
-    if not tol_diff and ptm_val and (tol_cand := _c2_tol_candidate(ledger, split, by_param, inc, state.cycle_id)):
+    if not ptm_val and eff_cycle == 2:
+        prune_cands, prune_handled = _c2_ptm_prior_prune_candidate(
+            state, ledger, split, by_param, toppic_cycle=eff_cycle,
+        )
+        out.extend(prune_cands)
+        handled |= prune_handled
+    if not tol_diff and ptm_val and (tol_cand := _c2_tol_candidate(ledger, split, by_param, inc, eff_cycle)):
         out.append(tol_cand)
         handled.add("toppic.mass_error_tolerance")
-    c2_cands, c2_handled, _info = _c2_ptm_followup(state, ledger, split, by_param, recs)
+    c2_cands, c2_handled, _info = _c2_ptm_followup(
+        state, ledger, split, by_param, recs, toppic_cycle=eff_cycle,
+    )
     out.extend(c2_cands)
     return out, handled | c2_handled
 
@@ -509,6 +614,17 @@ def _remaining_untried_candidates(state: RunState, ctx: SweepContext, block: str
     ledger = T.Ledger(state.trials)
     split = ctx.split
     specs = [k for k in ctx.space.tunable_knobs((block,))]
+    if block == "topfd":
+        allowed = diagnostic_topfd_knobs(
+            (state.evidence or {}).get("topfd_diagnostics"),
+            (state.evidence or {}).get("fasta_stats"),
+        )
+        if allowed is not None:
+            specs = [k for k in specs if k.param in allowed]
+        if prioritizes_heavy_topfd((state.evidence or {}).get("fasta_stats")):
+            specs = sorted(specs, key=lambda k: (0 if k.param in ("max_mass", "max_charge") else 1))
+    elif block == "toppic" and not should_try_fixed_mod((state.evidence or {}).get("fasta_stats")):
+        skip = skip | {"toppic.fixed_mod"}
     inc = incumbent.config.get(block, {})
     out: list[Candidate] = []
     n = start_n
@@ -617,14 +733,22 @@ def _same(a: Any, b: Any) -> bool:
 def _spent(ledger: T.Ledger, split: str, tool: str, param: str) -> bool:
     """Measured at ≥2 values by single-knob changes, none of them even
     suggestive (one-sided exact p > _RETEST_P in both directions)."""
+    from ..ptm_evidence import MIN_NAMED_PTM_GAIN
+
     ps: list[float] = []
     for t in ledger.ok(split):
         parent = ledger.get(t.parent_id)
         if parent is None or not t.paired:
             continue
         d = T.diff(t.config, parent.config)
-        if len(d) == 1 and d[0][:2] == (tool, param):
-            ps.append(min(t.paired.get("p_gain", 1.0), t.paired.get("p_loss", 1.0)))
+        if len(d) != 1 or d[0][:2] != (tool, param):
+            continue
+        if (tool, param) == ("toppic", "variable_ptms") and (
+            ((t.named_ptm_count or 0) - (parent.named_ptm_count or 0)) >= MIN_NAMED_PTM_GAIN
+            and (t.pfm or 0.0) >= (parent.pfm or 0.0)
+        ):
+            return False
+        ps.append(min(t.paired.get("p_gain", 1.0), t.paired.get("p_loss", 1.0)))
     return len(ledger.varied_values(tool, param, split)) >= 2 and bool(ps) and min(ps) > _RETEST_P
 
 

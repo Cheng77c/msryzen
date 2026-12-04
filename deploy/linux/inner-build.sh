@@ -175,7 +175,7 @@ tar -C "$APP_STAGE" --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner
   | "$PIGZ" -n -4 > "$OUT/app.tar.gz"
 chmod 0644 "$OUT/app.tar.gz"
 
-# [9] Stage viewer/ matching deploy/desktop-win/build-bundle.sh viewer_stage.
+# [9] Stage viewer/ matching deploy/windows/bundle/build-bundle.sh viewer_stage.
 step "[9] Stage viewer -> viewer.tar.gz"
 VIEWER_STAGE="$WORK/stage/viewer"
 mkdir -p "$VIEWER_STAGE/back" "$VIEWER_STAGE/front"
@@ -184,7 +184,7 @@ tar -C "$VIEWER_DIR/back" --exclude=__pycache__ -cf - app vendor third_party mig
 if [ -d "$VIEWER_DIR/back/config" ]; then
   cp -a "$VIEWER_DIR/back/config" "$VIEWER_STAGE/back/config"
 fi
-git_repo show HEAD:deploy/jubao/viewer_spa.py > "$VIEWER_STAGE/back/viewer_spa.py"
+git_repo show HEAD:deploy/viewer/viewer_spa.py > "$VIEWER_STAGE/back/viewer_spa.py"
 cp -a "$VIEWER_DIR/front/dist" "$VIEWER_STAGE/front/dist"
 cp "$SCHEMA_SQL" "$VIEWER_STAGE/schema.sql"
 tar -C "$VIEWER_STAGE" --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -cf - . \

@@ -26,7 +26,7 @@ def test_cached_input_is_not_booked_and_output_is():
     assert goal_mode.turn_usage([_ai(1000, 50, cache=900)])[1] == 1050   # display total unchanged
 
 
-@pytest.mark.parametrize(("cache", "hit"), [(5000, 1000), (-10, 0), (float("nan"), 0), ("900", 0),
+@pytest.mark.parametrize(("cache", "hit"), [(-10, 0), (float("nan"), 0), ("900", 0),
                                           (True, 0), (float("inf"), 0)])
 def test_abnormal_cache_values_never_go_negative(cache, hit):
     # Raw (checkpoint-shaped) dicts: these values cannot pass AIMessage validation.
@@ -34,6 +34,36 @@ def test_abnormal_cache_values_never_go_negative(cache, hit):
                                           "input_token_details": {"cache_read": cache}}}
     assert goal_mode.cache_hit_tokens(read_usage(m)) == hit
     assert goal_mode.tokens_for_budget(read_usage(m)) == 1050 - hit >= 50
+
+
+def test_external_and_raw_anthropic_cache_exclusive_budget_accounting():
+    external = {
+        "type": "ai",
+        "usage_metadata": {
+            "input_tokens": 1000,
+            "output_tokens": 50,
+            "input_token_details": {"cache_read": 5000},
+        },
+    }
+    assert goal_mode.cache_hit_tokens(read_usage(external)) == 5000
+    assert goal_mode.tokens_for_budget(read_usage(external)) == 1050
+
+    raw_anthropic = {
+        "type": "ai",
+        "response_metadata": {
+            "usage": {
+                "input_tokens": 5000,
+                "output_tokens": 25,
+                "cache_read_input_tokens": 3000,
+                "cache_creation_input_tokens": 1000,
+            }
+        },
+    }
+    raw_usage = read_usage(raw_anthropic)
+    assert raw_usage.cache_exclusive is True
+    assert goal_mode.cache_hit_tokens(raw_usage) == 3000
+    assert goal_mode.tokens_for_budget(raw_usage) == 6025
+    assert goal_mode.turn_usage([raw_anthropic]) == (1, 9025)
 
 
 pytestmark_goal = pytest.mark.asyncio

@@ -194,10 +194,36 @@ def test_assemble_and_validate_release_manifest_end_to_end(tmp_path: Path) -> No
     assert sorted(rel["restricted"]) == ["diann", "diatracer", "ionquant", "maxquant", "msfragger"]
     msf = rel["restricted"]["msfragger"]
     assert msf["version"] == "4.4"
-    assert msf["acquire"] == "import"
+    assert msf["acquire"] == "nesvilab_upgrader"
+    assert msf["endpoint"] == "https://msfragger-upgrader.nesvilab.org/upgrader/"
+    assert msf["download_id"] == "Release 4.4$zip"
+    assert msf["allowed_download_hosts"] == ["msfragger-upgrader.nesvilab.org"]
+    assert [ag["id"] for ag in msf["agreements"]] == ["academic", "thermo_raw", "bruker_tdf"]
     assert msf["requires"] == ["java21"]
-    assert len(msf["accepted_sha256"]) >= 1
+    assert len(msf["accepted_sha256"]) == 2
     assert "sha256_provenance" not in msf
+
+    assert rel["restricted"]["diann"]["acquire"] == "import"
+    iq = rel["restricted"]["ionquant"]
+    assert iq["acquire"] == "nesvilab_upgrader"
+    assert iq["endpoint"] == "https://msfragger-upgrader.nesvilab.org/ionquant/"
+    assert iq["download_id"] == "1.11.20$zip"
+    assert len(iq["accepted_sha256"]) == 2
+    assert [ag["id"] for ag in iq["agreements"]] == ["academic"]
+
+    dt = rel["restricted"]["diatracer"]
+    assert dt["acquire"] == "nesvilab_upgrader"
+    assert dt["endpoint"] == "https://msfragger-upgrader.nesvilab.org/diatracer/"
+    assert dt["download_id"] == "2.2.1$zip"
+    assert len(dt["accepted_sha256"]) == 2
+    assert [ag["id"] for ag in dt["agreements"]] == ["academic"]
+
+    mq = rel["restricted"]["maxquant"]
+    assert mq["acquire"] == "url_or_import"
+    assert mq["official_url"] == "https://maxquant.org/"
+    assert mq["license_url"] == "https://maxquant.org/"
+    assert mq["register_url"] == "https://maxquant.org/download_asset/maxquant/latest"
+    assert mq["allowed_download_hosts"] == ["maxquant.org", "*.maxquant.org"]
 
 
 @pytest.mark.parametrize(
@@ -275,6 +301,95 @@ def test_assemble_and_validate_release_manifest_end_to_end(tmp_path: Path) -> No
                 },
             ),
             "license_url",
+        ),
+        (
+            lambda d: d["restricted"].__setitem__(
+                "msfragger",
+                {
+                    "version": "4.4",
+                    "acquire": "direct_license",
+                    "accepted_sha256": ["d" * 64],
+                    "requires": ["java21"],
+                    "license_url": "https://example.org/lic",
+                    "official_url": "https://example.org/",
+                    "allowed_download_hosts": ["example.org"],
+                },
+            ),
+            "download_url",
+        ),
+        (
+            lambda d: d["restricted"].__setitem__(
+                "msfragger",
+                {
+                    "version": "4.4",
+                    "acquire": "direct_license",
+                    "accepted_sha256": ["d" * 64],
+                    "requires": ["java21"],
+                    "license_url": "https://example.org/lic",
+                    "official_url": "https://example.org/",
+                    "download_url": "https://other.org/tool.zip",
+                    "allowed_download_hosts": ["example.org"],
+                },
+            ),
+            "allowed_download_hosts",
+        ),
+        (
+            lambda d: d["restricted"].__setitem__(
+                "msfragger",
+                {
+                    "version": "4.4",
+                    "acquire": "nesvilab_upgrader",
+                    "accepted_sha256": ["e" * 64],
+                    "requires": ["java21"],
+                    "license_url": "https://example.org/lic",
+                    "official_url": "https://example.org/",
+                    "endpoint": "https://example.org/upgrader",
+                    "download_id": "Release 4.4$zip",
+                    "allowed_download_hosts": ["example.org"],
+                    "agreements": [
+                        {
+                            "id": "academic",
+                            "field": "transfer",
+                            "value": "academic",
+                            "label": "Academic",
+                            "url": "https://example.org/lic.pdf",
+                        }
+                    ],
+                },
+            ),
+            "endpoint",
+        ),
+        (
+            lambda d: d["restricted"].__setitem__(
+                "msfragger",
+                {
+                    "version": "4.4",
+                    "acquire": "url_or_import",
+                    "accepted_sha256": ["f" * 64],
+                    "requires": ["dotnet8"],
+                    "license_url": "https://maxquant.org/",
+                    "official_url": "https://maxquant.org/",
+                    "register_url": "https://maxquant.org/download_asset/maxquant/latest",
+                    "allowed_download_hosts": ["*"],
+                },
+            ),
+            "allowed_download_hosts",
+        ),
+        (
+            lambda d: d["restricted"].__setitem__(
+                "msfragger",
+                {
+                    "version": "4.4",
+                    "acquire": "url_or_import",
+                    "accepted_sha256": ["f" * 64],
+                    "requires": ["dotnet8"],
+                    "license_url": "https://maxquant.org/",
+                    "official_url": "https://maxquant.org/",
+                    "register_url": "https://maxquant.org/download_asset/maxquant/latest",
+                    "allowed_download_hosts": ["127.0.0.1"],
+                },
+            ),
+            "allowed_download_hosts",
         ),
     ],
 )

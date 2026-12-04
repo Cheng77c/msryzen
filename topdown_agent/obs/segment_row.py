@@ -13,7 +13,7 @@ from typing import Protocol, TypedDict
 
 from topdown_agent.common.jsonio import dumps
 from topdown_agent.common.timeutil import isoformat_z
-from topdown_agent.obs.usage import Usage
+from topdown_agent.obs.usage import Usage, effective_input_tokens
 
 _REPO = Path(__file__).resolve().parents[2]
 _APP_VERSIONS: dict[Path, str | None] = {}
@@ -81,17 +81,13 @@ class SegmentCounters:
             self.provider = provider
         if isinstance(response, str) and _MODEL_NAME.fullmatch(response):
             self.response_models.append(response)
-        tokens = max(0, int(usage.input_tokens))
-        reads = max(0, int(usage.cache_read_tokens))
-        writes = max(0, int(usage.cache_write_tokens))
-        cache = reads + writes
-        self.input_tokens += tokens if tokens >= cache else tokens + cache
+        self.input_tokens += int(effective_input_tokens(usage))
         self.output_tokens += max(0, int(usage.output_tokens))
-        self.cache_read_tokens += reads
-        self.cache_write_tokens += writes
+        self.cache_read_tokens += max(0, int(usage.cache_read_tokens))
+        self.cache_write_tokens += max(0, int(usage.cache_write_tokens))
         supported = 1 if usage.cache_supported is True else 0
         self.cache_supported = (
-            supported if self.cache_supported is None else (int(bool(self.cache_supported)) & supported)
+            supported if self.cache_supported is None else (int(bool(self.cache_supported)) | supported)
         )
 
     def add_tool_receipt(

@@ -34,7 +34,7 @@ async def test_demo_terminal_open_reviews_non_corpus_commands(demo_installation,
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize('command', [
-    "bash -c 'printf hello'",
+    "bash -c 'rm -rf build'",
     "eval 'printf hello'",
     'git clean -n',
     'git reset --hard HEAD^',

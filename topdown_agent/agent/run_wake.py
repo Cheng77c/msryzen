@@ -1503,7 +1503,7 @@ async def resume(get_store: Callable[[], Any], client: Any = None) -> int:
         try:
             from topdown_agent.runtime.experimentalist.agent_bridge import reap_dead_autosearch_runs
             await reap_dead_autosearch_runs(store)
-        except Exception:  # noqa: BLE001 -- best-effort startup autosearch reap must not block outbox recovery
+        except Exception:
             logger.exception("run_wake: failed reaping dead autosearch runs on resume")
     db = await wake_delivery.resolve_database(get_store)
     async with db.read() as conn:

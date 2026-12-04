@@ -1,8 +1,7 @@
 """The misbehaving tool used to test the launcher (winlaunch), in Python.
 
-The same command line as desktop/winbridge/stress (Go), which it replaces on
-the test machine: a self-built executable is what Smart App Control may block
-(desk-S4C), a script run by the signed python.exe is not. Each process appends
+A Python stress helper run by the signed python.exe so Smart App Control does
+not block a self-built test binary. Each process appends
 a line to its own file every 100 ms, optionally commits memory at a steady
 rate, and starts one child of itself until --depth is used up, so a run is a
 three-level tree (tool, child, grandchild) by default.

@@ -468,6 +468,16 @@ def _abs_env_path(name: str) -> Path | None:
     return candidate if candidate.is_absolute() else None
 
 
+def msryzen_data_dir_env() -> Path | None:
+    """Read explicit managed launcher data dir from ``$MSRYZEN_DATA_DIR`` when absolute."""
+    return _abs_env_path("MSRYZEN_DATA_DIR")
+
+
+def studio_state_dir_env() -> Path | None:
+    """Read explicit ``$STUDIO_STATE_DIR`` when set and absolute."""
+    return _abs_env_path("STUDIO_STATE_DIR")
+
+
 def launcher_env() -> LauncherEnv:
     """Read XDG and display inputs for the launcher without caching."""
     return LauncherEnv(

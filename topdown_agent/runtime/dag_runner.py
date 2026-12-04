@@ -20,7 +20,6 @@ from topdown_agent.runtime.task_lifecycle import track
 
 import asyncio
 import contextlib
-import json
 import logging
 import os
 import re
@@ -1331,8 +1330,6 @@ async def submit_workflow(
     # uses real edges only — adding the .fasta to msfragger's input_files
     # would trip its "input must be mzML" validation.
     from topdown_agent.templates.models import TemplateEdge as _Edge
-    db_step_id: str | None = next((s.step_id for s in template.steps
-                                   if capable(known_specs.get(s.tool), "decoy_database_producer")), None)
 
     # A FASTA the agent set on a consumer step's `database_path` param. The
     # database node / decoy-fasta consumers (peptideprophet/philosopher-report/
@@ -2202,7 +2199,7 @@ async def submit_workflow(
                         Path(job_manager.job_store.db_path).with_name("file_digests.jsonl"))
                     identity = await asyncio.to_thread(
                         build_identity, spec, params, input_specs, runtime)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 logger.exception("identity of step %s not computed", step.step_id)
                 identity = None
             if identity is not None:

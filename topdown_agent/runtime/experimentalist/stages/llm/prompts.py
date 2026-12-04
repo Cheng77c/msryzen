@@ -16,23 +16,12 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
-from ._metric import METRIC_LABEL, OPTIMIZE_METRIC
+from ...objective import DEFAULT_OBJECTIVE, Objective, target_banner
 
 
-def _target_banner() -> str:
+def _target_banner(objective: Objective = DEFAULT_OBJECTIVE) -> str:
     """One-line optimization-target header injected into the reasoning stages."""
-    base = (
-        f"OPTIMIZATION TARGET: maximize {METRIC_LABEL}. "
-        "All scores below are THIS metric, measured on the selection split.\n"
-    )
-    if OPTIMIZE_METRIC == "ptm_masses_recovered":
-        base += (
-            "This is a DISCOVERY-BREADTH objective: you score by how many "
-            "DISTINCT modification masses the unexpected-shift search uncovers. "
-            "Co-modified proteoforms (e.g. acetyl+methyl) need num_shift >= 2 to "
-            "resolve multiple shifts at once. Prefer unknown_only to keep the search blind.\n"
-        )
-    return base + "\n"
+    return target_banner(objective)
 
 
 _EVIDENCE_RULES = """\
@@ -102,12 +91,13 @@ Emit ranked knobs to probe."""
 
 
 def render_gap_system(space: Any = None, tools: tuple[str, ...] | None = None,
-                      state: Any = None, split: str = "A") -> str:
+                      state: Any = None, split: str = "A",
+                      objective: Objective = DEFAULT_OBJECTIVE) -> str:
     from ...context import knob_block
     from ...knowledge_router import KnowledgeRouter
     sp = _space(space)
     tools = tools or sp.tools
-    return _target_banner() + GAP_SYSTEM.format(
+    return _target_banner(objective) + GAP_SYSTEM.format(
         tools=" + ".join(sp.tools), evidence_rules=_EVIDENCE_RULES,
         knobs=knob_block(sp, tools, state or _empty_state(), split),
         knowledge=KnowledgeRouter().for_stage("gap") or "(none)",
@@ -194,11 +184,11 @@ HYPOTHESIZE_USER = """\
 Emit 1-3 falsifiable hypotheses, one per knob if possible."""
 
 
-def render_hypothesize_system() -> str:
+def render_hypothesize_system(objective: Objective = DEFAULT_OBJECTIVE) -> str:
     from ...knowledge_router import KnowledgeRouter
     k = KnowledgeRouter().for_stage("hypothesize")
     extra = f"\n\nKnowledge:\n{k}" if k else ""
-    return _target_banner() + HYPOTHESIZE_SYSTEM + extra
+    return _target_banner(objective) + HYPOTHESIZE_SYSTEM + extra
 
 
 def render_hypothesize_user(*, cycle_id, gap_knobs, history_pairs=None, history_block="",
@@ -280,12 +270,13 @@ Emit 1-3 plans now."""
 
 
 def render_design_system(space: Any = None, tools: tuple[str, ...] | None = None,
-                         state: Any = None, split: str = "A") -> str:
+                         state: Any = None, split: str = "A",
+                         objective: Objective = DEFAULT_OBJECTIVE) -> str:
     from ...context import knob_block
     from ...knowledge_router import KnowledgeRouter
     sp = _space(space)
     tools = tools or sp.tools
-    return _target_banner() + DESIGN_SYSTEM.format(
+    return _target_banner(objective) + DESIGN_SYSTEM.format(
         tools=" + ".join(sp.tools), block="/".join(tools), evidence_rules=_EVIDENCE_RULES,
         knobs=knob_block(sp, tools, state or _empty_state(), split),
         ptm_card=KnowledgeRouter().for_stage("design") or "(none)",
@@ -409,8 +400,8 @@ def render_reflect_user(*, cycle_id, hypothesis, rows: list[dict[str, Any]], evi
     )
 
 
-def render_reflect_system() -> str:
+def render_reflect_system(objective: Objective = DEFAULT_OBJECTIVE) -> str:
     from ...knowledge_router import KnowledgeRouter
     k = KnowledgeRouter().for_stage("reflect")
     extra = f"\n\nKnowledge:\n{k}" if k else ""
-    return _target_banner() + REFLECT_SYSTEM + extra
+    return _target_banner(objective) + REFLECT_SYSTEM + extra

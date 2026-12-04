@@ -532,9 +532,7 @@ def screen_metadata(
             continue
         if actual is None:
             status = "unknown"
-        elif minimum is not None and actual < minimum:
-            status = "fail"
-        elif maximum is not None and actual > maximum:
+        elif minimum is not None and actual < minimum or maximum is not None and actual > maximum:
             status = "fail"
         else:
             status = "pass"
@@ -565,9 +563,7 @@ def screen_metadata(
             min_dpi is not None
             and actual_dpi < min_dpi
             and not math.isclose(actual_dpi, min_dpi, rel_tol=1e-12, abs_tol=1e-9)
-        ):
-            status = "fail"
-        elif (
+        ) or (
             max_dpi is not None
             and actual_dpi > max_dpi
             and not math.isclose(actual_dpi, max_dpi, rel_tol=1e-12, abs_tol=1e-9)

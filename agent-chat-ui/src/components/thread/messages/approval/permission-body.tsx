@@ -6,6 +6,8 @@ import {
   type TranslationKey,
   type Translator,
 } from "@/i18n";
+import type { BashApprovalInfo } from "@/lib/params-review-interrupt";
+import { BashApprovalDetail } from "./BashApprovalDetail";
 import { resolvePermissionToolDisplay } from "./tool-labels";
 
 const HUMANIZED_PARAM_TOOLS = new Set(["python_kernel", "terminal", "bash"]);
@@ -109,74 +111,112 @@ export function permissionNote(
   return t(GENERIC_NOTE[kind] ?? "approval.reasonGeneric.default");
 }
 
-/** Body for `action: "permission"` (and the generic fallback). Shows the call's
- *  params so the user can see WHAT is being approved, plus a short note. */
-export function PermissionBody({
-  tool,
-  params,
-  reason,
-  category,
-  code,
-  args,
-}: {
+type PermissionBodyProps = {
   tool?: string;
   params?: Record<string, unknown>;
   reason?: string;
   category?: string;
   code?: string | null;
   args?: Record<string, string | number>;
-}) {
+  bash?: BashApprovalInfo;
+};
+
+type ParamEntryListProps = {
+  tool?: string;
+  entries: [string, unknown][];
+  hasFlaggedBash: boolean;
+};
+
+function ParamEntryList(props: ParamEntryListProps) {
+  const { tool, entries, hasFlaggedBash } = props;
   const t = useT();
-  const { lang } = useLang();
-  const entries = Object.entries(params ?? {}).filter(
+  if (entries.length === 0) return null;
+
+  return (
+    <dl className="flex flex-col gap-1">
+      {entries.map(([k, v]) => {
+        const { label, text, isCode } = formatParamEntry(tool, k, v, t);
+        const displayLabel =
+          hasFlaggedBash && k === "commands"
+            ? t("approval.bash.fullCommand")
+            : label;
+        const multiline = text.includes("\n");
+        return (
+          <div
+            key={k}
+            className={
+              multiline
+                ? "flex flex-col gap-1 text-[13px] leading-snug"
+                : "flex gap-2 text-[13px] leading-snug"
+            }
+          >
+            <dt className="shrink-0 font-medium text-fg-muted">{displayLabel}</dt>
+            <dd
+              className={
+                isCode
+                  ? "min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-[12.5px] text-secondary-foreground"
+                  : "min-w-0 break-words text-[12.5px] text-secondary-foreground"
+              }
+            >
+              {text}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+const hasFlaggedBashCommands = (bash?: BashApprovalInfo): boolean => {
+  const commands = bash?.commands;
+  if (!commands) return false;
+  return commands.some((cmd) => cmd.decision === "ask" || cmd.decision === "deny");
+};
+
+const filterNonEmptyParams = (
+  params?: Record<string, unknown>,
+): [string, unknown][] =>
+  Object.entries(params ?? {}).filter(
     ([, v]) => v !== null && v !== undefined && v !== "",
   );
+
+/** Body for `action: "permission"` (and the generic fallback). Shows the call's
+ *  params so the user can see WHAT is being approved, plus a short note.
+ *  Never returns null so approval cards cannot render an empty body. */
+export function PermissionBody(props: PermissionBodyProps) {
+  const { tool, params, reason, category, code, args, bash } = props;
+  const t = useT();
+  const { lang } = useLang();
+  const entries = filterNonEmptyParams(params);
   const argTool = typeof args?.tool === "string" ? args.tool : undefined;
   const noteTool = resolvePermissionNoteToolLabel(argTool, t);
-  const displayArgs =
-    args && noteTool
-      ? { ...args, tool: noteTool }
-      : args;
+  const displayArgs = args && noteTool ? { ...args, tool: noteTool } : args;
   const displayReason = localizeReasonText(reason, argTool ?? tool, t);
   const note = permissionNote(
     { reason: displayReason, category, code, args: displayArgs },
     lang,
     t,
   );
+  const hasFlaggedBash = hasFlaggedBashCommands(bash);
 
-  if (entries.length === 0 && !note) return null;
+  if (entries.length === 0 && !note && !hasFlaggedBash) {
+    const operation = tool ? resolvePermissionToolDisplay(tool, t).label : null;
+    return (
+      <p
+        data-testid="permission-fallback"
+        className="text-[13px] leading-snug text-secondary-foreground"
+      >
+        {operation
+          ? t("approval.fallback.operationSummary", { operation })
+          : t("approval.fallback.genericSummary")}
+      </p>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">
-      {entries.length > 0 && (
-        <dl className="flex flex-col gap-1">
-          {entries.map(([k, v]) => {
-            const { label, text, isCode } = formatParamEntry(tool, k, v, t);
-            const multiline = text.includes("\n");
-            return (
-              <div
-                key={k}
-                className={
-                  multiline
-                    ? "flex flex-col gap-1 text-[13px] leading-snug"
-                    : "flex gap-2 text-[13px] leading-snug"
-                }
-              >
-                <dt className="shrink-0 font-medium text-fg-muted">{label}</dt>
-                <dd
-                  className={
-                    isCode
-                      ? "min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-mono text-[12.5px] text-secondary-foreground"
-                      : "min-w-0 break-words text-[12.5px] text-secondary-foreground"
-                  }
-                >
-                  {text}
-                </dd>
-              </div>
-            );
-          })}
-        </dl>
-      )}
+      {hasFlaggedBash && <BashApprovalDetail bash={bash} />}
+      <ParamEntryList tool={tool} entries={entries} hasFlaggedBash={hasFlaggedBash} />
       {note && (
         <p className="text-[13px] leading-snug text-fg-subtle">{note}</p>
       )}

@@ -16,8 +16,6 @@ TopFD → TopPIC …），逐节点提交、监控、解读结果；参数不由
 | **AutoSearch 自动调参** | 12 轴参数空间上的六阶段闭环搜索，真跑 TopPIC 迭代 | `topdown_agent/runtime/experimentalist/` |
 | **测试与质量工程** | 347 个测试文件 + L3 Agent 行为评测体系 | `tests/`、`scripts/e2e/agent_behavior/` |
 
-逐文件的代码地图见 **[docs/CODE-TOUR.md](docs/CODE-TOUR.md)**。
-
 ---
 
 ## 架构

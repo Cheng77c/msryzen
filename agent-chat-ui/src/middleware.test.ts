@@ -1,8 +1,9 @@
 // @vitest-environment node
 //
-// Next 层的桌面令牌门（docs/design/desktop-client.md §4.1）。
-// 未设 DESKTOP_TOKEN：一律放行；设了：无令牌 / 错令牌 / 上次启动的旧令牌都 401，
-// 只有同值放行。静态资源由 matcher 排除，页面与 /api 都在 matcher 内。
+// Desktop local token gate in Next.js middleware.
+// When DESKTOP_TOKEN is unset, requests pass; when set, missing/wrong/stale
+// tokens return 401 and only the matching token passes. Static assets are
+// excluded by the matcher; pages and /api are covered.
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";

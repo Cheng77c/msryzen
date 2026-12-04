@@ -205,9 +205,12 @@ def verify_params(output_files: tuple[str, ...], params: dict[str, Any]) -> list
         path = Path(f)
         if not f.lower().endswith(".mzml") or not path.is_file():
             continue
-        if not want_zlib and has_zlib_arrays(path):
-            wrong.append(path.name)
-        elif want_zlib and not numpress and has_uncompressed_arrays(path) and not has_zlib_arrays(path):
+        if (not want_zlib and has_zlib_arrays(path)) or (
+            want_zlib
+            and not numpress
+            and has_uncompressed_arrays(path)
+            and not has_zlib_arrays(path)
+        ):
             wrong.append(path.name)
     if not wrong:
         return []

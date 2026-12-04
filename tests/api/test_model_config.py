@@ -975,3 +975,19 @@ def test_check_uses_protocol_correct_output_token_cap(
     assert len(seen_kwargs) == 3
     assert all(kw[expected_cap_key] <= 256 for kw in seen_kwargs)
 
+
+def test_put_role_config_does_no_blocking_io_on_event_loop_under_blockbuster(client: TestClient) -> None:
+    from blockbuster import blockbuster_ctx
+
+    rev = client.get("/api/model-config").json()["revision"]
+    payload = _openai_payload("https://api.openai.example/v1")
+    with blockbuster_ctx():
+        resp = client.put(
+            "/api/model-config/roles/main",
+            json=payload,
+            headers={"If-Match": f'"{rev}"'},
+        )
+    assert resp.status_code == 200, resp.text
+    assert (secrets_dir(_state_dir(client)) / "main-key").is_file()
+
+

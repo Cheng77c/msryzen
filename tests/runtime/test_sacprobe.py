@@ -1,7 +1,7 @@
 """desk-S4D: the shell's Smart App Control probe (platform_layer/sacprobe.py).
 
 The Windows calls themselves (LoadLibraryExW, winreg, wevtapi) are exercised
-on winpc by scripts/desk_s4d/; here the logic around them, with stand-ins.
+on a Windows host; here the logic around them runs with stand-ins.
 """
 from __future__ import annotations
 

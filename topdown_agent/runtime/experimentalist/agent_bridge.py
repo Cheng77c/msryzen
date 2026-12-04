@@ -401,7 +401,7 @@ class SweepManager:
         confirmation_runs: int = 1,
         thread_id: str = "",
         outputs_root: Path | str | None = None,
-        mode: str | None = None,
+        mode: str | None = None, objective: str | None = None,
         validation: str | None = None, fixed_params: dict[str, dict[str, Any]] | None = None,
         depth_gate: int | None = None, proposer: str | None = None, split_salt: str | None = None,
         request_id: str | None = None, notify: int = 0, ui_lang: str | None = None,
@@ -436,8 +436,9 @@ class SweepManager:
             run_id=run_id, dataset_path=dataset_path, fasta_path=fasta_path, feature_path=feature_path,
             goal=goal, max_cpu_hours=max_cpu_hours, max_wall_clock_hours=max_wall_clock_hours,
             max_disk_gb=max_disk_gb, aggregate=aggregate, mzml_path=mzml_path,
-            confirmation_runs=confirmation_runs, thread_id=thread_id, mode=mode, validation=validation,
-            fixed_params=fixed_params, depth_gate=depth_gate, proposer=proposer, split_salt=split_salt,
+            confirmation_runs=confirmation_runs, thread_id=thread_id, mode=mode, objective=objective,
+            validation=validation, fixed_params=fixed_params, depth_gate=depth_gate, proposer=proposer,
+            split_salt=split_salt,
         )
         # Parse before spawning: an invalid config must not leave a dead process and success receipt.
         await self._parse_start_config(
@@ -1153,6 +1154,7 @@ def _build_config_yaml(
     confirmation_runs: int = 1,
     thread_id: str = "",
     mode: str | None = None,
+    objective: str | None = None,
     validation: str | None = None,
     fixed_params: dict[str, dict[str, Any]] | None = None,
     depth_gate: int | None = None,
@@ -1184,6 +1186,8 @@ def _build_config_yaml(
         payload["mzml_path"] = mzml_path
     if mode:
         payload["mode"] = mode
+    if objective:
+        payload["objective"] = objective
     # Select on half the spectra and verify on the other half unless told otherwise.
     payload["validation"] = validation or "holdout"
     if fixed_params:
