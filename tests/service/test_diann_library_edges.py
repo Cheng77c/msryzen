@@ -6,7 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from topdown_agent.service.tooldefs import hooks_module
+from topdown_agent.service.input_formats import validate_diann_library_format
 
 pass
 
@@ -17,24 +17,26 @@ ROW = 'PEPTIDEK\t2\t464.7347\t12.5\t391.1823\t1\n'
 def test_plain_transition_header_remains_text(tmp_path, prefix):
     path = tmp_path / 'library.tsv'
     path.write_text(prefix + HEADER + ('sample\t' if prefix else '') + ROW)
-    hooks_module("diann")._sniff_diann_library(path)
+    validate_diann_library_format(path)
 
 def test_ordinary_report_gets_a_format_hint(tmp_path):
     path = tmp_path / 'library.tsv'
     path.write_text('Protein\tPeptide\tIntensity\nP1\tPEPTIDEK\t1\n')
-    assert hooks_module("diann")._sniff_diann_library(path) is not None
+    assert validate_diann_library_format(path) is not None
 
 def test_gzip_gets_an_uncertain_format_hint(tmp_path):
     path = tmp_path / 'library.tsv.gz'
     path.write_bytes(gzip.compress((HEADER + ROW).encode()))
-    assert hooks_module("diann")._sniff_diann_library(path) is not None
+    assert validate_diann_library_format(path) is not None
 
 def test_large_file_only_reads_bounded_header(tmp_path, monkeypatch):
+    import os
+
     path = tmp_path / 'library.tsv'
     with path.open('wb') as stream:
         stream.write((HEADER + ROW).encode())
         stream.truncate(256 * 1024 * 1024)
-    original = Path.open
+    original = os.fdopen
     reads = []
     class Tracked:
         def __init__(self, inner): self.inner = inner
@@ -45,11 +47,10 @@ def test_large_file_only_reads_bounded_header(tmp_path, monkeypatch):
             reads.append(n)
             return self.inner.read(n)
         def __getattr__(self, name): return getattr(self.inner, name)
-    def opened(self, *args, **kwargs):
-        stream = original(self, *args, **kwargs)
-        return Tracked(stream) if self == path else stream
-    monkeypatch.setattr(Path, 'open', opened)
-    hooks_module("diann")._sniff_diann_library(path)
+    def opened(fd, *args, **kwargs):
+        return Tracked(original(fd, *args, **kwargs))
+    monkeypatch.setattr(os, 'fdopen', opened)
+    validate_diann_library_format(path)
     assert reads and sum(reads) <= 8196
 
 @pytest.mark.parametrize('unit,rt', [('minutes',12.5),('seconds',750.),('irt',-25.0),('arbitrary',-1.5)])
@@ -75,4 +76,4 @@ def test_legal_conversion_values_are_retained(tmp_path, unit, rt, charge, sequen
     assert data['ModifiedPeptide']==sequence and data['PrecursorCharge']==str(int(charge))
     assert float(data['Tr_recalibrated'])==rt and data['FragmentCharge']=='1'
     assert data['FragmentSeriesNumber']=='3' and data['Annotation']=='retained'
-    hooks_module("diann")._sniff_diann_library(output)
+    validate_diann_library_format(output)

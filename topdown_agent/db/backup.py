@@ -1,7 +1,6 @@
 """Create and retain verified release snapshots of application state."""
 from __future__ import annotations
 
-import fcntl
 import hashlib
 import os
 import re
@@ -14,15 +13,16 @@ from pathlib import Path
 from topdown_agent.common.atomic import write_json_atomic
 from topdown_agent.common.timeutil import utcnow
 from topdown_agent.config.settings import CheckpointBackend
-from topdown_agent.db.bootstrap import SCHEMA_VERSION, data_dir_of
+from topdown_agent.db.bootstrap import SCHEMA_VERSION, data_dir_of, sqlite_uri_path
 from topdown_agent.db.connection import BUSY_TIMEOUT_MS
+from topdown_agent.platform_layer import file_lock
 
 _RETAIN = 2
 _BACKUP_NAME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z-v\d+")
 
 
 def _copy_database(source: Path, target: Path) -> dict[str, int | str]:
-    source_uri = f"{source.resolve().as_uri()}?mode=ro"
+    source_uri = f"{sqlite_uri_path(source).as_uri()}?mode=ro"
     with (
         closing(sqlite3.connect(source_uri, uri=True, timeout=BUSY_TIMEOUT_MS / 1000)) as reader,
         closing(sqlite3.connect(target)) as writer,
@@ -65,9 +65,7 @@ def backup_state(
     source = data_dir_of(state_dir)
     names = ("jobs.db", "checkpoints.db") if checkpoint_backend == "sqlite" else ("jobs.db",)
     out.mkdir(parents=True, exist_ok=True)
-    lock_fd = os.open(out, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+    with file_lock.locked_directory(out) as lock_fd:
         created_at = utcnow()
         target = out / f"{created_at}-v{SCHEMA_VERSION}"
         with tempfile.TemporaryDirectory(dir=out, prefix=".backup-") as scratch:
@@ -77,9 +75,9 @@ def backup_state(
                 "created_at": created_at, "app_version": app_version, "schema_version": SCHEMA_VERSION, "files": files,
             })
             os.rename(staging, target)
-        os.fsync(lock_fd)
+        if lock_fd is not None:
+            os.fsync(lock_fd)
         _rotate(out)
-        os.fsync(lock_fd)
-    finally:
-        os.close(lock_fd)
+        if lock_fd is not None:
+            os.fsync(lock_fd)
     return target

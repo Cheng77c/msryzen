@@ -7,6 +7,7 @@ import argparse
 import json
 import math
 import sys
+import tempfile
 from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
@@ -161,7 +162,11 @@ def main(argv: list[str] | None = None) -> int:
         "--run-dir", type=Path, required=True, help="Workflow group directory containing .run/run.json.",
     )
     parser.add_argument("--metrics", nargs="+", help="Only include these metric names (space or comma separated).")
-    parser.add_argument("--out-dir", default="/tmp/result-analysis", help="Directory for metrics_table.tsv.")
+    parser.add_argument(
+        "--out-dir",
+        default=str(Path(tempfile.gettempdir()) / "result-analysis"),
+        help="Directory for metrics_table.tsv.",
+    )
     args = parser.parse_args(argv)
     selected = set(",".join(args.metrics).replace(" ", "").split(",")) if args.metrics else set()
     try:

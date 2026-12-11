@@ -1,30 +1,31 @@
-"""Release-gate and launcher tool checks for MSRyzen.
-
-When an effective ``tool_service.toml`` (via ``TOOL_SERVICE_CONFIG`` or explicit
-``config_path``) is present, probes are derived solely from its configured tool
-and runtime paths; tools belonging to uninstalled modules are reported as
-``not_installed`` rather than failures.
-"""
+"""Release-gate and launcher diagnostics driven by the tool-pack registry and runtime probes."""
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
-import re
 import shutil
 import sys
+import tempfile
 import tomllib
+from collections.abc import Mapping, Sequence
+from contextlib import nullcontext
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
-from topdown_agent import wine_display, wine_prefix
+import regex
+
+from topdown_agent import path_bounds, platform_layer, wine_display, wine_prefix
 from topdown_agent.config import settings
+from topdown_agent.launcher import offline_packs, tools_root
 from topdown_agent.platform_layer import IS_WINDOWS, proc
-from topdown_agent.service.openms_env import DEFAULT_OPENMS_DATA_PATH, OPENMS_DATA_ENV
+
+_MAX_REGEX_LENGTH = 1024
+_BACKREF_RE = regex.compile(r"(?<!\\)(?:\\\\)*(\\[1-9]|\(\?P=|\\g<)")
+_REGEX_TIMEOUT_S = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,154 +41,88 @@ class Probe:
     directory: bool = False
     executable: bool = False
     dynamic: bool = False
+    kind: str = "suite"  # "runtime" | "suite"
 
 
 @dataclass(frozen=True, slots=True)
-class _ProbeTemplate:
+class RuntimeProbeSpec:
+    """Tool-agnostic probe template for a generic language/compatibility runtime."""
+
+    name: str
+    supply_key: str
     args: tuple[str, ...]
-    expected_output: str = ""
-    version_pattern: str = ""
-    executable: bool = False
+    expected_output: str
+    expected_version: str = ""
+    version_output: str = ""
+    executable: bool = True
     dynamic: bool = False
 
 
 @dataclass(frozen=True, slots=True)
 class DerivedProbes:
-    """Probes and environment derived from an effective ``tool_service.toml``."""
+    """Runtime and registry-derived suite probes alongside uninstalled suite IDs."""
 
     probes: tuple[Probe, ...]
     not_installed: tuple[str, ...]
     env: dict[str, str]
 
 
-KNOWN_MODULE_TOOLS: tuple[tuple[str, tuple[str, ...]], ...] = (
-    ("wine", ("wine",)),
-    ("topdown", ("msconvert", "topfd", "toppic", "flashdeconv", "decoy-database")),
-    ("informed-proteomics", ("pbfgen", "promex", "mspathfindert")),
-    (
-        "bottomup-open",
-        (
-            "sage",
-            "percolator",
-            "easypqp",
-            "philosopher-database",
-            "philosopher-report",
-            "peptideprophet",
-            "proteinprophet",
-            "iprophet",
-            "abacus",
-            "freequant",
-            "labelquant",
-        ),
-    ),
-    ("stats-r", ("rscript",)),
-    ("java21", ("java",)),
-    ("dotnet8", ("dotnet8",)),
+RUNTIME_PROBES: tuple[RuntimeProbeSpec, ...] = (
+    RuntimeProbeSpec("wine", "wine", ("--version",), r"wine-", executable=True, dynamic=True),
+    RuntimeProbeSpec("java", "java", ("-version",), r"version|openjdk", executable=True, dynamic=False),
+    RuntimeProbeSpec("dotnet8", "dotnet", ("--info",), r"\.NET|8\.0", "8.0", r"8\.0\.", executable=True, dynamic=True),
+    RuntimeProbeSpec("rscript", "rscript", ("--version",), r"Rscript|R scripting", executable=True, dynamic=True),
 )
+_RUNTIME_BY_KEY: dict[str, RuntimeProbeSpec] = {spec.supply_key: spec for spec in RUNTIME_PROBES}
 
-_PHILOSOPHER_TEMPLATE = _ProbeTemplate(("version",), r"philosopher|5\.1\.0", r"{version}\b", executable=True)
 
-_PROBE_TEMPLATES: dict[str, _ProbeTemplate] = {
-    "wine": _ProbeTemplate(("--version",), r"wine-", executable=True, dynamic=True),
-    "msconvert": _ProbeTemplate(("--help",), r"Usage: msconvert", r"ProteoWizard release:\s*{version}\b"),
-    "topfd": _ProbeTemplate(("--help",), r"1\.8\.1|version|options|skip-html", r"{version}\b", True, True),
-    "toppic": _ProbeTemplate(("--help",), r"1\.8\.1|version|options|decoy", r"{version}\b", True, True),
-    "flashdeconv": _ProbeTemplate(("--help",), r"FLASHDeconv|version|options", r"{version}\b", True, True),
-    "decoy-database": _ProbeTemplate(("--help",), r"DecoyDatabase|version|options", r"{version}\b", True, True),
-    "pbfgen": _ProbeTemplate((), r"usage|example|PbfGen\.exe"),
-    "promex": _ProbeTemplate((), r"usage|example|ProMex\.exe"),
-    "mspathfindert": _ProbeTemplate((), r"usage|example|MSPathFinderT\.exe"),
-    "sage": _ProbeTemplate(("--version",), r"sage|0\.14", r"{version}\b", True, True),
-    "percolator": _ProbeTemplate(("--version",), r"percolator|3\.08", r"{version}", True, True),
-    "easypqp": _ProbeTemplate(("--help",), r"easypqp|usage", "", True, False),
-    "philosopher": _PHILOSOPHER_TEMPLATE,
-    "philosopher-database": _PHILOSOPHER_TEMPLATE,
-    "philosopher-report": _PHILOSOPHER_TEMPLATE,
-    "peptideprophet": _PHILOSOPHER_TEMPLATE,
-    "proteinprophet": _PHILOSOPHER_TEMPLATE,
-    "iprophet": _PHILOSOPHER_TEMPLATE,
-    "abacus": _PHILOSOPHER_TEMPLATE,
-    "freequant": _PHILOSOPHER_TEMPLATE,
-    "labelquant": _PHILOSOPHER_TEMPLATE,
-    "rscript": _ProbeTemplate(("--version",), r"Rscript|R scripting", "", True, True),
-    "java": _ProbeTemplate(("-version",), r"version|openjdk", "", True, False),
-    "dotnet8": _ProbeTemplate(("--info",), r"\.NET|8\.0", r"8\.0\.", True, True),
-    "msfragger-closed": _ProbeTemplate((), r"MSFragger|usage|version"),
-    "ionquant": _ProbeTemplate((), r"IonQuant|usage|version"),
-    "diann": _ProbeTemplate(("--help",), r"DIA-NN|usage", "", True, True),
-    "maxquant": _ProbeTemplate(("--help",), r"MaxQuant|usage"),
-    "msbooster": _ProbeTemplate(("--help",), r"MSBooster|usage"),
-    "ptmshepherd": _ProbeTemplate(("--help",), r"PTM-Shepherd|PTMShepherd|usage"),
-    "tmtintegrator": _ProbeTemplate(("--help",), r"TMT-Integrator|TMTIntegrator|usage"),
-    "diaumpire": _ProbeTemplate((), r"DIA-Umpire|DIA_Umpire|usage"),
-    "diatracer": _ProbeTemplate(("--help",), r"diaTracer|usage"),
-    "crystalc": _ProbeTemplate(("--help",), r"Crystal-C|CrystalC|usage"),
-    "ptmprophet": _ProbeTemplate((), r"PTMProphet|usage|version", "", True, True),
-    "opair": _ProbeTemplate(("--help",), r"O-Pair|OPair|usage"),
-}
+def runtime_probe_for(supply_key: str, binary: str, *, version: str = "") -> Probe | None:
+    """Construct a runtime ``Probe`` for a generic runtime key (wine/java/dotnet/rscript)."""
+    spec = _RUNTIME_BY_KEY.get(supply_key)
+    if spec is None:
+        return None
+    return Probe(
+        name=spec.name,
+        artifact=binary,
+        command=("{artifact}", *spec.args),
+        expected_output=spec.expected_output,
+        expected_version=version or spec.expected_version,
+        version_output=spec.version_output,
+        executable=spec.executable,
+        dynamic=spec.dynamic,
+        kind="runtime",
+    )
 
-# Legacy full-image release gate probes used when no TOOL_SERVICE_CONFIG is active.
-REQUIRED_PROBES: tuple[Probe, ...] = (
-    Probe("wine", "wine", ("{artifact}", "--version"), r"wine-", executable=True, dynamic=True),
-    Probe("msconvert", "/opt/ProteoWizard_Win/msconvert.exe", ("wine", "{artifact}", "--help"),
-          r"Usage: msconvert", "3.0.26058", r"ProteoWizard release:\s*3\.0\.26058\b"),
-    Probe("topfd", "/opt/toppic-suite/bin/topfd", ("{artifact}", "--help"),
-          r"1\.8\.1|version|options|skip-html", "1.8.1", r"1\.8\.1\b", executable=True, dynamic=True),
-    Probe("toppic", "/opt/toppic-suite/bin/toppic", ("{artifact}", "--help"),
-          r"1\.8\.1|version|options|decoy", "1.8.1", r"1\.8\.1\b", executable=True, dynamic=True),
-    Probe("flashdeconv", "/usr/bin/FLASHDeconv", ("{artifact}", "--help"),
-          r"FLASHDeconv|3\.5\.0|version|options", "3.5.0", r"3\.5\.0\b", executable=True, dynamic=True),
-    Probe("pbfgen", "/opt/InformedProteomics/PbfGen.exe", ("wine", "{artifact}"),
-          r"usage|example|PbfGen\.exe", "1.1.7867"),
-    Probe("promex", "/opt/InformedProteomics/ProMex.exe", ("wine", "{artifact}"),
-          r"usage|example|ProMex\.exe", "1.1.7867"),
-    Probe("mspathfindert", "/opt/InformedProteomics/MSPathFinderT.exe", ("wine", "{artifact}"),
-          r"usage|example|MSPathFinderT\.exe", "1.1.7867"),
-    Probe("java", "java", ("{artifact}", "-version"), r"version|openjdk", executable=True),
-    Probe("fragpipe", "/opt/fragpipe-tools/fragpipe-24.0/lib/fragpipe-24.0.jar",
-          ("java", "-jar", "{artifact}", "--help"), r"fragpipe|headless|usage", "24.0"),
-    Probe("msfragger", "/opt/fragpipe-tools/msfragger/MSFragger-4.4.jar",
-          ("java", "-jar", "{artifact}"), r"MSFragger|usage|version", "4.4"),
-    Probe("ionquant", "/opt/fragpipe-tools/ionquant/IonQuant-1.11.20.jar",
-          ("java", "-jar", "{artifact}"), r"IonQuant|usage|version", "1.11.20"),
-    Probe("diann", "/opt/fragpipe-tools/diann/diann-1.8.1.8", ("{artifact}", "--help"),
-          r"DIA-NN|usage|1\.8\.1", "1.8.1.8", executable=True, dynamic=True),
-    Probe("percolator", "/opt/fragpipe-tools/percolator/percolator", ("{artifact}", "--version"),
-          r"percolator|3\.08", "3.08.0", r"3\.08\.0\b", executable=True, dynamic=True),
-    Probe("philosopher", "/opt/fragpipe-tools/philosopher/philosopher", ("{artifact}", "version"),
-          r"philosopher|5\.1\.0", "5.1.0", r"5\.1\.0\b", executable=True),
-    Probe("msbooster", "/opt/fragpipe-tools/fragpipe-24.0/tools/MSBooster-1.4.14.jar",
-          ("java", "-jar", "{artifact}", "--help"), r"MSBooster|usage|1\.4\.14", "1.4.14"),
-    Probe("ptmshepherd", "/opt/fragpipe-tools/fragpipe-24.0/tools/ptmshepherd-3.0.11.jar",
-          ("java", "-jar", "{artifact}", "--help"), r"PTM-Shepherd|PTMShepherd|usage|3\.0\.11", "3.0.11"),
-    Probe("tmtintegrator", "/opt/fragpipe-tools/tmt-integrator/TMT-Integrator-6.2.1.jar",
-          ("java", "-jar", "{artifact}", "--help"), r"TMT-Integrator|TMTIntegrator|usage|6\.2\.1", "6.2.1"),
-    Probe("diaumpire", "/opt/fragpipe-tools/dia-umpire/DIA_Umpire_SE-2.3.4.jar",
-          ("java", "-jar", "{artifact}"), r"DIA-Umpire|DIA_Umpire|usage|2\.3\.4", "2.3.4"),
-    Probe("diatracer", "/opt/fragpipe-tools/diatracer/diaTracer-2.2.1.jar",
-          ("java", "-jar", "{artifact}", "--help"), r"diaTracer|usage|2\.2\.1", "2.2.1"),
-    Probe("crystalc", "/opt/fragpipe-tools/fragpipe-24.0/tools/original-crystalc-1.5.10.jar",
-          ("java", "-jar", "{artifact}", "--help"), r"Crystal-C|CrystalC|usage|1\.5\.10", "1.5.10"),
-    Probe("ptmprophet", "/opt/fragpipe-tools/ptmprophet/PTMProphetParser", ("{artifact}",),
-          r"PTMProphet|usage|version", executable=True, dynamic=True),
-    Probe("easypqp", "easypqp", ("{artifact}", "--help"), r"easypqp|usage", executable=True),
-    Probe("dotnet8", "/opt/dotnet8/dotnet", ("{artifact}", "--info"),
-          r"\.NET|8\.0", "8.0", r"8\.0\.", executable=True, dynamic=True),
-    Probe("maxquant", "/opt/maxquant/MaxQuant_v2.8.1.0/bin/MaxQuantCmd.dll",
-          ("/opt/dotnet8/dotnet", "{artifact}", "--help"), r"MaxQuant|2\.8\.1\.0|usage", "2.8.1.0"),
-    Probe("opair", "/opt/fragpipe-tools/opair/CMD.dll",
-          ("/opt/dotnet8/dotnet", "{artifact}", "--help"), r"O-Pair|OPair|usage"),
-    Probe("wine-prefix", "$WINEPREFIX", directory=True),
-    Probe("openms-data", DEFAULT_OPENMS_DATA_PATH, directory=True),
-    Probe("toppic-libraries", "/opt/toppic-suite/lib/toppic", directory=True),
-    Probe("fragpipe-workflows", "/opt/fragpipe-tools/fragpipe-24.0/workflows", directory=True),
-)
+
+def build_wine_probes(*, wine_bin: str | Path = "wine") -> tuple[Probe, ...]:
+    """Build tool-agnostic doctor probes for a Wine binary and its prefix directory."""
+    wine_probe = runtime_probe_for("wine", str(wine_bin))
+    assert wine_probe is not None
+    return (
+        wine_probe,
+        Probe("wine-prefix", "$WINEPREFIX", directory=True, kind="runtime"),
+    )
+
+
+def _safe_regex_search(pattern: str, text: str) -> tuple[bool, str | None]:
+    if not pattern or len(pattern) > _MAX_REGEX_LENGTH:
+        return False, "smoke regex exceeds safe length bounds"
+    if _BACKREF_RE.search(pattern):
+        return False, "smoke regex contains forbidden backreference"
+    try:
+        compiled = regex.compile(pattern, regex.IGNORECASE)
+    except regex.error as exc:
+        return False, f"invalid smoke regex: {exc}"
+    try:
+        return compiled.search(text, timeout=_REGEX_TIMEOUT_S) is not None, None
+    except TimeoutError:
+        return False, "smoke regex evaluation timed out"
 
 
 def _wine_prefix(config_env: Mapping[str, str] | None = None) -> str:
     if config_env and config_env.get("WINEPREFIX"):
         return str(config_env["WINEPREFIX"])
-    configured = os.environ.get("WINEPREFIX")
+    configured = settings.env_var("WINEPREFIX")
     if configured:
         return configured
     try:
@@ -252,15 +187,15 @@ def _result(
     if reason:
         value["reason"] = reason
     if _is_wine_probe(probe):
-        value["display_environment"] = wine_display.environment(os.environ)[0]
+        display_env = {
+            "DISPLAY": settings.env_var("DISPLAY") or "",
+            "PATH": settings.env_var("PATH") or os.defpath,
+        }
+        value["display_environment"] = wine_display.environment(display_env)[0]
     return value
 
 
-def _missing_libraries(
-    output: str,
-    *,
-    bundled_dirs: Sequence[Path] = (),
-) -> list[str]:
+def _missing_libraries(output: str, *, bundled_dirs: Sequence[Path] = ()) -> list[str]:
     bundled: set[str] = set()
     for directory in bundled_dirs:
         if directory.is_dir():
@@ -285,13 +220,7 @@ def _is_elf_file(path: Path) -> bool:
 
 
 def _wine_dynamic_targets(wine_binary: Path) -> tuple[list[Path], list[Path]]:
-    """Return required ELF binaries and bundled unix lib dirs for a Wine binary.
-
-    Portable WoW64 Wine builds ship optional GUI/audio/hardware unix plugins
-    whose host libraries are absent on headless Linux; only the core loader,
-    wineserver, and ntdll.so are required. System Wine wrappers may be shell
-    scripts and are skipped when non-ELF.
-    """
+    """Return required ELF binaries and bundled unix lib dirs for a Wine binary."""
     targets: list[Path] = []
     if _is_elf_file(wine_binary):
         targets.append(wine_binary)
@@ -313,7 +242,6 @@ def _prepare_command_env(
     probe: Probe,
     *,
     config_env: Mapping[str, str] | None = None,
-    legacy_ld_path: bool = True,
 ) -> dict[str, str]:
     command_env = os.environ.copy()
     if config_env:
@@ -328,13 +256,7 @@ def _prepare_command_env(
         command_env.pop("DISPLAY", None)
         if not command_env.get("HOME") and prefix:
             command_env["HOME"] = str(Path(prefix).parent)
-    command_env.setdefault(OPENMS_DATA_ENV, DEFAULT_OPENMS_DATA_PATH)
-    if legacy_ld_path:
-        library_path = "/opt/openms3/lib:/opt/toppic-suite/lib/toppic"
-        if current := command_env.get("LD_LIBRARY_PATH"):
-            library_path = f"{library_path}:{current}"
-        command_env["LD_LIBRARY_PATH"] = library_path
-    return command_env
+    return platform_layer.with_windows_runtime_path(command_env)
 
 
 def _ldd_target(target: Path, *, timeout: float, env: dict[str, str]) -> tuple[int, str] | None:
@@ -355,7 +277,7 @@ def _check_dynamic_dependencies(
     if wine_display.is_wine(artifact.name):
         targets, bundled_dirs = _wine_dynamic_targets(artifact)
     else:
-        targets, bundled_dirs = [artifact], []
+        targets, bundled_dirs = ([artifact] if _is_elf_file(artifact) else []), []
     ldd_env = command_env
     if bundled_dirs:
         ldd_env = dict(command_env)
@@ -404,13 +326,124 @@ def _check_smoke_output(
     output: str,
     config_env: Mapping[str, str] | None,
 ) -> dict[str, Any] | None:
-    if probe.expected_output and re.search(probe.expected_output, output, re.IGNORECASE) is None:
-        return _result(probe, "fail", "expected version or usage output is missing", config_env=config_env)
-    if not probe.expected_output and returncode != 0:
+    if probe.expected_output:
+        matched, err = _safe_regex_search(probe.expected_output, output)
+        if err is not None:
+            return _result(probe, "fail", err, config_env=config_env)
+        if not matched:
+            return _result(probe, "fail", "expected version or usage output is missing", config_env=config_env)
+    elif returncode != 0:
         return _result(probe, "fail", "smoke command failed", config_env=config_env)
-    if probe.version_output and re.search(probe.version_output, output, re.IGNORECASE) is None:
-        return _result(probe, "fail", "expected version output is missing", config_env=config_env)
+    if probe.version_output:
+        matched, err = _safe_regex_search(probe.version_output, output)
+        if err is not None:
+            return _result(probe, "fail", err, config_env=config_env)
+        if not matched:
+            return _result(probe, "fail", "expected version output is missing", config_env=config_env)
     return None
+
+
+_SYSTEM_PREFIXES = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt")
+_WINE_SANDBOX_ENV_KEYS = ("WINEPREFIX", "WINEDEBUG", "WINEDLLOVERRIDES", "HOME")
+
+
+def _is_under_system_or_opt(path: Path) -> bool:
+    s = str(path)
+    return any(path_bounds.str_within(p, s, windows=False) for p in _SYSTEM_PREFIXES)
+
+
+def _common_ancestor_path(a: Path, b: Path) -> Path | None:
+    a_parts = Path(os.path.normpath(a)).parts
+    b_parts = Path(os.path.normpath(b)).parts
+    shared: list[str] = []
+    for left, right in zip(a_parts, b_parts, strict=False):
+        if left != right:
+            break
+        shared.append(left)
+    return Path(*shared) if shared else None
+
+
+def _suite_sandbox_pack_root(artifact: Path, launcher_arg: str | None) -> Path | None:
+    cand = artifact.parent.parent if artifact.parent.name == "bin" else artifact.parent
+    if launcher_arg and os.path.isabs(launcher_arg):
+        lpath = Path(launcher_arg)
+        if not _is_under_system_or_opt(lpath):
+            lroot = lpath.parent.parent if lpath.parent.name == "bin" else lpath.parent
+            common = _common_ancestor_path(cand, lroot)
+            if common is not None and len(common.parts) >= 3:
+                cand = common
+    if _is_under_system_or_opt(cand) or len(cand.parts) <= 2 or cand.is_symlink():
+        return None
+    return cand
+
+
+def _run_suite_probe_sandboxed(
+    probe: Probe,
+    artifact: Path,
+    argv: list[str],
+    *,
+    timeout: float,
+    command_env: dict[str, str],
+    config_env: Mapping[str, str] | None,
+) -> tuple[tuple[int, str] | None, dict[str, Any] | None]:
+    from topdown_agent.service import sandbox, toolsandbox
+
+    ok, reason = toolsandbox.script_sandbox_status()
+    if not ok:
+        return None, _result(
+            probe, "unverified", f"tool sandbox unavailable ({reason}); smoke check skipped", config_env=config_env,
+        )
+    launcher_arg = argv[0] if argv and argv[0] != str(artifact) else None
+    pack_root = _suite_sandbox_pack_root(artifact, launcher_arg)
+    is_wine = _is_wine_probe(probe)
+    scope = toolsandbox.picked_pack_scope(pack_root) if pack_root is not None else nullcontext()
+    with tempfile.TemporaryDirectory(prefix="msryzen-doctor-") as scratch_str:
+        try:
+            with scope:
+                wrapped = toolsandbox.build_argv(
+                    argv,
+                    output_root=Path(scratch_str),
+                    binary=str(artifact),
+                    launcher=launcher_arg,
+                    pack_root=pack_root,
+                    allow_network=False,
+                    wine=is_wine,
+                )
+        except toolsandbox.SandboxUnavailable as exc:
+            return None, _result(
+                probe, "unverified", f"tool sandbox unavailable ({exc}); smoke check skipped", config_env=config_env,
+            )
+        except (toolsandbox.ProgramLocationRefused, sandbox.SandboxConfigError) as exc:
+            return None, _result(
+                probe, "unverified", f"tool sandbox refused path ({exc}); smoke check skipped", config_env=config_env,
+            )
+        if is_wine:
+            extra_env = {k: command_env[k] for k in _WINE_SANDBOX_ENV_KEYS if k in command_env}
+            wrapped = toolsandbox.inject_bwrap_env(wrapped, extra_env)
+        try:
+            completed = _run(wrapped, timeout=timeout, env=command_env)
+        except OSError as exc:
+            return None, _result(probe, "fail", f"smoke command could not start: {exc}", config_env=config_env)
+        return completed, None
+
+
+def _execute_probe_command(
+    probe: Probe,
+    artifact: Path,
+    argv: list[str],
+    *,
+    timeout: float,
+    command_env: dict[str, str],
+    config_env: Mapping[str, str] | None,
+) -> tuple[tuple[int, str] | None, dict[str, Any] | None]:
+    if probe.kind == "suite":
+        return _run_suite_probe_sandboxed(
+            probe, artifact, argv, timeout=timeout, command_env=command_env, config_env=config_env,
+        )
+    try:
+        return _run(argv, timeout=timeout, env=command_env), None
+    except OSError as exc:
+        return None, _result(probe, "fail", f"smoke command could not start: {exc}", config_env=config_env)
 
 
 def _check_probe(
@@ -420,7 +453,6 @@ def _check_probe(
     timeout: float,
     execute: bool,
     config_env: Mapping[str, str] | None = None,
-    legacy_ld_path: bool = True,
 ) -> dict[str, Any]:
     artifact = _artifact_path(probe, root, config_env)
     if failure := _validate_artifact(probe, artifact, execute=execute, config_env=config_env):
@@ -434,11 +466,12 @@ def _check_probe(
     if not os.path.isabs(launcher) and shutil.which(launcher) is None:
         return _result(probe, "fail", f"launcher is missing: {launcher}", config_env=config_env)
 
-    command_env = _prepare_command_env(probe, config_env=config_env, legacy_ld_path=legacy_ld_path)
-    try:
-        completed = _run(argv, timeout=timeout, env=command_env)
-    except OSError as exc:
-        return _result(probe, "fail", f"smoke command could not start: {exc}", config_env=config_env)
+    command_env = _prepare_command_env(probe, config_env=config_env)
+    completed, early = _execute_probe_command(
+        probe, artifact, argv, timeout=timeout, command_env=command_env, config_env=config_env,
+    )
+    if early is not None:
+        return early
     if completed is None:
         return _result(probe, "fail", "smoke command timed out", config_env=config_env)
     if out_fail := _check_smoke_output(probe, completed[0], completed[1], config_env):
@@ -454,155 +487,172 @@ def _check_probe(
     return _result(probe, "pass", config_env=config_env)
 
 
-def build_wine_probes(
-    *,
-    wine_bin: str | Path = "wine",
-    proteowizard_dir: str | Path | None = None,
-    informed_proteomics_dir: str | Path | None = None,
-) -> tuple[Probe, ...]:
-    """Build doctor probes for a bundled Wine module, prefix, and CLI tools."""
-    wine_str = str(wine_bin)
-    probes: list[Probe] = [
-        Probe("wine", wine_str, ("{artifact}", "--version"), r"wine-", executable=True, dynamic=True),
-        Probe("wine-prefix", "$WINEPREFIX", directory=True),
-    ]
-    if proteowizard_dir is not None:
-        pwiz = Path(proteowizard_dir)
-        probes.append(
-            Probe(
-                "msconvert",
-                str(pwiz / "msconvert.exe"),
-                (wine_str, "{artifact}", "--help"),
-                r"Usage: msconvert",
-                "3.0.26058",
-                r"ProteoWizard release:\s*3\.0\.26058\b",
-            )
+def _collect_runtime_probes(supply_table: Mapping[str, Any]) -> list[Probe]:
+    probes: list[Probe] = []
+    for spec in RUNTIME_PROBES:
+        raw_bin = str(supply_table.get(spec.supply_key) or "").strip()
+        if not raw_bin:
+            continue
+        probe = runtime_probe_for(spec.supply_key, raw_bin)
+        if probe is not None:
+            probes.append(probe)
+        if spec.supply_key == "wine":
+            probes.append(Probe("wine-prefix", "$WINEPREFIX", directory=True, kind="runtime"))
+    return probes
+
+
+def _suite_candidate_filenames(suite_meta: Mapping[str, Any], specs: Sequence[Any]) -> tuple[str, ...]:
+    names: list[str] = []
+    probe_cfg = suite_meta.get("probe")
+    if isinstance(probe_cfg, Mapping):
+        for fname in probe_cfg.get("files") or ():
+            if isinstance(fname, str) and fname and fname not in names:
+                names.append(fname)
+    for sp in specs:
+        base = getattr(sp, "binary_program", None) or (
+            os.path.basename(sp.binary_under[1])
+            if getattr(sp, "binary_under", None)
+            else os.path.basename(getattr(sp, "default_binary", ""))
         )
-    if informed_proteomics_dir is not None:
-        ip_dir = Path(informed_proteomics_dir)
-        for name, exe in (
-            ("pbfgen", "PbfGen.exe"),
-            ("promex", "ProMex.exe"),
-            ("mspathfindert", "MSPathFinderT.exe"),
-        ):
-            probes.append(
-                Probe(
-                    name,
-                    str(ip_dir / exe),
-                    (wine_str, "{artifact}"),
-                    rf"usage|example|{re.escape(exe)}",
-                    "1.1.7867",
-                )
-            )
-    return tuple(probes)
+        if base and base not in names:
+            names.append(base)
+    return tuple(names)
 
 
-def _probe_from_tool_section(name: str, section: Mapping[str, Any]) -> Probe | None:
-    binary = str(section.get("binary") or "").strip()
-    if not binary:
-        return None
-    launcher = str(section.get("launcher") or "").strip()
-    version = str(section.get("version") or "").strip()
-    tmpl = _PROBE_TEMPLATES.get(name)
-    if tmpl is None:
-        cmd: tuple[str, ...] = (launcher, "{artifact}", "--help") if launcher else ("{artifact}", "--help")
-        return Probe(name=name, artifact=binary, command=cmd, expected_version=version, executable=not launcher)
-    if launcher:
-        if Path(launcher).name == "java" and binary.endswith(".jar"):
-            cmd = (launcher, "-jar", "{artifact}", *tmpl.args)
+def _locate_suite_binary(
+    suite_id: str,
+    version: str,
+    suite_meta: Mapping[str, Any],
+    specs: Sequence[Any],
+    *,
+    tools_roots: tuple[Path, ...],
+    runtimes: Mapping[str, str],
+) -> tuple[Path, str | None] | None:
+    from topdown_agent.service import tool_supply
+
+    names = _suite_candidate_filenames(suite_meta, specs)
+    found = offline_packs.find_installed_pack_binary(suite_id, version, names, tools_roots=tools_roots)
+    if found is not None:
+        launcher = getattr(specs[0], "launcher", None)
+        return found, runtimes.get(launcher, launcher) if launcher else None
+    for sp in specs:
+        sup = tool_supply.resolve(sp, bundled_tools=frozenset(), runtimes=runtimes)
+        if sup.state in (tool_supply.CONFIGURED, tool_supply.INSTALLED, tool_supply.BUNDLED):
+            candidate = Path(sup.binary)
+            if candidate.is_file():
+                return candidate, sup.launcher
+    return None
+
+
+def _build_suite_probe(
+    suite_id: str,
+    version: str,
+    suite_meta: Mapping[str, Any],
+    binary: Path,
+    launcher: str | None,
+) -> Probe:
+    probe_cfg = suite_meta.get("probe")
+    smoke = probe_cfg.get("smoke") if isinstance(probe_cfg, Mapping) else None
+    command: tuple[str, ...] = ()
+    expect_regex = ""
+    if isinstance(smoke, Mapping):
+        args = tuple(str(a) for a in (smoke.get("args") or ()))
+        expect_regex = str(smoke.get("expect_regex") or "")
+        if launcher:
+            if Path(launcher).name == "java" and binary.suffix.lower() == ".jar":
+                command = (launcher, "-jar", "{artifact}", *args)
+            else:
+                command = (launcher, "{artifact}", *args)
         else:
-            cmd = (launcher, "{artifact}", *tmpl.args)
-    else:
-        cmd = ("{artifact}", *tmpl.args)
-    version_out = tmpl.version_pattern.format(version=re.escape(version)) if version and tmpl.version_pattern else ""
+            command = ("{artifact}", *args)
+    native = not launcher
     return Probe(
-        name=name,
-        artifact=binary,
-        command=cmd,
-        expected_output=tmpl.expected_output,
+        name=suite_id,
+        artifact=str(binary),
+        command=command,
+        expected_output=expect_regex,
         expected_version=version,
-        version_output=version_out,
-        executable=tmpl.executable and not launcher,
-        dynamic=tmpl.dynamic and not launcher,
+        executable=native,
+        dynamic=native and _is_elf_file(binary),
+        kind="suite",
     )
 
 
-def _collect_runtime_probes(
-    tools_table: Mapping[str, Any],
-    supply_table: Mapping[str, Any],
-    env_table: Mapping[str, str],
-) -> tuple[list[Probe], set[str]]:
+def derive_suite_probes(
+    *,
+    tools_roots: Sequence[Path] | None = None,
+    runtimes: Mapping[str, str] | None = None,
+    workspace: str | Path | None = None,
+) -> tuple[tuple[Probe, ...], tuple[str, ...]]:
+    """Derive per-suite doctor probes and uninstalled suite IDs from the pack registry."""
+    from topdown_agent.service import registry
+
+    view = registry.view(workspace)
+    grouped: dict[str, list[Any]] = {}
+    for spec in view.tools.values():
+        pack = getattr(spec, "pack", None)
+        if pack is None:
+            continue
+        grouped.setdefault(pack.suite_id, []).append(spec)
+
+    roots = tuple(tools_roots) if tools_roots is not None else tools_root.candidate_tools_roots()
+    rt_map = dict(runtimes or {})
     probes: list[Probe] = []
-    present: set[str] = set()
-    wine_launcher: str | None = None
-    for section in tools_table.values():
-        if isinstance(section, Mapping):
-            launcher = str(section.get("launcher") or "").strip()
-            if launcher and wine_display.is_wine(launcher):
-                wine_launcher = launcher
-                break
-    if wine_launcher:
-        probes.append(
-            Probe("wine", wine_launcher, ("{artifact}", "--version"), r"wine-", executable=True, dynamic=True)
+    not_installed: list[str] = []
+    for suite_id in sorted(grouped):
+        specs = sorted(grouped[suite_id], key=lambda s: s.name)
+        pack = specs[0].pack
+        located = _locate_suite_binary(
+            suite_id,
+            pack.suite_version,
+            pack.suite,
+            specs,
+            tools_roots=roots,
+            runtimes=rt_map,
         )
-        probes.append(Probe("wine-prefix", "$WINEPREFIX", directory=True))
-        present.add("wine")
-    if java_bin := str(supply_table.get("java") or "").strip():
-        probes.append(Probe("java", java_bin, ("{artifact}", "-version"), r"version|openjdk", executable=True))
-        present.add("java")
-    if dotnet_bin := str(supply_table.get("dotnet") or "").strip():
-        probes.append(
-            Probe(
-                "dotnet8",
-                dotnet_bin,
-                ("{artifact}", "--info"),
-                r"\.NET|8\.0",
-                "8.0",
-                r"8\.0\.",
-                executable=True,
-                dynamic=True,
-            )
-        )
-        present.add("dotnet8")
-    if openms_data := env_table.get(OPENMS_DATA_ENV, "").strip():
-        probes.append(Probe("openms-data", openms_data, directory=True))
-    return probes, present
+        if located is None:
+            not_installed.append(suite_id)
+            continue
+        probes.append(_build_suite_probe(suite_id, pack.suite_version, pack.suite, located[0], located[1]))
+    return tuple(probes), tuple(not_installed)
 
 
-def derive_probes_from_toml(data: Mapping[str, Any]) -> DerivedProbes:
-    """Derive doctor probes and uninstalled-tool list strictly from parsed ``tool_service.toml`` data."""
-    tools_table = data.get("tools") if isinstance(data.get("tools"), Mapping) else {}
+def derive_probes_from_toml(
+    data: Mapping[str, Any],
+    *,
+    tools_roots: Sequence[Path] | None = None,
+) -> DerivedProbes:
+    """Derive runtime probes and registry suite probes from deployment ``tool_service.toml``."""
     supply_table = data.get("supply") if isinstance(data.get("supply"), Mapping) else {}
     raw_env = data.get("env") if isinstance(data.get("env"), Mapping) else {}
     env_table = {str(k): str(v) for k, v in raw_env.items()}
 
-    probes, present = _collect_runtime_probes(tools_table, supply_table, env_table)
-    for name in sorted(tools_table):
-        section = tools_table[name]
-        if not isinstance(section, Mapping):
-            continue
-        probe = _probe_from_tool_section(str(name), section)
-        if probe is not None:
-            probes.append(probe)
-            present.add(str(name))
-
-    known_all = [tool for _, tools in KNOWN_MODULE_TOOLS for tool in tools]
-    not_installed = tuple(tool for tool in known_all if tool not in present)
-    return DerivedProbes(probes=tuple(probes), not_installed=not_installed, env=env_table)
+    rt_probes = _collect_runtime_probes(supply_table)
+    rt_map = {
+        spec.supply_key: str(supply_table[spec.supply_key]).strip()
+        for spec in RUNTIME_PROBES
+        if str(supply_table.get(spec.supply_key) or "").strip()
+    }
+    extra_roots: list[Path] = list(tools_roots or ())
+    if raw_root := str(supply_table.get("tools_root") or "").strip():
+        extra_roots.append(Path(raw_root))
+    resolved_roots = tools_root.candidate_tools_roots(extra_roots)
+    suite_probes, not_installed = derive_suite_probes(tools_roots=resolved_roots, runtimes=rt_map)
+    return DerivedProbes(
+        probes=(*rt_probes, *suite_probes),
+        not_installed=not_installed,
+        env=env_table,
+    )
 
 
 def derive_probes_from_config(config_path: Path) -> DerivedProbes:
-    """Load ``config_path`` and derive doctor probes solely from its entries."""
+    """Load ``config_path`` and derive runtime and registry-based suite probes."""
     data = tomllib.loads(config_path.read_text(encoding="utf-8"))
     return derive_probes_from_toml(data)
 
 
 def _run(argv: list[str], *, timeout: float, env: dict[str, str]) -> tuple[int, str] | None:
-    """(exit code, stdout + "\\n" + stderr) of a one-off TASK; None on timeout.
-
-    Through ``platform_layer.proc``: the timeout is the launcher's wall clock,
-    which ends the whole tree. A start that fails raises OSError.
-    """
+    """(exit code, stdout + "\\n" + stderr) of a one-off probe; None on timeout."""
     from topdown_agent.service.limits import ResourceLimits
 
     outcome, out, err = proc.run_sync(
@@ -634,12 +684,11 @@ def run_doctor(
         effective = config_path or settings.tool_service_config_path()
         if effective is not None and effective.is_file():
             derived = derive_probes_from_config(effective)
-            active_probes = derived.probes
         else:
-            active_probes = REQUIRED_PROBES
+            derived = derive_probes_from_toml({})
+        active_probes = derived.probes
 
     config_env = derived.env if derived is not None else None
-    legacy_ld = derived is None
     checks = [
         _check_probe(
             probe,
@@ -647,28 +696,29 @@ def run_doctor(
             timeout=timeout,
             execute=execute,
             config_env=config_env,
-            legacy_ld_path=legacy_ld,
         )
         for probe in active_probes
     ]
     if derived is not None:
-        for missing_tool in derived.not_installed:
-            checks.append({"name": missing_tool, "status": "not_installed", "reason": "module not installed"})
+        for missing_suite in derived.not_installed:
+            checks.append({"name": missing_suite, "status": "not_installed", "reason": "suite not installed"})
 
     failed = sum(check["status"] == "fail" for check in checks)
     not_inst = sum(check["status"] == "not_installed" for check in checks)
-    passed = len(checks) - failed - not_inst
+    unverified = sum(check["status"] == "unverified" for check in checks)
+    passed = len(checks) - failed - not_inst - unverified
     summary: dict[str, int] = {"passed": passed, "failed": failed, "total": len(checks)}
     if derived is not None:
         summary["not_installed"] = not_inst
+    if unverified:
+        summary["unverified"] = unverified
     return {
         "schema_version": 1,
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": datetime.now(UTC).isoformat(),
         "ok": failed == 0,
         "summary": summary,
         "checks": checks,
     }
-
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -685,7 +735,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """CLI entrypoint returning 0 when all installed tool probes pass."""
+    """CLI entrypoint returning 0 when all installed probes pass."""
     args = _parser().parse_args(argv)
     report = run_doctor(
         root=args.root,

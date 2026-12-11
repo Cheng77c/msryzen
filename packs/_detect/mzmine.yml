@@ -1,0 +1,9 @@
+pack_schema: 1
+id: mzmine
+label: MZmine
+probe:
+  files:
+  - MZmine.exe
+  - mzmine
+  uninstall_names:
+  - mzmine

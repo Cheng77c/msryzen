@@ -1,0 +1,23 @@
+pack_schema: 1
+id: informed-proteomics
+version: 1.1.7867
+pack_rev: 1
+license:
+  spdx: BSD-2-Clause
+  redistributable: false
+  notice: Bundles Thermo RawFileReader DLLs; vendor EULA applies
+platforms:
+  linux-64:
+    source: link
+    runtime: wine
+    target: win-64
+  win-64:
+    source: link
+requires_types:
+- _formats>=1
+panel: top-down
+probe:
+  files:
+  - PbfGen.exe
+  - ProMex.exe
+  - MSPathFinderT.exe

@@ -16,9 +16,16 @@
 //   matching field
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronRight, Loader2, Sparkles } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { useNodeDetailT } from "@/i18n/node-detail";
 import { ParamsFormField } from "./params-form-field";
+import {
+  AdvancedFieldsSection,
+  MissingSchemaView,
+  PassthroughSection,
+  SuggestBar,
+  type SuggestLoadingState,
+} from "./ParamsFormExtras";
 import {
   getToolSchema,
   type SchemaFieldDescriptor,
@@ -36,13 +43,16 @@ interface FieldHint {
 }
 
 export interface ParamsFormProps {
-  /** Tool id — any name the registry or the bundled schemas know. A tool
-   *  neither source has a schema for renders from `schema` and goes
-   *  unvalidated. */
+  /** Tool id registered in the backend tool registry. */
   tool: string;
-  /** Pre-resolved schema. When omitted, the form asks the schema loader,
-   *  which reads the registry first and the bundled copies second. */
-  schema?: ToolSchema;
+  /** Pre-resolved schema. When omitted, the form reads the live registry cache. */
+  schema?: ToolSchema | null;
+  /** Error reported when fetching the tool's schema from the registry failed. */
+  schemaError?: string | null;
+  /** True while the tool's schema is still being fetched from the registry. */
+  schemaLoading?: boolean;
+  /** Optional retry callback surfaced on the schema error alert. */
+  onRetrySchema?: () => void;
   initialParams: Record<string, unknown>;
   mode: "create" | "edit" | "readonly";
   onChange?: (params: Record<string, unknown>, valid: boolean) => void;
@@ -78,11 +88,6 @@ export function isModified(field: SchemaFieldDescriptor, value: unknown): boolea
   return JSON.stringify(value) !== JSON.stringify(field.default);
 }
 
-type SuggestLoadingState =
-  | null
-  | { scope: "all" }
-  | { scope: "field"; field: string };
-
 function buildErrorMap(errs: FieldError[]): Record<string, string> {
   const map: Record<string, string> = {};
   for (const e of errs) {
@@ -108,6 +113,9 @@ function applySuggestion(
 export function ParamsForm({
   tool,
   schema: schemaOverride,
+  schemaError,
+  schemaLoading,
+  onRetrySchema,
   initialParams,
   mode,
   onChange,
@@ -120,11 +128,15 @@ export function ParamsForm({
 }: ParamsFormProps) {
   const nd = useNodeDetailT();
   const schema = useMemo(
-    () => schemaOverride ?? getToolSchema(tool),
+    () => (schemaOverride !== undefined ? schemaOverride : getToolSchema(tool)),
     [schemaOverride, tool],
   );
   const knownFieldNames = useMemo(
-    () => new Set(schema.fields.map((f) => f.name)),
+    () => new Set((schema?.fields ?? []).map((f) => f.name)),
+    [schema],
+  );
+  const hatchParamSet = useMemo(
+    () => new Set((schema?.escapeHatches ?? []).map((h) => h.param)),
     [schema],
   );
 
@@ -132,20 +144,18 @@ export function ParamsForm({
     ...initialParams,
   }));
   const [showAdvanced, setShowAdvanced] = useState(false);
-  // Which fields lead the form as 已修改, judged once from the values the
+  // Which fields lead the form as modified, judged once from the values the
   // form opened with (it is re-keyed per step): a field must not jump to
-  // another group while it is being typed into. Its marker follows the
-  // live value.
+  // another group while it is being typed into. Its marker follows the live value.
   const modifiedAtOpen = useMemo<ReadonlySet<string>>(
     () =>
       new Set(
-        schema.fields
-          .filter((f) => isModified(f, initialParams[f.name]))
+        (schema?.fields ?? [])
+          .filter((f) => !hatchParamSet.has(f.name) && isModified(f, initialParams[f.name]))
           .map((f) => f.name),
       ),
-    // Judged per schema (a registry copy can land after the bundled one),
-    // never per edit: initialParams is the step's live params.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Judged per schema arrival, never per edit: initialParams is the step's live params.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- judge modified fields once per schema arrival, not on live edits
     [schema],
   );
   const [hints, setHints] = useState<Record<string, FieldHint>>({});
@@ -154,12 +164,12 @@ export function ParamsForm({
   const [suggestError, setSuggestError] = useState<string | null>(null);
 
   // Reset internal state when the *tool* changes (create dialog switching
-  // between topfd/toppic/etc.). Callers that want to reset via a new
+  // between tools). Callers that want to reset via a new
   // `initialParams` identity should re-key the component instead — we
   // intentionally do NOT depend on `initialParams` here because a caller
   // passing a fresh object literal on every render would form an infinite
   // loop with the `onChange` effect below.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reset only on tool switch; callers re-key to reset on initialParams
   useEffect(() => {
     setParams({ ...initialParams });
     setHints({});
@@ -167,7 +177,10 @@ export function ParamsForm({
     setSuggestError(null);
   }, [tool]);
 
-  const validation = useMemo(() => validateParams(tool, params), [tool, params]);
+  const validation = useMemo(
+    () => validateParams(tool, params, schema?.raw),
+    [tool, params, schema],
+  );
 
   const fieldErrors = useMemo(() => {
     const local = buildErrorMap(validation.errors);
@@ -313,60 +326,50 @@ export function ParamsForm({
     );
   };
 
+  if (schemaError || !schema) {
+    return (
+      <MissingSchemaView
+        tool={tool}
+        schemaError={schemaError}
+        schemaLoading={schemaLoading}
+        onRetrySchema={onRetrySchema}
+        nd={nd}
+      />
+    );
+  }
+
+  const regularFields = schema.fields.filter((f) => !hatchParamSet.has(f.name));
+  const unmatchedErrors = Object.entries(fieldErrors).filter(
+    ([field]) => !knownFieldNames.has(field) && !hatchParamSet.has(field),
+  );
   const q = query.trim().toLowerCase();
   const matched = q
-    ? schema.fields.filter((f) =>
+    ? regularFields.filter((f) =>
         `${f.name} ${f.description ?? ""}`.toLowerCase().includes(q),
       )
     : null;
-  const modifiedFields = schema.fields.filter((f) => modifiedAtOpen.has(f.name));
-  const primaryFields = schema.fields.filter((f) => f.primary && !modifiedAtOpen.has(f.name));
-  const advancedFields = schema.fields.filter((f) => !f.primary && !modifiedAtOpen.has(f.name));
+  const modifiedFields = regularFields.filter((f) => modifiedAtOpen.has(f.name));
+  const primaryFields = regularFields.filter((f) => f.primary && !modifiedAtOpen.has(f.name));
+  const advancedFields = regularFields.filter((f) => !f.primary && !modifiedAtOpen.has(f.name));
 
   return (
     <div className="pf-form" data-tool={tool}>
       {suggesterReady && (
-        <div className="pf-suggest-bar">
-          <button
-            type="button"
-            className="pf-suggest-all"
-            disabled={!!suggestLoading}
-            onClick={() => requestSuggestion("all")}
-          >
-            {suggestLoading?.scope === "all" ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="size-3.5" />
-            )}
-            <span>Suggest all params</span>
-          </button>
-          {suggestError && (
-            <div className="pf-suggest-error" role="alert">
-              {suggestError}
-              <button
-                type="button"
-                aria-label="Dismiss error"
-                className="pf-suggest-error__dismiss"
-                onClick={() => setSuggestError(null)}
-              >
-                ✕
-              </button>
-            </div>
-          )}
-          {overallNote && (
-            <div className="pf-overall-note" role="note">
-              <span aria-hidden="true">💬</span>
-              <span className="pf-overall-note__text">{overallNote}</span>
-              <button
-                type="button"
-                aria-label="Dismiss note"
-                className="pf-overall-note__dismiss"
-                onClick={() => setOverallNote(null)}
-              >
-                ✕
-              </button>
-            </div>
-          )}
+        <SuggestBar
+          suggestLoading={suggestLoading}
+          suggestError={suggestError}
+          overallNote={overallNote}
+          onSuggestAll={() => requestSuggestion("all")}
+          onDismissError={() => setSuggestError(null)}
+          onDismissNote={() => setOverallNote(null)}
+        />
+      )}
+
+      {unmatchedErrors.length > 0 && (
+        <div className="pf-form-errors" role="alert" data-testid="params-unknown-errors">
+          {unmatchedErrors.map(([field, msg]) => (
+            <div key={field}>{field ? `${field}: ${msg}` : msg}</div>
+          ))}
         </div>
       )}
 
@@ -396,29 +399,22 @@ export function ParamsForm({
             {primaryFields.map(renderField)}
           </div>
 
-          {advancedFields.length > 0 && (
-            <div className="pf-section pf-section--advanced" data-section="advanced">
-              <button
-                type="button"
-                className="pf-advanced-toggle"
-                onClick={() => setShowAdvanced((v) => !v)}
-                aria-expanded={showAdvanced}
-              >
-                <ChevronRight
-                  size={13}
-                  strokeWidth={1.6}
-                  aria-hidden
-                  className={"pf-advanced-toggle__chev" + (showAdvanced ? " is-open" : "")}
-                />
-                {nd("nd.params.more", { count: advancedFields.length })}
-              </button>
-              {showAdvanced && (
-                <div className="pf-section__body">
-                  {advancedFields.map(renderField)}
-                </div>
-              )}
-            </div>
-          )}
+          <AdvancedFieldsSection
+            fields={advancedFields}
+            expanded={showAdvanced}
+            onToggle={() => setShowAdvanced((v) => !v)}
+            renderField={renderField}
+            nd={nd}
+          />
+
+          <PassthroughSection
+            hatches={schema.escapeHatches}
+            params={params}
+            fieldErrors={fieldErrors}
+            readonly={readonly}
+            nd={nd}
+            onChange={handleFieldChange}
+          />
         </>
       )}
     </div>

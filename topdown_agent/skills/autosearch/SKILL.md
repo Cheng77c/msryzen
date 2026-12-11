@@ -27,14 +27,14 @@ metadata:
 
 本卡无自属脚本，通过以下平台工具驱动运行，启动前先用工作流与 UniProt 工具检查输入：
 
-| 动作 | 调用 | 时机与核心参数 |
+|动作|调用|时机与核心参数|
 |---|---|---|
-| 原始谱图转码 | `edit_workflow` + `run_workflow`（`msconvert`） | 含 `.raw`/`.d`/`.wiff` 时必须先转为 `.mzML`；前置条件优先 `wait=True`，否则唤醒后核验 `.mzML` 存在且非空 |
-| 准备 FASTA 库 | `uniprot_search` / `list_directory` | 未给 FASTA 先查工作区 `.fasta`/`.fa`；缺库且物种明确下 reviewed Swiss-Prot（`reviewed:true`，人源 `organism_id:9606`、大肠杆菌 `83333`、酵母 `559292`、小鼠 `10090`）并说明来源与条目数；物种不明先转 `.mzML` 再请用户上传 |
-| 启动运行 | `start_autosearch` | `dataset_path` 给 `*_ms2.msalign` 调 TopPIC；`mzml_path` 给 `.mzML` 调 TopFD/联合（只给 mzML 默认联合）；`fasta_path` 必填。多数据集按 FIFO 排队不耗墙钟；给总时长按份分配并带 `budget_from_user=True`（如 24h 三份设 `max_wall_clock_hours=8, budget_from_user=True`）。预算：用户给了时长就按用户的，没给按完成基线加至少两轮、当天交付设，一般不超过 6 小时 |
-| 查询进度/报告 | `inspect_autosearch` | 只读。`view='status'` 查进度；`view='report'` 在 COMPLETED/ABORTED 后首选拉取；`view='list'` 列运行；`view='scratch'` 看反思；`view='trace'`（`kind='cycles'/'cycle'/'hypothesis'/'log'`）传 `ref` 下钻 |
-| 运行控制 | `control_autosearch` | `action='pause'` 下轮暂停；`'resume'`（可选 `max_cycles`）续跑；`'abort'` 不可恢复中止；`'finish'` 结束探索并做留出验证；`'steer'` 传 `directive` 纠偏（非阻塞，下轮生效并说明理由） |
-| 清理记录 | `manage_autosearch` | `action='delete'` 软删运行记录（软删，产物保留；删除会经审批确认） |
+|原始谱图转码|`edit_workflow` + `run_workflow`（`tool:msconvert`）|含 `.raw`/`.d`/`.wiff` 时必须先转为 `.mzML`；前置条件优先 `wait=True`，否则唤醒后核验 `.mzML` 存在且非空|
+|准备 FASTA 库|`uniprot_search` / `list_directory`|未给 FASTA 先查工作区 `.fasta`/`.fa`；缺库且物种明确下 reviewed Swiss-Prot（`reviewed:true`，人源 `organism_id:9606`、大肠杆菌 `83333`、酵母 `559292`、小鼠 `10090`）并说明来源与条目数；物种不明先转 `.mzML` 再请用户上传|
+|启动运行|`start_autosearch`|`dataset_path` 给 `*_ms2.msalign` 调 tool:toppic；`mzml_path` 给 `.mzML` 调 tool:topfd/联合（只给 mzML 默认联合）；`fasta_path` 必填。多数据集按 FIFO 排队不耗墙钟；给总时长按份分配并带 `budget_from_user=True`（如 24h 三份设 `max_wall_clock_hours=8, budget_from_user=True`）。预算：用户给了时长就按用户的，没给按完成基线加至少两轮、当天交付设，一般不超过 6 小时|
+|查询进度/报告|`inspect_autosearch`|只读。`view='status'` 查进度；`view='report'` 在 COMPLETED/ABORTED 后首选拉取；`view='list'` 列运行；`view='scratch'` 看反思；`view='trace'`（`kind='cycles'/'cycle'/'hypothesis'/'log'`）传 `ref` 下钻|
+|运行控制|`control_autosearch`|`action='pause'` 下轮暂停；`'resume'`（可选 `max_cycles`）续跑；`'abort'` 不可恢复中止；`'finish'` 结束探索并做留出验证；`'steer'` 传 `directive` 纠偏（非阻塞，下轮生效并说明理由）|
+|清理记录|`manage_autosearch`|`action='delete'` 软删运行记录（软删，产物保留；删除会经审批确认）|
 
 - **监控规则**：**绝不轮询空转**，拿到 `run_id` 即交还控制；靠 `## 进行中的 AutoSearch` 块与 `allowed_actions` 感知后续。预算仅上限；已结束运行不能延长，需更多探索须另起一次。依赖未完运行不登记 placeholder，唤醒后再完整登记。
 - **中止判断**：`comparability_uncertain=true`（FDR 异常）持续或明显跑偏无法挽救时用 `abort`，并讲明白暂停可恢复、中止不可恢复。
@@ -46,7 +46,7 @@ metadata:
 - 终态首选 `inspect_autosearch(view='report')`，回执内建 `summary`：`decision`（`tuned`/`default`/`unverified`/`none`）、`final_full_pfm`、`heldout`（`baseline`/`incumbent`/`paired`/`resolvable`）、`comparable_to_full`、`caveats`。
 - `comparable_to_full` 为 `true` 仅表示 `decision` 为 `tuned`/`default`、已有全量 `final_full_pfm` 且未标 `comparability_uncertain`，可作全量比较；`false` 不可直比。
 - 默认留出验证：在一半谱图选参，过程计数约全量一半；holdout 下 `goal` 阈值作用在选参半区，填 `goal_value` 须按选参半区规模估计。有不同候选才在另一半配对，赢了采纳（`tuned`），否则保留默认（`default`）。
-- 停在 `depth_gate` 属保护而非失败；TopFD 伴随同位素错配上升标 `suspect_gain` 勿当确定改进；`confirmation_runs > 1` 时 PFM 为均值±std（`pfm_std`），勿与单跑全量直比；报增益须注明同为 1% FDR。
+- 停在 `depth_gate` 属保护而非失败；tool:topfd 伴随同位素错配上升标 `suspect_gain` 勿当确定改进；`confirmation_runs > 1` 时 PFM 为均值±std（`pfm_std`），勿与单跑全量直比；报增益须注明同为 1% FDR。
 
 ### 结果目录读法
 
@@ -68,8 +68,10 @@ metadata:
 常规数据保持默认留出验证与深度门；仅停在 `depth_gate` 或明确属单细胞/超微量输入（如毛细管电泳–单细胞自上而下蛋白质组数据）时使用：
 
 - 默认 `validation="holdout"` 50/50 拆谱，留出半区要求 McNemar `p_gain <= 0.10`（`ADOPT_HELDOUT_P`，至少 `+4/-0`），仅降 `depth_gate` 仍难通过。
-- 启用 `validation="none"`, `depth_gate=0` 前须说明过拟合风险：不拆留出半区，低基线（`< 20` PFM）门槛降至 `p_gain <= 0.50`（`low_depth_exploratory=true`），可能含噪声；有 `.mzML` 优先 `mode="joint"` 调 TopFD 低信噪比旋钮（`ms_one_sn_ratio`、`ms_two_sn_ratio`、`ecscore_cutoff`、`env_cnn_cutoff`、`precursor_window`）。
+- 启用 `validation="none"`, `depth_gate=0` 前须说明过拟合风险：不拆留出半区，低基线（`< 20` PFM）门槛降至 `p_gain <= 0.50`（`low_depth_exploratory=true`），可能含噪声；有 `.mzML` 优先 `mode="joint"` 调 tool:topfd 低信噪比旋钮（`ms_one_sn_ratio`、`ms_two_sn_ratio`、`ecscore_cutoff`、`env_cnn_cutoff`、`precursor_window`）。
 - 多针平行重复时仅在 1 针探索 `depth_gate=0, validation="none"`，固定参数后在其余针独立验证；全库诱饵压制极低计数时改用子蛋白组 FASTA。
+
+- v2 `program`：`param_tuning/ptm_discovery/truncation_profiling/sav_mutation/deep_characterization`（`variant_table_path`）；证据查 `evidence`/`world_state`。
 
 ### 对用户措辞
 
@@ -81,13 +83,13 @@ metadata:
 
 ### 平台动作
 
-| 码 | 含义 | 下一步 |
+|码|含义|下一步|
 |---|---|---|
-| `INPUT_NEEDS_CONVERSION` | `start_autosearch` 收到 `.raw`/`.d`/`.wiff` 等原始谱图 | 先 `edit_workflow` + `run_workflow`（`msconvert`, `wait=True`）转 `.mzML`；`toppic` 再传 `dataset_path`（`.msalign`）或改 `mzml_path` |
-| `FASTA_PATH_NOT_FASTA` | `fasta_path` 为空、非 FASTA 后缀或无 `>` 头 | 查工作区库或 `uniprot_search` 下 reviewed Swiss-Prot FASTA（物种不明先转 `.mzML` 再请用户上传） |
-| `BUDGET_TOO_SHORT` | 预算短于历史基线加一轮耗时且未设 `budget_from_user=True` | 按建议最小 `max_wall_clock_hours` 提高预算，或仅在用户限定时长时设 `budget_from_user=True` |
-| `SAMPLES_UNCONFIRMED` | 引用了待确认样本清单中的样本 | 让用户在样本清单界面确认后再启动 |
-| `INPUT_REFUSED` | `fixed_params` 含受保护或不可读路径 | 改用当前工作区内可读文件 |
-| `RUN_ALREADY_ENDED` | 对已结束（COMPLETED/ABORTED）的 run 调 `pause`/`abort`/`finish` | 用 `inspect_autosearch(view='report')` 读终态；需更多探索另起运行 |
-| `NOT_FOUND` | `run_id` 或 `hypothesis_id` 不存在 | 用 `inspect_autosearch(view='list')` 或 `view='report'` 查有效 ID |
-| `INVALID_ARGUMENT` | 参数校验或状态流转不合法（如模式与后缀不符、对非暂停态调 `resume`） | 核对模式、字段名与后缀，或先查 run 状态 |
+|`INPUT_NEEDS_CONVERSION`|`start_autosearch` 收到 `.raw`/`.d`/`.wiff` 等原始谱图|先 `edit_workflow` + `run_workflow`（`tool:msconvert`, `wait=True`）转 `.mzML`；`tool:toppic` 再传 `dataset_path`（`.msalign`）或改 `mzml_path`|
+|`FASTA_PATH_NOT_FASTA`|`fasta_path` 为空、非 FASTA 后缀或无 `>` 头|查工作区库或 `uniprot_search` 下 reviewed Swiss-Prot FASTA（物种不明先转 `.mzML` 再请用户上传）|
+|`BUDGET_TOO_SHORT`|预算短于历史基线加一轮耗时且未设 `budget_from_user=True`|按建议最小 `max_wall_clock_hours` 提高预算，或仅在用户限定时长时设 `budget_from_user=True`|
+|`SAMPLES_UNCONFIRMED`|引用了待确认样本清单中的样本|让用户在样本清单界面确认后再启动|
+|`INPUT_REFUSED`|`fixed_params` 含受保护或不可读路径|改用当前工作区内可读文件|
+|`RUN_ALREADY_ENDED`|对已结束（COMPLETED/ABORTED）的 run 调 `pause`/`abort`/`finish`|用 `inspect_autosearch(view='report')` 读终态；需更多探索另起运行|
+|`NOT_FOUND`|`run_id` 或 `hypothesis_id` 不存在|用 `inspect_autosearch(view='list')` 或 `view='report'` 查有效 ID|
+|`INVALID_ARGUMENT`|参数校验或状态流转不合法（如模式与后缀不符、对非暂停态调 `resume`）|核对模式、字段名与后缀，或先查 run 状态|

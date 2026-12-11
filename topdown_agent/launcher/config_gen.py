@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from topdown_agent import platform_layer
 from topdown_agent.common.atomic import commit_atomic, write_json_atomic, write_text_atomic
 from topdown_agent.common.jsonio import StateFileCorrupt, read_json
 from topdown_agent.config.settings import PROXY_ENV_NAMES, secret_env
@@ -47,7 +48,6 @@ _HEX12_RE = re.compile(r"^[0-9a-f]{12}$")
 _MODULE_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 _SAFE_REL_RE = re.compile(r"^[^\x00-\x1f\\]+$")
 _BARE_TOML_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
-_RUNTIME_LAUNCHERS = frozenset({"wine", "java", "dotnet"})
 MANAGED_RUNTIME_MODULES: dict[str, str] = {"java": "java21", "dotnet": "dotnet8"}
 
 _PROCESS_DEFAULTS: tuple[tuple[str, Any], ...] = (
@@ -88,17 +88,6 @@ class ModuleProblem:
 
 
 @dataclass(frozen=True)
-class InstalledToolSpec:
-    """One registered tool entry declared by an installed module manifest."""
-
-    name: str
-    binary: Path
-    launcher: str | None
-    version: str | None
-    limits: tuple[tuple[str, Any], ...] = ()
-
-
-@dataclass(frozen=True)
 class InstalledRuntimeSpec:
     """One runtime binary (wine, java, dotnet, rscript) declared by an installed module."""
 
@@ -109,16 +98,14 @@ class InstalledRuntimeSpec:
 
 @dataclass(frozen=True)
 class InstalledModule:
-    """Validated on-disk tool module loaded from ``installed.json`` and its ``manifest.json``."""
+    """Validated on-disk runtime module loaded from ``installed.json`` and its ``manifest.json``."""
 
     name: str
     version: str
     digest: str
     root: Path
-    roots: tuple[tuple[str, Path], ...]
     env: tuple[tuple[str, str], ...]
     runtimes: tuple[tuple[str, InstalledRuntimeSpec], ...]
-    tools: tuple[tuple[str, InstalledToolSpec], ...]
 
 
 @dataclass(frozen=True)
@@ -143,31 +130,6 @@ def _resolve_module_relpath(mod_root: Path, rel: object, label: str) -> Path:
     if not is_within(mod_root.resolve(), candidate):
         raise ValueError(f"path escapes module directory for {label}: {rel!r}")
     return candidate
-
-
-def _parse_tool_specs(mod_root: Path, raw_tools: object) -> tuple[tuple[str, InstalledToolSpec], ...]:
-    if raw_tools is None:
-        return ()
-    if not isinstance(raw_tools, Mapping):
-        raise ValueError("manifest 'tools' must be an object")
-    parsed: list[tuple[str, InstalledToolSpec]] = []
-    for name in sorted(raw_tools):
-        entry = raw_tools[name]
-        if not isinstance(entry, Mapping):
-            raise ValueError(f"manifest tools.{name} must be an object")
-        binary = _resolve_module_relpath(mod_root, entry.get("binary"), f"tools.{name}.binary")
-        launcher_raw = entry.get("launcher")
-        launcher = str(launcher_raw).strip() if isinstance(launcher_raw, str) and launcher_raw.strip() else None
-        version_raw = entry.get("version")
-        version = str(version_raw).strip() if isinstance(version_raw, str) and version_raw.strip() else None
-        limits_raw = entry.get("limits")
-        limits = (
-            tuple((str(k), v) for k, v in sorted(limits_raw.items()))
-            if isinstance(limits_raw, Mapping)
-            else ()
-        )
-        parsed.append((str(name), InstalledToolSpec(str(name), binary, launcher, version, limits)))
-    return tuple(parsed)
 
 
 def _parse_runtime_specs(mod_root: Path, raw_runtimes: object) -> tuple[tuple[str, InstalledRuntimeSpec], ...]:
@@ -198,17 +160,6 @@ def _parse_module_env(mod_root: Path, manifest: Mapping[str, Any]) -> tuple[tupl
         for key, rel in raw_paths.items():
             env_map[str(key)] = str(_resolve_module_relpath(mod_root, rel, f"env_paths.{key}"))
     return tuple(sorted(env_map.items()))
-
-
-def _parse_module_roots(mod_root: Path, raw_roots: object) -> tuple[tuple[str, Path], ...]:
-    if raw_roots is None:
-        return ()
-    if not isinstance(raw_roots, Mapping):
-        raise ValueError("manifest 'roots' must be an object")
-    return tuple(
-        (str(key), _resolve_module_relpath(mod_root, rel, f"roots.{key}"))
-        for key, rel in sorted(raw_roots.items())
-    )
 
 
 def _load_one_module(
@@ -263,10 +214,8 @@ def _read_module_manifest(
             version=str(manifest.get("version") or ""),
             digest=expected_digest,
             root=mod_root.resolve(),
-            roots=_parse_module_roots(mod_root, manifest.get("roots")),
             env=_parse_module_env(mod_root, manifest),
             runtimes=_parse_runtime_specs(mod_root, manifest.get("runtimes")),
-            tools=_parse_tool_specs(mod_root, manifest.get("tools")),
         )
     except ValueError as exc:
         return None, ModuleProblem(mod_name, str(exc))
@@ -333,48 +282,6 @@ def _toml_value(val: Any) -> str:
     return json.dumps(str(val), ensure_ascii=False)
 
 
-def _resolve_tool_launcher(
-    tool: InstalledToolSpec,
-    runtimes: Mapping[str, Path],
-) -> tuple[str | None, str | None]:
-    if tool.launcher not in _RUNTIME_LAUNCHERS:
-        return tool.launcher, None
-    rt_bin = runtimes.get(tool.launcher)
-    if rt_bin is None:
-        return None, f"requires {tool.launcher} module"
-    return str(rt_bin), None
-
-
-def _resolve_emitted_tools(
-    inventory: ModuleInventory,
-    runtimes: Mapping[str, Path],
-) -> tuple[dict[str, tuple[InstalledToolSpec, str | None]], dict[str, str]]:
-    emitted: dict[str, tuple[InstalledToolSpec, str | None]] = {}
-    unavailable: dict[str, str] = {}
-    for mod in inventory.modules.values():
-        for _, tool in mod.tools:
-            launcher, missing_reason = _resolve_tool_launcher(tool, runtimes)
-            if missing_reason is not None:
-                unavailable[tool.name] = missing_reason
-                logger.warning("omitting tool %s: %s", tool.name, missing_reason)
-                continue
-            emitted[tool.name] = (tool, launcher)
-    return emitted, unavailable
-
-
-def _collect_effective_roots(
-    inventory: ModuleInventory,
-    emitted: Mapping[str, tuple[InstalledToolSpec, str | None]],
-) -> dict[str, Path]:
-    emitted_bins = [tool.binary for tool, _ in emitted.values()]
-    roots: dict[str, Path] = {}
-    for mod in inventory.modules.values():
-        for root_name, root_path in mod.roots:
-            if any(is_within(root_path, bin_path) for bin_path in emitted_bins):
-                roots[root_name] = root_path
-    return roots
-
-
 def _append_toml_table(lines: list[str], header: str, entries: Mapping[str, Any]) -> None:
     if not entries:
         return
@@ -385,31 +292,19 @@ def _append_toml_table(lines: list[str], header: str, entries: Mapping[str, Any]
 
 
 def render_tool_service_toml(inventory: ModuleInventory, paths: LauncherPaths) -> str:
-    """Render deterministic ``tool_service.toml`` text from validated installed modules."""
+    """Render deterministic tool-agnostic deployment ``tool_service.toml`` (no ``[tools.*]`` sections)."""
     runtimes = _collect_runtime_binaries(inventory.modules)
-    emitted, _ = _resolve_emitted_tools(inventory, runtimes)
-    roots = _collect_effective_roots(inventory, emitted)
     lines = ["# Generated by topdown_agent.launcher.config_gen; do not edit.", ""]
-    _append_toml_table(lines, "roots", {k: str(v) for k, v in roots.items()})
 
-    supply_entries: dict[str, Any] = {"bundled": sorted(emitted)}
-    for rt_name in ("java", "dotnet"):
+    supply_entries: dict[str, Any] = {
+        "bundled": [],
+        "tools_root": str(paths.tools_dir),
+    }
+    for rt_name in ("java", "dotnet", "wine", "rscript"):
         if rt_name in runtimes:
             supply_entries[rt_name] = str(runtimes[rt_name])
     _append_toml_table(lines, "supply", supply_entries)
     _append_toml_table(lines, "supply.runtime_modules", MANAGED_RUNTIME_MODULES)
-
-    for tool_name in sorted(emitted):
-        tool, launcher = emitted[tool_name]
-        lines.append(f"[tools.{_toml_key(tool_name)}]")
-        if launcher is not None:
-            lines.append(f"launcher = {_toml_value(launcher)}")
-        lines.append(f"binary = {_toml_value(str(tool.binary))}")
-        if tool.version:
-            lines.append(f"version = {_toml_value(tool.version)}")
-        lines.append("")
-        if tool.limits:
-            _append_toml_table(lines, f"tools.{_toml_key(tool_name)}.limits", dict(tool.limits))
 
     _append_toml_table(lines, "process", dict(_PROCESS_DEFAULTS))
     _append_toml_table(lines, "process.limits", dict(_PROCESS_LIMIT_DEFAULTS))
@@ -424,13 +319,6 @@ def render_tool_service_toml(inventory: ModuleInventory, paths: LauncherPaths) -
         env_entries["WINEDLLOVERRIDES"] = "mshtml=d"
     _append_toml_table(lines, "env", env_entries)
     return "\n".join(lines).rstrip() + "\n"
-
-
-def unavailable_module_tools(inventory: ModuleInventory) -> dict[str, str]:
-    """Return tools from installed modules omitted because a required runtime module is missing."""
-    runtimes = _collect_runtime_binaries(inventory.modules)
-    _, unavailable = _resolve_emitted_tools(inventory, runtimes)
-    return unavailable
 
 
 def generate_tool_service_config(_runtime: RuntimeLayout, paths: LauncherPaths) -> Path:
@@ -601,26 +489,43 @@ def _remove_unexpected_entry(entry: Path) -> None:
         entry.unlink()
 
 
+def _install_agent_python_entry(agent_bin_dir: Path, name: str, resolved_python: Path) -> None:
+    target = agent_bin_dir / name
+    tmp_link = agent_bin_dir / f".{name}.{secrets.token_hex(6)}.tmp"
+    try:
+        os.symlink(str(resolved_python), tmp_link)
+        commit_atomic(tmp_link, target, sync_file=False)
+        return
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            tmp_link.unlink()
+        is_win_priv = (platform_layer.IS_WINDOWS or os.name == "nt") and getattr(exc, "winerror", None) == 1314
+        if not is_win_priv:
+            raise LauncherError(f"failed to link {target} -> {resolved_python}: {exc}") from exc
+    py_str = str(resolved_python)
+    if any(ch in py_str for ch in ('"', "\r", "\n", "\x00", "&", "|", "<", ">", "^", "%")):
+        raise LauncherError(f"unsafe characters in python executable path for .cmd shim: {resolved_python}")
+    with contextlib.suppress(OSError):
+        target.unlink()
+    write_text_atomic(agent_bin_dir / f"{name}.cmd", f'@echo off\r\n"{py_str}" %*\r\n')
+
+
 def ensure_agent_python_bin(core_python: Path, agent_bin_dir: Path) -> Path:
-    """Create a private 0700 directory containing only ``python`` and ``python3`` symlinks to ``core_python``."""
+    """Create a private 0700 directory containing only ``python`` and ``python3`` symlinks or shims."""
     resolved_python = core_python.resolve()
     try:
         launcher_posix.ensure_private_dir(agent_bin_dir)
     except PermissionError as exc:
         raise LauncherError(f"cannot prepare agent python directory {agent_bin_dir}: {exc}") from exc
+    allowed = (
+        {*_AGENT_PYTHON_NAMES, *(f"{n}.cmd" for n in _AGENT_PYTHON_NAMES)}
+        if (platform_layer.IS_WINDOWS or os.name == "nt") else set(_AGENT_PYTHON_NAMES)
+    )
     for entry in list(agent_bin_dir.iterdir()):
-        if entry.name not in _AGENT_PYTHON_NAMES or (entry.is_dir() and not entry.is_symlink()):
+        if entry.name not in allowed or (entry.is_dir() and not entry.is_symlink()):
             _remove_unexpected_entry(entry)
     for name in _AGENT_PYTHON_NAMES:
-        target = agent_bin_dir / name
-        tmp_link = agent_bin_dir / f".{name}.{secrets.token_hex(6)}.tmp"
-        try:
-            os.symlink(str(resolved_python), tmp_link)
-            commit_atomic(tmp_link, target, sync_file=False)
-        except OSError as exc:
-            with contextlib.suppress(OSError):
-                tmp_link.unlink()
-            raise LauncherError(f"failed to link {target} -> {resolved_python}: {exc}") from exc
+        _install_agent_python_entry(agent_bin_dir, name, resolved_python)
     return agent_bin_dir
 
 

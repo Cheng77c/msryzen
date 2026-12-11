@@ -13,10 +13,12 @@ from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.permissions import decide
 from topdown_agent.agent.tools import bash_ops
 from topdown_agent.agent.tools.file_ops import build_file_tools
+from topdown_agent.db.bootstrap import SCHEMA_VERSION
 from topdown_agent.service import sandbox, toolsandbox, toolsandbox_host
 from topdown_agent.workspace import WorkspaceResolver
 from topdown_agent.workspace import paths as ws_paths
 
+_DB_DIR = f"db-v{SCHEMA_VERSION}"
 _REQUIRES_BWRAP = pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
 
 
@@ -49,7 +51,7 @@ async def test_bwrap_bash_blocks_secret_parent_rename_delete_symlink_with_existi
     for rel, content in (
         ("secrets/models/api.key", "REAL_KEY"),
         ("config/models.yaml", "REAL_CFG"),
-        ("db-v1/jobs.db", "REAL_DB"),
+        (f"{_DB_DIR}/jobs.db", "REAL_DB"),
     ):
         p = ws / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -61,8 +63,8 @@ async def test_bwrap_bash_blocks_secret_parent_rename_delete_symlink_with_existi
         "(mv secrets secrets.bak 2>/dev/null && echo MV_SEC_OK) || echo MV_SEC_DENIED; "
         "(rm -rf secrets 2>/dev/null && echo RM_SEC_OK) || echo RM_SEC_DENIED; "
         "(mv config config.bak 2>/dev/null && echo MV_CFG_OK) || echo MV_CFG_DENIED; "
-        "(mv db-v1 db-v1.bak 2>/dev/null && echo MV_DB_OK) || echo MV_DB_DENIED; "
-        "(ln -sfn /tmp/evil db-v1 2>/dev/null && echo LN_DB_OK) || echo LN_DB_DENIED"
+        f"(mv {_DB_DIR} {_DB_DIR}.bak 2>/dev/null && echo MV_DB_OK) || echo MV_DB_DENIED; "
+        f"(ln -sfn /tmp/evil {_DB_DIR} 2>/dev/null && echo LN_DB_OK) || echo LN_DB_DENIED"
     )
     out = await bash_ops.run_sandboxed(cmd, workspace=str(ws), thread_id="t-existing")
     for blocked in (
@@ -72,7 +74,7 @@ async def test_bwrap_bash_blocks_secret_parent_rename_delete_symlink_with_existi
         assert blocked in out, out
     assert (ws / "secrets/models/api.key").read_text(encoding="utf-8") == "REAL_KEY"
     assert (ws / "config/models.yaml").read_text(encoding="utf-8") == "REAL_CFG"
-    assert (ws / "db-v1/jobs.db").read_text(encoding="utf-8") == "REAL_DB"
+    assert (ws / f"{_DB_DIR}/jobs.db").read_text(encoding="utf-8") == "REAL_DB"
     assert not (ws / "secrets.bak").exists() and not (ws / "config/app.yaml").exists()
 
 
@@ -89,7 +91,7 @@ async def test_bwrap_bash_blocks_precreate_and_symlink_when_secret_parents_absen
         "&& echo PRE_SEC_OK) || echo PRE_SEC_DENIED; "
         "(mkdir -p config 2>/dev/null && echo fake > config/models.yaml "
         "&& echo PRE_CFG_OK) || echo PRE_CFG_DENIED; "
-        "(mkdir -p db-v1 2>/dev/null && echo fake > db-v1/jobs.db "
+        f"(mkdir -p {_DB_DIR} 2>/dev/null && echo fake > {_DB_DIR}/jobs.db "
         "&& echo PRE_DB_OK) || echo PRE_DB_DENIED; "
         "(ln -sT /tmp/evil secrets 2>/dev/null && echo LN_ABS_OK) || echo LN_ABS_DENIED"
     )
@@ -98,7 +100,7 @@ async def test_bwrap_bash_blocks_precreate_and_symlink_when_secret_parents_absen
         assert blocked in out, out
     assert not (ws / "secrets").exists()
     assert not (ws / "config").exists()
-    assert not (ws / "db-v1").exists()
+    assert not (ws / _DB_DIR).exists()
 
 
 def test_bash_sandbox_refuses_symlinked_secret_parent(
@@ -131,7 +133,7 @@ def test_toolsandbox_blocks_secret_parent_outputs_inputs_and_symlinks(
     run_out = ws / ".msryzen/runs/r1"
     run_out.mkdir(parents=True)
 
-    for bad_out in (ws / "secrets/forge", ws / "config/forge", ws / "db-v1/forge"):
+    for bad_out in (ws / "secrets/forge", ws / "config/forge", ws / f"{_DB_DIR}/forge"):
         bad_out.mkdir(parents=True, exist_ok=True)
         with pytest.raises(toolsandbox.ProgramLocationRefused):
             toolsandbox.build_argv(["/bin/true"], output_root=bad_out)
@@ -178,7 +180,7 @@ def test_toolsandbox_refuses_all_symlinked_secret_parents_as_output_root(
     monkeypatch.setenv("STUDIO_STATE_DIR", str(ws))
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    for name in ("secrets", "config", "db-v1"):
+    for name in ("secrets", "config", _DB_DIR):
         (ws / name).symlink_to(elsewhere)
 
     with pytest.raises(toolsandbox.ProgramLocationRefused):
@@ -194,7 +196,7 @@ def test_toolsandbox_e2e_bwrap_normal_run_preserves_secret_parents(
     for rel, content in (
         ("secrets/models/api.key", "REAL_KEY"),
         ("config/models.yaml", "REAL_CFG"),
-        ("db-v1/jobs.db", "REAL_DB"),
+        (f"{_DB_DIR}/jobs.db", "REAL_DB"),
     ):
         p = ws / rel
         p.parent.mkdir(parents=True, exist_ok=True)
@@ -214,7 +216,7 @@ def test_toolsandbox_e2e_bwrap_normal_run_preserves_secret_parents(
     assert (out / "res.txt").read_text(encoding="utf-8").strip() == "OK"
     assert (ws / "secrets/models/api.key").read_text(encoding="utf-8") == "REAL_KEY"
     assert (ws / "config/models.yaml").read_text(encoding="utf-8") == "REAL_CFG"
-    assert (ws / "db-v1/jobs.db").read_text(encoding="utf-8") == "REAL_DB"
+    assert (ws / f"{_DB_DIR}/jobs.db").read_text(encoding="utf-8") == "REAL_DB"
 
 
 @pytest.mark.parametrize("precreate", [False, True], ids=["absent", "existing"])
@@ -226,7 +228,7 @@ def test_agent_file_tools_refuse_secret_parent_writes_moves_deletes(
     (ws / "analysis").mkdir()
     (ws / "analysis/ok.txt").write_text("ok", encoding="utf-8")
     if precreate:
-        for rel in ("secrets/models", "config", "db-v1"):
+        for rel in ("secrets/models", "config", _DB_DIR):
             (ws / rel).mkdir(parents=True, exist_ok=True)
         (ws / "config/app.yaml").write_text("features: {}\n", encoding="utf-8")
 
@@ -234,15 +236,15 @@ def test_agent_file_tools_refuse_secret_parent_writes_moves_deletes(
         ("write_file", {"file_path": "secrets", "text": "x"}),
         ("write_file", {"file_path": "secrets/forged", "text": "x"}),
         ("write_file", {"file_path": "config/app.yaml", "text": "x"}),
-        ("write_file", {"file_path": "db-v1/fake", "text": "x"}),
+        ("write_file", {"file_path": f"{_DB_DIR}/fake", "text": "x"}),
         ("edit_file", {"file_path": "config/app.yaml", "old_string": "a", "new_string": "b"}),
         ("move_file", {"source_path": "secrets", "destination_path": "secrets.bak"}),
         ("move_file", {"source_path": "config", "destination_path": "config.bak"}),
-        ("move_file", {"source_path": "db-v1", "destination_path": "db-v1.bak"}),
+        ("move_file", {"source_path": _DB_DIR, "destination_path": f"{_DB_DIR}.bak"}),
         ("move_file", {"source_path": "analysis/ok.txt", "destination_path": "secrets"}),
         ("file_delete", {"file_path": "secrets"}),
         ("file_delete", {"file_path": "config"}),
-        ("file_delete", {"file_path": "db-v1"}),
+        ("file_delete", {"file_path": _DB_DIR}),
         ("copy_file", {"source_path": "analysis/ok.txt", "destination_path": "secrets/forged"}),
         ("read_file", {"file_path": "config/app.yaml"}),
         ("read_file", {"file_path": "secrets/forged"}),
@@ -297,7 +299,7 @@ async def test_customer_dirs_and_explicit_state_dir_unaffected(
     mounts = sandbox._deny_write_mounts(list(sandbox.DEFAULT_DENY_WRITE), [str(ws.resolve())])
     assert str(ws.resolve() / "secrets") not in mounts
     assert str(ws.resolve() / "config") not in mounts
-    assert str(ws.resolve() / "db-v1") not in mounts
+    assert str(ws.resolve() / _DB_DIR) not in mounts
     assert _decide("write_file", {"file_path": "secrets/customer.txt", "text": "ok"}, ws) == "allow"
     out_ext = await bash_ops.run_sandboxed(
         "mkdir -p secrets && echo ok > secrets/customer.txt",
@@ -318,7 +320,7 @@ async def test_colocated_transfer_to_directory_inheriting_secret_name_denied_and
     _configure_colocated(ws, monkeypatch, home)
     (ws / "analysis").mkdir()
     (ws / "analysis/normal.txt").write_text("ok", encoding="utf-8")
-    for name in ("secrets", "config", "db-v1"):
+    for name in ("secrets", "config", _DB_DIR):
         (ws / "analysis" / name).write_text("FORGED", encoding="utf-8")
 
     store = await make_thread_store(tmp_path / "meta")
@@ -328,7 +330,7 @@ async def test_colocated_transfer_to_directory_inheriting_secret_name_denied_and
         tools = {t.name: t for t in build_file_tools(adapter)}
         ctx = await ws_paths.path_context("t", store.database)
         cfg = {"configurable": {"thread_id": "t"}}
-        for op, name in product(("move_file", "copy_file"), ("secrets", "config", "db-v1")):
+        for op, name in product(("move_file", "copy_file"), ("secrets", "config", _DB_DIR)):
             for dest in (".", "./", str(ws)):
                 assert _decide(op, {"source_path": f"analysis/{name}", "destination_path": dest}, ws) == "deny", (
                     op, name, dest,
@@ -366,7 +368,7 @@ async def test_bwrap_bash_protects_nested_state_dir_and_ancestors(
         for rel, content in (
             ("secrets/models/api.key", "REAL_KEY"),
             ("config/models.yaml", "REAL_CFG"),
-            ("db-v1/jobs.db", "REAL_DB"),
+            (f"{_DB_DIR}/jobs.db", "REAL_DB"),
         ):
             p = state_root / rel
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -393,7 +395,7 @@ async def test_bwrap_bash_protects_nested_state_dir_and_ancestors(
     if precreate:
         assert (state_root / "secrets/models/api.key").read_text(encoding="utf-8") == "REAL_KEY"
         assert (state_root / "config/models.yaml").read_text(encoding="utf-8") == "REAL_CFG"
-        assert (state_root / "db-v1/jobs.db").read_text(encoding="utf-8") == "REAL_DB"
+        assert (state_root / f"{_DB_DIR}/jobs.db").read_text(encoding="utf-8") == "REAL_DB"
     else:
         assert not (ws / top).exists()
 
@@ -718,7 +720,7 @@ def test_sensitive_denial_empty_destination_and_elevated_paths(
     _configure_colocated(ws, monkeypatch, home)
     (ws / "analysis").mkdir()
     (ws / "analysis/normal.txt").write_text("ok", encoding="utf-8")
-    for name in ("secrets", "config", "db-v1"):
+    for name in ("secrets", "config", _DB_DIR):
         (ws / "analysis" / name).write_text("FORGED", encoding="utf-8")
         for op in ("copy_file", "move_file"):
             assert _decide(op, {"source_path": f"analysis/{name}", "destination_path": ""}, ws) == "deny"
@@ -747,10 +749,10 @@ def test_sensitive_denial_empty_destination_and_elevated_paths(
 def test_picker_parent_allows_user_packs_probe_and_direct_child_state_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import yaml
 
-    from tests.service._toolyaml import load_pack, write_tool_yaml
+    from tests.helpers.user_pack import write_pack_from_legacy
     from topdown_agent.service import registry, user_packs
+    from topdown_agent.service.packs import loader as pack_loader
 
     sessions, home = tmp_path / "sessions", tmp_path / "home"
     mine = sessions / "mine"
@@ -777,12 +779,7 @@ def test_picker_parent_allows_user_packs_probe_and_direct_child_state_dir(
         with pytest.raises(toolsandbox.ProgramLocationRefused):
             toolsandbox.build_argv(["/bin/true"], output_root=bad)
 
-    local_pack = mine / ".msryzen/toolpacks/localpack"
-    exe = local_pack / "bin/runme"
-    exe.parent.mkdir(parents=True)
-    exe.write_text("#!/bin/sh\necho OK\n", encoding="utf-8")
-    exe.chmod(0o755)
-    write_tool_yaml(local_pack, yaml.safe_dump({
+    local_pack = write_pack_from_legacy(mine / ".msryzen/toolpacks", {
         "schema_version": 1, "name": "localpack", "version": "1", "label": "localpack",
         "summary": "s", "family": ["utility"], "default_binary": "bin/runme",
         "supported_input_extensions": [".txt"], "expected_output_patterns": ["*_out.txt"],
@@ -790,10 +787,14 @@ def test_picker_parent_allows_user_packs_probe_and_direct_child_state_dir(
         "command": {"param_style": "openms",
                     "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
                     "output": {"flag": "-out", "name": "{stem}_out.txt"}},
-    }, sort_keys=False))
+    })
+    exe = local_pack / "tools/localpack/bin/runme"
+    exe.parent.mkdir(parents=True)
+    exe.write_text("#!/bin/sh\necho OK\n", encoding="utf-8")
+    exe.chmod(0o755)
     found = user_packs.inspect(str(local_pack), registry.default_locator)
     assert found.report["ok"] is True, found.errors_en
-    _, spec, _ = load_pack(local_pack, origin="workspace", strict=True)
+    spec = pack_loader.load_suite(local_pack, origin="workspace", strict=True)["localpack"]
     probe = user_packs.startup_probe(spec, str(local_pack), registry.default_locator)
     assert probe["ran"] is True and probe["ok"] is True, probe
 
@@ -814,7 +815,7 @@ def test_bwrap_bash_explicit_nested_allow_write_still_protects_ancestor(
     for rel, content in (
         ("secrets/models/api.key", "REAL_KEY"),
         ("config/models.yaml", "REAL_CFG"),
-        ("db-v1/jobs.db", "REAL_DB"),
+        (f"{_DB_DIR}/jobs.db", "REAL_DB"),
     ):
         p = state_root / rel
         p.parent.mkdir(parents=True, exist_ok=True)

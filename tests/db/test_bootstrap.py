@@ -27,14 +27,14 @@ async def test_empty_dir_creates_30_strict_tables(tmp_path: Path) -> None:
                 "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
             )
             table_names = [row["name"] for row in await cur.fetchall()]
-            assert len(table_names) == 30
+            assert len(table_names) == 31
 
             cur = await conn.execute(
                 "SELECT name, strict FROM pragma_table_list "
                 "WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
             )
             table_list = await cur.fetchall()
-            assert len(table_list) == 30
+            assert len(table_list) == 31
             assert all(row["strict"] == 1 for row in table_list)
 
             uv_cur = await conn.execute("PRAGMA user_version")
@@ -159,7 +159,7 @@ async def test_zero_byte_db_file_is_initialized(tmp_path: Path) -> None:
             cur = await conn.execute(
                 "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
             )
-            assert (await cur.fetchone())[0] == 30
+            assert (await cur.fetchone())[0] == 31
     finally:
         await db.close()
 

@@ -1,0 +1,553 @@
+id: diann
+label: DIA-NN
+summary: Search and quantification for DIA data
+family:
+- bottom-up
+- dia
+binary:
+  under:
+    root: fragpipe
+    path: diann/diann-1.8.1.8
+supported_input_extensions:
+- .mzML
+- .mzXML
+- .d
+- .raw
+inputs:
+- role: spectra
+  extensions:
+  - .mzML
+  required: false
+  multiple: true
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: mzml
+  from: workflow
+- role: spectra_raw
+  extensions:
+  - .raw
+  required: false
+  multiple: true
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: raw
+  from: workflow
+- role: spectra_bruker_d
+  extensions:
+  - .d
+  required: false
+  multiple: true
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: bruker_d
+  from: workflow
+- role: spectra_mzxml
+  extensions:
+  - .mzXML
+  required: false
+  multiple: true
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: mzxml
+  from: workflow
+- role: library
+  extensions: []
+  match_extensions:
+  - .tsv
+  name_contains:
+  - library
+  match_all: true
+  required: false
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: speclib_tsv
+- role: fasta
+  validate_only: true
+  extensions:
+  - .fasta
+  - .fas
+  - .fa
+  required: false
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+input_rules:
+  count:
+    min: 1
+    message: diann requires at least one spectra input
+  reject_unmatched:
+    message: 'diann inputs must be .mzML/.mzXML/.d/.raw, library*.tsv or .fasta (got {name})'
+  groups:
+  - group: spectra
+    count:
+      min: 1
+      message: diann requires at least one spectra input (.mzML/.mzXML/.d/.raw)
+graph_requires:
+- code: DIANN_RAW_BYPASS_REQUIRED
+  field: inputs
+  when:
+    ancestor_capability: spectral_library_builder
+  input_binding:
+    source: workflow.raw
+  message: DIA-NN after EasyPQP must bind spectra from workflow.raw
+outputs:
+- pattern: report.tsv
+  type: diann_report
+  required: true
+- pattern: report.pg_matrix.tsv
+  type: diann_pg_matrix
+- pattern: report.*.tsv
+  type: tsv
+- pattern: report.log.txt
+params:
+- name: library_path
+  file_format: diann_library
+  type: str
+  default: ''
+  core: true
+  description: Path to a spectral library (text with any filename extension or version-matched native .speclib). Format inspection
+    provides hints only and never blocks execution. Confirmed Parquet with a declared unsupported engine version gets a conversion
+    suggestion; unknown formats or engine versions remain unverified. The conversion helper is python -m topdown_agent.service.library_conversion;
+    preserve source mapping/counts and verify a minimal engine read. DIA-NN's --lib argument. Optional if upstream easypqp
+    supplies library*.tsv via inputs (hybrid topology).
+- name: fasta_path
+  type: str
+  default: ''
+  core: true
+  description: Optional fasta for protein inference (--fasta). Empty disables protein-level reports.
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Worker threads (--threads)
+- name: precursor_qvalue
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: Run-specific precursor q-value cutoff (--qvalue)
+- name: protein_qvalue
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: Run-specific protein q-value cutoff (--matrix-qvalue)
+- name: matrix_spec_qvalue
+  report: true
+  type: float
+  core: true
+  min: 0
+  max: 1
+  description: Run-specific protein spec-q for matrix reporting (--matrix-spec-q); unset = DIA-NN's default (no filter), which
+    is what FragPipe runs with
+- name: mbr
+  type: bool
+  default: false
+  core: true
+  description: Match-between-runs / re-analysis pass (--reanalyse)
+- name: matrices
+  type: bool
+  default: true
+  core: true
+  description: Emit pr_matrix / pg_matrix abundance tables (--matrices)
+- name: relaxed_protein_inference
+  type: bool
+  default: false
+  description: Use relaxed protein inference (--relaxed-prot-inf)
+- name: no_protein_inference
+  type: bool
+  default: false
+  description: Skip protein inference entirely (--no-prot-inf)
+- name: skip_quant
+  type: bool
+  default: false
+  deprecated: true
+  description: 'DEPRECATED / no-op: DIA-NN has no ''--no-quant'' option (it warns ''unrecognised option'' and quantifies anyway).
+    Kept so existing graphs still validate. Use `no_quant_files` or `quant_only` instead.'
+- name: no_quant_files
+  type: bool
+  default: false
+  description: Don't write intermediate .quant files to disk (--no-quant-files)
+- name: quant_only
+  type: bool
+  default: false
+  description: Only run quantification using existing .quant files (--quant-only)
+- name: fasta_search
+  type: bool
+  default: false
+  core: true
+  description: 'Library-free mode: digest the FASTA in silico (--fasta-search). Requires fasta_path (or a .fasta input); library_path
+    becomes optional.'
+- name: gen_spec_lib
+  type: bool
+  default: false
+  core: true
+  description: Generate a spectral library from this run (--gen-spec-lib)
+- name: predictor
+  type: bool
+  default: false
+  description: Deep-learning prediction of spectra/RT/IM for the in-silico library (--predictor)
+- name: out_lib
+  type: str
+  default: ''
+  description: Output spectral library path (--out-lib); empty = <output_dir>/report-lib.tsv when gen_spec_lib is on
+- name: cut
+  report: true
+  type: str
+  default: ''
+  description: In-silico digest rule (--cut), e.g. `K*,R*` for trypsin, `--cut` empty = DIA-NN default
+- name: missed_cleavages
+  type: int
+  min: 0
+  description: Maximum missed cleavages for the in-silico digest (--missed-cleavages)
+- name: min_pep_len
+  type: int
+  min: 1
+  description: Minimum peptide length (--min-pep-len)
+- name: max_pep_len
+  type: int
+  min: 1
+  description: Maximum peptide length (--max-pep-len)
+- name: min_pr_mz
+  type: float
+  min: 0
+  description: Minimum precursor m/z (--min-pr-mz)
+- name: max_pr_mz
+  type: float
+  min: 0
+  description: Maximum precursor m/z (--max-pr-mz)
+- name: min_pr_charge
+  type: int
+  min: 1
+  description: Minimum precursor charge (--min-pr-charge)
+- name: max_pr_charge
+  type: int
+  min: 1
+  description: Maximum precursor charge (--max-pr-charge)
+- name: min_fr_mz
+  type: float
+  min: 0
+  description: Minimum fragment m/z (--min-fr-mz)
+- name: max_fr_mz
+  type: float
+  min: 0
+  description: Maximum fragment m/z (--max-fr-mz)
+- name: met_excision
+  type: bool
+  default: false
+  description: Consider protein N-terminal methionine excision (--met-excision)
+- name: unimod4
+  type: bool
+  default: false
+  description: Fixed Cys carbamidomethylation (--unimod4)
+- name: unimod35
+  type: bool
+  default: false
+  description: Variable Met oxidation (--unimod35)
+- name: max_var_mods
+  type: int
+  min: 0
+  description: Maximum variable modifications per peptide (--var-mods)
+- name: var_mods
+  type: str
+  default: ''
+  description: Extra variable mods, semicolon-separated `<name>,<mass>,<sites>` (each becomes a --var-mod argument), e.g.
+    `UniMod:21,79.966331,STY`
+- name: mass_acc
+  report: true
+  type: float
+  core: true
+  min: 0
+  description: MS2 mass accuracy in ppm (--mass-acc); unset = DIA-NN auto-determines
+- name: mass_acc_ms1
+  report: true
+  type: float
+  core: true
+  min: 0
+  description: MS1 mass accuracy in ppm (--mass-acc-ms1); unset = auto
+- name: scan_window
+  type: int
+  min: 0
+  description: Scan window radius (--window); unset = auto
+- name: smart_profiling
+  type: bool
+  default: false
+  description: Adaptive library profiling (--smart-profiling)
+- name: peak_center
+  type: bool
+  default: false
+  description: Robust (peak-centred) quantification (--peak-center)
+- name: no_ifs_removal
+  type: bool
+  default: false
+  description: Disable interference removal (--no-ifs-removal)
+- name: report_lib_info
+  type: bool
+  default: false
+  description: Add the library's own columns to report.tsv (--report-lib-info)
+- name: individual_mass_acc
+  type: bool
+  default: false
+  core: true
+  description: Determine mass accuracy per run instead of once for the batch (--individual-mass-acc); FragPipe sets it for
+    unrelated runs
+- name: individual_windows
+  type: bool
+  default: false
+  core: true
+  description: Determine the scan window per run (--individual-windows); FragPipe sets it for unrelated runs
+- name: no_maxlfq
+  type: bool
+  default: false
+  description: Disable MaxLFQ protein quantification (--no-maxlfq)
+- name: no_normalization
+  type: bool
+  default: false
+  description: Disable cross-run normalization (--no-norm)
+- name: pg_level
+  type: int
+  enum_values:
+  - 0
+  - 1
+  - 2
+  description: 'Protein inference level (--pg-level): 0=isoform, 1=protein, 2=gene'
+- name: il_eq
+  type: bool
+  default: false
+  description: Treat isoleucine and leucine as equal (--il-eq)
+- name: reannotate
+  type: bool
+  default: false
+  description: Re-annotate the library against the FASTA (--reannotate)
+- name: temp_dir
+  type: str
+  default: ''
+  description: Directory for intermediate .quant files (--temp)
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: free-form extra args appended verbatim (e.g. `--no-cut-after-mod --individual-mass-acc`)'
+param_rules:
+  requires:
+  - params:
+    - library_path
+    when:
+      fasta_search: false
+    satisfied_by_input: library
+    at: submit
+    code: MISSING_LIBRARY
+    message: library_path param is required (or upstream easypqp must supply library*.tsv, or set fasta_search=true for a library-free search)
+  - params:
+    - fasta_path
+    when:
+      fasta_search: true
+      library_path:
+        non_blank: false
+    satisfied_by_input:
+    - library
+    - fasta
+    at: submit
+    code: MISSING_FASTA
+    message: fasta_search=true requires fasta_path (or a .fasta input)
+validate:
+- rule: file_exists
+  params:
+  - library_path
+  message: 'library_path does not exist: {library_path}'
+modifications:
+  params:
+  - unimod4
+  - unimod35
+  - max_var_mods
+  - var_mods
+  limit_param: max_var_mods
+  definitions:
+  - param: unimod35
+    as: flag
+    inline: UniMod:35,15.994915,M
+  - param: var_mods
+    as: entries
+  record:
+    key: definition
+viewer:
+  no_view_hint: DIA-NN 的 report.tsv / 蛋白矩阵暂无交互可视化，可用表格查看。
+  recipe_aliases:
+  - diann
+  - dia-nn
+compare:
+  metrics:
+  - metric: precursors
+    level: precursor
+    fact: precursors
+    value: count
+    definition: DIA-NN 报告表的行数（报告已按其 q 值过滤）
+  - metric: protein_groups
+    level: protein
+    fact: protein_groups
+    value: count
+    definition: DIA-NN pg_matrix 的行数（报告已按其 q 值过滤）
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      spectra:
+        suffixes:
+        - .mzML
+        - .mzXML
+        - .d
+        - .raw
+        required: false
+      library:
+        suffixes:
+        - .tsv
+        name_contains:
+        - library
+        match_all: true
+        required: false
+      fasta:
+        suffixes:
+        - .fasta
+        - .fas
+        - .fa
+        required: false
+    build_guards:
+    - id: REQUIRE_LIBRARY
+      when:
+        library_path:
+          non_blank: false
+        missing_input: library
+        fasta_search:
+          truthy: false
+      error: input
+      message: diann requires `library_path` (.tsv / .speclib), or set `fasta_search=true` with `fasta_path` for a library-free
+        search
+    - id: REQUIRE_FASTA
+      when:
+        fasta_search: true
+        fasta_path:
+          non_blank: false
+        missing_input: fasta
+      error: input
+      message: diann fasta_search=true requires `fasta_path` (or a .fasta input)
+    - id: LIBRARY_EXISTS
+      when:
+        library_path:
+          non_blank: true
+      missing_path: library_path
+      error: input
+      message: 'diann library_path does not exist: {library_path}'
+    - id: REQUIRE_SPECTRA
+      when:
+        missing_input: spectra
+      error: input
+      message: diann requires at least one spectra input (.mzML/.mzXML/.d/.raw)
+    - id: FORBID_EXTRA_TEMP
+      when:
+        extra_token:
+          param: extra_cmdline
+          matches: '(?i)^\s*--temp(?:\s|=|$)'
+      error: input
+      message: diann 的 --temp 固定在本节点目录，extra_cmdline 里不能再写 --temp；需要时改用 temp_dir
+    - id: FORBID_EXTRA_CFG
+      when:
+        extra_token:
+          param: extra_cmdline
+          matches: '(?i)^\s*--cfg(?:\s|=|$)'
+      error: input
+      message: diann 的 extra_cmdline 里不能用 --cfg：配置文件里可以写 --temp，把临时文件引到本节点目录之外；请把需要的选项直接写进 extra_cmdline
+    steps:
+    - args:
+      - binary
+      - repeat_flag:--f=inputs:spectra
+      - flag_or_input:--lib=library_path:library
+      - flag:--threads=int:threads|8
+      - const:--verbose
+      - const:1
+      - const:--out
+      - output_file:report.tsv
+      - flag:--qvalue=float:precursor_qvalue
+      - flag:--matrix-qvalue=float:protein_qvalue
+      - present:--matrix-spec-q=float:matrix_spec_qvalue
+      - switch:--matrices=matrices
+      - switch:--reanalyse=mbr
+      - switch:--relaxed-prot-inf=relaxed_protein_inference
+      - switch:--no-prot-inf=no_protein_inference
+      - switch:--no-quant-files=no_quant_files
+      - switch:--quant-only=quant_only
+      - flag_or_input:--fasta=fasta_path:fasta
+      - switch:--fasta-search=fasta_search
+      - switch:--gen-spec-lib=gen_spec_lib
+      - opt:--out-lib=str:out_lib
+      - when:
+          gen_spec_lib: true
+          out_lib:
+            non_blank: false
+        args:
+        - const:--out-lib
+        - output_file:report-lib.tsv
+      - switch:--predictor=predictor
+      - opt:--cut=str:cut
+      - nonempty:--missed-cleavages=int:missed_cleavages
+      - nonempty:--min-pep-len=int:min_pep_len
+      - nonempty:--max-pep-len=int:max_pep_len
+      - nonempty:--min-pr-mz=float:min_pr_mz
+      - nonempty:--max-pr-mz=float:max_pr_mz
+      - nonempty:--min-pr-charge=int:min_pr_charge
+      - nonempty:--max-pr-charge=int:max_pr_charge
+      - nonempty:--min-fr-mz=float:min_fr_mz
+      - nonempty:--max-fr-mz=float:max_fr_mz
+      - nonempty:--var-mods=int:max_var_mods
+      - nonempty:--mass-acc=float:mass_acc
+      - nonempty:--mass-acc-ms1=float:mass_acc_ms1
+      - nonempty:--window=int:scan_window
+      - nonempty:--pg-level=int:pg_level
+      - switch:--met-excision=met_excision
+      - switch:--unimod4=unimod4
+      - switch:--unimod35=unimod35
+      - switch:--smart-profiling=smart_profiling
+      - switch:--peak-center=peak_center
+      - switch:--no-ifs-removal=no_ifs_removal
+      - switch:--report-lib-info=report_lib_info
+      - switch:--individual-mass-acc=individual_mass_acc
+      - switch:--individual-windows=individual_windows
+      - switch:--no-maxlfq=no_maxlfq
+      - switch:--no-norm=no_normalization
+      - switch:--il-eq=il_eq
+      - switch:--reannotate=reannotate
+      - split_flag:--var-mod=;:var_mods
+      - outdir: --temp=temp_dir
+        default: diann_temp
+        id: TEMP_DIR_CONTAINMENT
+        message: diann temp_dir 必须在本节点目录内（{output_dir}），不能是 {value}
+      - extra:extra_cmdline
+    chain: none
+extra:
+  param: extra_cmdline
+  style: argv
+resources:
+  progress:
+    patterns:
+    - regex: Done
+      status: completed
+      max_message_len: 120
+      max_log_line: 200
+    - regex: Loading|Processing|Identif|Quantify|Writing|Cross-run|report\.tsv
+      max_message_len: 120
+      max_log_line: 200
+  staging:
+    staged_input_indexes:
+    - 0
+dag:
+  multi_parent: optional

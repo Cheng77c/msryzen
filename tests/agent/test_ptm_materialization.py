@@ -13,7 +13,8 @@ from tests.agent.test_edit_workflow import CFG, TID, _edit, _tool
 from tests.ptm_fixtures import DICTIONARY, FASTA, MODIFICATIONS, MSALIGN
 from tests.runtime.test_dag_runner import _FakeRunHandle, _result
 from topdown_agent.runtime import ptm_format, ptm_loader
-from topdown_agent.service.tooldefs.toppic import hooks
+from topdown_agent.service import checks
+from topdown_agent.service.specs import TOOL_SPECS
 
 adapter = test_edit_workflow.adapter
 
@@ -37,9 +38,10 @@ async def test_ptm_receipt_path_is_readable_by_submitted_workflow(adapter, tmp_p
             spectra.write_text(MSALIGN)
             return _FakeRunHandle(replace(_result(tool, outs=(str(spectra),)), output_dir=str(output_dir)))
         assert tool == "toppic"
+        spec = TOOL_SPECS["toppic"]
         inputs = tuple(Path(spec.path) for spec in input_specs)
-        hooks.validate_inputs(inputs, params)
-        command = hooks.build_command(params, inputs, Path(output_dir))
+        checks.validate_inputs(spec, inputs, params)
+        command = spec.build_command(params, inputs, Path(output_dir))
         path = Path(output_dir) / command[command.index("-b") + 1]
         loaded.extend(ptm_format.parse_modifications(path.read_text()))
         return _FakeRunHandle(replace(_result(tool), output_dir=str(output_dir)))

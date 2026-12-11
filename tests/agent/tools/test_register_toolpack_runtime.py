@@ -16,7 +16,6 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-import yaml
 
 from tests.api.conftest import _FakeService
 from topdown_agent.agent.adapter import AgentAdapter
@@ -24,7 +23,7 @@ from topdown_agent.agent.tools import toolpack
 from topdown_agent.service import toolsandbox
 
 from tests.agent.tools.test_register_toolpack import PACK
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 
 _PE_BUILTIN = Path("/usr/lib/x86_64-linux-gnu/wine/x86_64-windows/hostname.exe")
 # Exits 0 when asked for --version (it ignores its arguments); hostname.exe answers it with
@@ -51,15 +50,17 @@ async def _call(ws: Path, path: str) -> dict:
 
 
 def _draft(ws: Path, name: str, fields: dict, files: dict[str, bytes] | None = None) -> Path:
-    d = ws / ".msryzen" / "toolpacks" / name
-    d.mkdir(parents=True)
-    for rel, data in (files or {}).items():
-        f = d / rel
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(data)
-        f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     manifest = {k: v for k, v in {**PACK, "name": name, **fields}.items() if v is not None}
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
+    d = write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        manifest,
+        suite=name,
+        tool_files=files,
+    )
+    tool_dir = d / "tools" / name
+    for rel in (files or {}):
+        f = tool_dir / rel
+        f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return d
 
 

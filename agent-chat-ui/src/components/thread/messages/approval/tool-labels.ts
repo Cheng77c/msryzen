@@ -1,20 +1,8 @@
 import type { TranslationKey, Translator } from "@/i18n";
 import { TOOL_DISPLAY } from "@/i18n/tool-names";
-import { registryCache } from "../../../../lib/tool-registry/registry";
+import { lookupToolLabel } from "../../../../lib/tool-registry/registry";
 
-// Display labels for runtime tools surfaced in the approval form. The
-// registry's label wins; this table is the fallback.
-const TOOL_DISPLAY_LABELS: Record<string, string> = {
-  msconvert: "MSConvert",
-  topfd: "TopFD",
-  toppic: "TopPIC",
-  flashdeconv: "FlashDeconv",
-  pbfgen: "PbfGen",
-  promex: "ProMex",
-  mspathfindert: "MSPathFinderT",
-};
-
-// The few whose display name is prose rather than a product name.
+// Platform agent tools whose display name is localized prose rather than a tool pack label.
 const TOOL_LABEL_KEYS: Record<string, TranslationKey> = {
   start_autosearch: "tool.startSweepRun",
   python_kernel: "tool.pythonKernel",
@@ -28,12 +16,10 @@ export function formatToolLabel(
   t: Translator,
 ): string {
   if (!tool) return "tool";
+  const registryLabel = lookupToolLabel(tool);
+  if (registryLabel) return registryLabel;
   const key = TOOL_LABEL_KEYS[tool.toLowerCase()];
-  return (
-    registryCache.byName[tool]?.label ??
-    (key ? t(key) : TOOL_DISPLAY_LABELS[tool.toLowerCase()]) ??
-    tool
-  );
+  return key ? t(key) : tool;
 }
 
 /** Friendly label for fallback permission cards and notes, including agent tools. */

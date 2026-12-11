@@ -30,7 +30,7 @@ from typing import Any
 
 from topdown_agent.service.hookkit import parse_extra_params
 
-#: The tables live in each tool's tool.yaml (`escape_hatch`, style key_value): aliases,
+#: The tables live in each tool's meta.yml (`extra`, style key_value): aliases,
 #: not_keys, splits, conflicts, conflict_patterns, file_keys and program_keys.
 
 

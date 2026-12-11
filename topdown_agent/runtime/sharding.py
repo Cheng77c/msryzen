@@ -1,8 +1,8 @@
 """Fan-out keys for `map_over` branches.
 
-Some tools turn one run into several: DIA-Umpire deconvolutes a DIA mzML into
-`<run>_Q1/_Q2/_Q3.mzML`, and FragPipe searches and rescores each separately.
-Our DAG executed such a branch once, so Percolator — which takes exactly one
+Some tools turn one run into several: a pseudo-DDA deconvoluter splits a DIA mzML into
+`<run>_Q1/_Q2/_Q3.mzML`, and downstream workflows search and rescore each separately.
+Our DAG executed such a branch once, so a single-input rescorer — which takes one
 `.pin` — got Q1 and Q2/Q3 were silently dropped.
 
 A sharded step runs once per artifact of its `map_over` source. Everything
@@ -105,7 +105,7 @@ def shard_keys(outputs: Iterable[Path]) -> list[str]:
     `map_over` names the spectra producer, so these artifacts are the runs
     themselves: one shard per mzML. (Mapping over the *search* instead looked
     natural but a DIA search writes five `<run>_rank*.pepXML` for a single run,
-    which turned into five Percolator shards sharing one `.pin`.)
+    which turned into five rescorer shards sharing one `.pin`.)
     """
     keys: list[str] = []
     for p in outputs:

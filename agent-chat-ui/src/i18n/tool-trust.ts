@@ -41,6 +41,7 @@ const zh = {
   "trust.foundBy.app_paths": "应用路径登记",
   "trust.foundBy.path": "系统路径",
   "trust.foundBy.common_dir": "常见安装目录",
+  "trust.foundBy.install_dir": "安装目录",
   "trust.foundBy.record": "确认记录",
 
   "trust.state.confirmed": "已确认",
@@ -89,6 +90,7 @@ const en: Record<keyof typeof zh, string> = {
   "trust.foundBy.app_paths": "Registered application path",
   "trust.foundBy.path": "System path",
   "trust.foundBy.common_dir": "Common install folder",
+  "trust.foundBy.install_dir": "Install directory",
   "trust.foundBy.record": "Confirmation record",
 
   "trust.state.confirmed": "Confirmed",

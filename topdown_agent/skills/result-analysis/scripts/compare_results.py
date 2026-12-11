@@ -7,6 +7,7 @@ import argparse
 import csv
 import math
 import sys
+import tempfile
 from bisect import bisect_left
 from collections import defaultdict
 from pathlib import Path
@@ -157,7 +158,11 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--mass-tol-da", required=True, type=float, help="Inclusive mass tolerance in daltons.")
     parser.add_argument("--pass-col", help="Numeric threshold column. Omit when both tables are already filtered.")
     parser.add_argument("--threshold", type=float, help="Inclusive upper bound for --pass-col, such as a Q value.")
-    parser.add_argument("--out-dir", default="/tmp/result-analysis", help="Directory for comparison TSV files.")
+    parser.add_argument(
+        "--out-dir",
+        default=str(Path(tempfile.gettempdir()) / "result-analysis"),
+        help="Directory for comparison TSV files.",
+    )
     args = parser.parse_args(argv)
     if not math.isfinite(args.mass_tol_da) or args.mass_tol_da < 0:
         parser.error("--mass-tol-da must be finite and nonnegative")

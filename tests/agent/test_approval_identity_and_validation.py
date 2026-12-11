@@ -6,10 +6,9 @@ agent 按拒绝理由重排了流程图（MaxQuant 换成 MSFragger→Philosophe
 第 5 次提交的 approval_id 与被拒的那次完全相同（…:dc5ea3e4）；本轮的拒绝记录
 一命中就直接回 APPROVAL_REJECTED，用户再也看不到新的审批卡。
 
-B9：审批卡逐步校验参数时走 `draft_manager._get_validator`，它只从
-`schemas/tool-params/<tool>.json` 读预生成的 schema。工作区 / 用户工具包是运行
-时装载的，没有这个文件，于是审批卡把它标成 `valid=false, schema missing`——
-批准后其实跑得好好的。
+B9: approval-card parameter validation runs ``draft_manager._get_validator``,
+which builds the JSON Schema live from the tool registry so workspace and user
+packs validate without any pre-generated schema files.
 """
 from __future__ import annotations
 
@@ -19,14 +18,13 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-import yaml
 
 from tests.helpers.state import make_job_store, seed_thread
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools import build_agent_tools
 from topdown_agent.runtime.job_manager import JobManager
 from topdown_agent.runtime.lineage import LineageStore
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 
 TID = "t-approval"
 CFG = {"configurable": {"thread_id": TID}}
@@ -124,11 +122,9 @@ async def _completed(adapter: AgentAdapter, tab_id: str, step_id: str,
 
 
 def _install_user_pack(tmp_path: Path, monkeypatch, data: dict = USER_PACK) -> None:
-    """Register a user pack at `$STUDIO_WORKSPACE/.msryzen/state/registry/toolpacks/<name>/`."""
+    """Register a user pack at `$STUDIO_WORKSPACE/.msryzen/state/registry/toolpacks/<suite>/<version>/`."""
     monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path))
-    d = tmp_path / ".msryzen/state/registry" / "toolpacks" / data["name"]
-    d.mkdir(parents=True, exist_ok=True)
-    write_tool_yaml(d, yaml.safe_dump(data, sort_keys=False))
+    write_pack_from_legacy(tmp_path / ".msryzen/state/registry" / "toolpacks", data)
 
 
 # ── B6 ───────────────────────────────────────────────────────────────────────

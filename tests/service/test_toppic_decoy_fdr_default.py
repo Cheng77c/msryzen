@@ -21,7 +21,6 @@ from topdown_agent.service import service as service_mod
 from topdown_agent.service.models import ToolBinaryConfig, ToolResult, ToolServiceConfig
 from topdown_agent.service.service import ToolService
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import hooks_module
 from topdown_agent.templates import load_all
 from topdown_agent.templates.models import TemplateEdge
 
@@ -58,7 +57,7 @@ def test_decoy_without_cutoff_type_emits_fdr_flags_in_command(tmp_path: Path) ->
     out = tmp_path / "out"
     out.mkdir()
     raw = {"decoy": True}
-    assert hooks_module("toppic").effective_cutoffs(raw) == {
+    assert checks.apply_default_when(SPEC, raw).applied == {
         "spectrum_cutoff_type": "FDR",
         "spectrum_cutoff_value": 0.01,
         "proteoform_cutoff_type": "FDR",

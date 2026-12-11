@@ -154,7 +154,7 @@ def _checkout_version(repo: Path) -> str | None:
     try:
         done = subprocess.run(
             ["git", "-C", str(repo), "rev-parse", "HEAD"],
-            capture_output=True, text=True, timeout=5, check=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=True,
         )
     except (OSError, subprocess.SubprocessError):
         return None

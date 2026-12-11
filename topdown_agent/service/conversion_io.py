@@ -417,14 +417,14 @@ class Directory:
             raise file_lock.LockTimeout("Conversion is already running")
         try:
             with (self / "lock").open("a+b") as stream:
-                while not file_lock._try_lock(stream):
+                while not file_lock.lock_handle(stream, blocking=False):
                     if time.monotonic() >= deadline:
                         raise file_lock.LockTimeout("Conversion is already running")
                     time.sleep(0.01)
                 try:
                     yield
                 finally:
-                    file_lock._unlock(stream)
+                    file_lock.unlock_handle(stream)
         finally:
             thread_lock.release()
 
@@ -678,7 +678,7 @@ class SQLiteFiles:
         target[0] = 0
         return 0
 
-    def xFileControl(self, handle, operation, argument):
+    def xFileControl(self, handle, operation, _argument):
         return 12  # SQLITE_NOTFOUND: SQLite supplies its normal defaults.
 
     def xSectorSize(self, handle):

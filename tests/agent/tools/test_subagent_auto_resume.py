@@ -134,6 +134,30 @@ def _write_ai(cid: str, file_path: str, text: str) -> AIMessage:
     )
 
 
+def _write_pack_ai() -> AIMessage:
+    return AIMessage(
+        content="",
+        tool_calls=[
+            {
+                "id": "w2",
+                "name": "write_file",
+                "args": {
+                    "file_path": ".msryzen/toolpacks/demo-tool/1.0/suite.yml",
+                    "text": "pack_schema: 1\nid: demo-tool\nversion: '1.0'\n",
+                },
+            },
+            {
+                "id": "w3",
+                "name": "write_file",
+                "args": {
+                    "file_path": ".msryzen/toolpacks/demo-tool/1.0/tools/demo-tool/meta.yml",
+                    "text": "id: demo-tool\n",
+                },
+            },
+        ],
+    )
+
+
 def _check_ai(cid: str = "c1") -> AIMessage:
     return AIMessage(
         content="",
@@ -224,14 +248,14 @@ def _wire(
 async def test_foreground_partial_budget_missing_yaml_auto_resumes_in_background(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, auto_store: Any,
 ) -> None:
-    """Partial/budget run missing tool.yaml auto-resumes in background, increments count, and wakes parent."""
+    """Partial/budget run missing suite.yml/meta.yml auto-resumes in background, increments count, and wakes parent."""
     run1 = _RecordedModel([
         _write_ai("w1", ".msryzen/integrations/demo-tool/probe.json", '{"ok":true}'),
         _bash_ai("b2"),
         _bash_ai("b3"),
     ])
     run2 = _RecordedModel([
-        _write_ai("w2", ".msryzen/toolpacks/demo-tool/tool.yaml", "name: demo-tool\n"),
+        _write_pack_ai(),
         _check_ai(),
         _submit_ai("ready_to_register", "finished on auto-resume"),
     ])
@@ -283,7 +307,7 @@ async def test_foreground_partial_budget_missing_yaml_auto_resumes_in_background
     assert wake_env["data"]["status"] == "ready_to_register"
     assert wake_env["data"]["auto_resumed"] is True and wake_env["data"]["attempt"] == 2
     assert "auto-resumed" in wake_env["message"].lower()
-    assert (ws / ".msryzen/toolpacks/demo-tool/tool.yaml").is_file()
+    assert (ws / ".msryzen/toolpacks/demo-tool/1.0/suite.yml").is_file()
 
 
 @pytest.mark.asyncio
@@ -295,7 +319,7 @@ async def test_background_partial_missing_yaml_auto_resumes_without_early_wake(
     monkeypatch.setenv("STUDIO_BACKGROUND_THRESHOLD_S", "0.03")
     run1 = _RecordedModel([_bash_ai("b1"), _bash_ai("b2"), _bash_ai("b3")], gate=gate)
     run2 = _RecordedModel([
-        _write_ai("w2", ".msryzen/toolpacks/demo-tool/tool.yaml", "name: demo-tool\n"),
+        _write_pack_ai(),
         _check_ai(),
         _submit_ai("ready_to_register"),
     ])
@@ -395,12 +419,13 @@ async def test_delegation_cap_stops_auto_resume_and_returns_partial_with_guidanc
 async def test_partial_with_yaml_and_passing_check_or_needs_user_does_not_auto_resume(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, auto_store: Any,
 ) -> None:
-    """Partial outcome when tool.yaml exists and check passed (or non-partial needs_user) does not auto-resume."""
+    """Partial outcome when pack manifests exist and check passed (or non-partial needs_user) does not auto-resume."""
     ready_partial = _RecordedModel([_check_ai(), AIMessage(content="stopping after passing check")])
     ws, task_tool = _wire(tmp_path, monkeypatch, auto_store, lambda: ready_partial)
-    draft = ws / ".msryzen/toolpacks/demo-tool"
-    draft.mkdir(parents=True, exist_ok=True)
-    (draft / "tool.yaml").write_text("name: demo-tool\n", encoding="utf-8")
+    draft = ws / ".msryzen/toolpacks/demo-tool/1.0"
+    (draft / "tools/demo-tool").mkdir(parents=True, exist_ok=True)
+    (draft / "suite.yml").write_text("pack_schema: 1\nid: demo-tool\nversion: '1.0'\n", encoding="utf-8")
+    (draft / "tools/demo-tool/meta.yml").write_text("id: demo-tool\n", encoding="utf-8")
 
     res_ready_partial = json.loads(await task_tool.ainvoke(
         {"instruction": "Integrate", "profile": "integrate_tool", "tool_name": "demo-tool"},
@@ -431,7 +456,7 @@ async def test_partial_with_yaml_and_passing_check_or_needs_user_does_not_auto_r
 async def test_integrate_subagent_real_check_missing_tool_yaml_guides_subagent_not_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, auto_store: Any,
 ) -> None:
-    """Inside integrate_tool, real check without tool.yaml tells subagent to write tool.yaml first."""
+    """Inside integrate_tool, real check without suite.yml/meta.yml tells subagent to write them first."""
     model = _RecordedModel([_check_ai(), _submit_ai("needs_user", "blocked")])
     _, task_tool = _wire(tmp_path, monkeypatch, auto_store, lambda: model, use_real_check=True)
     res = json.loads(await task_tool.ainvoke(
@@ -442,6 +467,6 @@ async def test_integrate_subagent_real_check_missing_tool_yaml_guides_subagent_n
     tool_msg = next(m for m in model.seen_messages[1] if getattr(m, "type", "") == "tool")
     chk_err = json.loads(tool_msg.content)
     assert chk_err["ok"] is False and chk_err["error_code"] == "TOOLPACK_INVALID"
-    assert "tool.yaml" in chk_err["next_step"].lower()
+    assert "suite.yml" in chk_err["next_step"].lower()
     assert "check" in chk_err["next_step"].lower()
     assert "task(" not in chk_err["next_step"]

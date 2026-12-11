@@ -27,7 +27,7 @@ from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.common.atomic import commit_atomic
 from topdown_agent.agent import sensitive_paths, bash_rules
 from topdown_agent.path_bounds import str_within
-from topdown_agent.platform_layer import fs
+from topdown_agent.platform_layer import fd as fd_helpers, fs
 from topdown_agent.service import bounded_walk
 from topdown_agent.workspace import (
     Workspace, WorkspaceError, WorkspaceNotSelectedError, WorkspacePathNotFoundError, layout, ledger)
@@ -48,8 +48,8 @@ _write_locks_guard = threading.Lock()
 _NEXT_FIND = "Find the path with list_directory or file_search, then send the call again with an existing path."
 _NEXT_SCOPE = "Choose a path inside the workspace that is not a read-only input, for example under 'analysis/'."
 _NEXT_DRAFT_DIR = ("The directory can be created by writing a draft: use write_file with file_path="
-                   f"'{layout.TOOLPACK_DRAFTS_DIR}/<name>/tool.yaml' and replace <name> with the tool name; "
-                   "parent directories are created automatically.")
+                   f"'{layout.TOOLPACK_DRAFTS_DIR}/<suite>/<version>/suite.yml' and "
+                   f"'{layout.TOOLPACK_DRAFTS_DIR}/<suite>/<version>/tools/<tool>/meta.yml'; parents are created.")
 _NEXT_EDIT = "Read the file, then send an old_string that occurs exactly once (include neighbouring lines)."
 _NEXT_GLOB = "Send a glob relative to dir_path without '..', for example '*.mzML' or 'results/*.tsv'."
 _NEXT_PARTIAL = "Use the partial matches in data, or narrow dir_path or pattern and search again."
@@ -140,11 +140,11 @@ def is_demo_deployment() -> bool:
 
 def _deleted_draft_hint(workspace_root: Path, raw: str, thread_id: str | None) -> str:
     """Return an actionable reopen/replace hint when a registered toolpack's draft was deleted."""
-    name = _deleted_toolpack_name(workspace_root, raw)
-    if not name or (workspace_root / layout.TOOLPACK_DRAFTS_DIR / name / "tool.yaml").is_file():
-        return ""
-    from topdown_agent.service import tool_settings
+    from topdown_agent.service import tool_settings, toolpacks
     from topdown_agent.service.specs import TOOL_SPECS
+    name = _deleted_toolpack_name(workspace_root, raw)
+    if not name or toolpacks.has_draft_manifest(workspace_root / layout.TOOLPACK_DRAFTS_DIR / name):
+        return ""
     if name in TOOL_SPECS:
         return ""
     reg_root: Path | None = None
@@ -162,7 +162,7 @@ def _deleted_draft_hint(workspace_root: Path, raw: str, thread_id: str | None) -
                 return ""
     elif is_demo_deployment():
         return ""
-    if not (tool_settings.user_packs_dir(reg_root) / name).is_dir():
+    if toolpacks.find_user_pack_dir(tool_settings.user_packs_dir(reg_root), name) is None:
         return ""
     draft = f"{layout.TOOLPACK_DRAFTS_DIR}/{name}"
     return (
@@ -387,27 +387,27 @@ def _existing_file(path: Path) -> os.stat_result | None:
 
 def _replace_text(resolved: Path, text: str, original: os.stat_result | None, *, append: bool = False) -> None:
     """Create exclusively, append on the same inode, or atomically replace one name."""
+    bflag = getattr(os, "O_BINARY", 0)
     if original is None:
-        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | (os.O_APPEND if append else 0) | bflag
+        fd = os.open(resolved, flags, 0o666)
     elif not stat.S_ISREG(original.st_mode):
         raise OSError(f"not a regular file: {resolved}")
     elif append and original.st_nlink == 1:
-        flags = os.O_WRONLY | os.O_NOFOLLOW
+        fd = fd_helpers.open_nofollow(resolved, os.O_WRONLY | os.O_APPEND | bflag, 0o666)
     else:
         _replace_existing_text(resolved, text, original, append=append)
         return
-    if append:
-        flags |= os.O_APPEND
-    with os.fdopen(os.open(resolved, flags, 0o666), "w", encoding="utf-8") as output:
+    with os.fdopen(fd, "w", encoding="utf-8") as output:
         output.write(text)
 
 
 def _replace_existing_text(resolved: Path, text: str, original: os.stat_result, *, append: bool) -> None:
     acl = _posix_acl(resolved)
     # Preserve the original write permission check without truncating the inode.
-    os.close(os.open(resolved, os.O_WRONLY | os.O_NOFOLLOW))
+    os.close(fd_helpers.open_nofollow(resolved, os.O_WRONLY))
     temp = resolved.parent / f".td-write-{uuid.uuid4().hex}.tmp"
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
     try:
         with (
             os.fdopen(fd, "wb") as output,
@@ -969,15 +969,13 @@ def build_file_tools(adapter: AgentAdapter) -> list[BaseTool]:
                               example={"dir_path": display_host(root, ws), "pattern": "*.tsv"})
         from dataclasses import replace
         from topdown_agent.service import sandbox
-        # Expand names off the event loop; canonicalisation belongs inside the
-        # independently timed worker, and relative env paths must not call getcwd here.
         def _deny_roots() -> list[str]:
+            # Include secret ancestors off the event loop so state_dir/secrets/* stays hidden.
+            base = sandbox.DEPLOYMENT_ROOT
+            anc = sandbox.state_dir_secret_ancestors(include_lexical=True, session_roots=(str(workspace_root),))
             return [
-                os.path.abspath(
-                    os.path.expanduser(item) if item.startswith(("/", "~"))
-                    else os.path.join(sandbox.DEPLOYMENT_ROOT, item)
-                )
-                for item in sandbox.default_deny_read()
+                os.path.abspath(os.path.expanduser(i) if i.startswith(("/", "~")) else os.path.join(base, i))
+                for i in (*sandbox.default_deny_read(), *anc)
             ]
         deny = await asyncio.to_thread(_deny_roots)
         patterns = bash_rules.credential_patterns()

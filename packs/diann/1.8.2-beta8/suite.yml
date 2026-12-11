@@ -1,0 +1,27 @@
+pack_schema: 1
+id: diann
+version: 1.8.2-beta8
+pack_rev: 1
+license:
+  spdx: proprietary
+  redistributable: false
+  terms_url: https://github.com/vdemichev/DiaNN/blob/master/LICENSE.txt
+platforms:
+  linux-64:
+    source: manual
+  win-64:
+    source: manual
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - DiaNN.exe
+  - diann.exe
+  - diann-linux
+  - diann
+  - diann-[0-9]*
+  uninstall_names:
+  - dia-?nn
+  reported_as:
+    1.8.1.8: 1.8.2-beta8

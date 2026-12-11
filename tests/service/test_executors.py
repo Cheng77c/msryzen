@@ -7,19 +7,17 @@ for byte what it built before.
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-import yaml
 
+from tests.helpers.tool_dirs import tool_decl, tool_dir
 from topdown_agent.service import declarative, executors
-from topdown_agent.service.tooldefs import BUILTIN_DIR as TOOLPACKS_DIR
-from topdown_agent.service.tooldefs import executor_view
-from topdown_agent.service.toolpacks import CALLBACKS
+from topdown_agent.service.packs import executor_view
 
 
 def _cmd(pack: str) -> dict:
-    data = yaml.safe_load((TOOLPACKS_DIR / pack / "tool.yaml").read_text())
+    data = tool_decl(pack)
+    assert data is not None
     return executor_view(data)["command"]
 
 
@@ -34,16 +32,17 @@ def _files(tmp_path: Path, *names: str) -> tuple[Path, ...]:
 
 class TestRegistry:
     def test_unknown_kind_is_refused(self):
-        with pytest.raises(declarative.DeclarationError, match="unknown executor kind"):
-            executors.build_callbacks("shell", Path("."), "x", {})
+        for bad in ("shell", "hooks"):
+            with pytest.raises(declarative.DeclarationError, match="unknown executor kind"):
+                executors.build_callbacks(bad, Path("."), "x", {})
 
     @pytest.mark.parametrize("pack,kind", [("decoy-database", "argv"), ("sage", "config_file")])
     def test_the_registry_builds_what_declarative_builds(self, tmp_path, pack, kind):
         cmd = _cmd(pack)
-        d = TOOLPACKS_DIR / pack
-        old = declarative.build_callbacks(d / "tool.yaml", pack, cmd)
+        d = tool_dir(pack)
+        old = declarative.build_callbacks(d / "meta.yml", pack, cmd)
         new = executors.build_callbacks(kind, d, pack, cmd)
-        assert set(old) == set(new) == set(CALLBACKS)
+        assert set(old) == set(new) == {"build_command"}
         inputs = _files(tmp_path, "db.fasta", "run.mzML")
         params = {"binary_path": "/opt/x/tool", "threads": 2, "decoy_tag": "rev_"}
         out_a, out_b = tmp_path / "a", tmp_path / "b"
@@ -68,32 +67,12 @@ class TestTheSplit:
 
     def test_argv_refuses_a_config_section(self):
         with pytest.raises(declarative.DeclarationError, match="config_file"):
-            executors.build_callbacks("argv", TOOLPACKS_DIR / "sage", "sage", _cmd("sage"))
+            executors.build_callbacks("argv", tool_dir("sage"), "sage", _cmd("sage"))
 
     def test_config_file_needs_a_config_section(self):
         with pytest.raises(declarative.DeclarationError, match="config:"):
-            executors.build_callbacks("config_file", TOOLPACKS_DIR / "decoy-database",
+            executors.build_callbacks("config_file", tool_dir("decoy-database"),
                                       "decoy-database", _cmd("decoy-database"))
-
-
-class TestHooks:
-    def _all(self):
-        return {cb: (lambda *a, _cb=cb: _cb) for cb in CALLBACKS}
-
-    def test_a_module_is_handed_over_as_is(self):
-        fns = self._all()
-        got = executors.build_callbacks("hooks", None, "t", SimpleNamespace(**fns))
-        assert got == fns
-
-    def test_a_mapping_is_handed_over_as_is(self):
-        fns = self._all()
-        assert executors.build_callbacks("hooks", None, "t", fns) == fns
-
-    def test_a_missing_callback_fails_at_load(self):
-        fns = self._all()
-        del fns["validate_inputs"]
-        with pytest.raises(declarative.DeclarationError, match="validate_inputs"):
-            executors.build_callbacks("hooks", None, "t", fns)
 
 
 class TestSlotKeyValidation:
@@ -134,4 +113,4 @@ class TestSlotKeyValidation:
     def test_shipped_packs_still_load(self):
         # The guard is only safe if it accepts what already ships.
         for pack, kind in (("decoy-database", "argv"), ("sage", "config_file")):
-            executors.build_callbacks(kind, TOOLPACKS_DIR / pack, pack, _cmd(pack))
+            executors.build_callbacks(kind, tool_dir(pack), pack, _cmd(pack))

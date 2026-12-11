@@ -6,8 +6,7 @@ import pytest
 import yaml
 
 from topdown_agent.runtime.sample_derive import derive
-from topdown_agent.runtime.samples import SampleSet
-from topdown_agent.service.specs import _report_experiments
+from topdown_agent.runtime.samples import SampleSet, group_runs_by_experiments
 from topdown_agent.templates import validate
 
 
@@ -20,7 +19,7 @@ def test_lfq_template_keeps_the_manifest_experiment_and_biological_replicate(tmp
                              [str(tmp_path / (r["sample_key"] + ".mzML")) for r in rows], rows=rows)
     params = dict(report.params)
     params.update(derive("philosopher-report", params, samples, tmp_path / "annotations").params)
-    groups = _report_experiments([tmp_path / "interact-fraction1.pep.xml",
+    groups = group_runs_by_experiments([tmp_path / "interact-fraction1.pep.xml",
                                   tmp_path / "interact-fraction2.pep.xml"], params.get("experiments"))
     print(json.dumps({"template": name, "experiments": params.get("experiments"),
                       "groups": {k: [p.name for p in v] for k, v in (groups or {}).items()}}))

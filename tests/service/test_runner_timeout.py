@@ -34,7 +34,6 @@ def _spec(name: str, script: str) -> ToolSpec:
         param_defs={},
         expected_output_patterns=(),
         build_command=lambda params, inputs, out: ["python3", "-u", "-c", script],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
     )
 
 

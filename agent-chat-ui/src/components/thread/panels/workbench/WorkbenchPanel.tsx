@@ -74,6 +74,7 @@ import {
   type NodeInputs,
 } from "./GraphCanvas";
 import { FactsSection } from "./inspector/FactsSection";
+import { VerificationSection } from "./inspector/VerificationSection";
 import { InputsSection } from "./inspector/InputsSection";
 import { LineageSection } from "./inspector/LineageSection";
 import { DiagnosticsSection } from "./inspector/DiagnosticsSection";
@@ -103,6 +104,7 @@ import {
 } from "./lib/dataSlots";
 import { forkStep } from "./lib/forkStep";
 import { displayStatus } from "./lib/runStatus";
+import { parseVerification } from "./lib/verification";
 import { canConnect } from "./lib/typeCompat";
 import { useT, type TranslationKey } from "@/i18n";
 import { useWorkbenchTabsT } from "@/i18n/workbench-tabs";
@@ -284,7 +286,7 @@ export function tabNeedsData(
     annotation: tab.annotation_path ?? null,
   };
   return steps.some(
-    (s) => missingRoles(slotsForStep(s, byName[s.tool], steps, edges), data, s).length > 0,
+    (s) => missingRoles(slotsForStep(s, byName, steps, edges), data, s, byName[s.tool]).length > 0,
   );
 }
 
@@ -625,6 +627,7 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
       const body = result.body as { nodes?: Array<{
         node_id: string; status: string; output_files?: string[];
         error_code?: string | null; error_message?: string | null;
+        verification?: unknown;
         metadata?: { resolved_inputs?: NodeRunInfo["resolved_inputs"] };
       } & RunTimes> } | null;
       const node = Array.isArray(body?.nodes)
@@ -632,6 +635,7 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
         : undefined;
       if (!node || typeof node.status !== "string" || !Array.isArray(node.output_files) ||
           !node.output_files.every((f) => typeof f === "string")) return;
+      const verification = parseVerification(node.verification);
       setPinnedSource({
         target: pinnedTarget,
         run: {
@@ -639,6 +643,7 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
           error_code: node.error_code ?? null, error_message: node.error_message ?? null,
           resolved_inputs: node.metadata?.resolved_inputs ?? [],
           shards: null, failures: [], node_ids: [node.node_id],
+          ...(verification ? { verification } : {}),
         },
         times: {
           submitted_at: node.submitted_at ?? null,
@@ -836,8 +841,7 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
     [edges, pushTab],
   );
 
-  // The artifact type table backs type-checked wiring. Until it answers,
-  // canConnect falls back to the tool-pair rule table on its own.
+  // The artifact type table supports type-checked wiring via canConnect.
   const [artifactTypes, setArtifactTypes] = useState<ArtifactTypeTable>({});
   useEffect(() => {
     let cancelled = false;
@@ -1009,23 +1013,23 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
   // Which datasets each step asks for, and which of those the tab still lacks.
   // Judged against the TAB's files — they are all a run submits — and
   // the step's own params, which may already name the file (a FASTA written
-  // into msfragger's database_path).
+  // into a param-bound database slot).
   const slotsByStep = useMemo(
     () =>
       new Map(
-        steps.map((s) => [s.step_id, slotsForStep(s, registry.byName[s.tool], steps, edges)]),
+        steps.map((s) => [s.step_id, slotsForStep(s, registry.byName, steps, edges)]),
       ),
     [steps, edges, registry.byName],
   );
   const missingByStep = useMemo(() => {
     const stepById = new Map(steps.map((s) => [s.step_id, s]));
     return new Map(
-      [...slotsByStep].map(([id, slots]) => [
-        id,
-        missingRoles(slots, tabData, stepById.get(id)),
-      ]),
+      [...slotsByStep].map(([id, slots]) => {
+        const step = stepById.get(id);
+        return [id, missingRoles(slots, tabData, step, step ? registry.byName[step.tool] : undefined)];
+      }),
     );
-  }, [slotsByStep, tabData, steps]);
+  }, [slotsByStep, tabData, steps, registry.byName]);
   const dataMissingByStep = useMemo(
     () => new Map([...missingByStep].map(([id, roles]) => [id, roles.length > 0])),
     [missingByStep],
@@ -2156,6 +2160,10 @@ function WorkbenchPanelBody({ threadId, onClose, onOpenDock }: {
           )}
           {tabId === "results" && (
             <React.Fragment key={inspectorResultKey}>
+            <VerificationSection
+              verification={selectedRun?.verification ?? null}
+              running={!!selectedStatus && LIVE_RUN_STATUSES.has(selectedStatus)}
+            />
             <FactsSection nodeId={selectedNodeId} />
             <OutputsSection
               nodeId={selectedNodeId}

@@ -45,7 +45,7 @@ def _noop_validate_inputs(inputs, params) -> None:  # noqa: ANN001
 def _make_spec(
     *,
     build_command,  # noqa: ANN001
-    parse_progress=None,  # noqa: ANN001
+    progress_patterns: tuple[str, ...] = (),
     staged_input_indexes: tuple[int, ...] = (),
     accept_nonzero_exit_if_output_valid: bool = False,
     tty_output: bool = False,
@@ -66,7 +66,7 @@ def _make_spec(
         param_defs={},
         expected_output_patterns=(),
         build_command=build_command,
-        hooks={"parse_progress": parse_progress or (lambda *a, **k: None), "validate_inputs": _noop_validate_inputs},
+        progress_patterns=progress_patterns,
         staged_input_indexes=staged_input_indexes,
         accept_nonzero_exit_if_output_valid=accept_nonzero_exit_if_output_valid,
         tty_output=tty_output,
@@ -149,21 +149,9 @@ async def test_progress_parser_drives_callback(tmp_path: Path) -> None:
     def build(params, inputs, output_root):  # noqa: ANN001
         return [sys.executable, "-c", "print('PROGRESS 42', flush=True)"]
 
-    def parse(line, params, started_at, elapsed):  # noqa: ANN001
-        if line.startswith("PROGRESS"):
-            return ToolProgress(
-                tool="msconvert",
-                status="running",
-                message="parsed",
-                timestamp=started_at,
-                elapsed_seconds=elapsed,
-                percent=float(line.split()[1]),
-            )
-        return None
-
     collector = _Collector()
     result = await run_tool_process(
-        _make_spec(build_command=build, parse_progress=parse),
+        _make_spec(build_command=build, progress_patterns=(r"^PROGRESS (?P<percent>\d+(?:\.\d+)?)$",)),
         (),
         tmp_path / "out",
         _base_params(),
@@ -171,7 +159,7 @@ async def test_progress_parser_drives_callback(tmp_path: Path) -> None:
         on_progress=collector,
     )
     assert result.status == "completed"
-    parsed = [e for e in collector.events if e.message == "parsed"]
+    parsed = [e for e in collector.events if e.percent == 42.0]
     assert parsed and parsed[0].percent == 42.0
 
 
@@ -346,7 +334,14 @@ async def test_rss_watchdog_kills_over_limit(tmp_path: Path) -> None:
 
 
 @pytest.mark.asyncio
-async def test_cpu_rlimit_classified(tmp_path: Path) -> None:
+async def test_cpu_rlimit_classified(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Pin host core count to 1 so cpu_seconds=1 is not scaled by host cores (e.g. 128s on 128-core CI).
+    if hasattr(os, "sched_getaffinity"):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {0})
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
+
     def build(params, inputs, output_root):  # noqa: ANN001
         # Busy loop burns CPU time; the 1s cpu rlimit triggers SIGXCPU.
         return [sys.executable, "-c", "x = 0\nwhile True:\n    x += 1"]
@@ -376,6 +371,9 @@ async def test_setrlimit_fallback_when_prlimit_absent(
     from topdown_agent.service import limits as limits_mod
 
     monkeypatch.setattr(limits_mod, "prlimit_available", lambda: False)
+    if hasattr(os, "sched_getaffinity"):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {0})
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
 
     def build(params, inputs, output_root):  # noqa: ANN001
         return [sys.executable, "-c", "x = 0\nwhile True:\n    x += 1"]
@@ -491,3 +489,77 @@ def test_preview_inputs_applies_staged_as_metadata(tmp_path: Path) -> None:
     previewed = preview_inputs(spec, (input_spec,), out)
 
     assert previewed == (out / "renamed.csv",)
+
+
+@pytest.mark.asyncio
+async def test_task_cancelled_during_output_validation_returns_cancelled_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancellation landing during pre-launch output validation returns ToolResult(cancelled)."""
+    from topdown_agent.service.execution import engine
+
+    entered = asyncio.Event()
+    blocker = asyncio.Event()
+
+    async def blocked_refuse(*args: Any, **kwargs: Any) -> None:
+        entered.set()
+        await blocker.wait()
+
+    monkeypatch.setattr(engine, "_refuse_invalid_output", blocked_refuse)
+    task = asyncio.ensure_future(
+        run_tool_process(
+            _make_spec(build_command=lambda *a: [sys.executable, "-c", "pass"]),
+            (),
+            tmp_path / "out",
+            _base_params(),
+            _fast_config(),
+        )
+    )
+    await entered.wait()
+    task.cancel()
+    result = await task
+    assert result.status == "cancelled"
+    assert result.error_code == "CANCELLED"
+
+
+@pytest.mark.asyncio
+async def test_task_cancelled_during_log_open_cleans_up_staged_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Cancellation after staging and during log open cleans up staged files and returns cancelled."""
+    from topdown_agent.service.execution import engine, stage
+
+    src = tmp_path / "in.raw"
+    src.write_text("data", encoding="utf-8")
+    entered = asyncio.Event()
+    blocker = asyncio.Event()
+    cleaned: list[bool] = []
+    real_cleanup = stage.cleanup_staged
+
+    async def spy_cleanup(ctx: Any) -> None:
+        cleaned.append(True)
+        await real_cleanup(ctx)
+
+    async def blocked_log(*args: Any, **kwargs: Any) -> tuple[Any, Any]:
+        entered.set()
+        await blocker.wait()
+        return None, None
+
+    monkeypatch.setattr(stage, "cleanup_staged", spy_cleanup)
+    monkeypatch.setattr(engine, "_prepare_log_fh", blocked_log)
+    ispec = InputSpec(path=str(src), input_type=InputType.PRIMARY, name="in.raw")
+    task = asyncio.ensure_future(
+        run_tool_process(
+            _make_spec(build_command=lambda *a: [sys.executable, "-c", "pass"], staged_input_indexes=(0,)),
+            (ispec,),
+            tmp_path / "out",
+            _base_params(),
+            _fast_config(),
+        )
+    )
+    await entered.wait()
+    task.cancel()
+    result = await task
+    assert result.status == "cancelled"
+    assert result.error_code == "CANCELLED"
+    assert cleaned == [True]

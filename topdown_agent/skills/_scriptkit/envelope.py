@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -102,11 +103,22 @@ def emit_error(
     return EXIT_ERROR
 
 
+def _allowed_tmp_roots(tmp_root: str | os.PathLike[str] | None) -> tuple[Path, ...]:
+    if tmp_root is not None:
+        return (Path(tmp_root).resolve(),)
+    roots = [Path(tempfile.gettempdir()).resolve()]
+    if os.name != "nt":
+        posix_tmp = Path("/tmp").resolve()
+        if posix_tmp not in roots:
+            roots.append(posix_tmp)
+    return tuple(roots)
+
+
 def resolve_out_dir(
     path: str | os.PathLike[str],
     *,
     workspace: str | os.PathLike[str] | None = None,
-    tmp_root: str | os.PathLike[str] = "/tmp",
+    tmp_root: str | os.PathLike[str] | None = None,
 ) -> Path:
     """Resolve an output directory and verify it lies under ``tmp_root`` or ``workspace``.
 
@@ -118,11 +130,11 @@ def resolve_out_dir(
         raise OutPathError("output path must be a non-empty path without NUL bytes")
     try:
         ws = Path(workspace).resolve() if workspace is not None else Path.cwd().resolve()
-        tmp = Path(tmp_root).resolve()
+        tmp_roots = _allowed_tmp_roots(tmp_root)
         candidate = Path(raw)
         resolved = candidate.resolve() if candidate.is_absolute() else (ws / candidate).resolve()
     except (OSError, RuntimeError, ValueError) as exc:
         raise OutPathError(f"cannot resolve output path {raw!r}: {exc}") from exc
-    if not (resolved.is_relative_to(tmp) or resolved.is_relative_to(ws)):
-        raise OutPathError(f"output directory {raw!r} resolves outside workspace {ws} and {tmp}")
+    if not (any(resolved.is_relative_to(root) for root in tmp_roots) or resolved.is_relative_to(ws)):
+        raise OutPathError(f"output directory {raw!r} resolves outside workspace {ws} and {tmp_roots[0]}")
     return resolved

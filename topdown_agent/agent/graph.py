@@ -52,6 +52,7 @@ from topdown_agent.agent.heal import make_heal_node
 from topdown_agent.agent.hooks import GateContext, HookContext
 from topdown_agent.agent.permissions import _PATH_ARGS, PermissionFacts, _effective_policy, decide, is_read_only
 from topdown_agent.agent.request_scope import segments
+from topdown_agent.agent.tool_registry import TOOLPACK_ACTIONS_WITHOUT_APPROVAL as _NO_CARD_ACTIONS
 
 # isort: split
 from topdown_agent.agent import (
@@ -1313,7 +1314,7 @@ def build_agent_graph(
             elif tc_name == "edit_workflow":
                 pending, verr = await build_edit_workflow_approval(
                     adapter, tc_args, thread_id, first_ask["id"])
-            elif tc_name == "register_toolpack" and (tc_args.get("action") or "register") != "check":
+            elif tc_name == "register_toolpack" and (tc_args.get("action") or "register") not in _NO_CARD_ACTIONS:
                 pending, verr = await build_register_toolpack_approval(
                     adapter, tc_args, thread_id, first_ask["id"])
             else:
@@ -1641,7 +1642,7 @@ def build_agent_graph(
             # The run the user approved (or the grant covered) is the one on the tab NOW, or it
             # does not run: re-read, re-fingerprint, compare (DEC-112). Fails closed.
             _expect_fp = (verdicts.get(tc["id"]) or {}).get("run_fp")
-            if _expect_fp:
+            if _expect_fp and tc["name"] != "register_toolpack":  # that tool re-checks its own card
                 try:
                     _now_fp = await run_core_fingerprints(adapter, thread_id, dict(tc["args"]))
                 except Exception:  # noqa: BLE001

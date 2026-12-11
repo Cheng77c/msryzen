@@ -35,15 +35,15 @@ def test_skill_and_prompts_remove_register_before_trial_clauses_within_size_caps
     for text in (parent, sub):
         assert "无示例的纯静态工具亦可注册" not in text
         assert "代码上无示例的工具可独立静态注册" not in text
-    assert "action='check'" in sub and "trial_report.py" in sub
+    assert "action='check'" in sub and "trial-<n>.json" in sub
     assert "严禁未过 `check` 与核对就注册" in sub
     assert "立即调用 `register_toolpack`" in parent
     assert "不要攒到最后" in parent
 
 
 def test_toolpack_status_block_orders_trial_before_register_on_valid_draft(tmp_path: Path) -> None:
-    draft = tmp_path / ".msryzen" / "toolpacks" / "trial-steps-engine"
-    shutil.copytree(_ROOT / "tests" / "data" / "toolpack_trial_gate" / "trial-steps-engine", draft)
+    src = _ROOT / "tests" / "data" / "toolpack_trial_gate" / "trial-steps-engine" / "1.0"
+    shutil.copytree(src, tmp_path / ".msryzen" / "toolpacks" / "trial-steps-engine" / "1.0")
 
     for lang in ("en", "zh"):
         block = continuation.toolpack_status_block([], str(tmp_path), lang=lang)

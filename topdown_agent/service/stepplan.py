@@ -152,6 +152,8 @@ def do_link(step: Link, *, output_root: str | Path | None = None,
     with beneath_io.anchor_scope(workspace_root):
         if output_root is not None:
             rel_parent = beneath_io.rel_from_path(output_root, dst.parent, allow_root=True)
+            beneath_io.rel_from_path(output_root, dst, allow_root=False)
+            beneath_io.ensure_root_dir(output_root)
             beneath_io.mkdir_p(output_root, rel_parent)
         elif dst.parent.exists():
             os.close(beneath_io.open_dir(dst.parent, "."))
@@ -172,7 +174,11 @@ def do_link(step: Link, *, output_root: str | Path | None = None,
         # Hard links on Windows: what is staged here is read by the tool (spectra,
         # pepXML, prot.xml for philosopher, a toolpack's `stage:` inputs), and a
         # tool writing into it would reach the original through a symlink as well.
-        staging.link_or_copy(step.src, dst)
+        if output_root is not None and staging._context.get() is None:
+            with staging.run_scope(output_root, (step.src,), None, None):
+                staging.link_or_copy(step.src, dst)
+        else:
+            staging.link_or_copy(step.src, dst)
 
 
 def do_mkdir(step: MakeDir, *, output_root: str | Path | None = None,

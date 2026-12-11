@@ -12,8 +12,8 @@ from typing import Any, Literal
 
 from topdown_agent.platform_layer import proc
 
-from .. import failure_words, sac, staging, stepplan
-from ..models import ToolProgress, ToolResult
+from .. import failure_words, sac, staging, stepplan, toolsandbox
+from ..models import InputError, ParamError, ToolProgress, ToolResult
 from ..specs import ToolSpec
 from .context import RunContext, _emit_progress, _inventory_thread, _utcnow
 from .staging_io import StagedNameClash
@@ -242,6 +242,27 @@ def staging_error(ctx: RunContext, exc: BaseException) -> ToolResult:
     )
 
 
+def wrapper_error_result(ctx: RunContext, exc: InputError | ParamError, exit_code: int | None) -> ToolResult:
+    """A wrapper's structured refusal as a failed run, keeping its error type and message."""
+    return from_ctx(
+        ctx,
+        "failed",
+        exit_code=exit_code,
+        error_code="INPUT_ERROR" if isinstance(exc, InputError) else "PARAM_ERROR",
+        error_message=str(exc),
+        metadata={"wrapper_error": {"type": type(exc).__name__, "message": str(exc)}},
+    )
+
+
+def _wrapper_structured_error(ctx: RunContext) -> ToolResult | None:
+    if not ctx.return_code or not toolsandbox.is_wrapper_pack(ctx.cfg.spec):
+        return None
+    from ..executors import script_support
+
+    mapped = script_support.parse_wrapper_error(ctx.return_code, ctx.stderr_tail)
+    return None if mapped is None else wrapper_error_result(ctx, mapped, ctx.return_code)
+
+
 def check_step_outcome(
     ctx: RunContext, step_no: int, step: stepplan.Run, outcome: proc.Outcome,
 ) -> tuple[bool, ToolResult | None]:
@@ -253,6 +274,8 @@ def check_step_outcome(
     if outcome.reason != proc.EXITED:
         raise RuntimeError(f"the launcher reported {outcome.reason}" + (f": {outcome.error}" if outcome.error else ""))
     ctx.return_code = outcome.exit_code
+    if (wrapper_err := _wrapper_structured_error(ctx)) is not None:
+        return True, wrapper_err
     if step.prepare and ctx.return_code != 0:
         raise RuntimeError(f"Command {list(step.argv)!r} returned non-zero exit status {ctx.return_code}.")
     if ctx.return_code == 0:

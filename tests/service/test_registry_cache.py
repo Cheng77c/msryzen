@@ -1,14 +1,12 @@
 """Explicit stamps, TTL, workspace isolation, concurrency and failed scans."""
 import asyncio
 import threading
-from types import SimpleNamespace
 
 import pytest
-import yaml
 
 from topdown_agent.service import registry, registry_cache, tool_status, tool_supply, trust, user_packs
+from tests.helpers.user_pack import write_pack_from_legacy
 from tests.service.test_registry import PACK
-from tests.service._toolyaml import write_tool_yaml
 
 
 @pytest.fixture
@@ -106,9 +104,7 @@ async def test_failed_scan_can_retry(monkeypatch):
 @pytest.mark.asyncio
 async def test_install_and_remove_invalidate_warm_cache(tmp_path, monkeypatch):
     monkeypatch.setenv('STUDIO_WORKSPACE', str(tmp_path / 'global'))
-    source = tmp_path / 'source'
-    source.mkdir()
-    write_tool_yaml(source, yaml.safe_dump(PACK))
+    source = write_pack_from_legacy(tmp_path / 'source', PACK)
     before = await registry_cache.revision(None, None)
     await asyncio.to_thread(user_packs.install, str(source), 'ws-demo')
     installed = await registry_cache.revision(None, None)
@@ -120,9 +116,7 @@ async def test_install_and_remove_invalidate_warm_cache(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_remove_cleanup_failure_invalidates_warm_cache(tmp_path, monkeypatch):
     monkeypatch.setenv('STUDIO_WORKSPACE', str(tmp_path / 'global'))
-    source = tmp_path / 'source'
-    source.mkdir()
-    write_tool_yaml(source, yaml.safe_dump(PACK))
+    source = write_pack_from_legacy(tmp_path / 'source', PACK)
     await asyncio.to_thread(user_packs.install, str(source), 'ws-demo')
     before = await registry_cache.revision(None, None)
     epoch = tool_status.epoch()
@@ -132,6 +126,6 @@ async def test_remove_cleanup_failure_invalidates_warm_cache(tmp_path, monkeypat
     monkeypatch.setattr(user_packs.shutil, 'rmtree', fail)
     with pytest.raises(OSError, match='cleanup failed'):
         await asyncio.to_thread(user_packs.remove, 'ws-demo')
-    assert not (user_packs.tool_settings.user_packs_dir() / 'ws-demo').exists()
+    assert not (user_packs.tool_settings.user_packs_dir() / 'ws-demo' / '1.0').exists()
     assert tool_status.epoch() > epoch
     assert await registry_cache.revision(None, None) != before

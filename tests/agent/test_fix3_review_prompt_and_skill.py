@@ -16,7 +16,7 @@ def test_tool_integration_skill_requires_workflow_pass_before_register_and_teach
     sub_body = (skill_dir / "SUBAGENT.md").read_text(encoding="utf-8")
 
     assert "严禁未过 `check` 与核对就注册" in sub_body
-    assert "action='check'" in sub_body and "trial_report.py" in sub_body
+    assert "action='check'" in sub_body and "trial-<n>.json" in sub_body
     assert "立即调用 `register_toolpack`" in parent_body
     assert "不要攒到最后" in parent_body
     assert "无示例看 `startup`" in sub_body

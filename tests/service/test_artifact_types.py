@@ -81,3 +81,25 @@ def test_viewer_button_coverage_is_not_smaller_than_the_old_tool_name_list() -> 
         spec = view.tools.get(tool) or view.disabled.get(tool)
         assert spec is not None, tool
         assert {o.type for o in spec.outputs} & with_td, f"{tool}: no product type declares viewer-td"
+
+
+def test_pack_local_types_merge_and_reject_duplicates(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pack-local types/*.yaml merge with _formats/types.yaml and duplicate ids fail closed."""
+    packs = tmp_path / "packs"
+    shared = packs / "_formats" / "types.yaml"
+    shared.parent.mkdir(parents=True)
+    shared.write_text("schema_version: 1\ntypes:\n  - {id: base, extensions: [.tsv], description: Base}\n")
+    local = packs / "demo" / "1.0" / "types" / "types.yaml"
+    local.parent.mkdir(parents=True)
+    local.write_text("schema_version: 1\ntypes:\n  - {id: base.sub, extensions: [.tsv], description: Sub}\n")
+    monkeypatch.setattr(A, "PACKS_DIR", packs)
+    monkeypatch.setattr(A, "TYPES_PATH", shared)
+    A._load_cached.cache_clear()
+
+    loaded = A.load(shared)
+    assert "base" in loaded and "base.sub" in loaded
+
+    local.write_text("schema_version: 1\ntypes:\n  - {id: base, extensions: [.tsv], description: Dup}\n")
+    A._load_cached.cache_clear()
+    with pytest.raises(A.ArtifactTypeError, match="duplicate id"):
+        A.load(shared)

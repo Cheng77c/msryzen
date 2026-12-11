@@ -1,0 +1,207 @@
+{
+  "abacus": {},
+  "crystalc": {
+    "metrics": [
+      {
+        "metric": "psm@all_hits",
+        "level": "psm",
+        "fact": "psm",
+        "value": "count",
+        "definition": "工具写出的全部命中（未做 FDR 截断）"
+      }
+    ]
+  },
+  "decoy-database": {},
+  "diann": {
+    "metrics": [
+      {
+        "metric": "precursors",
+        "level": "precursor",
+        "fact": "precursors",
+        "value": "count",
+        "definition": "DIA-NN 报告表的行数（报告已按其 q 值过滤）"
+      },
+      {
+        "metric": "protein_groups",
+        "level": "protein",
+        "fact": "protein_groups",
+        "value": "count",
+        "definition": "DIA-NN pg_matrix 的行数（报告已按其 q 值过滤）"
+      }
+    ]
+  },
+  "diatracer": {},
+  "diaumpire": {},
+  "easypqp": {},
+  "flashdeconv": {},
+  "freequant": {},
+  "ionquant": {
+    "metrics": [
+      {
+        "metric": "quantified_proteins",
+        "level": "protein",
+        "fact": "proteins",
+        "value": "proteins",
+        "definition": "combined_protein.tsv 中至少一个样本有定量值的蛋白数"
+      }
+    ]
+  },
+  "iprophet": {
+    "metrics": [
+      {
+        "metric": "psm@all_hits",
+        "level": "psm",
+        "fact": "psm",
+        "value": "count",
+        "definition": "工具写出的全部命中（未做 FDR 截断）"
+      }
+    ]
+  },
+  "labelquant": {},
+  "maxquant": {},
+  "msbooster": {},
+  "msconvert": {},
+  "msfragger-closed": {
+    "metrics": [
+      {
+        "metric": "psm@all_hits",
+        "level": "psm",
+        "fact": "psm",
+        "value": "count",
+        "definition": "工具写出的全部命中（未做 FDR 截断）"
+      }
+    ]
+  },
+  "mspathfindert": {},
+  "opair": {},
+  "pbfgen": {},
+  "peptideprophet": {
+    "metrics": [
+      {
+        "metric": "psm@all_hits",
+        "level": "psm",
+        "fact": "psm",
+        "value": "count",
+        "definition": "工具写出的全部命中（未做 FDR 截断）"
+      }
+    ]
+  },
+  "percolator": {
+    "metrics": [
+      {
+        "metric": "psm@fdr",
+        "level": "psm",
+        "fact": "psm_fdr",
+        "value": "target_at_q",
+        "definition": "q 值不超过阈值的 target PSM 数（percolator q-value）"
+      },
+      {
+        "metric": "psm@all_hits",
+        "level": "psm",
+        "fact": "psm",
+        "value": "count",
+        "definition": "PSM 级表的全部行（未做 q 值截断）"
+      }
+    ],
+    "unsupported": "percolator_tsv"
+  },
+  "percolator-to-pepxml": {
+    "metrics": [
+      {
+        "metric": "psm@all_hits",
+        "level": "psm",
+        "fact": "psm",
+        "value": "count",
+        "definition": "工具写出的全部命中（未做 FDR 截断）"
+      }
+    ]
+  },
+  "philosopher-database": {},
+  "philosopher-report": {
+    "metrics": [
+      {
+        "metric": "psm@fdr",
+        "level": "psm",
+        "fact": "psm",
+        "value": "count",
+        "definition": "philosopher filter 后 psm.tsv 的 PSM 行数"
+      },
+      {
+        "metric": "peptide@fdr",
+        "level": "peptide",
+        "fact": "peptides",
+        "value": "count",
+        "definition": "philosopher filter 后 peptide.tsv 的肽段行数"
+      },
+      {
+        "metric": "protein@fdr",
+        "level": "protein",
+        "fact": "proteins",
+        "value": "count",
+        "definition": "philosopher filter 后 protein.tsv 的蛋白行数"
+      }
+    ],
+    "overlap": {
+      "role": "psm_tsv",
+      "pattern": "psm.tsv",
+      "metric": "psm@fdr",
+      "key_rule": "Spectrum+Peptide，表内全部行（已按 FDR 过滤）",
+      "method": "exact"
+    }
+  },
+  "promex": {},
+  "proteinprophet": {},
+  "ptmprophet": {
+    "metrics": [
+      {
+        "metric": "psm@all_hits",
+        "level": "psm",
+        "fact": "psm",
+        "value": "count",
+        "definition": "工具写出的全部命中（未做 FDR 截断）"
+      }
+    ]
+  },
+  "ptmshepherd": {},
+  "sage": {},
+  "tmtintegrator": {},
+  "topfd": {},
+  "toppic": {
+    "metrics": [
+      {
+        "metric": "psm@fdr",
+        "level": "psm",
+        "fact": "identifications",
+        "value": "count",
+        "definition": "TopPIC 在 FDR 截断下的 PrSM 数（仅当表头声明按 FDR 截断）",
+        "scopes": [
+          "fdr_filtered"
+        ]
+      },
+      {
+        "metric": "psm@evalue",
+        "level": "psm",
+        "fact": "identifications",
+        "value": "count",
+        "definition": "TopPIC 在 E-value 截断下的 PrSM 数（仅当表头声明按 E-value 截断）",
+        "scopes": [
+          "evalue_cutoff"
+        ]
+      },
+      {
+        "metric": "proteoform@cutoff",
+        "level": "proteoform",
+        "fact": "proteoforms",
+        "value": "count",
+        "definition": "TopPIC 单蛋白形式表（*_toppic_proteoform_single.tsv）在其自身截断下的行数"
+      }
+    ],
+    "overlap": {
+      "role": "proteoform_tsv",
+      "pattern": "*_toppic_proteoform_single.tsv",
+      "metric": "proteoform@cutoff",
+      "key_rule": "Protein accession + Proteoform mass（容差 1.2 Da，贪心 1:1），表内全部数据行（与指标 proteoform@cutoff 同一人群：_single 表已按其自身截断）",
+      "method": "mass_tolerance"
+    }
+  }
+}

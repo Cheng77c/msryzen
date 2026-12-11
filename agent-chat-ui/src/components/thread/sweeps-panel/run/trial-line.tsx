@@ -51,7 +51,7 @@ function Value({ v }: { v: unknown }) {
   return s == null ? <span className="text-fg-subtle">{as("as.default")}</span> : <>{s}</>;
 }
 
-/** `param  old → new`, one per line, grouped by tool (TopFD first). */
+/** `param  old → new`, one per line, grouped by tool (deconvolution first). */
 export function ParamDiff({ changes, dense = false }: { changes: ParamChange[]; dense?: boolean }) {
   if (changes.length === 0) return null;
   return (

@@ -1,0 +1,9 @@
+pack_schema: 1
+tools:
+  mspathfindert:
+    comparability_locks:
+      locked:
+        - tda
+        - include_decoys
+      defaults:
+        tda: 1

@@ -2,16 +2,22 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
-from ..facts import compute_facts
+from .. import beneath_io, claiming, toolsandbox_host
+from .. import facts as facts_mod
 from ..models import ToolResult
+from ..result_checks import L1Input, checker_error_verification, evaluate_run_verification, l4
 from ..specs import ToolSpec
 from . import results
 from .context import RunContext, _emit_progress, _utcnow
 from .judge import VerdictOutcome
+
+logger = logging.getLogger(__name__)
 
 
 def _run_analysis(
@@ -23,7 +29,7 @@ def _run_analysis(
     AnalysisResult (``None`` when the tool declares none or no product matches).
 
     Each analyzer emits axis-tagged metrics (``topdown_agent.analysis.schema``). A tool that
-    declares several (TopFD's feature and msalign files) gets one merged result keyed by
+    declares several (e.g. feature and msalign files) gets one merged result keyed by
     its name; a tool with one gets that analyzer's result as is.
     """
     import dataclasses
@@ -98,19 +104,70 @@ def _dotted(sources: dict[str, Any], path: str) -> Any:
     return value
 
 
+def _evaluate_verification(ctx: RunContext, outcome: VerdictOutcome) -> dict[str, Any]:
+    try:
+        spec = claiming.with_alt(ctx.cfg.spec, ctx.alt)
+        ws_raw = ctx.runtime_params.get("_workspace_root")
+        ws_root = Path(ws_raw) if ws_raw else None
+        l1_input = L1Input(
+            spec=spec,
+            exit_code=ctx.return_code,
+            claimed=outcome.judge_files or outcome.output_files,
+            output_root=ctx.cfg.output_root,
+            stale=outcome.stale,
+            interrupted=ctx.interrupted,
+            signal_as_exit_code=bool(ctx.want_sandbox or ctx.cfg.spec.java_launched),
+            log_lines=tuple(ctx.log_tail),
+            workspace_root=ws_root,
+        )
+        return evaluate_run_verification(l1_input, output_files=outcome.output_files)
+    except Exception as exc:  # isolation point: post-run verification is fail-open and logged
+        logger.exception("Post-run verification setup failed")
+        return checker_error_verification(exc)
+
+
+def _compute_facts_for_analysis(ctx: RunContext, outcome: VerdictOutcome) -> dict[str, Any]:
+    spec = ctx.cfg.spec
+    params = ctx.runtime_params
+    ws_raw = params.get("_workspace_root")
+    eff_params = {
+        k: v for k, v in params.items()
+        if k not in {"binary_path", "run_id"} and not k.startswith("_")
+    }
+    run_id = str(params.get("run_id") or "") or None
+    has_l4 = l4.has_l4_checks(spec)
+    precomputed = outcome.l4_outcome if outcome.l4_outcome is not None else l4.L4RunResult(results=(), facts={})
+    with (
+        beneath_io.anchor_scope(ws_raw),
+        toolsandbox_host.host_read_scope(output_root=ctx.cfg.output_root, workspace_root=ws_raw),
+        l4.precomputed_l4_scope(precomputed),
+    ):
+        facts_doc = facts_mod.compute_facts(
+            spec,
+            output_files=outcome.output_files,
+            input_paths=tuple(s.path for s in ctx.cfg.input_specs),
+            params=eff_params,
+            run_id=run_id,
+            log_file=ctx.log_file if has_l4 else None,
+        )
+    l4.publish_computed_facts(facts_doc, output_files=outcome.output_files, run_id=run_id)
+    return facts_doc
+
+
 async def finalize_completed(ctx: RunContext, outcome: VerdictOutcome) -> ToolResult:
-    """Compute facts, run analyzers, emit completion progress, and build ``ToolResult``."""
+    """Compute analyzer facts, run L1/L2 verification, emit progress, and build ``ToolResult``."""
     cfg = ctx.cfg
     spec = cfg.spec
-    # The analyzers need the spectrum count before the wrapper computes the facts.
-    facts = await asyncio.to_thread(
-        compute_facts, spec, output_files=outcome.output_files,
-        input_paths=tuple(s.path for s in cfg.input_specs), params=ctx.runtime_params,
-    )
+    ctx.execution["verification"] = await asyncio.to_thread(_evaluate_verification, ctx, outcome)
     metadata = dict(outcome.metadata)
-    analysis = await asyncio.to_thread(_run_analysis, spec, outcome.output_files, facts)
-    if analysis is not None:
-        metadata["analysis"] = analysis
+    if spec.analyzers:
+        if ctx.log_fh is not None:
+            await asyncio.to_thread(ctx.log_fh.flush)
+        # Compute facts once here and publish them to the outer runner via l4_carry_scope.
+        facts = await asyncio.to_thread(_compute_facts_for_analysis, ctx, outcome)
+        analysis = await asyncio.to_thread(_run_analysis, spec, outcome.output_files, facts)
+        if analysis is not None:
+            metadata["analysis"] = analysis
     assert ctx.last_progress is not None
     completed = replace(
         ctx.last_progress,

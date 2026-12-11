@@ -861,21 +861,20 @@ async def test_cross_restart_recovery_for_runs_and_autosearch_without_obligation
         resumed = await run_wake.resume(lambda: store, client=client)
         assert resumed >= 2
         assert (await store.get_run(run_id="as-live"))["state"] == run_table.RUNNING
-        for _ in range(200):
-            if not run_wake.pending_for("t-rst-run") and not run_wake.pending_for("t-rst-as"):
-                break
-            await asyncio.sleep(0.01)
+        deadline = time.monotonic() + 5.0
+        while (run_wake.pending_for("t-rst-run") or run_wake.pending_for("t-rst-as")) and time.monotonic() < deadline:
+            await asyncio.sleep(0.02)
         assert not run_wake.pending_for("t-rst-run") and not run_wake.pending_for("t-rst-as")
         delivered_threads = {c["thread_id"] for c in client.created}
         assert {"t-rst-run", "t-rst-as"} <= delivered_threads
 
         pid_states["autosearch_live"] = "dead"
         await exp.update_run_state("as-live", "ABORTED", finished_at=True, expected_state="RUNNING")
-        for _ in range(200):
-            if ("t-rst-as-live" in {c["thread_id"] for c in client.created}
-                    and not run_wake.pending_for("t-rst-as-live")):
-                break
-            await asyncio.sleep(0.01)
+        deadline = time.monotonic() + 5.0
+        while time.monotonic() < deadline and (
+            "t-rst-as-live" not in {c["thread_id"] for c in client.created} or run_wake.pending_for("t-rst-as-live")
+        ):
+            await asyncio.sleep(0.02)
         assert "t-rst-as-live" in {c["thread_id"] for c in client.created}
         assert not (Path(store._db_path).parent / "run_wake").exists()
     finally:
@@ -933,6 +932,58 @@ async def test_run_workflow_background_arm_delivers_batch_via_outbox_without_rep
         assert len(client.updates) == 1 and len(client.created) == 1
         assert client.updates[0]["messages"][0]["additional_kwargs"]["system_event"]["is_last"] is False
         assert client.created[0]["input"]["messages"][0]["additional_kwargs"]["system_event"]["is_last"] is True
+    finally:
+        await run_wake.shutdown()
+        await store.close()
+
+
+async def test_pending_for_closes_readonly_sqlite_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """pending_for closes its read-only SQLite connection rather than leaking an open handle."""
+    import sqlite3
+
+    state_env(monkeypatch, tmp_path)
+    store = await make_job_store(tmp_path)
+    closed: list[bool] = []
+    real_connect = sqlite3.connect
+
+    class _ConnProxy:
+        def __init__(self, inner: sqlite3.Connection) -> None:
+            self._inner = inner
+
+        def __enter__(self) -> _ConnProxy:
+            self._inner.__enter__()
+            return self
+
+        def __exit__(self, *args: Any) -> Any:
+            return self._inner.__exit__(*args)
+
+        def execute(self, *args: Any, **kwargs: Any) -> Any:
+            return self._inner.execute(*args, **kwargs)
+
+        def close(self) -> None:
+            closed.append(True)
+            self._inner.close()
+
+    seen_uris: list[str] = []
+    uri_paths: list[Path] = []
+    real_uri_path = run_wake.sqlite_uri_path
+
+    def _connect(target: str, *args: Any, **kwargs: Any) -> _ConnProxy:
+        seen_uris.append(target)
+        return _ConnProxy(real_connect(target, *args, **kwargs))
+
+    def _spy_uri_path(p: Path) -> Path:
+        uri_paths.append(p)
+        return real_uri_path(p)
+
+    try:
+        monkeypatch.setattr(run_wake.sqlite3, "connect", _connect)
+        monkeypatch.setattr(run_wake, "sqlite_uri_path", _spy_uri_path)
+        assert run_wake.pending_for("t-close") is False
+        assert closed == [True]
+        assert len(uri_paths) == 1 and seen_uris and "%3F" not in seen_uris[0]
     finally:
         await run_wake.shutdown()
         await store.close()

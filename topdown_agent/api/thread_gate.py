@@ -56,7 +56,6 @@ ROUTES: dict[str, str] = {
     "POST /api/tools/redetect": "none: tool supply",
     "POST /api/tools/modules/install": "none: tool setup",
     "POST /api/tools/restricted/adopt-detected": "none: tool setup",
-    "POST /api/tools/restricted/nesvilab/request-codes": "none: tool setup",
     "POST /api/tools/restricted/{name}/adopt": "none: tool setup",
     "POST /api/tools/restricted/{name}/acquire": "none: tool setup",
     "POST /api/tools/scan-dir": "none: reads the file system",
@@ -64,7 +63,8 @@ ROUTES: dict[str, str] = {
     "DELETE /api/tools/scan-dirs": "none: tool setup",
     "POST /api/tools/discovery/refresh": "none: tool supply",
     "POST /api/tools/tasks/{task_id}/cancel": "none: stops, never starts",
-    "PUT /api/tools/academic-profile": "none: tool setup",
+    "POST /api/tools/guided/batch": "none: tool setup",
+    "POST /api/tools/tasks/{task_id}/resume": "none: tool setup",
     "PUT /api/tools/setup-state": "none: tool setup",
     "PUT /api/tools/{name}/path": "none: tool supply",
     "DELETE /api/tools/{name}/path": "none: tool supply",
@@ -341,11 +341,8 @@ class ThreadWriteGate:
             return None
         if not await has_pending_approval(m.group(1)):
             return None
-        return _json_response(
-            409,
-            "APPROVAL_PENDING",
-            "The conversation is waiting for an approval; approve or reject it before sending a new message.",
-        )
+        return _json_response(409, "APPROVAL_PENDING", "The conversation is waiting for an approval; "
+                              "approve or reject it before sending a new message.")
 
     @staticmethod
     async def _enforce_user_stop(scope, path: str, m, body) -> tuple[int, bytes] | None:

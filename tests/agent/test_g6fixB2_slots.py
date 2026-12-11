@@ -157,3 +157,14 @@ def test_shadow_warning_is_silent_when_source_output_format_is_unknown(role_spec
     src = {"step_id": "up", "tool": "msconvert", "params": {"output_format": "unknown"}}
     dst = {"step_id": "search", "tool": "sage", "inputs": {"spectra": {"from": "workflow.raw"}}}
     assert not shadowed_edge_warnings(src, dst, {"msconvert": TOOL_SPECS["msconvert"], "sage": role_spec})
+
+
+def test_shadow_warning_dispatches_output_format_by_capability_not_tool_name(role_spec):
+    dst_spec = replace(role_spec, input_roles=(InputRole("spectra", (".mzml",)),))
+    dst = {"step_id": "search", "tool": "sage", "inputs": {"spectra": {"from": "workflow.raw"}}}
+    converter_spec = replace(TOOL_SPECS["msconvert"], name="custom-converter")
+    src = {"step_id": "up", "tool": "custom-converter", "params": {"output_format": "mgf"}}
+    assert not shadowed_edge_warnings(src, dst, {"custom-converter": converter_spec, "sage": dst_spec})
+    non_converter = replace(TOOL_SPECS["msconvert"], capabilities=("spectra_producer",))
+    src_no_cap = {"step_id": "up", "tool": "msconvert", "params": {"output_format": "mgf"}}
+    assert shadowed_edge_warnings(src_no_cap, dst, {"msconvert": non_converter, "sage": dst_spec})

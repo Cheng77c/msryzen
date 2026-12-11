@@ -44,9 +44,16 @@ class LookupToolKnowledgeSchema(ToolArgsSchema):
 
 # ── PTM lookup tool schema ─────────────────────────────────────────────────────
 
+from topdown_agent.runtime.experimentalist import tool_roles as _tool_roles
+
+_SEARCH_ENGINE_LABEL = _tool_roles.SEARCH_LABEL
+_SEARCH_ENGINE_ID = _tool_roles.SEARCH_TOOL
+_SEARCH_ENGINE_VERSION = str(getattr(_tool_roles.spec_for(_SEARCH_ENGINE_ID), "version", "") or "1.8.1")
+
+
 class PTMLookupSchema(ToolArgsSchema):
     op: Literal["by_mass", "protocol"] = Field(
-        description="操作：'by_mass'（按 Δmass 反查）或 'protocol'（按场景推荐 TopPIC 协议）",
+        description=f"操作：'by_mass'（按 Δmass 反查）或 'protocol'（按场景推荐 {_SEARCH_ENGINE_LABEL} 协议）",
     )
     delta_mass: ToolOptionalFloat = Field(
         default=None,
@@ -416,14 +423,15 @@ def _cost_tiers(pl: Any, rec: Any) -> list[dict]:
 _PTM_LOOKUP_DESCRIPTION = (
     "PTM 查询工具：op='by_mass' 按 Δmass 反查候选与同质量歧义（ambiguity_with），"
     "仅作质量假设、不是 ID 证据，未定残基须并列展示；"
-    "op='protocol' 按已知场景返回 TopPIC PTM 协议与窄/全档计算量估计，传 output_path 物化修饰表并返回 workflow_params。"
+    f"op='protocol' 按已知场景返回 {_SEARCH_ENGINE_LABEL} PTM 协议与窄/全档计算量估计，"
+    "传 output_path 物化修饰表并返回 workflow_params。"
     "返回的是推荐，不是默认值改写——已授权执行时选方案继续并说明 caveats；"
     "用户明确要求确认时先确认。未声明场景不调 protocol。详见 ptm 技能。"
 )
 
 _PTM_MATERIALIZATION_HINT = (
     "传 output_path 在当前工作区写入修饰表；将返回的 workflow_params 通过 "
-    "edit_workflow 的 set_params（step_id=目标 TopPIC 步骤）写入。仅设置上限不会启用可变修饰搜索。"
+    f"edit_workflow 的 set_params（step_id=目标 {_SEARCH_ENGINE_LABEL} 步骤）写入。仅设置上限不会启用可变修饰搜索。"
 )
 
 _PTM_COST_BASIS = (
@@ -493,7 +501,7 @@ def _lookup_ptm_by_mass(
 
 
 def _write_ptm_table(target: Path, text: str) -> dict[str, Any]:
-    """Write and validate a five-field TopPIC PTM table without overwriting differing content."""
+    """Write and validate a five-field top-down PTM table without overwriting differing content."""
     from topdown_agent.runtime.ptm_format import parse_modifications
 
     rows = parse_modifications(text)
@@ -547,7 +555,7 @@ def _build_protocol_envelope(
         "cost_tiers": tiers,
         "recommended_tier": "narrow",
         "top_level_fields_tier": "full",
-        "engine": {"name": "toppic", "version": "1.8.1"},
+        "engine": {"name": _SEARCH_ENGINE_ID, "version": _SEARCH_ENGINE_VERSION},
         "materialization_hint": _PTM_MATERIALIZATION_HINT,
         "cost_basis": _PTM_COST_BASIS,
         "cost_note": _PTM_COST_BASIS,
@@ -601,7 +609,7 @@ async def _suggest_ptm_protocol(
     tier: str | None,
     config: RunnableConfig | None,
 ) -> str:
-    """Return a TopPIC PTM protocol with cost tiers and optional table materialization."""
+    """Return a top-down PTM protocol with cost tiers and optional table materialization."""
     from topdown_agent.runtime import ptm_loader as pl
     from topdown_agent.runtime.ptm_format import PTMFormatError
 

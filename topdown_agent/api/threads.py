@@ -101,10 +101,16 @@ async def list_thread_workspaces(request: Request) -> JSONResponse:
     })
 
 
+def _is_slash_root(path: str) -> bool:
+    return bool(path) and not path.strip("\\/")
+
+
 def _directory_error(path: object) -> tuple[str, str | None] | None:
     """Same checks as ``put_workspace``: a non-empty path to an existing directory."""
     if not isinstance(path, str) or not path:
         return "path is required", None
+    if _is_slash_root(path):
+        return f"Path is a filesystem root: {path}", None
     candidate = Path(path).expanduser()
     if not candidate.exists():
         return f"Path does not exist: {path}", None
@@ -654,6 +660,22 @@ async def _workspace_locked(store, thread_id: str, candidate: Path) -> bool:
     return await thread_messages.thread_tip(thread_id) is not None
 
 
+def _directory_for_resolved_target(resolved: Path, workspace: str, path: str) -> tuple[str | None, str | None]:
+    if resolved.parent == resolved:
+        return None, f"Path is a filesystem root: {path}"
+    if str_within(workspace, str(resolved)):
+        return None, None
+    if resolved.is_dir() and resolved.suffix.lower() != ".d":
+        directory = resolved
+    elif resolved.is_dir() or resolved.is_file():
+        directory = resolved.parent
+    else:
+        return None, f"Path is not a file or directory: {path}"
+    if directory.parent == directory:
+        return None, f"Path is in the filesystem root: {path}"
+    return str(directory), None
+
+
 def _data_directories(paths: list[str], workspace: str) -> tuple[list[str], str | None]:
     """The directories to register for ``paths``: ``([realpath], first error)`` (U-019 Q-4).
 
@@ -665,6 +687,8 @@ def _data_directories(paths: list[str], workspace: str) -> tuple[list[str], str 
     """
     out: list[str] = []
     for path in paths:
+        if _is_slash_root(path):
+            return [], f"Path is a filesystem root: {path}"
         try:
             given = Path(path).expanduser()
             resolved = resolve_host(Path(workspace) / given)
@@ -675,19 +699,11 @@ def _data_directories(paths: list[str], workspace: str) -> tuple[list[str], str 
             return [], f"Path does not exist: {path}"
         if not given.is_absolute() and not str_within(workspace, str(resolved)):
             return [], f"Relative path leads outside the workspace: {path}; give an absolute path"
-        if resolved.parent == resolved:
-            return [], f"Path is a filesystem root: {path}"
-        if str_within(workspace, str(resolved)):
-            continue
-        if resolved.is_dir() and resolved.suffix.lower() != ".d":
-            directory = resolved
-        elif resolved.is_dir() or resolved.is_file():
-            directory = resolved.parent
-        else:
-            return [], f"Path is not a file or directory: {path}"
-        if directory.parent == directory:
-            return [], f"Path is in the filesystem root: {path}"
-        out.append(str(directory))
+        directory, err = _directory_for_resolved_target(resolved, workspace, path)
+        if err is not None:
+            return [], err
+        if directory is not None:
+            out.append(directory)
     return list(dict.fromkeys(out)), None
 
 

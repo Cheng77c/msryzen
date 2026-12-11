@@ -236,7 +236,7 @@
       "narrow_variable_ptm_num": 1,
       "narrow_num_shift": 1,
       "narrow_rationale_cn": "该场景全档已是最小配置（仅 Met 氧化，上限 1，偏移 1），窄档与全档相同。",
-      "rationale_cn": "细菌/古菌 proteome 主体是小蛋白；PTM 复杂度低；N 端 fMet 切割形式多由 TopPIC 内部 unexpected shift 配额吸收，不需要 var_ptm 显式列。",
+      "rationale_cn": "细菌/古菌 proteome 主体是小蛋白；PTM 复杂度低；N 端 fMet 切割形式多由 tool:toppic 内部 unexpected shift 配额吸收，不需要 var_ptm 显式列。",
       "caveats": [
         "不需要 N 端 acetyl（细菌主要走 N-formyl-Met 通路，处理后无显著 acetyl）",
         "若是细菌 secreted protein 或 lipoprotein 可能需调整，但属于例外，确认样本后再加",
@@ -270,10 +270,10 @@
       "narrow_variable_ptm_num": 4,
       "narrow_num_shift": 1,
       "narrow_rationale_cn": "依据技能卡：组蛋白必须含 K 乙酰、K 甲基三档（单/二/三甲基，区分 +42.011 乙酰与 +42.047 三甲基所必需）与 R 甲基两档，因此这些全部保留；仅省略 ubiquitin_GG（字典 caveats 注明完整组蛋白中较少检出，非分析目标时可省）。同一尾部常见多个位点同时修饰，每链上限取 4（全档 6）；未知偏移取 1（全档 2）。",
-      "rationale_cn": "Histone PTM landscape 以 K/R 甲基化 + 乙酰化为主；H3K4me3/K9ac/K27ac 等是表观遗传核心标志；K 二/三甲基化与乙酰化同 mass 系列必须一起列以触发 TopPIC 候选枚举。",
+      "rationale_cn": "Histone PTM landscape 以 K/R 甲基化 + 乙酰化为主；H3K4me3/K9ac/K27ac 等是表观遗传核心标志；K 二/三甲基化与乙酰化同 mass 系列必须一起列以触发 tool:toppic 候选枚举。",
       "caveats": [
         "不要叠加 fixed_mod=C57：histone 通常不还原烷基化（Cys 残基本身少）",
-        "+42 acetyl vs trimethyl_K 需要质量精度 < 10 ppm 才能区分；TopFD/TopPIC mass_error_tolerance 应收紧到 5–10 ppm",
+        "+42 acetyl vs trimethyl_K 需要质量精度 < 10 ppm 才能区分；tool:topfd/tool:toppic mass_error_tolerance 应收紧到 5–10 ppm",
         "ubiquitin_GG (+114) 在 intact histone 中较少检出，可视情况减；如 H2A/H2B ubiquitination 是分析目标则保留"
       ]
     },

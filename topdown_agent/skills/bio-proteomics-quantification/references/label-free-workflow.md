@@ -4,7 +4,7 @@
 
 ### Summarize peptides to proteins with MSstats
 
-**Goal:** Turn MaxQuant feature-level evidence into a normalized protein-level abundance matrix.
+**Goal:** Turn tool:maxquant feature-level evidence into a normalized protein-level abundance matrix.
 
 **Approach:** Reformat to MSstats input, then `dataProcess` applies median equalization and Tukey median polish (robust to outlier peptides, 50% breakdown) with censored-value handling for label-free missingness.
 
@@ -48,7 +48,7 @@ protein_estimate <- result$estimate    # one MaxLFQ value per sample
 import numpy as np
 import pandas as pd
 
-log_int = np.log2(intensities.replace(0, np.nan))    # MaxQuant writes 0 for missing; log2(0) = -inf
+log_int = np.log2(intensities.replace(0, np.nan))    # tool:maxquant writes 0 for missing; log2(0) = -inf
 sample_medians = log_int.median(axis=0)
 normalized = log_int - sample_medians + sample_medians.median()
 ```

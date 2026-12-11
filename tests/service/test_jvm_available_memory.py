@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import pytest
 
-from topdown_agent.service import failure_words, hookkit, limits
-from topdown_agent.service.tooldefs import hooks_module
+from topdown_agent.runtime import resource_gate
+from topdown_agent.service import failure_words, hookkit, jvm_heap, limits
+from topdown_agent.service.specs import TOOL_SPECS
 
 GIB = 1024**3
 TOTAL = int(63.6 * GIB)
@@ -92,23 +93,33 @@ def test_windows_takes_the_smaller_of_physical_and_commit(monkeypatch):
     assert limits.available_mem_bytes() == int(42.9 * GIB)
 
 
-def test_msfragger_heap_follows_free_memory(monkeypatch, tmp_path):
+async def test_msfragger_heap_follows_free_memory(monkeypatch, tmp_path):
     """msfragger：模板要 45G，可用 20G 时 -Xmx 压到 17；可用 50G 时给到 44（总量口径不变）。"""
     monkeypatch.setattr(limits, "_usable_mem_bytes", lambda: TOTAL)
+    spec = TOOL_SPECS["msfragger-closed"]
+    decl = spec.pack.meta["resources"]["jvm_heap"]
     params = {"ram_gb": 45}
     heaps = {}
     for free in (20, 50):
         monkeypatch.setattr(limits, "available_mem_bytes", lambda f=free: f * GIB)
-        plan = hooks_module("msfragger-closed")._msfragger_memory_plan(params, "", tmp_path / "none.fasta", 45)
-        heaps[free] = plan.heap_gb
+        plan = jvm_heap.evaluate_jvm_heap(decl, jvm_heap.JvmHeapInputs(tool=spec.name, params=params, inputs=()))
+        lease = await resource_gate.GATE.lease_jvm_heap(plan)
+        assert lease is not None
+        try:
+            heaps[free] = jvm_heap.heap_mb_to_gb(lease.granted_mb)
+        finally:
+            lease.release()
     assert heaps[20] <= 17 and heaps[50] > heaps[20]
 
 
-def test_msfragger_refuses_when_nearly_nothing_is_free(monkeypatch, tmp_path):
+async def test_msfragger_refuses_when_nearly_nothing_is_free(monkeypatch, tmp_path):
     monkeypatch.setattr(limits, "_usable_mem_bytes", lambda: TOTAL)
     monkeypatch.setattr(limits, "available_mem_bytes", lambda: 5 * GIB)
+    spec = TOOL_SPECS["msfragger-closed"]
+    decl = spec.pack.meta["resources"]["jvm_heap"]
+    plan = jvm_heap.evaluate_jvm_heap(decl, jvm_heap.JvmHeapInputs(tool=spec.name, params={}, inputs=()))
     with pytest.raises(limits.InsufficientMemoryError):
-        hooks_module("msfragger-closed")._msfragger_memory_plan({}, "", tmp_path / "none.fasta", None)
+        await resource_gate.GATE.lease_jvm_heap(plan)
 
 
 # --- 原话选取：winpc 那次真实输出做样本 ------------------------------------

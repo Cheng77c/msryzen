@@ -150,7 +150,7 @@ function ReadyPillsSection(props: {
             className="inline-flex items-center gap-1 rounded-md border border-line bg-card px-2 py-0.5 text-[12px] text-foreground"
           >
             <CheckCircle2 className="size-3 text-success" aria-hidden />
-            <span>{displayToolName(tool.tool, t)}</span>
+            <span>{tool.label ?? displayToolName(tool.tool, t)}</span>
             {tool.version && <span className="font-mono text-[11px] text-fg-muted">{tool.version}</span>}
           </span>
         ))}

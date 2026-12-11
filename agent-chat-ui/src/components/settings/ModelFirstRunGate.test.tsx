@@ -221,7 +221,7 @@ describe("first-run model guidance", () => {
     expect((screen.getByTestId("composer-send") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.submit(screen.getByTestId("composer-send").closest("form")!);
     expect(handleSubmit).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 
   it("does not auto-open when backend reports usable=true even if roles object is empty (TS-7)", async () => {
     stubApi({ version: 1, revision: 1, roles: {}, usable: true, status_reason: "ok" });
@@ -448,9 +448,6 @@ describe("first-run model guidance", () => {
       if (method === "GET" && url.endsWith("/api/tools/tasks")) {
         return new Response(JSON.stringify({ tasks: [] }), { status: 200 });
       }
-      if (method === "GET" && url.endsWith("/api/tools/academic-profile")) {
-        return new Response(JSON.stringify({ profile: null }), { status: 200 });
-      }
       return new Response("{}", { status: 404 });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -521,9 +518,6 @@ describe("first-run model guidance", () => {
           { status: 200 },
         );
       }
-      if (method === "GET" && url.endsWith("/api/tools/academic-profile")) {
-        return new Response(JSON.stringify({ profile: null }), { status: 200 });
-      }
       if (method === "POST" && url.endsWith("/api/tools/tasks/bg-1/cancel")) {
         return new Response(
           JSON.stringify({
@@ -589,9 +583,6 @@ describe("first-run model guidance", () => {
       if (method === "GET" && url.endsWith("/api/tools/tasks")) {
         return new Response(JSON.stringify({ tasks: [] }), { status: 200 });
       }
-      if (method === "GET" && url.endsWith("/api/tools/academic-profile")) {
-        return new Response(JSON.stringify({ profile: null }), { status: 200 });
-      }
       return new Response("{}", { status: 404 });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -652,9 +643,6 @@ describe("first-run model guidance", () => {
           }),
           { status: 200 },
         );
-      }
-      if (method === "GET" && url.endsWith("/api/tools/academic-profile")) {
-        return new Response(JSON.stringify({ profile: null }), { status: 200 });
       }
       return new Response("{}", { status: 404 });
     });

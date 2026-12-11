@@ -14,29 +14,30 @@ import shutil
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests._links import symlink_or_skip
 
+from tests.helpers.user_pack import write_pack_from_legacy, write_user_pack
 from topdown_agent.service import pack_verification as pv
 from topdown_agent.service import registry, tool_catalog, tool_settings, user_packs
 from topdown_agent.service.pack_check import SmokeResult
-from tests.service._toolyaml import write_tool_yaml
 
 
 def _pack(root: Path) -> Path:
     """A pack shaped like the real ones: a manifest, a bundled program, a
     script, and the example the verdict would have been earned on."""
-    d = root / "demo"
-    (d / "bin").mkdir(parents=True)
-    (d / "scripts").mkdir()
-    (d / "example").mkdir()
-    write_tool_yaml(d, "name: demo\nversion: '1'\n")
-    (d / "bin" / "run").write_text("#!/bin/sh\nexec true\n")
+    d = write_user_pack(
+        root,
+        "demo",
+        "1",
+        files={
+            "bin/run": "#!/bin/sh\nexec true\n",
+            "scripts/helper.py": "print('hi')\n",
+            "example/example.yaml": "inputs: [in.txt]\n",
+            "example/in.txt": "data\n",
+        },
+    )
     os.chmod(d / "bin" / "run", 0o755)
-    (d / "scripts" / "helper.py").write_text("print('hi')\n")
-    (d / "example" / "example.yaml").write_text("inputs: [in.txt]\n")
-    (d / "example" / "in.txt").write_text("data\n")
     return d
 
 
@@ -258,30 +259,28 @@ def _installable(root: Path) -> Path:
     bits that needs (a script that writes a product, a `says` line); borrowing
     it would couple two suites that fail for different reasons.
     """
-    d = root / "regdemo"
-    (d / "scripts").mkdir(parents=True)
-    (d / "example").mkdir()
-    write_tool_yaml(d, yaml.safe_dump({
-        "schema_version": 1, "name": "regdemo", "version": "0.1",
-        "label": "Reg Demo", "summary": "a pack that loads",
-        "family": ["utility"], "default_binary": "python3",
-        "supported_input_extensions": [".tsv"],
-        "expected_output_patterns": ["out.tsv"],
-        "outputs": [{"pattern": "out.tsv", "type": "file", "required": True}],
-        "params": [{"name": "threshold", "type": "float", "default": 0.5,
-                    "primary": True, "description": "a knob"}],
-        "adapter": {
-            "kind": "steps",
-            "inputs": {"tables": {"suffixes": [".tsv"]}},
-            "steps": [{"args": ["binary", "script:scripts/run.py",
-                                "input:tables", "output_dir", "const:--threshold", "param:threshold"]}],
+    return write_pack_from_legacy(
+        root,
+        {
+            "schema_version": 1, "name": "regdemo", "version": "0.1",
+            "label": "Reg Demo", "summary": "a pack that loads",
+            "family": ["utility"], "default_binary": "python3",
+            "supported_input_extensions": [".tsv"],
+            "expected_output_patterns": ["out.tsv"],
+            "outputs": [{"pattern": "out.tsv", "type": "file", "required": True}],
+            "params": [{"name": "threshold", "type": "float", "default": 0.5,
+                        "primary": True, "description": "a knob"}],
+            "adapter": {
+                "kind": "steps",
+                "inputs": {"tables": {"suffixes": [".tsv"]}},
+                "steps": [{"args": ["binary", "script:scripts/run.py",
+                                    "input:tables", "output_dir", "const:--threshold", "param:threshold"]}],
+            },
         },
-    }, sort_keys=False))
-    (d / "scripts" / "run.py").write_text("pass\n")
-    (d / "example" / "in.tsv").write_text("a\tb\n")
-    (d / "example" / "example.yaml").write_text(
-        yaml.safe_dump({"inputs": ["in.tsv"], "params": {}}))
-    return d
+        tool_files={"scripts/run.py": "pass\n"},
+        example={"inputs": ["in.tsv"], "params": {}},
+        example_files={"in.tsv": "a\tb\n"},
+    )
 
 
 async def test_a_pack_whose_example_never_ran_gets_no_record(tmp_path, monkeypatch):
@@ -306,7 +305,7 @@ async def test_a_pack_whose_example_never_ran_gets_no_record(tmp_path, monkeypat
     """
     monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path / "studio"))
     pack = _installable(tmp_path)
-    (pack / "example" / "example.yaml").unlink()      # nothing left to run
+    (pack / "tools" / "regdemo" / "example" / "example.yaml").unlink()  # nothing left to run
 
     reg = await user_packs.register(str(pack), registry.default_locator,
                                     run_example=True, service=object())
@@ -336,7 +335,7 @@ async def test_registering_records_the_copy_that_ran_not_the_source(tmp_path, mo
 
     ran_on = tmp_path / "tested"
     shutil.copytree(src, ran_on)
-    (ran_on / "scripts" / "run.py").write_text("# what actually ran\n")
+    (ran_on / "tools" / "regdemo" / "scripts" / "run.py").write_text("# what actually ran\n")
     tested_digest = pv.digest_tree(ran_on)
     source_digest = pv.digest_tree(src)
     assert tested_digest != source_digest          # the fixture is set up right
@@ -356,7 +355,7 @@ async def test_registering_records_the_copy_that_ran_not_the_source(tmp_path, mo
     assert record["digest"] == tested_digest
     assert record["digest"] != source_digest
 
-    installed = tool_settings.user_packs_dir() / "regdemo"
+    installed = tool_settings.user_packs_dir() / "regdemo" / "0.1"
     assert pv.state_of("regdemo", installed) == "skipped"
 
 

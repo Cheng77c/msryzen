@@ -10,13 +10,12 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-import yaml
 from langchain_core.messages import AIMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ValidationError
 
 from tests.helpers.state import make_job_store, seed_thread
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools import (
     artifact_ops,
@@ -339,16 +338,14 @@ async def test_find_tools_response_format_concise_and_detailed(tmp_path: Path, m
         encoding="utf-8",
     )
     ws = tmp_path / "ws"
-    pack_dir = ws / ".msryzen" / "toolpacks" / "ws-demo"
-    pack_dir.mkdir(parents=True)
-    write_tool_yaml(pack_dir, yaml.safe_dump({
+    write_pack_from_legacy(ws / ".msryzen" / "toolpacks", {
         "schema_version": 1, "name": "ws-demo", "version": "1.0",
         "default_binary": "/bin/true", "supported_input_extensions": [".fasta"],
         "expected_output_patterns": ["*_out.fasta"],
         "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
         "command": {"inputs": [{"role": "database", "extensions": [".fasta"]}],
                     "output": {"flag": "-o", "name": "{stem}_out.fasta"}},
-    }, sort_keys=False))
+    })
 
     adapter = SimpleNamespace(
         _workspace_root=ws,

@@ -36,18 +36,36 @@ _FINISHED_STATUSES = frozenset({"COMPLETED", "FAILED", "CANCELLED"})
 ANCESTOR_CAP = 8
 SIBLING_PLUS_PRIOR_CAP = 10
 VERIFIED_PRESET_CAP = 3
-_SCHEMAS_DIR = Path(__file__).resolve().parent.parent.parent / "schemas" / "tool-params"
 
 
 class _SchemaMissing(Exception):
-    """Raised when the tool's JSON schema file is absent on disk."""
+    """Raised when the tool has no parameter schema registered."""
+
+
+_SCHEMA_URI = "https://json-schema.org/draft/2020-12/schema"
+_SCHEMA_ID_BASE = "https://topdown-agent.local/schemas/tool-params"
 
 
 def load_tool_schema(tool: str) -> dict[str, Any]:
-    path = _SCHEMAS_DIR / f"{tool}.json"
-    if not path.is_file():
+    from topdown_agent.service import registry
+    from topdown_agent.service.specs import TOOL_SPECS, build_json_schema
+
+    spec = TOOL_SPECS.get(tool) or registry.view(None).tools.get(tool)
+    param_defs = getattr(spec, "param_defs", None)
+    if not param_defs:
         raise _SchemaMissing(f"no JSON schema for tool {tool!r}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    body = build_json_schema(param_defs)
+    schema = {
+        "$schema": _SCHEMA_URI,
+        "$id": f"{_SCHEMA_ID_BASE}/{tool}.json",
+        "title": f"{tool} parameters",
+        "description": (
+            f"Parameter schema for the '{tool}' tool. "
+            "Generated from topdown_agent/service/specs.py — do not edit by hand."
+        ),
+        **body,
+    }
+    return json.loads(json.dumps(schema, ensure_ascii=False))
 
 
 def _to_brief(node: NodeFact) -> NodeBrief:
@@ -247,7 +265,7 @@ async def build_prompt_context(
         current_params=dict(current_params) if current_params else None,
         target_field=target_field,
         previous_run=previous_run,
-        tool_knowledge=load_card(target.tool),
+        tool_knowledge=load_card(target.tool) or load_card(f"tool:{target.tool}"),
         verified_presets=verified_presets,
     )
 

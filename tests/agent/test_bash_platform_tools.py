@@ -75,3 +75,89 @@ def test_drive_path_with_escaped_space_also_yields_the_windows_separator_leaf() 
     ]
     assert ["java", "-jar", "MSFragger.jar", "p"] in bpt.candidate_argvs(
         ["java", "-jar", r"D:\fp\ MSFragger.jar", "p"], "java")
+
+
+def test_steps_join_pathsep_root_ref_and_fallback_enter_bash_deny_sets() -> None:
+    from types import SimpleNamespace
+
+    meta = {
+        "run": {
+            "kind": "steps",
+            "steps": {
+                "steps": [
+                    {
+                        "args": [
+                            "launcher:default",
+                            {
+                                "flag": "-cp",
+                                "join_pathsep": [
+                                    "binary",
+                                    {"root_ref": {"root": "r", "path": "ext/batmass-io-1.36.0.jar"}},
+                                    {
+                                        "param": "aux_jar",
+                                        "fallback_root_ref": {"root": "r", "path": "ext/aux-helper-2.1.jar"},
+                                    },
+                                ],
+                            },
+                            "const:org.example.Runner",
+                        ],
+                    },
+                    {"args": [{"root_ref": {"root": "r", "path": "bin/secondary-cli"}}, "const:--run"]},
+                ],
+            },
+        },
+    }
+    spec = SimpleNamespace(
+        name="synth-j2-deny",
+        default_binary="java",
+        binary_program="java",
+        binary_under=None,
+        label="SynthJ2",
+        shares_program_with="",
+        launcher=None,
+        java_launched=False,
+        invocation=(),
+        origin="user",
+        pack=SimpleNamespace(meta=meta, suite={"runtime": ["java >= 17"]}),
+    )
+    rules = {r["id"]: r for r in bpt.build_platform_tool_rules({"synth-j2-deny": spec}, justification="deny")}
+    jar_pats = rules["platform-analysis-tool-jar"]["pattern"][2]
+    direct_pats = rules["platform-analysis-tool"]["pattern"][0]
+    assert "*batmass-io*" in jar_pats
+    assert "*aux-helper*" in jar_pats
+    assert "secondary-cli" in direct_pats
+    assert "batmass-io" in direct_pats
+    assert "aux-helper" in direct_pats
+
+
+def test_launcher_default_suite_runtime_enters_wrapped_bash_deny_set() -> None:
+    from types import SimpleNamespace
+
+    meta = {
+        "run": {
+            "kind": "steps",
+            "steps": {
+                "steps": [
+                    {"args": ["launcher:default", "binary"]},
+                    {"args": ["launcher:default", {"root_ref": {"root": "r", "path": "bin/subrunner"}}]},
+                ],
+            },
+        },
+    }
+    spec = SimpleNamespace(
+        name="synth-j1-wrap",
+        default_binary="/opt/tools/myrunner",
+        binary_program="myrunner",
+        binary_under=None,
+        label="SynthJ1Wrap",
+        shares_program_with="",
+        launcher=None,
+        java_launched=False,
+        invocation=(),
+        origin="user",
+        pack=SimpleNamespace(meta=meta, suite={"runtime": ["wine"]}),
+    )
+    rules = {r["id"]: r for r in bpt.build_platform_tool_rules({"synth-j1-wrap": spec}, justification="deny")}
+    wrapped_pats = rules["platform-analysis-tool-wrapped"]["pattern"][1]
+    assert "*myrunner*" in wrapped_pats
+    assert "*subrunner*" in wrapped_pats

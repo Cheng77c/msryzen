@@ -22,9 +22,13 @@ REPO = Path(__file__).resolve().parents[2]
 # to the repo root, posix form.
 #   state_db.py   - the one place that builds the process-wide stores.
 #   cli/run.py    - ``python -m topdown_agent.cli.run``: its own short-lived process.
+#   launcher/autosearch_stop.py - ``msryzen stop``: a short-lived launcher CLI process outside the
+#                   backend that marks AutoSearch jobs on an explicit state dir; state_db's
+#                   process-wide singleton reads STUDIO_STATE_DIR and cannot target that dir.
 CONSTRUCTION_ALLOWLIST = {
     "topdown_agent/runtime/state_db.py",
     "topdown_agent/cli/run.py",
+    "topdown_agent/launcher/autosearch_stop.py",
 }
 _STORE_NAMES = {"JobStore", "ThreadStore"}
 

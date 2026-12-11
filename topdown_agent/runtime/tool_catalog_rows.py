@@ -4,8 +4,10 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+from topdown_agent import yaml_fast
 from topdown_agent.launcher import installer
 from topdown_agent.launcher.generations import InstalledModule
 from topdown_agent.launcher.manifest import (
@@ -15,6 +17,8 @@ from topdown_agent.launcher.manifest import (
 )
 from topdown_agent.launcher.paths import LauncherPaths
 from topdown_agent.service import tool_supply
+from topdown_agent.service.packs import loader as pack_loader
+from topdown_agent.service.packs import schema_probe
 
 RUNTIME_IDS: tuple[str, ...] = ("java21", "dotnet8", "stats-r", "wine")
 _RUNTIME_ID_SET = frozenset(RUNTIME_IDS)
@@ -28,6 +32,26 @@ class ScenarioSpec:
     required_tools: tuple[str, ...]
     candidate_modules: tuple[str, ...]
     restricted: tuple[str, ...] = ()
+
+
+def load_setup_scenarios(packs_dir: Path | None = None) -> tuple[ScenarioSpec, ...]:
+    """Load and validate setup scenarios from ``packs/_setup/scenarios.yml``."""
+    path = (Path(packs_dir) if packs_dir is not None else pack_loader.PACKS_DIR) / "_setup" / "scenarios.yml"
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"missing setup scenarios declaration: {path}")
+    data = yaml_fast.safe_load(path.read_text(encoding="utf-8"))
+    problems = schema_probe.scenarios_problems(data)
+    if problems:
+        raise ValueError(f"invalid setup scenarios {path}: {'; '.join(problems)}")
+    return tuple(
+        ScenarioSpec(
+            id=str(item["id"]),
+            required_tools=tuple(str(t) for t in item["required_tools"]),
+            candidate_modules=tuple(str(m) for m in item["candidate_modules"]),
+            restricted=tuple(str(r) for r in item.get("restricted") or ()),
+        )
+        for item in data["scenarios"]
+    )
 
 
 def suppress_matched_tool_mismatches(rows: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:

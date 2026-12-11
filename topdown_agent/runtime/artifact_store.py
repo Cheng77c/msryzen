@@ -15,8 +15,10 @@ from pathlib import Path
 from urllib.parse import urlencode
 from uuid import uuid4
 
+from topdown_agent import platform_layer
 from topdown_agent.common.atomic import atomic_write
-from topdown_agent.path_bounds import is_within
+from topdown_agent.path_bounds import is_link_or_junction, is_within
+from topdown_agent.platform_layer import fd as fd_helpers
 from topdown_agent.repos import artifacts
 from topdown_agent.repos.threads import covering_keys, key_filter, locate, realpaths, root_join
 from topdown_agent.runtime.store import JobStore
@@ -30,7 +32,7 @@ class _SymlinkTargetError(OSError):
 
 def _read_regular_bytes(path: Path) -> bytes | None:
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = fd_helpers.open_nofollow(path, os.O_RDONLY | getattr(os, "O_BINARY", 0))
     except FileNotFoundError:
         return None
     except OSError as exc:
@@ -45,6 +47,12 @@ def _read_regular_bytes(path: Path) -> bytes | None:
 
 def _write_back_file(resolved: Path, payload_path: str) -> None:
     payload = Path(payload_path).read_bytes()
+    if platform_layer.IS_WINDOWS or not hasattr(os, "O_DIRECTORY"):
+        if is_link_or_junction(resolved.parent) or is_link_or_junction(resolved):
+            raise _SymlinkTargetError
+        with atomic_write(resolved, mode=0o666) as stream:
+            stream.write(payload)
+        return
     directory = os.open(resolved.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         with atomic_write(resolved, mode=0o666, dst_dir_fd=directory) as stream:
@@ -254,7 +262,7 @@ class ArtifactStore:
                       WHERE thread_id = ? GROUP BY artifact_id) m
                   ON a.artifact_id = m.artifact_id AND a.version = m.v
                 WHERE a.thread_id = ?
-                ORDER BY a.created_at DESC, a.artifact_id LIMIT ?
+                ORDER BY a.created_at DESC, a.rowid DESC, a.artifact_id LIMIT ?
                 """,
                 (thread_id, thread_id, limit),
             ) as cursor:

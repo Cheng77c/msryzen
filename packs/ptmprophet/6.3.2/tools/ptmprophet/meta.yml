@@ -1,0 +1,207 @@
+id: ptmprophet
+label: PTMProphet
+summary: Modification site localization
+family:
+- bottom-up
+- ptm
+suggests_next:
+- philosopher-report
+- easypqp
+capabilities:
+- ptm_localization
+binary:
+  under:
+    root: fragpipe
+    path: ptmprophet/PTMProphetParser
+supported_input_extensions:
+- .pepXML
+- .pep.xml
+- .mzML
+- .mzXML
+inputs:
+- role: psms
+  extensions:
+  - .pepXML
+  - .pep.xml
+  multiple: true
+  type: pepxml.interact
+  count:
+    min: 1
+    message: 'ptmprophet requires at least 1 .pep.xml input, got {count}'
+  exists:
+    mode: path
+    message: 'pepXML does not exist: {path}'
+  allow_empty: true
+  checks:
+  - id: pepxml.closed
+    message: 'ptmprophet: {name} does not end with the closing tag </msms_pipeline_analysis>; the file is cut off. PTMProphet exits 0 on such a file and writes a short .mod.pep.xml, so it is refused here instead'
+- role: spectra
+  extensions:
+  - .mzML
+  required: false
+  multiple: true
+  type: mzml
+  exists:
+    mode: path
+    message: 'mzML does not exist: {path}'
+  allow_empty: true
+- role: spectra_mzxml
+  extensions:
+  - .mzXML
+  required: false
+  multiple: true
+  type: mzxml
+  exists:
+    mode: path
+    message: 'mzML does not exist: {path}'
+  allow_empty: true
+input_rules:
+  reject_unmatched:
+    after_slots: true
+    message: 'ptmprophet extra inputs must be mzML/mzXML, got {name}'
+outputs:
+- pattern: '*.mod.pep.xml'
+  type: pepxml.mod
+  required: true
+params:
+- name: mods
+  type: str
+  default: STY:79.966331,M:15.9949,n:42.0106
+  core: true
+  description: 'Modification sites + masses (PTMProphet positional arg). Format: `<residues>:<mass>` items joined by commas,
+    e.g. `STY:79.966331,M:15.9949,n:42.0106` (n = peptide N-term).'
+- name: minprob
+  type: float
+  default: 0.5
+  core: true
+  min: 0
+  max: 1
+  description: Minimum PeptideProphet probability for a PSM to be evaluated (MINPROB=)
+- name: em
+  type: int
+  default: 1
+  core: true
+  enum_values:
+  - 0
+  - 1
+  - 2
+  - 3
+  description: 'EM model: 0 none, 1 intensity, 2 intensity+matched-peaks (default), 3 matched-peaks'
+- name: keepold
+  type: bool
+  default: true
+  description: Retain prior PTMProphet results in the pepXML (KEEPOLD)
+- name: static
+  type: bool
+  default: true
+  core: true
+  description: Use a single fragppmtol for all PSMs (STATIC) instead of per-PSM estimation
+- name: fragppmtol
+  type: float
+  default: 10.0
+  core: true
+  min: 0
+  description: MS2 fragment ppm tolerance (FRAGPPMTOL=)
+- name: nions
+  type: str
+  default: b
+  core: true
+  description: Comma-separated N-term ion types (NIONS=); defaults to b for CID
+- name: nostack
+  type: bool
+  default: false
+  core: true
+  description: Disallow stacking multiple PTMs at the same residue (NOSTACK)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Worker threads (MAXTHREADS=)
+- name: cions
+  type: str
+  default: ''
+  description: Comma-separated C-term ion types (CIONS=); empty = y for CID, z for ETD
+- name: ppmtol
+  type: float
+  min: 0
+  description: MS1 precursor ppm tolerance (PPMTOL=); unset = 1 ppm
+- name: daltontol
+  type: float
+  min: 0
+  description: MS2 fragment tolerance in Da (DALTONTOL=); overrides fragppmtol when set
+- name: maxfragz
+  type: int
+  description: Maximum fragment charge (MAXFRAGZ=); negative values subtract from the precursor charge
+- name: modprec
+  type: int
+  min: 0
+  description: Decimal digits used when writing PTM masses (MODPREC=)
+- name: massoffset
+  type: float
+  description: Adjust the massdiff by this offset (MASSOFFSET=)
+- name: massdiffmode
+  type: bool
+  default: false
+  description: Treat the measured−theoretical mass difference as the modification and localize it (MASSDIFFMODE)
+- name: exclude_massdiff_min
+  type: float
+  description: Lower bound of the mass-difference range excluded in MASSDIFFMODE (EXCLUDEMASSDIFFMIN=)
+- name: exclude_massdiff_max
+  type: float
+  description: Upper bound of the mass-difference range excluded in MASSDIFFMODE (EXCLUDEMASSDIFFMAX=)
+- name: lability
+  type: bool
+  default: false
+  core: true
+  description: Compute PTM lability (LABILITY) — glyco / labile PTMs
+- name: direct
+  type: bool
+  default: false
+  description: Use only direct evidence for site probabilities (DIRECT)
+- name: autodirect
+  type: bool
+  default: false
+  description: Use direct evidence when lability is high (AUTODIRECT; pair with lability)
+- name: denoise
+  type: bool
+  default: false
+  description: Remove presumed noise peaks before localization (DENOISE)
+- name: ifrags
+  type: bool
+  default: false
+  description: Use internal fragments for localization (IFRAGS)
+- name: no_update
+  type: bool
+  default: false
+  description: Don't rewrite modification_info tags in the pepXML (NOUPDATE)
+- name: verbose
+  type: bool
+  default: false
+  description: Emit troubleshooting warnings (VERBOSE)
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra flags appended verbatim (e.g. OSCOREMODE, QUANTMODE, MINO=2). NOTE: PTMProphet is order-sensitive
+    — flags that must precede the mods string (NOSTACK-style) have first-class params above; use this for the trailing long
+    tail.'
+modifications:
+  params:
+  - mods
+  - massdiffmode
+  - modprec
+resources:
+  progress:
+    patterns:
+    - regex: '(?:INFO:|model|EM|WARNING)'
+      max_message_len: 120
+      max_log_line: 200
+run:
+  form: wrapper
+  script: run.py
+extra:
+  param: extra_cmdline
+  style: argv
+dag:
+  multi_parent: optional

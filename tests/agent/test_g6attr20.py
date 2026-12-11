@@ -28,7 +28,8 @@ async def test_missing_demo_toolpack_directory_points_to_creation(tmp_path, monk
     ordinary = await listing.ainvoke({"dir_path": ".msryzen/toolpacks"},
                                      config={"configurable": {"thread_id": "ordinary"}})
     assert "does not exist" in demo
-    assert "write_file" in demo and "tool.yaml" in demo
+    assert "write_file" in demo and "suite.yml" in demo and "meta.yml" in demo
+    assert "tool.yaml" not in demo
     assert "write_file" not in ordinary
     assert not (tmp_path / ".msryzen" / "toolpacks").exists()
 

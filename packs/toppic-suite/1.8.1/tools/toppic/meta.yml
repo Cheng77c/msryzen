@@ -1,0 +1,583 @@
+id: toppic
+label: TopPIC
+summary: Top-down proteoform identification from deconvolved spectra (.msalign and .feature written by topfd or flashdeconv;
+  raw .mzML must be deconvolved first); PrSM and proteoform TSV tables begin with a parameter block before the data header
+family:
+- top-down
+- search-engine
+binary:
+  program: toppic
+supported_input_extensions:
+- .fasta
+- .fa
+- .msalign
+- .feature
+inputs:
+- role: spectra
+  extensions:
+  - .msalign
+  type: msalign.ms2
+  exists:
+    mode: file
+    message: 'msalign input validation failed: {detail}'
+  checks:
+  - id: msalign.ion_blocks
+    sample_param: msalign_preflight_blocks
+    message: msalign file does not contain any BEGIN IONS / END IONS blocks
+  derive:
+    name: msalign
+    match:
+    - - _ms2.msalign
+    - - .msalign
+    missing: feature
+- role: feature
+  extensions:
+  - .feature
+  required: false
+  type: feature.ms2
+  stage_as: '{stem:spectra}.feature'
+  exists:
+    mode: path
+    message: 'TopPIC feature file not found: {path}'
+  derive:
+    name: feature
+    match:
+    - - _ms2.feature
+    external: true
+    stage_as: '{stem_of:msalign}.feature'
+- role: database
+  extensions:
+  - .fasta
+  - .fa
+  match_extensions:
+  - .fas
+  type: fasta
+  exists:
+    mode: file
+    message: 'FASTA input validation failed: {detail}'
+  checks:
+  - id: fasta.header
+    message: 'FASTA input does not look like FASTA: {name}'
+  derive:
+    name: fasta
+    from: external
+    missing: fasta
+input_rules:
+  count:
+    min: 2
+    max: 3
+    message: 'toppic requires 2 or 3 inputs (msalign, fasta[, feature]); received: {received}'
+  groups:
+  - group: spectra
+    count:
+      exact: 1
+      message: 'toppic requires exactly one .msalign input; received: {received}'
+  - group: database
+    count:
+      exact: 1
+      message: 'toppic requires exactly one FASTA input; received: {received}'
+  - group: feature
+    count:
+      max: 1
+      message: 'toppic accepts at most one .feature input; received: {received}'
+  sibling_files:
+  - from_role: spectra
+    suffix: .feature
+    or_role: feature
+    when:
+      no_topfd_feature: false
+    message: 'TopPIC requires a TopFD feature file; expected near msalign: {path}'
+  ptm_params:
+  - params:
+    - fixed_mod
+    missing_message: "TopPIC fixed_mod must be C57, C58 or an existing modification file, got '{value}'; leave fixed_mod unset for no fixed modification"
+    message: 'TopPIC {param}: {detail}'
+  - params:
+    - variable_ptm_file_name
+    - mod_file_name
+    missing_message: 'TopPIC {param} not found: {value}'
+    message: 'TopPIC {param}: {detail}'
+outputs:
+- pattern: '*_toppic_prsm.tsv'
+  type: prsm_tsv
+  required: true
+- pattern: '*_toppic_proteoform.tsv'
+  type: proteoform_tsv
+  required: true
+- pattern: '*_toppic_prsm_single.tsv'
+  type: prsm_tsv
+- pattern: '*_toppic_proteoform_single.tsv'
+  type: proteoform_tsv
+- pattern: '*_toppic_prsm.xml'
+- pattern: '*_toppic_proteoform.xml'
+params:
+- name: activation
+  type: enum
+  default: FILE
+  core: true
+  enum_values:
+  - FILE
+  - CID
+  - ETD
+  - HCD
+  - MPD
+  - UVPD
+  description: Activation type
+- name: fixed_mod
+  file_format: ptm_table
+  named_values:
+  - C57
+  - C58
+  type: str
+  core: true
+  description: Fixed modification (C57|C58|<file>)
+- name: n_terminal_form
+  type: str
+  description: Allowed N-terminal forms (comma list of NONE/NME/NME_ACETYLATION/M_ACETYLATION)
+- name: proteoform_type
+  type: str
+  description: Allowed proteoform types (comma list of COMPLETE/PREFIX/SUFFIX/INTERNAL)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Thread count
+- name: mass_error_tolerance
+  report: true
+  type: float
+  core: true
+  effect: result
+  min: 0
+  exclusive_min: true
+  description: Mass error tolerance (ppm); when lookup_table=true must be 5, 10, or 15
+- name: num_shift
+  type: int
+  core: true
+  effect: result
+  enum_values:
+  - 0
+  - 1
+  - 2
+  description: Maximum unexpected modifications per PrSM (0|1|2)
+- name: min_shift
+  type: int
+  description: Min shift (Da)
+- name: max_shift
+  type: int
+  description: Max shift (Da)
+- name: variable_ptm_num
+  type: int
+  core: true
+  min: 0
+  max: 10
+  description: Maximum variable modifications per PrSM; requires variable_ptm_file_name. Without a table variable modification
+    search will not execute. TopPIC 1.8.1 default is 3 when unset.
+- name: variable_ptm_file_name
+  file_format: ptm_table
+  type: str
+  core: true
+  description: 'Path to a TopPIC 1.8.1 five-field table: name,mass,residues,position,unimod_id. Generate in the workspace
+    with ptm_lookup(op=''protocol'', output_path=...), then copy workflow_params via edit_workflow set_params. Requires variable_ptm_num>=1
+    (engine default 3).'
+- name: proteoform_error_tolerance
+  report: true
+  type: float
+  description: Proteoform cluster error tolerance (Da)
+- name: spectrum_cutoff_value
+  report: true
+  type: float
+  core: true
+  effect: result
+  min: 0
+  default_when:
+    decoy: true
+    spectrum_cutoff_type:
+      non_blank: false
+    spectrum_cutoff_value:
+      non_blank: false
+    override: true
+    value: 0.01
+  description: Spectrum cutoff value. With spectrum_cutoff_type=FDR it is a fraction strictly between 0 and 1 (1% FDR is 0.01,
+    not 1); with EVALUE it is an E-value.
+- name: spectrum_cutoff_type
+  report: true
+  type: enum
+  core: true
+  effect: result
+  enum_values:
+  - EVALUE
+  - FDR
+  default_when:
+    decoy: true
+    spectrum_cutoff_type:
+      non_blank: false
+    override: true
+    value: FDR
+  description: Spectrum cutoff type
+- name: proteoform_cutoff_value
+  report: true
+  type: float
+  core: true
+  effect: result
+  min: 0
+  default_when:
+    decoy: true
+    proteoform_cutoff_type:
+      non_blank: false
+    proteoform_cutoff_value:
+      non_blank: false
+    override: true
+    value: 0.01
+  description: Proteoform cutoff value. With proteoform_cutoff_type=FDR it is a fraction strictly between 0 and 1 (1% FDR
+    is 0.01, not 1); with EVALUE it is an E-value.
+- name: proteoform_cutoff_type
+  report: true
+  type: enum
+  core: true
+  effect: result
+  enum_values:
+  - EVALUE
+  - FDR
+  default_when:
+    decoy: true
+    proteoform_cutoff_type:
+      non_blank: false
+    override: true
+    value: FDR
+  description: Proteoform-level cutoff type; this is not a protein-level FDR cutoff
+- name: num_combined_spectra
+  type: int
+  description: Number of combined spectra (alternating fragmentation)
+- name: mod_file_name
+  file_format: ptm_table
+  type: str
+  description: Local PTM (common modification) file for unexpected-shift characterization
+- name: miscore_threshold
+  type: float
+  min: 0.0
+  max: 1.0
+  description: Modification characterization score threshold [0,1]; check the result header to establish whether MIScore localization
+    was enabled
+- name: decoy
+  type: bool
+  default: false
+  core: true
+  effect: result
+  description: Add a decoy (reversed-database) search; off by default. Switch it on to estimate FDR from decoy matches, which
+    the FDR cutoff type (spectrum_cutoff_type) needs; leave it off with the E-value cutoff
+- name: approximate_spectra
+  type: bool
+  default: false
+  effect: result
+  description: Use approximate spectra for protein filtering (faster, may reduce sensitivity)
+- name: lookup_table
+  type: bool
+  default: false
+  description: Use lookup table for p/E-values; requires mass_error_tolerance ∈ {5, 10, 15} ppm
+- name: no_topfd_feature
+  type: bool
+  default: false
+  default_when:
+    input_head:
+      role: spectra
+      contains: FLASHDeconv
+      first_line: true
+    override: true
+    value: true
+  description: No TopFD feature handoff. The FLASHDeconv route needs it true (its feature file lacks a column TopPIC expects),
+    and a run chained behind FLASHDeconv sets it itself; leave it true there
+- name: skip_html_folder
+  type: bool
+  default: false
+  description: Skip HTML folder
+- name: keep_temp_files
+  type: bool
+  default: false
+  description: Keep temp files
+- name: keep_decoy_ids
+  type: bool
+  default: false
+  description: Keep decoy IDs
+- name: combined_file_name
+  type: str
+  description: Combined output name
+- name: msalign_preflight_blocks
+  type: int
+  default: 10
+  description: Msalign preflight sample blocks
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra toppic arguments inserted before the fasta/msalign positional arguments (shell-quoted)'
+param_rules:
+  constraints:
+  - param: mass_error_tolerance
+    when:
+      lookup_table: true
+    in:
+    - 5.0
+    - 10.0
+    - 15.0
+    code: LOOKUP_TABLE_TOLERANCE
+    message: TopPIC lookup_table=true requires mass_error_tolerance ∈ {{5, 10, 15}} ppm; got {mass_error_tolerance}. Either pick
+      one of those values, or set lookup_table=false to use the default GF-based E-value computation.
+  - param: spectrum_cutoff_value
+    when:
+      spectrum_cutoff_type: FDR
+    gt: 0
+    lt: 1
+    code: INVALID_FDR_CUTOFF
+    message: 'TopPIC spectrum_cutoff_value={value} with spectrum_cutoff_type=FDR must be a fraction strictly between 0 and 1: write 1% FDR as 0.01, 5% as 0.05 (1 would be 100% FDR)'
+  - param: proteoform_cutoff_value
+    when:
+      proteoform_cutoff_type: FDR
+    gt: 0
+    lt: 1
+    code: INVALID_FDR_CUTOFF
+    message: 'TopPIC proteoform_cutoff_value={value} with proteoform_cutoff_type=FDR must be a fraction strictly between 0 and 1: write 1% FDR as 0.01, 5% as 0.05 (1 would be 100% FDR)'
+facts:
+  identifications:
+    output_type: prsm_tsv
+    parser: toppic_tsv
+    pattern: '*_toppic_prsm.tsv'
+    cutoff_from_preamble: true
+    basis: TopPIC PrSM 表（*_toppic_prsm.tsv）的数据行数（每行一条谱图匹配 PrSM，不含表头与空行）；蛋白数为各表蛋白登录号的并集
+  proteoforms:
+    output_type: proteoform_tsv
+    parser: toppic_tsv
+    pattern: '*_toppic_proteoform_single.tsv'
+    cutoff_from_preamble: true
+    cutoff_level: Proteoform
+    basis: TopPIC 单蛋白形式表（*_toppic_proteoform_single.tsv）的数据行数（每行一个蛋白形式，不含表头与空行）；蛋白数为各表蛋白登录号的并集
+  input_spectra:
+    kind: input_spectra
+modifications:
+  params:
+  - fixed_mod
+  - variable_ptm_num
+  - variable_ptm_file_name
+  - mod_file_name
+  limit_param: variable_ptm_num
+  engine_default_limit: 3
+  definitions:
+  - param: variable_ptm_file_name
+    as: value
+  localization:
+    when: miscore_threshold
+    file: mod_file_name
+  tables:
+  - param: variable_ptm_file_name
+    role: variable
+  - param: fixed_mod
+    role: fixed
+  - param: mod_file_name
+    role: local
+  builtin_definitions:
+    C57:
+      name: Carbamidomethylation
+      mass: 57.021464
+      residues: C
+      position: any
+      unimod_id: -1
+    C58:
+      name: Carboxymethylation
+      mass: 58.005479
+      residues: C
+      position: any
+      unimod_id: -1
+  evidence: checks/mods_loaded.yml
+  files:
+  - fixed_mod
+  - variable_ptm_file_name
+  - mod_file_name
+viewer:
+  imports:
+  - root: parent
+    type: TD_TOPPIC_NATIVE
+  - root: parent
+    type: TD_TOPPIC_HTML
+  - root: self
+    type: TD_TOPPIC_HTML
+  - root: self
+    type: TD_TOPPIC_NATIVE
+  staged_chain: true
+compare:
+  metrics:
+  - metric: psm@fdr
+    level: psm
+    fact: identifications
+    value: count
+    definition: TopPIC 在 FDR 截断下的 PrSM 数（仅当表头声明按 FDR 截断）
+    scopes:
+    - fdr_filtered
+  - metric: psm@evalue
+    level: psm
+    fact: identifications
+    value: count
+    definition: TopPIC 在 E-value 截断下的 PrSM 数（仅当表头声明按 E-value 截断）
+    scopes:
+    - evalue_cutoff
+  - metric: proteoform@cutoff
+    level: proteoform
+    fact: proteoforms
+    value: count
+    definition: TopPIC 单蛋白形式表（*_toppic_proteoform_single.tsv）在其自身截断下的行数
+  overlap:
+    role: proteoform_tsv
+    pattern: '*_toppic_proteoform_single.tsv'
+    metric: proteoform@cutoff
+    key_rule: Protein accession + Proteoform mass（容差 1.2 Da，贪心 1:1），表内全部数据行（与指标 proteoform@cutoff 同一人群：_single 表已按其自身截断）
+    method: mass_tolerance
+analysis:
+  analyzers:
+  - analyzer: prsm_table
+    file: _toppic_prsm.tsv
+    pass:
+      mzml_ms2_count: facts.spectra.count
+  - analyzer: proteoform_table
+    file: _toppic_proteoform_single.tsv
+    pass:
+      mzml_ms2_count: facts.spectra.count
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      spectra:
+        suffixes:
+        - .msalign
+        required: true
+      database:
+        suffixes:
+        - .fasta
+        - .fa
+        - .fas
+        required: true
+    steps:
+    - args:
+      - binary
+      - nonempty:-a=str:activation
+      - nonempty:-f=str:fixed_mod
+      - nonempty:-n=str:n_terminal_form
+      - nonempty:-R=str:proteoform_type
+      - nonempty:-u=num:threads
+      - nonempty:-e=num:mass_error_tolerance
+      - nonempty:-s=num:num_shift
+      - nonempty:-m=num:min_shift
+      - nonempty:-M=num:max_shift
+      - nonempty:-S=num:variable_ptm_num
+      - nonempty:-b=str:variable_ptm_file_name
+      - nonempty:-p=num:proteoform_error_tolerance
+      - nonempty:-t=str:spectrum_cutoff_type
+      - nonempty:-v=num:spectrum_cutoff_value
+      - nonempty:-T=str:proteoform_cutoff_type
+      - nonempty:-V=num:proteoform_cutoff_value
+      - nonempty:-r=num:num_combined_spectra
+      - nonempty:-B=str:mod_file_name
+      - nonempty:-H=num:miscore_threshold
+      - switch:-d=decoy
+      - switch:-A=approximate_spectra
+      - switch:-l=lookup_table
+      - switch:-x=no_topfd_feature
+      - switch:-g=skip_html_folder
+      - switch:-k=keep_temp_files
+      - switch:-K=keep_decoy_ids
+      - nonempty:-c=str:combined_file_name
+      - extra:extra_cmdline
+      - input_rel:database
+      - input_rel:spectra
+    chain: none
+extra:
+  param: extra_cmdline
+  style: argv
+  value_options:
+  - --activation
+  - --combined-file-name
+  - --database-file-name
+  - --filtering-result-number
+  - --fixed-mod
+  - --local-ptm-file-name
+  - --mass-error-tolerance
+  - --max-shift
+  - --min-shift
+  - --miscore-threshold
+  - --n-terminal-form
+  - --n-terminal-label
+  - --num-combined-spectra
+  - --num-shift
+  - --proteoform-cutoff-type
+  - --proteoform-cutoff-value
+  - --proteoform-error-tolerance
+  - --proteoform-type
+  - --spectrum-cutoff-type
+  - --spectrum-cutoff-value
+  - --spectrum-file-name
+  - --thread-number
+  - --top-prsm-number
+  - --variable-ptm-file-name
+  - --variable-ptm-num
+  - -B
+  - -H
+  - -M
+  - -N
+  - -R
+  - -S
+  - -T
+  - -U
+  - -V
+  - -a
+  - -b
+  - -c
+  - -e
+  - -f
+  - -m
+  - -n
+  - -p
+  - -r
+  - -s
+  - -t
+  - -u
+  - -v
+  multi_value_options:
+  - --spectrum-file-name
+  aliases:
+    -S: variable_ptm_num
+    --variable-ptm-num: variable_ptm_num
+    -b: variable_ptm_file_name
+    --variable-ptm-file-name: variable_ptm_file_name
+    -s: num_shift
+    --num-shift: num_shift
+    -f: fixed_mod
+    --fixed-mod: fixed_mod
+    -B: mod_file_name
+    --local-ptm-file-name: mod_file_name
+    -t: spectrum_cutoff_type
+    --spectrum-cutoff-type: spectrum_cutoff_type
+    -v: spectrum_cutoff_value
+    --spectrum-cutoff-value: spectrum_cutoff_value
+    -T: proteoform_cutoff_type
+    --proteoform-cutoff-type: proteoform_cutoff_type
+    -V: proteoform_cutoff_value
+    --proteoform-cutoff-value: proteoform_cutoff_value
+resources:
+  staging:
+    copy_reason: writes_beside_inputs
+    staged_input_indexes:
+    - 0
+    - 1
+  progress:
+    tty: true
+    patterns:
+    - regex: (?i).+?\s*-\s*processing\s+(?P<percent>[\d.]+)%
+dag:
+  fanout:
+    with_upstream: true
+  reuse:
+    completed_runs: true
+    blocked_by_params:
+    - fixed_mod
+    - variable_ptm_file_name
+    - mod_file_name
+    - extra_cmdline

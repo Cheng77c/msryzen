@@ -13,10 +13,10 @@ from tests.runtime.test_samples_pairing import FASTA, INTERACT, TH, Rig, _files,
 from topdown_agent.runtime.dag_runner import submit_workflow
 from topdown_agent.runtime.job_manager import JobManager
 from topdown_agent.runtime.lineage import LineageStore
-from topdown_agent.runtime.samples import SampleSet
+from topdown_agent.runtime.samples import SampleSet, group_runs_by_experiments
 from topdown_agent.service.models import ToolBinaryConfig, ToolServiceConfig
 from topdown_agent.service.service import ToolService
-from topdown_agent.service.specs import TOOL_SPECS, _report_experiments
+from topdown_agent.service.specs import TOOL_SPECS
 
 
 async def _run(tmp_path, store, template, samples, raws, **kw):
@@ -77,7 +77,7 @@ def setup_case(
     )
 
     def report(inputs, out):
-        groups = _report_experiments(
+        groups = group_runs_by_experiments(
             [Path(p) for p in inputs if str(p).endswith(".pep.xml")],
             ["pooled=*"] if pooled else ["*"],
         )

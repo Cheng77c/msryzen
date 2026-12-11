@@ -5,7 +5,6 @@ import asyncio
 import errno
 import logging
 import os
-import signal
 import sqlite3
 import stat
 import sys
@@ -17,11 +16,28 @@ from pathlib import Path
 from typing import Any
 
 from topdown_agent import path_bounds
-from topdown_agent.platform_layer import proc, supervisor
+from topdown_agent.db.bootstrap import sqlite_uri_path
+from topdown_agent.platform_layer import IS_WINDOWS as IS_WINDOWS
+from topdown_agent.platform_layer import proc
 from topdown_agent.runtime import deletion_gate, run_io, run_table
 from topdown_agent.service import beneath_io
 from topdown_agent.workspace import layout
 
+from .runner_terminate import (
+    RunnerTerminationResult as RunnerTerminationResult,
+)
+from .runner_terminate import (
+    _terminate_runner as _terminate_runner,
+)
+from .runner_terminate import (
+    _verified_leader_pgid as _verified_leader_pgid,
+)
+from .runner_terminate import (
+    _verified_runner_cmdline as _verified_runner_cmdline,
+)
+from .runner_terminate import (
+    terminate_verified_runner as terminate_verified_runner,
+)
 from .store import ExperimentalistStore, parse_run_metadata
 
 logger = logging.getLogger(__name__)
@@ -192,7 +208,7 @@ async def resolve_run_anchors(
 def _open_runner_log(outputs_dir: Path, log_path: Path, log_mode: str) -> Any:
     beneath_io.ensure_root_dir(outputs_dir)
     with beneath_io.open_root(outputs_dir) as rfd, suppress(FileNotFoundError):
-        if stat.S_ISLNK(os.stat("runner.pid", dir_fd=rfd, follow_symlinks=False).st_mode):
+        if stat.S_ISLNK(beneath_io.stat_entry(rfd, "runner.pid", follow=False).st_mode):
             raise beneath_io.BeneathPathError("target refused: runner.pid is a symlink")
     root, rel = run_io.beneath_loc(log_path, (outputs_dir,))
     if "a" in log_mode:
@@ -222,7 +238,7 @@ async def _launch_runner(
     way, the runner calls ``POST /internal/autosearch-store`` and waits out a
     restarting backend itself (remote_store.py) — so SHARED's "cancelling a call
     never ends the process" has nothing to apply to. Its one cancel is abort,
-    which means end the run's whole tree (TopPIC included): TASK's. On POSIX
+    which means end the run's whole tree (child search processes included): TASK's. On POSIX
     TASK also stops the way ``_terminate_runner`` always did, SIGTERM to the
     group (SIGKILL after the grace), where SHARED would SIGKILL at once. Both
     kinds are the same to the launcher; neither outlives the backend on
@@ -282,9 +298,9 @@ def _create_run_dir_strict(outputs_dir: Path) -> None:
     beneath_io.ensure_root_dir(outputs_dir.parent)
     with beneath_io.open_root(outputs_dir.parent) as pfd:
         try:
-            os.mkdir(outputs_dir.name, 0o755, dir_fd=pfd)
+            beneath_io.mkdir_child(pfd, outputs_dir.name, 0o755)
         except FileExistsError as exc:
-            st = os.stat(outputs_dir.name, dir_fd=pfd, follow_symlinks=False)
+            st = beneath_io.stat_entry(pfd, outputs_dir.name, follow=False)
             if stat.S_ISLNK(st.st_mode):
                 raise beneath_io.BeneathPathError("target refused: outputs_dir is a symlink") from exc
             raise ValueError(
@@ -300,9 +316,10 @@ async def _spawn_runner(
         import yaml
 
         from .config import RunConfig, validate_input_file
+        from .tool_roles import SEARCH_TOOL
 
         cfg = RunConfig.from_dict(yaml.safe_load(config_yaml))
-        spectrum = cfg.dataset_path if cfg.mode == "toppic" else cfg.mzml_path
+        spectrum = cfg.dataset_path if cfg.mode == SEARCH_TOOL else cfg.mzml_path
         if spectrum is None:
             raise ValueError("Spectrum input is required")
         validate_input_file(spectrum)
@@ -658,77 +675,12 @@ async def _stop_runner(outputs_dir: Path) -> bool:
     return await asyncio.to_thread(_terminate_runner, outputs_dir)
 
 
-def _verified_leader_pgid(outputs_dir: Path, pid: int) -> int | None:
-    if pid <= 0:
-        logger.warning("refusing to terminate runner in %s: non-positive pid %s", outputs_dir, pid)
-        return None
-    try:
-        pgid = os.getpgid(pid)
-    except OSError:
-        return None
-    if pgid != pid:
-        logger.warning(
-            "refusing to terminate pid %s in %s: not process-group leader (pgid=%s)",
-            pid, outputs_dir, pgid,
-        )
-        return None
-    return pgid
-
-
-def _verified_runner_cmdline(outputs_dir: Path, pid: int) -> bool:
-    try:
-        cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
-    except OSError:
-        return False
-    if not cmdline:
-        logger.warning("refusing to terminate pid %s in %s: empty cmdline", pid, outputs_dir)
-        return False
-    verdict = _classify_runner_cmdline(cmdline, pid, outputs_dir, None, strict=True)
-    if verdict != "matched":
-        logger.warning(
-            "refusing to terminate pid %s in %s: cmdline check failed (%s)",
-            pid, outputs_dir, verdict,
-        )
-        return False
-    return True
-
-
-def _terminate_runner(outputs_dir: Path) -> bool:
-    """Best-effort SIGTERM to the detached runner's process group.
-
-    Reads the pidfile written at spawn and verifies positive PID, group-leader
-    identity, literal CLI ``--config`` match, and unchanged start time before
-    signalling. Returns True iff a signal was sent.
-    """
-    try:
-        pid = int(run_io.read_text_beneath(outputs_dir, "runner.pid").strip())
-    except (OSError, ValueError, beneath_io.BeneathPathError) as exc:
-        if isinstance(exc, beneath_io.BeneathPathError):
-            logger.warning("refusing to terminate runner in %s: %s", outputs_dir, exc)
-        return False
-    if (pgid := _verified_leader_pgid(outputs_dir, pid)) is None:
-        return False
-    if (start_before := supervisor._start_ticks(pid)) is None:
-        return False
-    if not _verified_runner_cmdline(outputs_dir, pid):
-        return False
-    start_after = supervisor._start_ticks(pid)
-    if start_after != start_before or _verified_leader_pgid(outputs_dir, pid) != pgid:
-        logger.warning("refusing to terminate pid %s in %s: process identity changed", pid, outputs_dir)
-        return False
-    try:
-        os.killpg(pgid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
-        return False
-    return True
-
-
 def _ro_connect(db_path: Path) -> sqlite3.Connection | None:
     try:
         resolved = db_path.resolve(strict=True)
     except OSError:
         return None
-    return sqlite3.connect(f"{resolved.as_uri()}?mode=ro", uri=True, timeout=2)
+    return sqlite3.connect(f"{sqlite_uri_path(resolved).as_uri()}?mode=ro", uri=True, timeout=2)
 
 
 def ro_lookup_thread_workspace(db_path: Path, thread_id: str) -> str | None:

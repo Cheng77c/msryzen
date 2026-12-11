@@ -108,6 +108,7 @@ class Rule:
     operands: str | None = None
     args_contain: tuple[str, ...] = ()
     justification: str = ""
+    case_insensitive: bool = False
 
 
 @dataclass(frozen=True)
@@ -183,7 +184,8 @@ def load_rules(path: Path | None = None, *, force: bool = False) -> tuple[tuple[
             raise BashRuleError(f"defaults.decision 非法：{default}")
         rules: list[Rule] = []
         seen: set[str] = set()
-        for raw in doc.get("rules") or []:
+        raw_rules = bash_platform_tools.expand_registry_rules(doc.get("rules") or [])
+        for raw in raw_rules:
             rid = str(raw.get("id") or "")
             if not rid or rid in seen:
                 raise BashRuleError(f"规则 id 缺失或重复：{rid!r}")
@@ -195,17 +197,15 @@ def load_rules(path: Path | None = None, *, force: bool = False) -> tuple[tuple[
             if operands not in (None, "workspace"):
                 raise BashRuleError(f"规则 {rid} 的 operands 非法：{operands}")
             rules.append(Rule(
-                id=rid,
-                pattern=_coerce_pattern(raw.get("pattern"), rid),
+                id=rid, pattern=_coerce_pattern(raw.get("pattern"), rid),
                 decision=decision,          # type: ignore[arg-type]
-                read_only=bool(raw.get("read_only", False)),
-                network=bool(raw.get("network", False)),
-                operands=operands,
+                read_only=bool(raw.get("read_only", False)), network=bool(raw.get("network", False)),
+                operands=operands, case_insensitive=bool(raw.get("case_insensitive", False)),
                 args_contain=tuple(raw.get("args_contain") or ()),
                 justification=str(raw.get("justification") or ""),
             ))
         ruleset = (tuple(rules), default)      # type: ignore[assignment]
-        _self_check(ruleset, doc.get("rules") or [])
+        _self_check(ruleset, raw_rules)
         whitelist = _coerce_autoallow(doc.get("desktop_autoallow"))
         creds = _coerce_credentials(doc.get("credential_paths"))
         _cred_self_check(creds, doc.get("credential_paths"))
@@ -258,7 +258,7 @@ def rule_examples(path: Path | None = None) -> list[tuple[str, str, str]]:
     """(rule_id, "match"/"not_match", 样例命令) —— 供测试参数化成具名用例。"""
     doc = yaml_fast.safe_load((path or RULES_PATH).read_text(encoding="utf-8")) or {}
     out: list[tuple[str, str, str]] = []
-    for raw in doc.get("rules") or []:
+    for raw in bash_platform_tools.expand_registry_rules(doc.get("rules") or []):
         for kind in ("match", "not_match"):
             for sample in raw.get(kind) or []:
                 out.append((str(raw["id"]), kind, _sample_text(sample)))
@@ -692,8 +692,8 @@ def _matches(rule: Rule, argv: list[str], exps: tuple[bool, ...] | None = None) 
     is_win = _windows()
     for i, want in enumerate(rule.pattern):
         got = _program(argv[i]) if i == 0 else argv[i]
-        alts = want if isinstance(want, tuple) else (want,)
-        if not any(fnmatch.fnmatchcase(got, a.lower() if (i == 0 and is_win) else a) for a in alts):
+        if not bash_platform_tools.token_matches(got, want, case_insensitive=rule.case_insensitive,
+                                                 windows=is_win, is_program=(i == 0)):
             return False
     if rule.args_contain and not (set(rule.args_contain) & set(argv[1:])):
         return False

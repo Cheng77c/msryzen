@@ -16,6 +16,7 @@ export function usePollingFetch<T>(
   fetcher: (() => Promise<T>) | null,
   intervalMs: number,
   deps: unknown[] = [],
+  resetKey?: unknown,
 ): {
   data: T | null;
   error: Error | null;
@@ -30,6 +31,8 @@ export function usePollingFetch<T>(
   const [consecutiveFailures, setConsecutiveFailures] = useState(0);
   const [settled, setSettled] = useState(false);
   const failRef = useRef(0);
+  const genRef = useRef(0);
+  const prevResetKeyRef = useRef(resetKey);
   const fetcherRef = useRef(fetcher);
 
   useEffect(() => {
@@ -39,35 +42,47 @@ export function usePollingFetch<T>(
   const refetch = useCallback(async () => {
     const fn = fetcherRef.current;
     if (!fn) return;
+    const gen = genRef.current;
     setLoading(true);
     try {
       const v = await fn();
+      if (gen !== genRef.current) return;
       setData(v);
       setError(null);
       failRef.current = 0;
       setConsecutiveFailures(0);
     } catch (e) {
+      if (gen !== genRef.current) return;
       setError(e as Error);
       failRef.current += 1;
       setConsecutiveFailures(failRef.current);
     } finally {
-      setLoading(false);
-      setSettled(true);
+      if (gen === genRef.current) {
+        setLoading(false);
+        setSettled(true);
+      }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (!fetcher) return;
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
+  const enabled = fetcher !== null;
 
-    // Reset transient counters when the polling target (deps) changes, so a
-    // stale backoff multiplier / failure count / settled flag from a previous
-    // target can't bleed into the new one. No-ops on first mount.
+  useEffect(() => {
+    const resetChanged = !Object.is(prevResetKeyRef.current, resetKey);
+    prevResetKeyRef.current = resetKey;
+    genRef.current += 1;
     failRef.current = 0;
     setConsecutiveFailures(0);
     setSettled(false);
+
+    if (!enabled || resetChanged) {
+      setData(null);
+      setError(null);
+      setLoading(false);
+    }
+    if (!enabled) return;
+
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
     const tick = async () => {
       if (!active || document.hidden) return;
@@ -90,11 +105,12 @@ export function usePollingFetch<T>(
 
     return () => {
       active = false;
+      genRef.current += 1;
       if (timer) clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVis);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [intervalMs, refetch, ...deps]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- dynamic caller dependency array
+  }, [enabled, intervalMs, refetch, resetKey, ...deps]);
 
   return { data, error, loading, consecutiveFailures, settled, refetch };
 }

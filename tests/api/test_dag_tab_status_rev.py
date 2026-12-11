@@ -3,12 +3,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import yaml
 from fastapi.testclient import TestClient
 
 from topdown_agent.api.deps import get_thread_store
 from tests.api.test_tools_endpoint import PACK
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 
 STATUS = {"thread_id": "t-rev", "tab_id": "tab-rev", "panel": "bottom-up"}
 
@@ -25,9 +24,7 @@ def _thread_with_workspace(api_client: TestClient, ws: Path) -> None:
 
 
 def _add_pack(ws: Path) -> None:
-    d = ws / ".msryzen" / "toolpacks" / "ws-demo"
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump(PACK, sort_keys=False))
+    write_pack_from_legacy(ws / ".msryzen" / "toolpacks", PACK)
     from topdown_agent.service import tool_status
     tool_status.invalidate()  # explicit candidate-write notification (agent path covered separately)
 

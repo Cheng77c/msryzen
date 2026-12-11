@@ -40,7 +40,6 @@ CASES: dict[str, tuple[str, dict, tuple[str, ...], tuple[str, ...]]] = {
                    ("rep/.meta/meta.bin", "rep/.meta/psm.bin")),
     "ionquant-two-pass": ("ionquant", {"perform_isoquant": True, "ram_gb": 8},
                           ("rep/psm.tsv", "spec/s1.mzML"), ()),
-    "opair": ("opair", {}, ("rep/psm.tsv", "rep/s1.tsv", "spec/s1.mzML"), ()),
     "easypqp": ("easypqp", {}, ("val/interact-s1.pep.xml", "spec/s1.mzML", "rep/psm.tsv"),
                 ("rep/peptide.tsv",)),
     "easypqp-convertpsm": ("easypqp", {"convert_from_psm": True},

@@ -1,11 +1,71 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { RunSummary } from "./run-summary";
 import { LangProvider } from "@/i18n";
+import { loadRegistry, resetToolRegistry } from "@/lib/tool-registry/registry";
 import { finishedResults, inputs, jointStatus } from "./fixtures.test";
 import { toRunView } from "./run-view";
 
-afterEach(cleanup);
+async function seedTopDownRegistry() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          rev: "r-sum",
+          tools: [
+            {
+              name: "topfd",
+              label: "TopFD",
+              summary: "",
+              family: ["top-down", "deconvolution"],
+              version: "1.8.1",
+              origin: "builtin",
+              available: true,
+              unavailable_reason: null,
+              multi_parent: "single",
+              inputs: [],
+              outputs: [],
+              declared_inputs: [{ role: "spectra", type: "mzml" }],
+              declared_outputs: [
+                { pattern: "*.msalign", type: "msalign.ms2" },
+                { pattern: "*.feature", type: "feature.ms2" },
+              ],
+            },
+            {
+              name: "toppic",
+              label: "TopPIC",
+              summary: "",
+              family: ["top-down", "search-engine"],
+              version: "1.8.1",
+              origin: "builtin",
+              available: true,
+              unavailable_reason: null,
+              multi_parent: "single",
+              inputs: [],
+              outputs: [],
+              declared_inputs: [{ role: "spectra", type: "msalign.ms2" }],
+              declared_outputs: [{ pattern: "*_proteoform.tsv", type: "proteoform_tsv" }],
+            },
+          ],
+          invalid: [],
+        }),
+        { status: 200 },
+      ),
+    ),
+  );
+  await loadRegistry(null, true);
+}
+
+beforeEach(async () => {
+  await seedTopDownRegistry();
+});
+
+afterEach(() => {
+  cleanup();
+  resetToolRegistry();
+  vi.unstubAllGlobals();
+});
 beforeAll(() => {
   // recharts' ResponsiveContainer needs it; jsdom has none.
   globalThis.ResizeObserver ??= class {

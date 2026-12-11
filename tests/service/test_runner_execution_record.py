@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.runtime.models import InputSpec, InputType
 from topdown_agent.service.models import ToolServiceConfig
 from topdown_agent.service.runner import run_tool_process
@@ -26,7 +26,6 @@ def _spec(exit_code: int = 0) -> ToolSpec:
         expected_output_patterns=("result.txt",),
         build_command=lambda params, inputs, out: [
             "python3", "-c", _WRITE + f"; raise SystemExit({exit_code})"],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
     )
 
 
@@ -97,7 +96,6 @@ async def test_execution_records_the_selected_tool_origin_and_run_id(
 async def test_service_keeps_selected_origin_when_registry_changes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, origin: str,
 ) -> None:
-    import json
     from types import SimpleNamespace
     from unittest.mock import AsyncMock
     from topdown_agent.service import registry, toolsandbox
@@ -110,9 +108,7 @@ async def test_service_keeps_selected_origin_when_registry_changes(
     monkeypatch.setattr(toolsandbox, "should_sandbox", lambda _: (False, "test"))
 
     def write_pack(root: Path) -> Path:
-        pack = root / "toolpacks" / name
-        pack.mkdir(parents=True)
-        manifest = write_tool_yaml(pack, json.dumps({
+        return write_pack_from_legacy(root / "toolpacks", {
             "schema_version": 1, "name": name, "version": "1.0",
             "default_binary": "/bin/false", "supported_input_extensions": [".fasta"],
             "expected_output_patterns": ["*_out.fasta"],
@@ -121,10 +117,9 @@ async def test_service_keeps_selected_origin_when_registry_changes(
             "command": {"param_style": "openms",
                         "inputs": [{"role": "database", "flag": "-in", "extensions": [".fasta"]}],
                         "output": {"flag": "-out", "name": "{stem}_out.fasta"}},
-        }))
-        return manifest
+        })
 
-    manifest = write_pack(workspace / ".msryzen" if origin == "workspace" else registry_root)
+    suite_dir = write_pack(workspace / ".msryzen" if origin == "workspace" else registry_root)
     workspace.mkdir(exist_ok=True)
     sample = workspace / "sample.fasta"
     sample.write_text(">sample\nABC\n")
@@ -137,10 +132,10 @@ async def test_service_keeps_selected_origin_when_registry_changes(
         str(workspace / "jobs" / "node"), workspace=workspace)
 
     if origin == "workspace":
-        manifest.write_text("name: incomplete\n")
+        (suite_dir / "tools" / name / "meta.yml").write_text("id: incomplete\n")
         assert name in registry.view(workspace).invalid
     else:
-        manifest.parent.rename(tmp_path / "retired-pack")
+        suite_dir.rename(tmp_path / "retired-pack")
         write_pack(workspace / ".msryzen")
         assert registry.view(workspace).tools[name].origin == "workspace"
 

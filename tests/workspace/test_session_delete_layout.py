@@ -87,7 +87,7 @@ async def _seed_layout_session(store) -> dict[str, object]:
         write(ws / "customer.tsv", b"col1\tcol2\n1\t2\n"),
         write(ws / "raw/sample.mzML", b"<mzML/>"),
         write(ws / layout.MEMORY_DIR / "project.md", b"# mem"),
-        write(ws / layout.TOOLPACK_DRAFTS_DIR / "pack/tool.yaml", b"name: pack\n"),
+        write(ws / layout.TOOLPACK_DRAFTS_DIR / "pack/1.0/suite.yml", b"id: pack\n"),
         write(ws / layout.PRODUCT_DIR / "integrations/tool/check.json", b"{}"),
         write(ws / layout.REGISTRY_DIR / "mcp.json", b"{}"),
         write(ws / layout.PRODUCT_RUNS_DIR / run_b / "stdout.log", b"run-b-keep"),

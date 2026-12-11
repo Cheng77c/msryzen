@@ -8,17 +8,16 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests.agent.test_agent_visible_text_has_no_task_data import hits, visible_texts
 from tests.agent.test_prompt_no_task_terms import task_vocabulary, violations
+from tests.helpers.user_pack import write_user_pack
 from tests.skills.test_card_structure import (
     _extract_ast_error_codes,
-    _extract_card_error_codes,
     validate_card,
 )
 from topdown_agent.runtime.skills import parse_manifest
-from topdown_agent.service import tooldefs
+from topdown_agent.service.packs import loader as pack_loader
 from topdown_agent.service.toolpacks import ToolpackError
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -39,6 +38,8 @@ _EXPECTED_SCRIPT_CODES = frozenset({
     "PACK_EXISTS",
     "MANIFEST_NOT_FOUND",
     "MANIFEST_UNREADABLE",
+    "LEGACY_PACK_FORMAT",
+    "SCHEMA_INVALID",
     "PROBE_TEXT_COPIED",
     "DRAFT_PLACEHOLDER_LEFT",
     "RUN_NOT_FOUND",
@@ -85,15 +86,19 @@ def test_tool_integration_card_has_no_approval_claims_or_task_terms() -> None:
     assert card_hits == []
 
 
-def test_trial_report_uses_literal_error_codes_and_card_table_matches_17_codes() -> None:
+def test_trial_report_uses_literal_error_codes_and_scripts_stay_off_subagent_card() -> None:
     ast_codes, ast_errors = _extract_ast_error_codes(SCRIPTS_DIR)
     assert ast_errors == []
     assert ast_codes == _EXPECTED_SCRIPT_CODES
 
     sub_text = SUBAGENT_MD.read_text(encoding="utf-8")
-    script_names = {p.name for p in SCRIPTS_DIR.glob("*.py") if not p.name.startswith("_")}
-    card_codes = _extract_card_error_codes(sub_text, script_names)
-    assert card_codes == _EXPECTED_SCRIPT_CODES
+    for script_name in ("probe_tool.py", "scaffold_manifest.py", "lint_pack.py", "trial_report.py"):
+        assert script_name not in sub_text, script_name
+    for code in (
+        "SANDBOX_UNAVAILABLE", "INSTALLER_NOT_SUPPORTED", "DRAFT_PLACEHOLDER_LEFT",
+        "PROBE_TEXT_COPIED", "SCHEMA_INVALID", "EXAMPLE_RUN_FAILED",
+    ):
+        assert code in sub_text, code
 
 
 def test_attack_a5_scripts_and_card_chain_executable_next_steps(tmp_path: Path) -> None:
@@ -115,7 +120,7 @@ def test_attack_a5_scripts_and_card_chain_executable_next_steps(tmp_path: Path) 
     assert "register_toolpack(action='check'" in scaffold_env["next"]
 
     # The draft's summary and descriptions are TODO(subagent) placeholders (lint errors until rewritten, L2b-F14).
-    manifest = tmp_path / ".msryzen" / "toolpacks" / "decoy-demo" / "tool.yaml"
+    manifest = tmp_path / ".msryzen" / "toolpacks" / "decoy-demo" / "3.5.0" / "tools" / "decoy-demo" / "meta.yml"
     draft_text = manifest.read_text(encoding="utf-8")
     manifest.write_text(re.sub(r"TODO\(subagent\):[^\"]*", "rewritten by the subagent", draft_text), encoding="utf-8")
     lint_env = _run_script(tmp_path, "lint_pack.py", ".msryzen/toolpacks/decoy-demo")
@@ -140,14 +145,16 @@ def test_attack_a5_scripts_and_card_chain_executable_next_steps(tmp_path: Path) 
 
     sub_body = SUBAGENT_MD.read_text(encoding="utf-8")
     for marker in (
-        "probe_tool.py",
-        "scaffold_manifest.py",
-        "lint_pack.py",
+        "action='plan'",
+        "action='help'",
+        "action='scaffold'",
         "action='check'",
-        "trial_report.py",
         "register_toolpack",
+        "submit_result",
     ):
-        assert marker in sub_body
+        assert marker in sub_body, marker
+    for gone in ("probe_tool.py", "scaffold_manifest.py", "lint_pack.py", "trial_report.py"):
+        assert gone not in sub_body, gone
 
     parent_body = parse_manifest(SKILL_DIR).body
     for marker in ("integrate_tool", "register_toolpack", "ready_to_register"):
@@ -166,42 +173,44 @@ def test_card_binary_program_example_passes_strict_loader(tmp_path: Path) -> Non
     assert not rel_prog.startswith("pack:"), rel_prog
 
     def _write_pack(root: Path, program_value: str) -> Path:
-        pack_dir = root / "demo-pack"
-        pack_dir.mkdir(parents=True)
-        exe = pack_dir / rel_prog
-        exe.parent.mkdir(parents=True, exist_ok=True)
-        exe.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-        exe.chmod(0o755)
-        manifest_data = {
-            "schema_version": 2,
-            "name": "demo-pack",
-            "version": "1.0",
-            "label": "Demo Pack",
-            "summary": "Neutral binary.program path check",
-            "family": ["bottom-up"],
-            "binary": {"program": program_value},
-            "supported_input_extensions": [".dat"],
-            "inputs": [{"role": "source", "type": "file", "extensions": [".dat"]}],
-            "outputs": [{"pattern": "*.out", "type": "file", "required": True}],
-            "params": [{"name": "threads", "type": "int", "default": 1, "core": True, "description": "threads"}],
-            "run": {
-                "kind": "argv",
-                "argv": {
-                    "inputs": [{"role": "source", "extensions": [".dat"]}],
-                    "output": {"flag": "-o", "name": "{stem}.out"},
+        suite_dir = write_user_pack(
+            root,
+            "demo-pack",
+            "1.0",
+            tools={
+                "demo-pack": {
+                    "label": "Demo Pack",
+                    "summary": "Neutral binary.program path check",
+                    "family": ["bottom-up"],
+                    "binary": {"program": program_value},
+                    "supported_input_extensions": [".dat"],
+                    "inputs": [{"role": "source", "type": "file", "extensions": [".dat"]}],
+                    "outputs": [{"pattern": "*.out", "type": "file", "required": True}],
+                    "params": [
+                        {"name": "threads", "type": "int", "default": 1, "core": True, "description": "threads"},
+                    ],
+                    "run": {
+                        "kind": "argv",
+                        "argv": {
+                            "inputs": [{"role": "source", "extensions": [".dat"]}],
+                            "output": {"flag": "-o", "name": "{stem}.out"},
+                        },
+                    },
                 },
             },
-        }
-        (pack_dir / "tool.yaml").write_text(yaml.safe_dump(manifest_data, sort_keys=False), encoding="utf-8")
-        return pack_dir
+            tool_files={"demo-pack": {rel_prog: "#!/bin/sh\nexit 0\n"}},
+        )
+        exe = suite_dir / "tools" / "demo-pack" / rel_prog
+        exe.chmod(0o755)
+        return suite_dir
 
     valid_pack = _write_pack(tmp_path / "good", rel_prog)
-    spec = tooldefs.load(valid_pack, origin="workspace", strict=True)
-    assert spec.default_binary == str((valid_pack / rel_prog).resolve())
+    spec = pack_loader.load_suite(valid_pack, origin="workspace", strict=True)["demo-pack"]
+    assert spec.default_binary == str((valid_pack / "tools" / "demo-pack" / rel_prog).resolve())
 
     invalid_pack = _write_pack(tmp_path / "bad", f"pack:{rel_prog}")
     with pytest.raises(ToolpackError):
-        tooldefs.load(invalid_pack, origin="workspace", strict=True)
+        pack_loader.load_suite(invalid_pack, origin="workspace", strict=True)
 
 
 def test_card_preserves_d378_help_exit_code_and_registration_rules() -> None:
@@ -209,7 +218,7 @@ def test_card_preserves_d378_help_exit_code_and_registration_rules() -> None:
     sub_body = SUBAGENT_MD.read_text(encoding="utf-8")
     parent_body = parse_manifest(SKILL_DIR).body
     assert "`--help` 可能自述有误，以 `check` 冒烟核验为准" in sub_body
-    assert "`trial_report.py` 读自 `.run/execution.json`" in sub_body
+    assert "平台 `check` 读自 `.run/execution.json`" in sub_body
     assert "`trial_report.py` 写入" not in sub_body
     assert "注册成功前不说「集成已完成」" in parent_body
     assert "被拒停下问用户、不换参数重试" in parent_body
@@ -243,7 +252,7 @@ def test_subagent_card_check_budget_row_clarifies_per_delegation_limit() -> None
     assert "本次委派" in budget_row
     assert "check-*" in budget_row
     assert "不计" in budget_row
-    assert "草稿" in budget_row and "记录" in budget_row and "/tmp" in budget_row
+    assert "草稿" in budget_row and "记录" in budget_row
 
 
 def test_cards_enforce_subagent_example_subset_and_parent_resume_on_partial() -> None:
@@ -256,6 +265,6 @@ def test_cards_enforce_subagent_example_subset_and_parent_resume_on_partial() ->
 
     read_sec = parent_body.split("## 结果怎么解读", 1)[1].split("## 失败码含义", 1)[0]
     partial_line = next(ln for ln in read_sec.splitlines() if "`partial`" in ln)
-    assert "tool.yaml" in partial_line and "check" in partial_line
+    assert "suite.yml" in partial_line and "meta.yml" in partial_line and "check" in partial_line
     assert "续派" in partial_line and "integrate_tool" in partial_line
     assert "bash" in partial_line and "register_toolpack" in partial_line

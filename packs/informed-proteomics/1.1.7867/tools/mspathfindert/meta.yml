@@ -1,0 +1,394 @@
+id: mspathfindert
+label: MSPathFinderT
+summary: InformedProteomics top-down database search
+family:
+- top-down
+- search-engine
+binary:
+  under:
+    root: informed_proteomics
+    path: MSPathFinderT.exe
+  launcher: wine
+supported_input_extensions:
+- .pbf
+- .mzML
+- .raw
+- .fasta
+- .fa
+- .fas
+- .ms1ft
+inputs:
+- role: spectra
+  extensions:
+  - .pbf
+  required: false
+  type: pbf
+  exists:
+    mode: file
+    message: 'mspathfindert input validation failed: {detail}'
+  derive:
+    name: spectrum
+    match:
+    - - .pbf
+    from: ancestors
+    missing: feature
+- role: spectra_mzml
+  extensions:
+  - .mzML
+  required: false
+  type: mzml
+  exists:
+    mode: file
+    message: 'mspathfindert input validation failed: {detail}'
+- role: spectra_raw
+  extensions:
+  - .raw
+  required: false
+  type: raw
+  exists:
+    mode: file
+    message: 'mspathfindert input validation failed: {detail}'
+- role: database
+  extensions:
+  - .fasta
+  - .fa
+  - .fas
+  type: fasta
+  exists:
+    mode: file
+    message: 'FASTA input validation failed: {detail}'
+  checks:
+  - fasta.header
+  derive:
+    name: fasta
+    from: external
+    missing: fasta
+- role: feature
+  extensions:
+  - .ms1ft
+  match_extensions:
+  - .csv
+  - .msalign
+  required: false
+  type: ms1ft
+  exists:
+    mode: file
+    message: 'mspathfindert input validation failed: {detail}'
+  derive:
+    name: feature
+    match:
+    - - .ms1ft
+    from: ancestors
+    external: true
+    missing: ms1ft
+positional_roles:
+- spectra
+- database
+- feature
+input_rules:
+  count:
+    min: 2
+    max: 3
+    message: mspathfindert requires 2 or 3 inputs (spec, fasta[, ms1ft])
+  reject_unmatched:
+    message: 'mspathfindert input validation failed: unsupported extension: {suffix_lower}'
+    cases:
+    - when:
+        missing_input: spectra
+      message: 'mspathfindert input validation failed: unsupported extension: {suffix_lower}'
+    - when:
+        missing_input: database
+      message: FASTA input must be .fasta/.fa/.fas, got {name}
+    - when:
+        missing_input: feature
+      message: 'mspathfindert input validation failed: feature file must be .ms1ft/.csv/.msalign (got {suffix_lower})'
+  groups:
+  - group: spectra
+    count:
+      min: 1
+      max: 1
+      missing_message: 'mspathfindert input validation failed: no spectrum file (.pbf/.mzML/.raw) among {all_names}'
+      message: 'mspathfindert input validation failed: expected one spectrum file (.pbf/.mzML/.raw), got {names}'
+  - group: feature
+    count:
+      max: 1
+      message: 'mspathfindert input validation failed: expected at most one feature file, got {names}'
+  - group: database
+    count:
+      min: 1
+      max: 1
+      missing_message: 'mspathfindert input validation failed: no FASTA database (.fasta/.fa/.fas) among {all_names}'
+      message: 'mspathfindert input validation failed: expected one FASTA database, got {names}'
+outputs:
+- pattern: '*_IcTarget.tsv'
+  type: ic_tsv
+  required: true
+- pattern: '*_IcDecoy.tsv'
+  type: ic_tsv
+- pattern: '*_IcTda.tsv'
+  type: ic_tsv
+- pattern: '*.mzid'
+  type: mzid
+params:
+- name: ic_mode
+  type: enum
+  core: true
+  enum_values:
+  - NoInternalCleavage
+  - SingleInternalCleavage
+  - MultipleInternalCleavages
+  description: Internal cleavage mode
+- name: tda
+  type: int
+  default: 1
+  core: true
+  min: -1
+  max: 1
+  description: 'Decoy mode: 0=target only, 1=target+shuffled decoy'
+- name: pm_tolerance
+  report: true
+  type: float
+  default: 10.0
+  core: true
+  min: 0
+  description: Precursor tolerance (ppm)
+- name: frag_tolerance
+  report: true
+  type: float
+  default: 10.0
+  core: true
+  min: 0
+  description: Fragment tolerance (ppm)
+- name: min_length
+  type: int
+  default: 21
+  core: true
+  min: 0
+  description: Min sequence length
+- name: max_length
+  type: int
+  default: 500
+  min: 0
+  description: Max sequence length
+- name: min_mass
+  type: float
+  default: 3000.0
+  core: true
+  min: 0
+  description: Min sequence mass (Da)
+- name: max_mass
+  type: float
+  default: 50000.0
+  description: Max sequence mass (Da)
+- name: min_charge
+  type: int
+  default: 2
+  min: 1
+  description: Min precursor charge
+- name: max_charge
+  type: int
+  default: 50
+  min: 1
+  description: Max precursor charge
+- name: min_frag_charge
+  type: int
+  default: 1
+  min: 1
+  description: Min fragment ion charge
+- name: max_frag_charge
+  type: int
+  default: 20
+  min: 1
+  description: Max fragment ion charge
+- name: activation
+  type: enum
+  enum_values:
+  - CID
+  - ETD
+  - HCD
+  - ECD
+  - PQD
+  - UVPD
+  - Unknown
+  description: Activation method (Unknown if absent)
+- name: tag_search
+  type: bool
+  description: Enable tag-based search (default true)
+- name: include_decoys
+  type: bool
+  description: Include decoy rows in _IcTda.tsv
+- name: num_matches
+  type: int
+  description: Matches per spectrum
+- name: mem_matches
+  type: int
+  description: Matches kept in memory for E-value calc
+- name: mod_file
+  type: str
+  description: Path to PNNL modification definition file
+- name: scans_file
+  type: str
+  description: Optional file restricting MS2 scans to process
+- name: overwrite
+  type: bool
+  default: true
+  description: 'Overwrite existing _IcTarget/_IcDecoy.tsv (default true: a rerun in the same directory searches again with
+    the current parameters)'
+- name: flip_scoring
+  type: bool
+  description: Use FLIP scoring (UVPD support)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Thread count
+- name: param_file
+  type: str
+  description: 'Optional PRISM INI parameter file. NOTE: any value we send on the command line overrides the same key in this
+    file, and the defaults above are always sent — so the file only takes effect for keys we do not emit.'
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra MSPathFinderT arguments appended verbatim (shell-quoted). Use the ''key=value'' form for
+    any absolute path — PRISM parses a leading ''/'' as a flag.'
+facts:
+  identifications:
+    output_type: ic_tsv
+    parser: ic_tsv
+    pattern: '*_IcTarget.tsv'
+    basis: MSPathFinderT target 表（*_IcTarget.tsv）的数据行数（每行一条谱图匹配，不含表头与空行）；蛋白数为各表蛋白登录号的并集
+modifications:
+  params:
+  - mod_file
+  - param_file
+  files:
+  - mod_file
+viewer:
+  no_view_hint: Informed Proteomics 的 mzid / tsv 结果暂无交互可视化。
+  recipe_aliases:
+  - mspathfindert
+  - mspathfinder
+  - informedproteomics
+analysis:
+  analyzers:
+  - analyzer: ic_identification_tables
+    file:
+    - _IcTda.tsv
+    - _IcTarget.tsv
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      spectra:
+        suffixes:
+        - .pbf
+        - .mzML
+        - .raw
+        required: true
+      database:
+        suffixes:
+        - .fasta
+        - .fa
+        - .fas
+        required: true
+      feature:
+        suffixes:
+        - .ms1ft
+        - .csv
+        - .msalign
+        required: false
+    chain: bash
+    # Without a feature file MSPathFinderT runs ProMex itself and then draws the
+    # LC-MS feature map, which crashes under Wine before any search. ProMex runs
+    # first as its own step with the map off, and its <stem>.ms1ft is the feature file.
+    # Path flags use the equals form: PRISM parses a leading '/' as a flag.
+    steps:
+    - when:
+        missing_input: feature
+      args:
+      - launcher
+      - sibling_binary:ProMex.exe
+      - attach:-i=:input_rel:spectra
+      - const:-o=.
+      - const:-FeatureMap:false
+    - args:
+      - launcher
+      - binary
+      - attach:-i=:input_rel:spectra
+      - attach:-d=:input_rel:database
+      - when:
+          has_input: feature
+        args:
+        - attach:-FeatureFile=:input_rel:feature
+      - when:
+          missing_input: feature
+        args:
+        - attach:-FeatureFile=:output_file_rel:spectra:{stem}.ms1ft
+      - const:-o=.
+      - present:-ic=str:ic_mode
+      - present:-NumMatchesPerSpec=str:num_matches
+      - present:-MemMatches=str:mem_matches
+      - present:-tda=str:tda
+      - present:-PMTolerance=str:pm_tolerance
+      - present:-FragTolerance=str:frag_tolerance
+      - present:-MinLength=str:min_length
+      - present:-MaxLength=str:max_length
+      - present:-MinCharge=str:min_charge
+      - present:-MaxCharge=str:max_charge
+      - present:-MinFragCharge=str:min_frag_charge
+      - present:-MaxFragCharge=str:max_frag_charge
+      - present:-MinMass=str:min_mass
+      - present:-MaxMass=str:max_mass
+      - present:-ActivationMethod=str:activation
+      - present:-ThreadCount=str:threads
+      - attach:-ModificationFile=:present:str:mod_file
+      - attach:-ScansFilePath=:present:str:scans_file
+      - bool_pair:-TagSearch:true|-TagSearch:false=?tag_search
+      - bool_pair:-IncludeDecoys:true|-IncludeDecoys:false=?include_decoys
+      - bool_pair:-overwrite:true|-overwrite:false=?overwrite
+      - bool_pair:-UseFlipScoring:true|-UseFlipScoring:false=?flip_scoring
+      - attach:-ParamFile=:nonempty:str:param_file
+      - extra:extra_cmdline
+platform_overrides:
+  win-64:
+    binary:
+      launcher: null
+    resources:
+      wine: null
+extra:
+  param: extra_cmdline
+  style: argv
+resources:
+  staging:
+    copy_reason: writes_beside_inputs
+  progress:
+    tty: true
+    patterns:
+    - regex: Processing,\s*\d+\s+\w+\s+done,\s*(?P<percent>\d+(?:\.\d+)?)\s*%\s+complete
+  wine:
+    path_limit: 259
+exit:
+  known_failures:
+  - pattern: mono-mmap-windows\.c:\d+, condition `aligned' not met
+    note: 'Wine''s Mono runtime cannot map memory this large (reproduced outside the service: a 99 MB .pbf runs, a 4.9 GB
+      .pbf from a 1.6 GB mzML asserts while caching MS1 peaks). This is a runtime limit, not a data or parameter problem;
+      FLASHDeconv deconvolutes the same MS1 data natively.'
+  - pattern: LcMsFeatureMap\.SaveImage|OxyPlot\.Wpf\.PngExporter
+    note: 'Drawing the LC-MS feature map (PNG) crashes under Wine (no fonts for OxyPlot); this is a runtime limit, not a data
+      or parameter problem. The features themselves were written: run promex with feature_map=false and give its .ms1ft to
+      mspathfindert as the third input (feature file), or identify with topfd then toppic instead.'
+  accept_nonzero_if_outputs: true
+  exit_code_is_hash: true
+dag:
+  fanout:
+    with_upstream: true
+  reuse:
+    completed_runs: true
+    blocked_by_params:
+    - mod_file
+    - scans_file
+    - param_file
+    - extra_cmdline

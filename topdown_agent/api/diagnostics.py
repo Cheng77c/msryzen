@@ -29,6 +29,7 @@ from topdown_agent.api.deps import get_job_store
 from topdown_agent.path_bounds import (
     is_device_name, is_link_or_junction, is_within_nofollow, path_key, str_within,
 )
+from topdown_agent.platform_layer import fd as fd_helpers
 from topdown_agent.runtime.node_origin import resolve_origin
 from topdown_agent.runtime import deletion_gate
 from topdown_agent.runtime.redaction import Redactor, decode_layers
@@ -97,36 +98,7 @@ def _check_stop(stop):
 
 
 def _open_source(path: Path):
-    if os.name == 'nt':
-        import ctypes
-        from ctypes import wintypes
-        import msvcrt
-
-        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
-        create = kernel.CreateFileW
-        create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
-                           ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p]
-        create.restype = ctypes.c_void_p
-        close = kernel.CloseHandle
-        close.argtypes = [ctypes.c_void_p]
-        close.restype = wintypes.BOOL
-        # GENERIC_READ; SHARE_READ | SHARE_WRITE | SHARE_DELETE; OPEN_EXISTING.
-        handle = create(str(path), 0x80000000, 0x7, None, 3, 0x80, None)
-        if handle == ctypes.c_void_p(-1).value:
-            raise ctypes.WinError(ctypes.get_last_error())
-        try:
-            fd = msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY)
-        except BaseException:
-            close(handle)
-            raise
-    else:
-        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
-        fd = os.open(path, flags)
-    try:
-        return os.fdopen(fd, 'rb')
-    except BaseException:
-        os.close(fd)
-        raise
+    return fd_helpers.open_shared_read(path, windows=(os.name == "nt"))
 
 
 def _read_chunks(stream, size, deadline, stop):

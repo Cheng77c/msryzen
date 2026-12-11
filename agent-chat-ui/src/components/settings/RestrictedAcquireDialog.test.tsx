@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ToolSetupError,
-  type AcademicProfile,
   type CatalogModuleSpec,
   type RestrictedToolCatalogSpec,
 } from "@/lib/tool-registry/setup";
@@ -105,94 +104,29 @@ const DIANN: RestrictedToolCatalogSpec = {
   agreements: [],
 };
 
-const PROFILE: AcademicProfile = {
-  first_name: "Ada",
-  last_name: "Lovelace",
-  email: "ada@example.org",
-  institution: "Analytical Institute",
-};
-
 describe("RestrictedAcquireDialog", () => {
-  it("enforces Nesvilab two-step flow: prefills profile, never prechecks agreements, sends code then downloads", async () => {
+  it("opens a guided task for a tool the user must download personally, without any code or profile", async () => {
     const onClose = vi.fn();
-    const onAcquire = vi
-      .fn()
-      .mockResolvedValueOnce({ ok: true, email_sent: true, tool: "msfragger", email: "ada@example.org", message: "Sent" })
-      .mockResolvedValueOnce({ task_id: "task-1", kind: "restricted_acquire", targets: ["msfragger"], status: "queued", stage: "queued" });
+    const onAcquire = vi.fn();
+    const onStartGuided = vi.fn().mockResolvedValue({ task_id: "g-1", status: "awaiting_user" });
 
     render(
       <RestrictedAcquireDialog
         tool={MSFRAGGER}
         modules={MODULES}
-        academicProfile={PROFILE}
         onClose={onClose}
         onAcquire={onAcquire}
+        onStartGuided={onStartGuided}
       />,
     );
 
-    // Profile fields are prefilled from local storage.
-    expect((screen.getByTestId("nesvilab-first-name") as HTMLInputElement).value).toBe("Ada");
-    expect((screen.getByTestId("nesvilab-email") as HTMLInputElement).value).toBe("ada@example.org");
+    expect(screen.queryByTestId("nesvilab-email")).toBeNull();
+    expect(screen.getByTestId("restricted-guided-desc")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("restricted-guided-start"));
 
-    // Agreements are strictly unchecked by default and button is disabled.
-    const ag1 = screen.getByTestId("restricted-agreement-academic") as HTMLInputElement;
-    const ag2 = screen.getByTestId("restricted-agreement-thermo") as HTMLInputElement;
-    expect(ag1.checked).toBe(false);
-    expect(ag2.checked).toBe(false);
-
-    const sendBtn = screen.getByTestId("nesvilab-request-code") as HTMLButtonElement;
-    expect(sendBtn.disabled).toBe(true);
-
-    // Checking only one agreement keeps button disabled.
-    fireEvent.click(ag1);
-    expect(sendBtn.disabled).toBe(true);
-
-    // Checking all agreements enables sending verification email.
-    fireEvent.click(ag2);
-    expect(sendBtn.disabled).toBe(false);
-
-    fireEvent.click(sendBtn);
-
-    await waitFor(() => expect(onAcquire).toHaveBeenCalledTimes(1));
-    expect(onAcquire).toHaveBeenNthCalledWith(
-      1,
-      "msfragger",
-      expect.objectContaining({
-        mode: "nesvilab_upgrader",
-        action: "request_code",
-        accepted_agreements: ["academic", "thermo"],
-        profile: PROFILE,
-      }),
-    );
-
-    // Step B appears: verification code + required runtime vendor license must be accepted.
-    const codeInput = await screen.findByTestId("nesvilab-code-input");
-    const downloadBtn = screen.getByTestId("nesvilab-download") as HTMLButtonElement;
-    expect(downloadBtn.disabled).toBe(true);
-
-    fireEvent.change(codeInput, { target: { value: "VERIF-1234" } });
-    // Still disabled until required vendor license ("thermo") is explicitly checked.
-    expect(downloadBtn.disabled).toBe(true);
-
-    const vendorBox = screen.getByTestId("restricted-vendor-thermo") as HTMLInputElement;
-    expect(vendorBox.checked).toBe(false);
-    fireEvent.click(vendorBox);
-    expect(downloadBtn.disabled).toBe(false);
-
-    fireEvent.click(downloadBtn);
-    await waitFor(() => expect(onAcquire).toHaveBeenCalledTimes(2));
-    expect(onAcquire).toHaveBeenNthCalledWith(
-      2,
-      "msfragger",
-      expect.objectContaining({
-        mode: "nesvilab_upgrader",
-        action: "download",
-        verification_code: "VERIF-1234",
-        accepted_agreements: ["academic", "thermo"],
-        accepted_vendor_licenses: ["thermo"],
-      }),
-    );
+    await waitFor(() => expect(onStartGuided).toHaveBeenCalledWith(["msfragger"]));
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onAcquire).not.toHaveBeenCalled();
   });
 
   it("supports MaxQuant temporary URL download with register link and explicit license checkbox", async () => {
@@ -203,8 +137,8 @@ describe("RestrictedAcquireDialog", () => {
       <RestrictedAcquireDialog
         tool={MAXQUANT}
         modules={[]}
-        academicProfile={null}
         onClose={onClose}
+        onStartGuided={vi.fn()}
         onAcquire={onAcquire}
       />,
     );
@@ -255,8 +189,8 @@ describe("RestrictedAcquireDialog", () => {
       <RestrictedAcquireDialog
         tool={DIANN}
         modules={[]}
-        academicProfile={null}
         onClose={onClose}
+        onStartGuided={vi.fn()}
         onAcquire={onAcquire}
       />,
     );
@@ -305,8 +239,8 @@ describe("RestrictedAcquireDialog", () => {
       <RestrictedAcquireDialog
         tool={DIANN}
         modules={[]}
-        academicProfile={null}
         onClose={onClose}
+        onStartGuided={vi.fn()}
         onAcquire={vi.fn()}
       />,
     );

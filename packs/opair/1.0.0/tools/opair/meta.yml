@@ -1,0 +1,243 @@
+id: opair
+label: O-Pair
+summary: O-glycosylation site localization
+family:
+- bottom-up
+- glyco
+binary:
+  under:
+    root: fragpipe
+    path: opair/CMD.dll
+  runtime_version:
+    dotnet:
+    - 6
+    - 6
+requires:
+  resources:
+  - root: dotnet
+    path: dotnet
+  - root: fragpipe
+    path: fragpipe-24.0/lib/fragpipe-24.0.jar
+  - root: fragpipe
+    path: fragpipe-24.0/tools/batmass-io-1.36.5.jar
+  - root: fragpipe
+    path: glycan-databases/glycan_residues.txt
+  - root: fragpipe
+    path: glycan-databases/glycan_mods.txt
+  - root: fragpipe
+    path: opair/Glycan_Mods/OxoniumFilter.tsv
+supported_input_extensions:
+- .tsv
+- .mzML
+- .mzXML
+inputs:
+- role: psms
+  extensions:
+  - .tsv
+  exclude_names:
+  - peptide.tsv
+  - protein.tsv
+  - ion.tsv
+  - modification.tsv
+  - combined_ion.tsv
+  multiple: true
+  count:
+    min: 0
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: psm_tsv
+  place: copy
+  copy_reason: modifies_inputs
+- role: spectra
+  extensions:
+  - .mzML
+  required: false
+  multiple: true
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: mzml
+- role: spectra_mzxml
+  extensions:
+  - .mzXML
+  required: false
+  multiple: true
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: mzxml
+input_rules:
+  groups:
+  - id: inputs.groups.psm
+    roles:
+    - psms
+    names:
+    - psm.tsv
+    count:
+      min: 1
+      message: opair requires psm.tsv + at least one mzML
+  - group: spectra
+    count:
+      min: 1
+      message: opair requires psm.tsv + at least one mzML
+outputs:
+- pattern: psm.tsv
+  type: psm_tsv
+  required: true
+params:
+- name: ms1_tol
+  type: float
+  default: 20.0
+  core: true
+  min: 0
+  description: Precursor mass tolerance (ppm) — CMD -c
+- name: ms2_tol
+  type: float
+  default: 20.0
+  core: true
+  min: 0
+  description: Product-ion mass tolerance (ppm) — CMD -b
+- name: glyco_db
+  type: str
+  default: HexNAc(1),HexNAc(1)Hex(1),HexNAc(1)NeuAc(1),HexNAc(2)Hex(1),HexNAc(1)Hex(1)NeuAc(1),HexNAc(2)Hex(2),HexNAc(2)Hex(1)NeuAc(1),HexNAc(1)Hex(1)NeuAc(2),HexNAc(2)Hex(2)NeuAc(1),HexNAc(2)Hex(2)Fuc(1)NeuAc(1),HexNAc(2)Hex(2)NeuAc(2),HexNAc(2)Hex(2)Fuc(1)NeuAc(2)
+  core: true
+  description: O-glycan composition list (comma-separated, FragPipe Byonic syntax) — CMD -g
+- name: max_glycans
+  type: int
+  default: 4
+  core: true
+  min: 1
+  description: Maximum glycans per PSM — CMD -n
+- name: min_isotope_error
+  type: int
+  default: 0
+  description: Min isotope-error offset — CMD -i
+- name: max_isotope_error
+  type: int
+  default: 2
+  description: Max isotope-error offset — CMD -j
+- name: filter_oxonium
+  type: bool
+  default: false
+  core: true
+  description: Enable oxonium-ion based glycan filtering — CMD -f
+- name: oxonium_filter_file
+  type: str
+  default: ''
+  description: Custom oxonium rules file path (empty = use CMD's default list)
+- name: oxonium_min_intensity
+  type: float
+  default: 0.05
+  core: true
+  min: 0
+  max: 1
+  description: Minimum relative oxonium intensity for filtering (0-1) — CMD -m
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Worker threads (CMD -t)
+- name: glycan_residues_file
+  type: file
+  default:
+    root: fragpipe
+    path: glycan-databases/glycan_residues.txt
+  description: Glycan residue definitions (FragPipe Glycan_Databases) — CMD -x
+- name: glycan_mods_file
+  type: file
+  default:
+    root: fragpipe
+    path: glycan-databases/glycan_mods.txt
+  description: Glycan modification definitions (FragPipe Glycan_Databases) — CMD -y
+- name: dotnet_bin
+  type: file
+  default:
+    root: dotnet
+    path: dotnet
+  description: .NET 6 runtime executable
+- name: java_bin
+  type: str
+  default: java
+  description: java executable for the PairScans side-call
+- name: activation1
+  type: str
+  default: HCD
+  core: true
+  description: Primary scan activation for PairScans (glycan/oxonium scan)
+- name: activation2
+  type: str
+  default: ETD
+  core: true
+  description: Paired scan activation for PairScans (peptide-backbone scan)
+- name: verbosity
+  type: enum
+  default: normal
+  enum_values:
+  - none
+  - minimal
+  - normal
+  description: How much CMD writes to the log — CMD -v
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra O-Pair CMD flags appended verbatim'
+facts:
+  psm:
+    kind: table_rows
+    output_type: psm_tsv
+modifications:
+  params:
+  - glycan_mods_file
+  files:
+  - glycan_mods_file
+run:
+  form: wrapper
+  script: run.py
+  mount_roots:
+  - root: dotnet
+  - root: fragpipe
+    path: fragpipe-24.0/lib/fragpipe-24.0.jar
+  - root: fragpipe
+    path: fragpipe-24.0/tools/batmass-io-1.36.5.jar
+  - root: fragpipe
+    path: glycan-databases/glycan_residues.txt
+  - root: fragpipe
+    path: glycan-databases/glycan_mods.txt
+  - root: fragpipe
+    path: opair/Glycan_Mods/OxoniumFilter.tsv
+extra:
+  param: extra_cmdline
+  style: argv
+  conflicts:
+  - -b
+  - -c
+  - -f
+  - -g
+  - -i
+  - -j
+  - -m
+  - -n
+  - -o
+  - -r
+  - -s
+  - -t
+  - -v
+  - -x
+  - -y
+resources:
+  dotnet:
+    invariant_globalization: true
+  progress:
+    patterns:
+    - regex: Run finished
+      status: completed
+      max_message_len: 120
+      max_log_line: 200
+    - regex: (?:PSM|Localiz|Welcome)
+      max_message_len: 120
+      max_log_line: 200
+dag:
+  multi_parent: optional

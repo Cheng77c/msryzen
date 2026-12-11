@@ -4,7 +4,6 @@ import { ToolSetupError } from "./setup";
 import {
   adoptDetectedRestrictedTools,
   adoptRestrictedTool,
-  requestNesvilabBatchCodes,
 } from "./setup-adopt";
 
 afterEach(() => {
@@ -16,7 +15,7 @@ const jsonResp = (status: number, body: unknown): Response =>
   ({ ok: status >= 200 && status < 300, status, json: async () => body }) as Response;
 
 describe("setup-adopt API client", () => {
-  it("calls adopt, adopt-detected, and batch Nesvilab code endpoints with exact HTTP contracts", async () => {
+  it("calls adopt and adopt-detected endpoints with exact HTTP contracts", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
@@ -52,31 +51,6 @@ describe("setup-adopt API client", () => {
         });
       }
 
-      if (method === "POST" && url.endsWith("/api/tools/restricted/nesvilab/request-codes")) {
-        expect(body).toEqual({
-          tools: ["msfragger", "ionquant"],
-          profile: {
-            first_name: "Ada",
-            last_name: "Lovelace",
-            email: "ada@example.org",
-            institution: "Example Lab",
-          },
-          accepted_agreements: {
-            msfragger: ["academic", "thermo_raw"],
-            ionquant: ["academic"],
-          },
-          save_profile: true,
-        });
-        return jsonResp(200, {
-          ok: true,
-          email: "ada@example.org",
-          results: [
-            { tool: "msfragger", ok: true, message: "Verification email sent" },
-            { tool: "ionquant", ok: true, message: "Verification email sent" },
-          ],
-        });
-      }
-
       return jsonResp(404, {});
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -95,22 +69,6 @@ describe("setup-adopt API client", () => {
     const detectedFiltered = await adoptDetectedRestrictedTools(["msfragger"]);
     expect(detectedFiltered.adopted[0]?.tool).toBe("msfragger");
 
-    const batch = await requestNesvilabBatchCodes({
-      tools: ["msfragger", "ionquant"],
-      profile: {
-        first_name: "Ada",
-        last_name: "Lovelace",
-        email: "ada@example.org",
-        institution: "Example Lab",
-      },
-      accepted_agreements: {
-        msfragger: ["academic", "thermo_raw"],
-        ionquant: ["academic"],
-      },
-      save_profile: true,
-    });
-    expect(batch.ok).toBe(true);
-    expect(batch.results).toHaveLength(2);
   });
 
   it("surfaces structured ToolSetupError on VERSION_MISMATCH refusal", async () => {

@@ -1,0 +1,30 @@
+pack_schema: 1
+tools:
+  abacus:
+    comparability_locks:
+      locked:
+        - decoy_prefix
+  iprophet:
+    comparability_locks:
+      locked:
+        - decoy_prefix
+  peptideprophet:
+    comparability_locks:
+      locked:
+        - decoy_prefix
+        - decoyprobs
+  philosopher-database:
+    comparability_locks:
+      locked:
+        - decoy_prefix
+    path_params:
+      - add_sequences
+  philosopher-report:
+    comparability_locks:
+      locked:
+        - decoy_prefix
+        - psm_fdr
+        - peptide_fdr
+        - ion_fdr
+        - protein_fdr
+        - report_decoys

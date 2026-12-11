@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.service._toolyaml import carrier_problems, load_pack, write_tool_yaml
-from topdown_agent.service import declarative, hookkit
+from tests.helpers.user_pack import write_pack_from_legacy
+from topdown_agent.service import declarative, hookkit, packs, toolpacks
 from topdown_agent.service.executors import argv, steps
 
 
@@ -77,17 +77,40 @@ def _manifest(cfg: dict) -> dict:
     }
 
 
+def _write_suite(pack_files_dir: Path, manifest: dict) -> tuple[Path, Path]:
+    files = {
+        str(p.relative_to(pack_files_dir)): p.read_bytes()
+        for p in pack_files_dir.rglob("*")
+        if p.is_file()
+    }
+    suite_dir = write_pack_from_legacy(
+        pack_files_dir.parent / "_suites",
+        manifest,
+        tool_files=files,
+        fill_empty_params=False,
+    )
+    tool_dir = suite_dir / "tools" / manifest["name"]
+    for exe in tool_dir.iterdir():
+        if exe.name == "fake-tool":
+            exe.chmod(0o755)
+    return suite_dir, tool_dir
+
+
+def _carrier_errors(tool_dir: Path) -> list[tuple[str, str]]:
+    meta = yaml.safe_load((tool_dir / "meta.yml").read_text(encoding="utf-8"))
+    return toolpacks.carrier_problems(tool_dir, packs.executor_view(meta))
+
+
 def test_xml_and_auxiliary_templates_supply_real_paths_to_a_cli(tmp_path):
     pack, cfg, inp, db, run = _pack(tmp_path)
-    write_tool_yaml(pack, yaml.safe_dump(_manifest(cfg)))
-    _, spec, _ = load_pack(pack)
-    problems = []
-    problems.extend(carrier_problems(pack))
+    suite_dir, tool_dir = _write_suite(pack, _manifest(cfg))
+    spec = packs.load_suite(suite_dir, origin="user", strict=False)["generic-demo"]
+    problems = _carrier_errors(tool_dir)
     assert problems == []
     value = 'sample "A&B" <checked>'
-    argv = spec.build_command({"binary_path": str(pack / "fake-tool"), "setting": value},
+    argv = spec.build_command({"binary_path": str(tool_dir / "fake-tool"), "setting": value},
                               (inp, db), run)
-    assert argv == [str(pack / "fake-tool"), str(run / "input.xml")]
+    assert argv == [str(tool_dir / "fake-tool"), str(run / "input.xml")]
     subprocess.run(argv, cwd=run, check=True, capture_output=True, text=True)
     main = ET.parse(run / "input.xml").getroot()
     mapping = ET.parse(main.attrib["mapping"]).getroot()
@@ -171,18 +194,15 @@ def test_old_template_mode_explains_xml_format_in_run_and_inspection(tmp_path):
               "fields": [{"key": "input", "from": "input:spectra"}]}
     with pytest.raises(declarative.DeclarationError, match=r"(?i)xml.*key\s*=\s*value"):
         declarative.render_config(legacy, {"spectra": [inp]}, {}, run, pack)
-    write_tool_yaml(pack, yaml.safe_dump(_manifest(legacy)))
-    errors = []
-    errors.extend(carrier_problems(pack))
+    _, tool_dir = _write_suite(pack, _manifest(legacy))
+    errors = _carrier_errors(tool_dir)
     assert any("xml" in en.lower() and "key = value" in en.lower() for _, en in errors)
     (pack / "static.xml").write_text('<task><fixed>value</fixed></task>', encoding="utf-8")
     static = {"filename": "static.xml", "template": "static.xml", "fields": []}
     path = declarative.render_config(static, {}, {}, run, pack)
     assert ET.parse(path).getroot().findtext("fixed") == "value"
-    write_tool_yaml(pack, yaml.safe_dump(_manifest(static)))
-    errors.clear()
-    errors.extend(carrier_problems(pack))
-    assert errors == []
+    _, tool_dir = _write_suite(pack, _manifest(static))
+    assert _carrier_errors(tool_dir) == []
 
 
 def test_integration_guidance_covers_structured_templates_and_argv():
@@ -330,10 +350,8 @@ def test_keyvalue_lines_in_xml_wrapper_work_in_inspection(tmp_path, fmt):
            "fields": [{"key": "alpha", "from": "const:new"}]}
     if fmt is not None:
         cfg["format"] = fmt
-    write_tool_yaml(pack, yaml.safe_dump(_manifest(cfg)))
-    errors = []
-    errors.extend(carrier_problems(pack))
-    assert errors == []
+    _, tool_dir = _write_suite(pack, _manifest(cfg))
+    assert _carrier_errors(tool_dir) == []
     assert not declarative.template_is_xml(cfg, pack)
 
 
@@ -345,9 +363,8 @@ def test_xml_wrapper_reports_format_when_only_some_keys_match(tmp_path):
     cfg = {"filename": "config.xml", "template": "source.xml", "format": "keyvalue",
            "fields": [{"key": "alpha", "from": "const:new"},
                       {"key": "beta", "from": "const:new"}]}
-    write_tool_yaml(pack, yaml.safe_dump(_manifest(cfg)))
-    errors = []
-    errors.extend(carrier_problems(pack))
+    _, tool_dir = _write_suite(pack, _manifest(cfg))
+    errors = _carrier_errors(tool_dir)
     assert any("xml" in en.lower() and "key = value" in en.lower() for _, en in errors)
     assert declarative.template_is_xml(cfg, pack)
     with pytest.raises(declarative.DeclarationError, match=r"(?i)xml.*key\s*=\s*value"):

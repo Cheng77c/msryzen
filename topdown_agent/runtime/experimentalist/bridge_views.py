@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -67,6 +68,211 @@ def _load_latest_safe(outputs_dir: Path) -> Any:
         return None
 
 
+def _load_world_state_safe(outputs_dir: Path) -> Any:
+    from topdown_agent.runtime.search_harness.world_state import WorldState
+
+    try:
+        if not WorldState.checkpoint_exists(outputs_dir, "checkpoint.json"):
+            return None
+        return WorldState.load_checkpoint(outputs_dir, "checkpoint.json")
+    except (OSError, ValueError, beneath_io.BeneathPathError):
+        return None
+
+
+def _read_harness_report_safe(outputs_dir: Path) -> dict[str, Any] | None:
+    data = _read_json_file(outputs_dir / "harness_report.json")
+    return data if isinstance(data, dict) else None
+
+
+def _program_metadata_dict(
+    program_name: str | None,
+    *,
+    custom_phases: Any = None,
+    fallback_meta: Any = None,
+) -> dict[str, Any] | None:
+    if program_name:
+        from topdown_agent.runtime.search_harness.registry import default_registry
+
+        try:
+            return default_registry().get(program_name).metadata.to_dict()
+        except KeyError:
+            pass
+    if isinstance(custom_phases, list) and custom_phases:
+        from topdown_agent.runtime.search_harness.custom_phases import build_custom_phases_metadata
+
+        try:
+            return build_custom_phases_metadata(custom_phases).to_dict()
+        except (ValueError, KeyError):
+            pass
+    return dict(fallback_meta) if isinstance(fallback_meta, dict) else None
+
+
+def _v2_primary_metric_key(ws: Any) -> str:
+    trials = ws.query_trials()
+    for key in ("proteoform_pass_count", "prsm_pass_count", "confirmed_sav_count", "primary"):
+        if any(key in t.metrics for t in trials):
+            return key
+    for t in trials:
+        if t.metrics:
+            return next(iter(t.metrics))
+    return "proteoform_pass_count"
+
+
+def _v2_metric_summary(ws: Any) -> dict[str, Any]:
+    if ws is None:
+        return {}
+    key = _v2_primary_metric_key(ws)
+    base = ws.get_trial(ws.baseline_id)
+    inc = ws.get_trial(ws.incumbent_id)
+    base_val = base.metrics.get(key) if base is not None else None
+    best_val = inc.metrics.get(key) if inc is not None else None
+    trajectory: list[float] = []
+    running_best: float | None = None
+    for t in ws.query_trials(split="selection"):
+        val = t.metrics.get(key)
+        if val is None:
+            continue
+        fval = float(val)
+        running_best = fval if running_best is None else max(running_best, fval)
+        trajectory.append(running_best)
+    if best_val is None and running_best is not None:
+        best_val = running_best
+    return {
+        "baseline_pfm": base_val,
+        "best_pfm": best_val,
+        "trajectory_proteoform_pass_count": trajectory,
+    }
+
+
+def _v2_fields(
+    cfg: dict[str, Any],
+    results: dict[str, Any],
+    ws: Any,
+    report: dict[str, Any] | None,
+) -> dict[str, Any]:
+    custom_phases = cfg.get("phases") or results.get("phases")
+    prog_name = (
+        getattr(ws, "program_name", None)
+        or (report or {}).get("program_name")
+        or results.get("program_name")
+        or cfg.get("program_name")
+        or ("custom_phases" if custom_phases else None)
+    )
+    is_v2 = bool(
+        ws is not None
+        or report is not None
+        or cfg.get("harness") == "v2"
+        or results.get("harness") == "v2"
+        or prog_name
+        or cfg.get("pipeline")
+        or cfg.get("template")
+        or custom_phases
+    )
+    if not is_v2:
+        return {}
+    elites = ws.elites if ws is not None else dict((report or results).get("elites") or {})
+    ev_count = len(ws.evidence.all_records()) if ws is not None else int((report or results).get("evidence_count") or 0)
+    phase = ws.phase if ws is not None else str(results.get("phase") or "")
+    completed = list(ws.completed_phases) if ws is not None else list(results.get("completed_phases") or ())
+    meta = _program_metadata_dict(
+        prog_name, custom_phases=custom_phases, fallback_meta=results.get("program_metadata"),
+    )
+    return {
+        "harness": "v2",
+        "program_name": prog_name,
+        "program_metadata": meta,
+        "phase": phase,
+        "completed_phases": completed,
+        "elites": elites,
+        "evidence_count": ev_count,
+    }
+
+
+def _v2_objective(
+    raw_obj: Any,
+    program_name: str | None,
+    *,
+    program_metadata: dict[str, Any] | None = None,
+) -> str | None:
+    if raw_obj is None:
+        return None
+    norm = str(raw_obj).strip().casefold()
+    meta = program_metadata or (_program_metadata_dict(program_name) if program_name else None)
+    if meta and norm in meta.get("supported_objectives", ()):
+        return norm
+    from .objective import parse_objective
+
+    try:
+        return parse_objective(raw_obj)
+    except ValueError:
+        return norm or None
+
+
+def _world_state_view(outputs_dir: Path) -> dict[str, Any] | None:
+    ws = _load_world_state_safe(outputs_dir)
+    if ws is None:
+        return None
+    cfg = _load_yaml(outputs_dir / "config.yaml")
+    res = _read_json_file(outputs_dir / "results.json")
+    res_d = res if isinstance(res, dict) else {}
+    doc = ws.to_dict()
+    doc["harness"] = "v2"
+    doc["program_metadata"] = _program_metadata_dict(
+        ws.program_name,
+        custom_phases=cfg.get("phases") or res_d.get("phases"),
+        fallback_meta=res_d.get("program_metadata"),
+    )
+    doc["evidence_count"] = len(ws.evidence.all_records())
+    return doc
+
+
+def _evidence_view(outputs_dir: Path, kind: str | None = None) -> dict[str, Any] | None:
+    ws = _load_world_state_safe(outputs_dir)
+    if ws is None:
+        return None
+    all_records = ws.evidence.all_records()
+    by_kind = dict(sorted(Counter(r.kind for r in all_records).items()))
+    selected = ws.evidence.by_kind(kind) if kind else all_records
+    rows = [
+        {
+            "evidence_id": rec.evidence_id,
+            "kind": rec.kind,
+            "source_trial_id": rec.source_trial_id,
+            "confidence": rec.confidence,
+            "artifact_rel": rec.artifact_rel,
+            "payload": dict(rec.payload),
+        }
+        for rec in selected
+    ]
+    return {
+        "run_id": ws.run_id,
+        "program_name": ws.program_name,
+        "kind_filter": kind,
+        "count": len(rows),
+        "total_count": len(all_records),
+        "by_kind": by_kind,
+        "evidence": rows,
+    }
+
+
+def _v2_results_enrichment(outputs_dir: Path, results: dict[str, Any]) -> dict[str, Any]:
+    ws = _load_world_state_safe(outputs_dir)
+    report = _read_harness_report_safe(outputs_dir)
+    cfg = _load_yaml(outputs_dir / "config.yaml")
+    extra = _v2_fields(cfg, results, ws, report)
+    if not extra:
+        return results
+    merged = {**extra, **results}
+    if not merged.get("program_metadata") and (merged.get("program_name") or merged.get("phases")):
+        merged["program_metadata"] = _program_metadata_dict(
+            merged.get("program_name"),
+            custom_phases=cfg.get("phases") or merged.get("phases"),
+        )
+    if not merged.get("stop_reason") and report and report.get("stop_reason"):
+        merged["stop_reason"] = report["stop_reason"]
+    return merged
+
+
 def _overview_trial_metrics(st: Any, verification: dict[str, Any]) -> dict[str, Any]:
     baseline_pfm = baseline_named = incumbent_named = None
     if st is not None and getattr(st, "trials", None):
@@ -92,9 +298,8 @@ def _overview_trial_metrics(st: Any, verification: dict[str, Any]) -> dict[str, 
 
 
 def _run_overview(outputs_dir: Path, st: Any) -> dict[str, Any]:
-    """Mode, objective, goal, budget and engine-3 state for the panel's summary row."""
+    """Mode, objective, goal, budget, engine-3, and Search Harness v2 summary fields."""
     from .config import infer_mode
-    from .objective import parse_objective
 
     cfg = _load_yaml(outputs_dir / "config.yaml")
     goal = ((cfg.get("goal") or {}).get("threshold")) if isinstance(cfg.get("goal"), dict) else None
@@ -102,10 +307,22 @@ def _run_overview(outputs_dir: Path, st: Any) -> dict[str, Any]:
     results = _read_json_file(outputs_dir / "results.json")
     results = results if isinstance(results, dict) else {}
     verification = results.get("verification") or (getattr(st, "verification", None) if st else {}) or {}
+    ws = _load_world_state_safe(outputs_dir) if st is None else None
+    report = _read_harness_report_safe(outputs_dir)
+    v2 = _v2_fields(cfg, results, ws, report)
+    v2_metrics = _v2_metric_summary(ws)
     raw_obj = cfg.get("objective") or results.get("objective") or verification.get("objective")
-    objective = parse_objective(raw_obj) if (cfg or results or verification) else None
+    objective = (
+        _v2_objective(raw_obj, v2.get("program_name"), program_metadata=v2.get("program_metadata"))
+        if (cfg or results or verification) else None
+    )
     metrics = _overview_trial_metrics(st, verification)
-    return {
+    if v2_metrics.get("baseline_pfm") is not None and metrics.get("baseline_pfm") is None:
+        metrics["baseline_pfm"] = v2_metrics["baseline_pfm"]
+    stop_reason = _stop_reason(outputs_dir, results) or (report or {}).get("stop_reason")
+    baseline_id = getattr(st, "baseline_id", None) if st is not None else getattr(ws, "baseline_id", None)
+    incumbent_id = getattr(st, "incumbent_id", None) if st is not None else getattr(ws, "incumbent_id", None)
+    out = {
         "mode": infer_mode(cfg) if cfg else None,
         "objective": objective,
         "validation": cfg.get("validation") or ("holdout" if cfg.get("mode") else None),
@@ -119,18 +336,21 @@ def _run_overview(outputs_dir: Path, st: Any) -> dict[str, Any]:
         "cpu_hours_used": round(st.cpu_hours_used, 4) if st is not None else None,
         "wall_clock": _wall_clock_overview(cfg, budget, st),
         "scheduler": (st.scheduler or None) if st is not None else None,
-        "baseline_id": getattr(st, "baseline_id", None) if st is not None else None,
-        "incumbent_id": getattr(st, "incumbent_id", None) if st is not None else None,
+        "baseline_id": baseline_id,
+        "incumbent_id": incumbent_id,
         **metrics,
         "depth_gate_tripped": bool(getattr(st, "depth_gate_tripped", False)) if st else False,
-        "stop_reason": _stop_reason(outputs_dir, results),
+        "stop_reason": stop_reason,
         "outcome_note": results.get("outcome_note"),
         "failure_reason": verification.get("reason") if verification.get("decision") == "error" else None,
         "stage_diagnostics": _stage_resource_records(outputs_dir),
-        "decision": (results.get("verification") or {}).get("decision"),
+        "decision": (results.get("verification") or {}).get("decision") or results.get("decision"),
         "final_pfm": (results.get("final") or {}).get("pfm"),
         **({"low_depth_exploratory": True} if verification.get("low_depth_exploratory") is True else {}),
+        **v2_metrics,
+        **v2,
     }
+    return out
 
 
 def _stop_reason(outputs_dir: Path, results: dict[str, Any]) -> str | None:
@@ -201,28 +421,46 @@ def _cycle_trials_done(outputs_dir: Path, cycle_id: int) -> int:
 
 
 def _list_summary(outputs_dir: Path) -> dict[str, Any]:
-    """What a list card shows: mode, objective, cycles, best, baseline and the outcome."""
+    """What a list card shows: mode, objective, cycles, best, baseline, v2 metadata, and outcome."""
     from .config import infer_mode
-    from .objective import parse_objective
 
     cfg = _load_yaml(outputs_dir / "config.yaml")
     st = _load_latest_safe(outputs_dir)
     results = _read_json_file(outputs_dir / "results.json")
     results = results if isinstance(results, dict) else {}
+    ws = _load_world_state_safe(outputs_dir) if st is None else None
+    report = _read_harness_report_safe(outputs_dir)
+    v2 = _v2_fields(cfg, results, ws, report)
+    v2_metrics = _v2_metric_summary(ws)
     baseline = None
     if st is not None and getattr(st, "baseline_id", None):
         from .trials import Ledger
 
         b = Ledger(st.trials).get(st.baseline_id)
         baseline = b.pfm if b is not None else None
+    elif v2_metrics.get("baseline_pfm") is not None:
+        baseline = v2_metrics["baseline_pfm"]
+    best_pfm = st.best_metric_values.get("proteoform_pass_count") if st else v2_metrics.get("best_pfm")
+    cycles = (
+        st.cycle_id
+        if st is not None
+        else (ws.cycle if ws is not None else int((report or {}).get("cycles_completed") or 0))
+    )
+    stop_reason = _stop_reason(outputs_dir, results) or (report or {}).get("stop_reason")
+    raw_obj = cfg.get("objective") or results.get("objective")
     return {
         "mode": infer_mode(cfg) if cfg else None,
-        "objective": parse_objective(cfg.get("objective")) if cfg else None,
-        "cycles": st.cycle_id if st is not None else 0,
-        "best_pfm": st.best_metric_values.get("proteoform_pass_count") if st else None, "baseline_pfm": baseline,
-        "decision": (results.get("verification") or {}).get("decision"),
+        "objective": (
+            _v2_objective(raw_obj, v2.get("program_name"), program_metadata=v2.get("program_metadata"))
+            if (cfg or results) else None
+        ),
+        "cycles": cycles,
+        "best_pfm": best_pfm, "baseline_pfm": baseline,
+        "decision": (results.get("verification") or {}).get("decision") or results.get("decision"),
         "final_pfm": (results.get("final") or {}).get("pfm"),
         "low_depth_exploratory": (results.get("verification") or {}).get("low_depth_exploratory") is True,
+        **({"stop_reason": stop_reason} if stop_reason else {}),
+        **v2,
     }
 
 
@@ -231,12 +469,35 @@ def _trials_view(outputs_dir: Path) -> dict[str, Any]:
 
     st = _load_latest_safe(outputs_dir)
     if st is None or not getattr(st, "trials", None):
-        return {"trials": [], "effects": [], "evidence": {}}
+        ws = _load_world_state_safe(outputs_dir)
+        if ws is None:
+            return {"trials": [], "effects": [], "evidence": {}}
+        ev = _evidence_view(outputs_dir) or {}
+        cfg = _load_yaml(outputs_dir / "config.yaml")
+        res = _read_json_file(outputs_dir / "results.json")
+        res_d = res if isinstance(res, dict) else {}
+        return {
+            "harness": "v2",
+            "program_name": ws.program_name,
+            "program_metadata": _program_metadata_dict(
+                ws.program_name,
+                custom_phases=cfg.get("phases") or res_d.get("phases"),
+                fallback_meta=res_d.get("program_metadata"),
+            ),
+            "phase": ws.phase,
+            "completed_phases": list(ws.completed_phases),
+            "elites": ws.elites,
+            "evidence_count": len(ws.evidence.all_records()),
+            "trials": ws.to_dict()["trials"],
+            "effects": [],
+            "evidence": {"records": ev.get("evidence", []), "by_kind": ev.get("by_kind", {})},
+            "selection_split": "selection",
+        }
     ledger = Ledger(st.trials)
     sel = "A" if any(t.split == "A" for t in ledger.all()) else "full"
     try:
         effects = paired_effects(ledger, sel)
-    except Exception:  # noqa: BLE001 — a missing result table must not break the panel
+    except Exception:  # noqa: BLE001 - a missing result table must not break the panel
         effects = []
     mh = st.metric_history or {}
     evidence = {"shift_evidence": mh.get("_shift_evidence"), "ptm_candidates": mh.get("_shift_ptm_candidates"),

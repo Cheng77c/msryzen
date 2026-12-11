@@ -249,13 +249,10 @@ def list_records(root: Path | None = None) -> list[dict[str, Any]]:
 
 
 def pack_dir_for(spec: Any, workspace: str | Path | None) -> Path | None:
-    """The directory a pack's manifest sits in, by origin. None for builtin specs."""
-    origin = getattr(spec, "origin", "builtin")
-    if origin == "workspace" and workspace is not None:
-        from .toolpacks import workspace_pack_dir
-        return workspace_pack_dir(workspace, spec.name)
-    if origin == "user":
-        from .tool_settings import user_packs_dir
-        root = getattr(spec, "registry_root", None)
-        return user_packs_dir(Path(root) if root else None) / spec.name
-    return None
+    """The suite directory a non-builtin pack lives in, read from ``spec.pack``. None for builtin specs."""
+    del workspace
+    if getattr(spec, "origin", "builtin") not in ("workspace", "user"):
+        return None
+    from .toolpacks import pack_suite_dir
+
+    return pack_suite_dir(spec)

@@ -298,7 +298,7 @@ describe("WorkbenchPanel parameter editing", () => {
     expect(section.querySelector('[data-section="primary"] [data-field="tolerance"]')).not.toHaveAttribute("data-modified");
     // The other advanced fields (gamma has moved up) stay folded.
     expect(section.querySelector('[data-field="alpha"]')).toBeNull();
-    expect(screen.getByRole("button", { name: /更多参数（5）/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: "显示全部参数" })).toHaveAttribute("aria-expanded", "false");
   });
 
   it("marks a field the moment it is changed, without moving it", async () => {
@@ -333,7 +333,7 @@ describe("WorkbenchPanel parameter editing", () => {
 
     const section = screen.getByTestId("params-section");
     expect(section.querySelector('[data-field="enzyme"] option[value=""]')).toHaveTextContent("默认（trypsin）");
-    fireEvent.click(screen.getByRole("button", { name: /更多参数/ }));
+    fireEvent.click(screen.getByRole("button", { name: "显示全部参数" }));
     expect(section.querySelector('[data-field="decoys"]')).toHaveTextContent("关闭");
   });
 
@@ -342,5 +342,167 @@ describe("WorkbenchPanel parameter editing", () => {
     render(<WorkbenchPanel threadId="t1" />);
     await openParams("A");
     expect(screen.queryByTestId("params-search")).toBeNull();
+  });
+
+  it("shows an error state when the registry schema fetch fails instead of falling back", async () => {
+    const { fetchMock } = stubBackend();
+    const baseImpl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/tools/msconvert")) {
+        return { ok: false, status: 503, json: async () => ({}) } as Response;
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<WorkbenchPanel threadId="t1" />);
+    await openParams("A");
+
+    expect(await screen.findByTestId("params-schema-error")).toHaveTextContent("503");
+    expect(screen.queryByTestId("params-empty")).toBeNull();
+  });
+
+  it("displays the backend rejection reason when passthrough hits a protected option", async () => {
+    const { fetchMock, saved } = stubBackend();
+    const baseImpl = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/tools/ws-demo/check-passthrough")) {
+        return {
+          ok: true,
+          json: async () => ({
+            valid: false,
+            errors: [{ field: "extra_cmdline", message: "protected option --decoy rejected", code: "PARAM_EXTRA_CONFLICT" }],
+            warnings: [],
+          }),
+        } as Response;
+      }
+      if (url.includes("/api/tools/ws-demo")) {
+        return {
+          ok: true,
+          json: async () => ({
+            ...TOOLS[1],
+            params_schema: {
+              title: "ws-demo",
+              properties: {
+                chunk_size: { type: "integer", default: 64, description: "rows per chunk" },
+                extra_cmdline: { type: "string", default: "", description: "extra flags" },
+              },
+            },
+            core_params: ["chunk_size"],
+            escape_hatches: [{ param: "extra_cmdline", style: "argv" }],
+          }),
+        } as Response;
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<WorkbenchPanel threadId="t1" />);
+    await openParams("W");
+
+    const passthrough = await screen.findByLabelText(/原生参数透传/);
+    fireEvent.change(passthrough, { target: { value: "--decoy" } });
+
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("protected option --decoy rejected"),
+    );
+    await waitFor(() =>
+      expect(paramsOf(saved(), "W")).toEqual({ extra_cmdline: "--decoy" }),
+    );
+  });
+
+  it("keeps per-param passthrough results on rapid multi-hatch edits and drops stale results on step switch", async () => {
+    const { fetchMock } = stubBackend();
+    const baseImpl = fetchMock.getMockImplementation()!;
+    const convertResolvers: Array<(r: Response) => void> = [];
+    let resolveLibrary!: (r: Response) => void;
+
+    fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/tools/ws-demo/check-passthrough")) {
+        if (url.includes("param=extra_convert_cmdline")) {
+          return new Promise<Response>((r) => {
+            convertResolvers.push(r);
+          });
+        }
+        if (url.includes("param=extra_library_cmdline")) {
+          return new Promise<Response>((r) => {
+            resolveLibrary = r;
+          });
+        }
+      }
+      if (url.includes("/api/tools/ws-demo")) {
+        return {
+          ok: true,
+          json: async () => ({
+            ...TOOLS[1],
+            params_schema: {
+              title: "ws-demo",
+              properties: {
+                chunk_size: { type: "integer", default: 64, description: "rows per chunk" },
+                extra_convert_cmdline: { type: "string", default: "", description: "convert flags" },
+                extra_library_cmdline: { type: "string", default: "", description: "library flags" },
+              },
+            },
+            core_params: ["chunk_size"],
+            escape_hatches: [
+              { param: "extra_convert_cmdline", style: "argv", program: "convert" },
+              { param: "extra_library_cmdline", style: "argv", program: "library" },
+            ],
+          }),
+        } as Response;
+      }
+      return baseImpl(input, init);
+    });
+
+    render(<WorkbenchPanel threadId="t1" />);
+    await openParams("W");
+
+    const convertInput = await screen.findByLabelText(/原生参数透传 \(convert\)/);
+    const libraryInput = await screen.findByLabelText(/原生参数透传 \(library\)/);
+    fireEvent.change(convertInput, { target: { value: "--bad-conv" } });
+    fireEvent.change(libraryInput, { target: { value: "--bad-lib" } });
+
+    await waitFor(() => expect(convertResolvers).toHaveLength(1));
+    await waitFor(() => expect(resolveLibrary).toBeDefined());
+
+    resolveLibrary({
+      ok: true,
+      json: async () => ({
+        valid: false,
+        errors: [{ field: "extra_library_cmdline", message: "library error", code: "PARAM_EXTRA_CONFLICT" }],
+        warnings: [],
+      }),
+    } as Response);
+    convertResolvers[0]({
+      ok: true,
+      json: async () => ({
+        valid: false,
+        errors: [{ field: "extra_convert_cmdline", message: "convert error", code: "PARAM_EXTRA_CONFLICT" }],
+        warnings: [],
+      }),
+    } as Response);
+
+    await waitFor(() => {
+      const alerts = screen.getAllByRole("alert").map((el) => el.textContent ?? "");
+      expect(alerts).toContain("convert error");
+      expect(alerts).toContain("library error");
+    });
+
+    // Switch step while a new passthrough check on step W is in flight; its late response must be ignored.
+    fireEvent.change(convertInput, { target: { value: "--stale-from-w" } });
+    await waitFor(() => expect(convertResolvers).toHaveLength(2));
+    fireEvent.click(screen.getByTestId("wb-node-A"));
+    await screen.findByTestId("params-section");
+    convertResolvers[1]({
+      ok: true,
+      json: async () => ({
+        valid: false,
+        errors: [{ field: "extra_convert_cmdline", message: "stale step W error", code: "PARAM_EXTRA_CONFLICT" }],
+        warnings: [],
+      }),
+    } as Response);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText("stale step W error")).toBeNull();
   });
 });

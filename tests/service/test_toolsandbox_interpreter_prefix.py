@@ -20,6 +20,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.user_pack import write_user_pack
 from topdown_agent.service import seccomp as seccomp_mod
 from topdown_agent.service import toolsandbox as T
 
@@ -138,8 +139,7 @@ class TestAPythonScriptToolRuns:
 
     @pytest.fixture
     def pack(self, tmp_path):
-        pack = tmp_path / "ws" / ".msryzen" / "toolpacks" / "pack"
-        pack.mkdir(parents=True)
+        pack = write_user_pack(tmp_path / "ws" / ".msryzen" / "toolpacks", "pack", "1.0", tools={"pack": {}})
         (pack / "tool.py").write_text(
             "import encodings, json, sys, csv\n"
             "rows = list(csv.reader(open(sys.argv[1])))\n"
@@ -362,7 +362,7 @@ class TestProtectedAndOverlyWideLocations:
     def test_venv_with_allowed_pack_root_and_backend_base_is_allowed(self, tmp_path):
         if not _BASE_PY.exists():
             pytest.skip("no base python on this host")
-        pack = tmp_path / "ws" / ".msryzen" / "toolpacks" / "pack"
+        pack = write_user_pack(tmp_path / "ws" / ".msryzen" / "toolpacks", "pack", "1.0", tools={"pack": {}})
         venv_bin = pack / "venv" / "bin"
         venv_bin.mkdir(parents=True)
         (pack / "venv" / "pyvenv.cfg").write_text("home = x\n")

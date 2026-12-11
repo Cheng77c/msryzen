@@ -6,10 +6,9 @@ the numbers the model reads to tell the user whether a result can be trusted.
 
 Each item appears only when it is configured and its input is present. A fact's
 configured name is also the extractor it uses, unless the config names one with
-``kind`` — that is how a tool reports two numbers of the same kind (abacus'
+``kind`` — that is how a tool reports two numbers of the same kind (e.g.
 ``proteins`` and ``peptides``) or the same number under the name the field
-already has (peptideprophet's ``psm``, counted from a pepXML rather than a
-q-value table).
+already has (e.g. ``psm`` counted from a pepXML rather than a q-value table).
 
 * ``psm`` — ``spec.facts["psm"]``: rows, target / decoy counts, targets at
   q <= threshold (the run's own cut when ``fdr_param`` names it, else ``q_threshold``),
@@ -71,7 +70,7 @@ after 200 000 lines and reports ``truncated``.
 Not computed yet, left for later (design §10.2): where elapsed time and
 identification counts sit in their historical distribution. The non-zero
 intensity share is now reported where a callback used to report it
-(freequant's ``nonzero``), not yet for every quantification tool.
+(e.g. quantified PSM ``nonzero``), not yet for every quantification tool.
 
 ``compute_facts`` never raises. A failure becomes ``facts_status =
 "error:<type>: <message>"`` and the items that did compute are kept; a clean
@@ -84,6 +83,7 @@ import math
 import os
 import re
 import stat
+import sys
 import time
 from collections.abc import Callable, Iterable
 from functools import lru_cache, partial
@@ -91,9 +91,11 @@ from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from ..path_bounds import _key as _path_key
-from . import artifact_types, beneath_io, hookkit, toolsandbox_host
+from ..platform_layer import fd as _fd_platform
+from . import artifact_types, beneath_io, fact_vocab, hookkit, toolsandbox_host
 from .declarative import _decoy_tag, _read_fasta, decoy_rule, is_decoy
-from .hookkit import SPECTRUM_COUNT_RE, count_mz_spectra, fasta_has_decoys, toppic_tsv_read
+from .hookkit import SPECTRUM_COUNT_RE, count_mz_spectra, fasta_has_decoys_stream, toppic_tsv_read
+from .result_checks.l4 import apply_l4_facts_for_run, merge_l4_facts as merge_l4_facts
 
 
 def _open_fact(
@@ -109,13 +111,19 @@ def _stat_fact(path: Path, *, input_only: bool = False) -> os.stat_result:
     return toolsandbox_host.stat_host_fact_file(path, input_only=input_only)
 
 
+def _fd_path(fh: Any) -> Path:
+    if sys.platform.startswith("linux"):
+        return Path(f"/proc/self/fd/{fh.fileno()}")
+    return _fd_platform.fd_real_path(fh.fileno())
+
+
 def _read_via_fd(path: Path, fn: Callable[..., Any], *args: Any, input_only: bool = False) -> Any:
     with _open_fact(path, input_only=input_only) as fh:
-        return fn(Path(f"/proc/self/fd/{fh.fileno()}"), *args)
+        return fn(_fd_path(fh), *args)
 
 #: Facts format version, written at the top of facts.json. Absent = v1. v2 adds
 #: ``coverage`` / ``basis`` / ``source`` to every counted fact and never removes or
-#: re-defines a v1 key (the one exception, ionquant ``ions.count`` over several
+#: re-defines a v1 key (the one exception, ``ions.count`` over several
 #: experiments, is declared where it is computed).
 SCHEMA = 2
 
@@ -135,7 +143,7 @@ def count_summary(name: str, fact: dict) -> dict:
 
 
 def _ic_tsv_read(path: Path) -> tuple[int, set[str]]:
-    """(rows, ProteinName set) in an MSPathFinderT _Ic*.tsv; rows as its callback counts them."""
+    """(rows, ProteinName set) in an IC ``_Ic*.tsv`` table; rows as its callback counts them."""
     rows = 0
     proteins: set[str] = set()
     with _open_fact(path) as fh:
@@ -150,7 +158,7 @@ def _ic_tsv_read(path: Path) -> tuple[int, set[str]]:
 
 
 def _ic_tsv_counts(path: Path) -> tuple[int, int]:
-    """(rows, unique ProteinName) in an MSPathFinderT _Ic*.tsv."""
+    """(rows, unique ProteinName) in an IC ``_Ic*.tsv`` table."""
     rows, proteins = _ic_tsv_read(path)
     return rows, len(proteins)
 
@@ -194,7 +202,7 @@ def _collect(spec: Any, output_files: tuple[str, ...], want: str | list[str],
     """Every output file whose declared type satisfies `want` (and matches `pattern`), as
     ``[(path, role)]`` with duplicates removed, and what was removed.
 
-    `want` is one type id or several — msconvert writes both mzML and mzXML,
+    `want` is one type id or several — a converter can write both mzML and mzXML,
     and one fact counts the spectra in whichever it produced. The role is the
     declared output pattern the file matched first (``*_toppic_prsm.tsv`` and
     ``*_toppic_prsm_single.tsv`` are two roles of one type). A file is a duplicate of an
@@ -275,7 +283,7 @@ def _first_output(spec: Any, output_files: tuple[str, ...], want: str,
 def _q_threshold(spec: Any, conf: dict, params: dict) -> float:
     """The q-value cut a ``psm`` fact counts at: the one the run used.
 
-    ``fdr_param`` names the param that held it (percolator: ``test_fdr``); the run's value wins,
+    ``fdr_param`` names the param that held it (e.g. ``test_fdr``); the run's value wins,
     then the tool's declared default. ``q_threshold`` is only the last resort, for a tool with no
     such param or a value that is not a number (e.g. a run setting a non-default --testFDR).
     """
@@ -385,10 +393,10 @@ def _psm(spec: Any, output_files: tuple[str, ...], conf: dict, params: dict) -> 
 
 
 def _toppic_cutoff(path: Path, level: str = "Spectrum") -> dict | None:
-    """The cut TopPIC says it applied at ``level`` (``Spectrum`` or ``Proteoform``), from its
-    table's own preamble.
+    """The cut a top-down search table says it applied at ``level`` (``Spectrum`` or ``Proteoform``),
+    from its own preamble.
 
-    TopPIC's default is an E-value cut and only ``-t FDR`` with ``-d`` (decoy
+    The default is an E-value cut and only ``-t FDR`` with ``-d`` (decoy
     search) gives an FDR, so neither is assumed: the file is read. None when the
     preamble does not say.
     """
@@ -494,7 +502,7 @@ def _mzml_spectra(spec: Any, output_files: tuple[str, ...], conf: dict,
     """The spectra each declared mzML / mzXML output really holds.
 
     Not the header's ``spectrumList count=`` / ``msRun scanCount=``: that is
-    written before the first spectrum, so a truncated msconvert output still
+    written before the first spectrum, so a truncated converter output still
     claimed all 57,041. A closed indexedmzML is counted from its index (a few
     MB at the end, 0.06 s for 2.25 GB); an unclosed file is streamed
     (about 1.5 s for 1.2 GB) and listed under ``truncated`` with what its header
@@ -509,7 +517,7 @@ def _mzml_spectra(spec: Any, output_files: tuple[str, ...], conf: dict,
     truncated: dict[str, dict[str, int]] = {}
     for path, _ in items:
         with _open_fact(path, "rb", encoding=None) as fh:
-            fdp = Path(f"/proc/self/fd/{fh.fileno()}")
+            fdp = _fd_path(fh)
             if path.suffix.lower() == ".mzxml":
                 count, closed = hookkit._count_tag(fdp, b"</scan>"), hookkit.mz_file_closed(fdp)
             else:
@@ -538,14 +546,14 @@ def _table_rows(spec: Any, output_files: tuple[str, ...], conf: dict,
     Blank lines do not count, as in ``declarative._read_table``; unlike it the
     rows are not held or capped, since only their number is kept. Two optional
     columns of the same walk: ``nonzero_column`` counts the rows whose value
-    there reads as a number above zero (freequant's quantified PSMs), and
+    there reads as a number above zero (quantified PSMs), and
     ``columns`` counts how many of the named ``columns`` the headers carry
-    (labelquant's reporter channels — none of them means the run produced no
+    (reporter channels — none of them means the run produced no
     quantification at all).
 
     Files of different declared roles are never mixed into one number silently:
     ``by_role`` (when configured) gives each role's total, and ``primary_role`` names the
-    role whose total is ``count`` whenever such files exist (ionquant: the combined table
+    role whose total is ``count`` whenever such files exist (e.g. the combined table
     describes the same ions as the per-experiment tables, so adding them double-counts).
     """
     items, dropped = _collect(spec, output_files, conf["output_type"], conf.get("pattern"))
@@ -737,7 +745,7 @@ def _table_samples(spec: Any, output_files: tuple[str, ...], conf: dict,
                    params: dict) -> dict | None:
     """Proteins with a positive value per sample, and in every sample, in each protein table.
 
-    IonQuant's ``combined_protein.tsv`` has one ``<sample> <suffix>`` column per
+    A ``combined_protein.tsv`` has one ``<sample> <suffix>`` column per
     sample (0 = not quantified). The first of ``suffixes`` the header has is read, so
     MaxLFQ values are used when the run wrote them (``column`` says which).
     ``protein.tsv`` instead has one sample's ``Total Intensity`` column. These are
@@ -936,7 +944,8 @@ def _input_decoy_info(path: Path, prefix: str) -> dict[str, Any] | None:
     try:
         if not stat.S_ISREG(_stat_fact(path, input_only=True).st_mode):
             return None
-        has_dec = _read_via_fd(path, fasta_has_decoys, prefix, input_only=True)
+        with _open_fact(path, "rb", encoding=None, errors=None, input_only=True) as fh:
+            has_dec = fasta_has_decoys_stream(fh, prefix)
     except (OSError, toolsandbox_host.ProgramLocationRefused):
         return None
     return {"file": str(path), "has_decoys": has_dec, "decoy_prefix": prefix, **_fasta_glance(path)}
@@ -994,24 +1003,26 @@ def _spectra_vs_input(spectra: dict, source: dict) -> dict | None:
             "basis": "输入 mzML 中 MS2 谱图数与输出 *_ms2.msalign 的谱图块数之差"}
 
 
-# Extractor per fact kind. A fact's configured name is its kind unless the
-# config says otherwise (`kind:`), so one tool can report several numbers of the
-# same kind under names that say what they are — abacus' `proteins` and
-# `peptides` are both `table_rows` over a different combined table.
-_EXTRACTORS: dict[str, Callable[..., dict | None]] = {
-    "psm": _psm,
-    "identifications": _identifications,
-    "proteoforms": _identifications,
-    "spectra": _spectra,
-    "features": _features,
-    "fasta": _fasta,
-    "mzml_spectra": _mzml_spectra,
-    "table_rows": _table_rows,
-    "xml_tag": _xml_tag,
-    "table_columns": _table_columns,
-    "table_samples": _table_samples,
-}
+def _file_stats(spec: Any, output_files: tuple[str, ...], conf: dict, params: dict) -> dict | None:
+    """File count and byte sizes for opaque binary outputs (no inner record parsing)."""
+    items, dropped = _collect(spec, output_files, conf["output_type"], conf.get("pattern"))
+    if not items:
+        return None
+    done, skipped = _read_each(items, lambda path: _stat_fact(path).st_size)
+    per = {str(p): size for p, _, size in done}
+    return _with_dedupe({"files": per, "count": len(per), "total_bytes": sum(per.values()),
+                         "basis": "各匹配二进制输出文件数与字节大小（容器内部不解析）",
+                         "coverage": _coverage(len(items), len(done), skipped=skipped, mode="index")}, dropped)
 
+# Extractor per fact kind (configured name is kind unless `kind:` overrides it).
+_EXTRACTORS: dict[str, Callable[..., dict | None]] = {
+    "psm": _psm, "identifications": _identifications, "proteoforms": _identifications,
+    "spectra": _spectra, "features": _features, "fasta": _fasta, "mzml_spectra": _mzml_spectra,
+    "table_rows": _table_rows, "xml_tag": _xml_tag, "file_stats": _file_stats,
+    "table_columns": _table_columns, "table_samples": _table_samples,
+}
+if frozenset(_EXTRACTORS) != fact_vocab.OUTPUT_FACT_KINDS:
+    raise RuntimeError(f"_EXTRACTORS != fact_vocab.OUTPUT_FACT_KINDS: {sorted(_EXTRACTORS)}")
 
 _DEFAULT_BASIS = {
     "database": "输入的 FASTA：记录数与前 3 个标题；是否含 decoy 看文件首尾",
@@ -1120,7 +1131,9 @@ _LOW_RATE_TAIL = (
 
 #: What ``identified`` counts; without this unit label callers can misread
 #: spectrum matches as proteoforms, proteins, or peptides.
-_RATE_UNIT = "谱图匹配数（TopPIC 为 PrSM，其余为 PSM），不是蛋白形式数、蛋白数或肽段数"
+from topdown_agent.service.role_labels import search_label as _search_label
+
+_RATE_UNIT = f"谱图匹配数（{_search_label()} 为 PrSM，其余为 PSM），不是蛋白形式数、蛋白数或肽段数"
 
 
 def _numerator(f: dict) -> tuple[int, int, tuple[str, float | None]] | None:
@@ -1199,9 +1212,9 @@ def _rate_of(identified: int, searched: int) -> dict[str, Any]:
 
 def identification_rate(steps: list[dict], lineage: dict[str, list[str]] | None = None) -> dict | None:
     """Identifications at the cut / MS2 spectra searched, over the facts of the
-    steps of one run (one step for TopPIC and sage; search + filter steps for a
+    steps of one run (one step for self-filtering search engines; search + filter steps for a
     pipeline). Only the best-placed kind of count is used, so a chain that
-    reports the same PSMs twice (percolator, then philosopher filter) is not
+    reports the same PSMs twice (rescorer, then report filter) is not
     summed twice.
 
     Samples are judged one by one when the steps pair up (a step that has both
@@ -1262,7 +1275,7 @@ def _resolve_level(spec: Any, conf: dict, params: dict) -> dict | None:
 
     ``only_if_param: [name, wanted]`` keeps the fact only when that switch equals ``wanted``;
     ``pattern_unless: [name, pattern]`` reads ``pattern`` instead while the switch is off.
-    Percolator without ``only_psms`` writes peptides to ``target_psms.tsv`` and its PSM-level
+    A rescorer without ``only_psms`` writes peptides to ``target_psms.tsv`` and its PSM-level
     table to another file, so one fact name reads a different file per level.
     """
     gate = conf.get("only_if_param")
@@ -1307,7 +1320,7 @@ _XML_TAG_BOUNDARY_CHARS = " \t\r\n>/"
 
 
 def _fallback_category(type_id: str, table: dict[str, artifact_types.ArtifactType]) -> tuple[str, str, str | None] | None:
-    """Map an artifact type from artifact-types.yaml to its generic record counter."""
+    """Map an artifact type from packs/_formats/types.yaml to its generic record counter."""
     if not type_id:
         return None
     for parent_id, tag in _XML_RECORD_TAGS.items():
@@ -1321,7 +1334,7 @@ def _fallback_category(type_id: str, table: dict[str, artifact_types.ArtifactTyp
     t = table.get(type_id)
     parent = table.get(t.parent) if t and t.parent else None
     exts = tuple(t.extensions if t else ()) + tuple(parent.extensions if parent else ())
-    if ".tsv" in exts or type_id in ("maxquant_txt", "pin"):
+    if ".tsv" in exts or artifact_types.satisfies(type_id, "maxquant_txt") or type_id == "pin":
         return ("table", "", None)
     return None
 
@@ -1588,12 +1601,11 @@ def _compute_facts_body(spec: Any, output_files: tuple[str, ...], input_paths: t
         attempt("non_default_params", lambda: _non_default_params(spec, params))
     except Exception as exc:
         errors.append(f"error:{type(exc).__name__}: {exc}")
-    if log_file is not None and (log_facts_hook := spec.hook("log_facts")) is not None:
-        attempt("_log", lambda: facts.update(log_facts_hook(Path(log_file), params)))
     attempt("_hdr", lambda: _post_headers_and_spectra(facts))
     attempt("identification_rate", lambda: identification_rate([facts]))
     if not (spec.facts or {}):
         attempt("output_summary", lambda: _fallback_output_summary(spec, outputs, run_id))
+    errors.extend(apply_l4_facts_for_run(facts, spec, outputs, params, log_file)[1])
     facts["facts_status"] = errors[0] if errors else "ok"
     return facts
 

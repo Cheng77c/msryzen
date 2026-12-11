@@ -32,8 +32,8 @@ const fetchMock = vi.fn(async () => ({
   ok: true,
   json: async () => ({
     skills: [
-      { name: "toppic", description: "TopPIC metrics", scope: "seed", implicit: true },
-      { name: "topfd", description: "TopFD", scope: "seed", implicit: true },
+      { name: "tool:toppic", description: "TopPIC metrics", scope: "seed", implicit: true },
+      { name: "tool:topfd", description: "TopFD", scope: "seed", implicit: true },
       { name: "histone-td", description: "组蛋白", scope: "seed", implicit: true },
     ],
   }),
@@ -68,8 +68,8 @@ describe("useSkillPicker", () => {
     type("/top");
     const options = await screen.findAllByRole("option");
     expect(options.map((o) => o.textContent)).toEqual([
-      expect.stringContaining("/topfd"),
-      expect.stringContaining("/toppic"),
+      expect.stringContaining("/tool:topfd"),
+      expect.stringContaining("/tool:toppic"),
     ]);
   });
 
@@ -80,9 +80,19 @@ describe("useSkillPicker", () => {
     const box = type("/topp");
     await screen.findByRole("option");
     fireEvent.keyDown(box, { key: "Enter" });
-    expect(box.value).toBe("/toppic ");
+    expect(box.value).toBe("/tool:toppic ");
     expect(onSend).not.toHaveBeenCalled();
     expect(screen.queryByRole("listbox")).toBeNull();
+  });
+
+  it("keeps the list open while typing /tool:<id> and inserts /tool:<id>", async () => {
+    render(<Harness />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const box = type("/tool:topf");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining("/tool:topfd")]);
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(box.value).toBe("/tool:topfd ");
   });
 
   it("Esc closes the list and Enter sends again", async () => {

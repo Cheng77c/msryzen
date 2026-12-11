@@ -1,0 +1,482 @@
+id: flashdeconv
+label: FlashDeconv
+summary: Fast deconvolution; writes TopFD-compatible msalign and feature files
+family:
+- top-down
+- deconvolution
+capabilities:
+- deconvolution
+binary:
+  program: FLASHDeconv
+supported_input_extensions:
+- .mzML
+inputs:
+- role: spectra
+  extensions:
+  - .mzML
+  type: mzml
+  derive:
+    name: input_0
+    match:
+    - - .mzml
+      - .mzxml
+    missing: feature
+positional_roles:
+- spectra
+outputs:
+- pattern: '*.tsv'
+  type: tsv
+  required: true
+- pattern: '*_ms1.msalign'
+  type: msalign.ms1
+- pattern: '*_ms2.msalign'
+  type: msalign.ms2
+- pattern: '*_ms1.feature'
+  type: feature.ms1
+- pattern: '*_ms2.feature'
+  type: feature.ms2
+- pattern: '*_spec1.tsv'
+  type: tsv
+- pattern: '*_spec2.tsv'
+  type: tsv
+- pattern: '*_spec3.tsv'
+  type: tsv
+- pattern: '*_spec4.tsv'
+  type: tsv
+- pattern: '*_deconv.mzML'
+  type: mzml
+- pattern: '*_annotated.mzML'
+  type: mzml
+- pattern: '*_quant.tsv'
+  type: tsv
+params:
+- name: write_msalign1
+  type: bool
+  default: true
+  core: true
+  description: Emit MS1 msalign (TopFD/TopPIC compatible)
+- name: write_msalign2
+  type: bool
+  default: true
+  core: true
+  description: Emit MS2 msalign (TopFD/TopPIC compatible)
+- name: write_feature1
+  type: bool
+  default: true
+  core: true
+  description: Emit MS1 feature file (TopFD compatible)
+- name: write_feature2
+  type: bool
+  default: true
+  core: true
+  description: Emit MS2 feature file (TopFD compatible)
+- name: write_spec1
+  type: bool
+  default: false
+  description: Emit MS1 deconvolved spectrum TSV
+- name: write_spec2
+  type: bool
+  default: false
+  description: Emit MS2 deconvolved spectrum TSV
+- name: write_spec3
+  type: bool
+  default: false
+  description: Emit MS3 deconvolved spectrum TSV
+- name: write_spec4
+  type: bool
+  default: false
+  description: Emit MS4 deconvolved spectrum TSV
+- name: write_deconv_mzml
+  type: bool
+  default: false
+  description: Emit deconvolved mzML (all MS levels)
+- name: write_annotated_mzml
+  type: bool
+  default: false
+  description: Emit annotated mzML retaining original peaks
+- name: write_quant_tsv
+  type: bool
+  default: false
+  description: Emit isobaric quantification TSV
+- name: keep_empty_out
+  type: bool
+  default: false
+  description: Retain empty TSV outputs
+- name: write_detail
+  type: bool
+  default: false
+  description: Include detailed peak info in spectrum TSVs
+- name: mzml_mass_charge
+  type: int
+  enum_values:
+  - -1
+  - 0
+  - 1
+  description: Charge state for masses in deconv mzML output
+- name: min_mz
+  type: float
+  description: Minimum peak m/z
+- name: max_mz
+  type: float
+  description: Maximum peak m/z
+- name: min_rt
+  type: float
+  effect: result
+  description: Minimum retention time (min)
+- name: max_rt
+  type: float
+  effect: result
+  description: Maximum retention time (min)
+- name: max_ms_level
+  type: int
+  description: Maximum MS level (inclusive)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Thread count
+- name: debug
+  type: int
+  description: Debug log level
+- name: log_file
+  type: str
+  description: Optional log file path
+- name: ini_file
+  type: str
+  description: Optional TOPP INI file path
+- name: no_progress
+  type: bool
+  default: false
+  description: Disable progress logging
+- name: force
+  type: bool
+  default: false
+  description: Override tool-specific checks
+- name: fd_ida_log
+  type: str
+  description: Path to FLASHIda log for acquisition coupling
+- name: fd_report_fdr
+  type: bool
+  default: false
+  description: Report q-values via decoy FDR (Beta)
+- name: fd_allowed_isotope_error
+  type: int
+  description: Allowed isotope index error in FDR calculation
+- name: fd_use_rna_averagine
+  type: bool
+  default: false
+  description: Use RNA averagine model
+- name: fd_precursor_ms1_window
+  type: int
+  min: 1
+  description: MS1 spectra window around each MS2 for precursor search
+- name: fd_isolation_window
+  type: float
+  description: Fallback precursor isolation window width
+- name: fd_merging_method
+  type: int
+  enum_values:
+  - 0
+  - 1
+  - 2
+  description: Spectrum merging method (0=none, 1=Gaussian, 2=block)
+- name: fd_merging_min_ms_level
+  type: int
+  min: 1
+  description: Minimum MS level participating in merge
+- name: fd_merging_max_ms_level
+  type: int
+  min: 1
+  description: Maximum MS level participating in merge
+- name: sd_tol
+  type: str_list
+  default: []
+  core: true
+  description: PPM tolerance per MS level (e.g. ['10.0','5.0']); negative = auto
+- name: sd_min_mass
+  type: float
+  core: true
+  min: 0
+  description: Minimum mass (Da)
+- name: sd_max_mass
+  type: float
+  core: true
+  min: 0
+  exclusive_min: true
+  description: Maximum mass (Da)
+- name: sd_min_charge
+  type: int
+  description: Minimum MS1 charge state
+- name: sd_max_charge
+  type: int
+  core: true
+  min: -1000
+  max: 1000
+  description: Maximum charge state (all MS levels)
+- name: sd_precursor_charge
+  type: int
+  description: Target precursor charge state
+- name: sd_precursor_mz
+  type: float
+  description: Target precursor m/z (requires sd_precursor_charge)
+- name: sd_min_cos
+  type: str_list
+  default: []
+  description: Cosine similarity threshold per MS level (e.g. ['0.85','0.85'])
+- name: sd_min_snr
+  type: str_list
+  default: []
+  core: true
+  min: 0.25
+  description: Charge SNR threshold per MS level (e.g. ['0.25','0.25']); each value >= 0.25
+- name: ft_mass_error_ppm
+  type: float
+  description: Mass error tolerance (ppm); negative reuses SD:tol[0]
+- name: ft_ion_mobility_tolerance
+  type: float
+  description: Ion mobility tolerance (1/k0)
+- name: ft_quant_method
+  type: enum
+  enum_values:
+  - area
+  - median
+  - max_height
+  description: Quantification method
+- name: ft_min_sample_rate
+  type: float
+  description: Min fraction of scans containing a peak
+- name: ft_min_trace_length
+  type: float
+  description: Min mass trace length (s)
+- name: ft_max_trace_length
+  type: float
+  description: Max mass trace length (s); negative disables
+- name: ft_min_cos
+  type: float
+  description: Cosine similarity threshold; negative reuses SD:min_cos[0]
+- name: iq_type
+  type: enum
+  enum_values:
+  - none
+  - itraq4plex
+  - itraq8plex
+  - tmt6plex
+  - tmt10plex
+  - tmt11plex
+  - tmt16plex
+  - tmt18plex
+  description: Isobaric quantification scheme
+- name: iq_isotope_correction
+  type: enum
+  enum_values:
+  - 'true'
+  - 'false'
+  description: Enable isotope correction
+- name: iq_reporter_mz_tol
+  type: float
+  description: Reporter ion m/z tolerance (Th)
+- name: iq_only_fully_quantified
+  type: bool
+  default: false
+  description: Only spectra with all channels quantified
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra FLASHDeconv arguments appended verbatim (shell-quoted), e.g. ''-instance 2'''
+facts:
+  spectra:
+    output_type: msalign.ms2
+  source_spectra:
+    kind: input_spectra
+viewer:
+  no_view_hint: 反卷积结果（msalign / feature）没有交互视图；等这条链的鉴定步骤跑完再看。
+  adaptable: false
+analysis:
+  analyzers:
+  - analyzer: feature_quality
+    file: _ms2.feature
+    pass:
+      reference_ms2_count: facts.spectra.count
+  - analyzer: msalign_quality
+    file: _ms2.msalign
+    pass:
+      mzml_ms2_count: facts.spectra.count
+input_rules:
+  count:
+    exact: 1
+    message: flashdeconv requires exactly one input file
+  collect: true
+  reject_unmatched:
+    message: flashdeconv only accepts .mzML inputs
+run:
+  form: steps
+  kind: steps
+  steps:
+    keep_null:
+    - write_msalign1
+    - write_msalign2
+    - write_feature1
+    - write_feature2
+    inputs:
+      spectra:
+        suffixes:
+        - .mzml
+    steps:
+    - args:
+      - binary
+      - const:-in
+      - input:spectra
+      - const:-out
+      - output_file:spectra:{stem}.tsv
+      - when:
+          write_msalign1:
+            truthy: true
+        args:
+        - const:-out_msalign1
+        - output_file:spectra:{stem}_ms1.msalign
+      - when:
+          write_msalign2:
+            truthy: true
+        args:
+        - const:-out_msalign2
+        - output_file:spectra:{stem}_ms2.msalign
+      - when:
+          write_feature1:
+            truthy: true
+        args:
+        - const:-out_feature1
+        - output_file:spectra:{stem}_ms1.feature
+      - when:
+          write_feature2:
+            truthy: true
+        args:
+        - const:-out_feature2
+        - output_file:spectra:{stem}_ms2.feature
+      - when:
+          write_spec1:
+            truthy: true
+        args:
+        - const:-out_spec1
+        - output_file:spectra:{stem}_spec1.tsv
+      - when:
+          write_spec2:
+            truthy: true
+        args:
+        - const:-out_spec2
+        - output_file:spectra:{stem}_spec2.tsv
+      - when:
+          write_spec3:
+            truthy: true
+        args:
+        - const:-out_spec3
+        - output_file:spectra:{stem}_spec3.tsv
+      - when:
+          write_spec4:
+            truthy: true
+        args:
+        - const:-out_spec4
+        - output_file:spectra:{stem}_spec4.tsv
+      - when:
+          write_deconv_mzml:
+            truthy: true
+        args:
+        - const:-out_mzml
+        - output_file:spectra:{stem}_deconv.mzML
+      - when:
+          write_annotated_mzml:
+            truthy: true
+        args:
+        - const:-out_annotated_mzml
+        - output_file:spectra:{stem}_annotated.mzML
+      - when:
+          write_quant_tsv:
+            truthy: true
+        args:
+        - const:-out_quant
+        - output_file:spectra:{stem}_quant.tsv
+      - switch:-keep_empty_out=keep_empty_out
+      - switch:-write_detail=write_detail
+      - present:-mzml_mass_charge=int:mzml_mass_charge
+      - present:-min_mz=str:min_mz
+      - present:-max_mz=str:max_mz
+      - present:-min_rt=str:min_rt
+      - present:-max_rt=str:max_rt
+      - present:-max_ms_level=str:max_ms_level
+      - present:-threads=int:threads
+      - present:-debug=int:debug
+      - nonempty:-log=str:log_file
+      - nonempty:-ini=str:ini_file
+      - switch:-no_progress=no_progress
+      - switch:-force=force
+      - present:-FD:ida_log=str:fd_ida_log
+      - present:-FD:allowed_isotope_error=str:fd_allowed_isotope_error
+      - present:-FD:precursor_MS1_window=str:fd_precursor_ms1_window
+      - present:-FD:isolation_window=str:fd_isolation_window
+      - present:-FD:merging_method=str:fd_merging_method
+      - present:-FD:merging_min_ms_level=str:fd_merging_min_ms_level
+      - present:-FD:merging_max_ms_level=str:fd_merging_max_ms_level
+      - switch:-FD:report_FDR=fd_report_fdr
+      - switch:-FD:use_RNA_averagine=fd_use_rna_averagine
+      - present:-SD:min_mass=str:sd_min_mass
+      - present:-SD:max_mass=str:sd_max_mass
+      - present:-SD:min_charge=str:sd_min_charge
+      - present:-SD:max_charge=str:sd_max_charge
+      - present:-SD:precursor_charge=str:sd_precursor_charge
+      - present:-SD:precursor_mz=str:sd_precursor_mz
+      - opt_list:-SD:tol=sd_tol
+      - opt_list:-SD:min_cos=sd_min_cos
+      - opt_list:-SD:min_snr=sd_min_snr
+      - present:-ft:mass_error_ppm=str:ft_mass_error_ppm
+      - present:-ft:ion_mobility_tolerance=str:ft_ion_mobility_tolerance
+      - present:-ft:quant_method=str:ft_quant_method
+      - present:-ft:min_sample_rate=str:ft_min_sample_rate
+      - present:-ft:min_trace_length=str:ft_min_trace_length
+      - present:-ft:max_trace_length=str:ft_max_trace_length
+      - present:-ft:min_cos=str:ft_min_cos
+      - when:
+          iq_type:
+            not_equals: none
+        args:
+        - present:-iq:type=str:iq_type
+      - when:
+          iq_isotope_correction:
+            in:
+            - 'true'
+            - true
+        args:
+        - const:-iq:isotope_correction
+        - const:true
+      - when:
+          iq_isotope_correction:
+            in:
+            - 'false'
+            - false
+        args:
+        - const:-iq:isotope_correction
+        - const:false
+      - present:-iq:reporter_mz_tol=str:iq_reporter_mz_tol
+      - switch:-iq:only_fully_quantified=iq_only_fully_quantified
+      - extra:extra_cmdline
+    chain: none
+extra:
+  param: extra_cmdline
+  style: argv
+resources:
+  staging:
+    staged_input_indexes:
+    - 0
+  progress:
+    tty: true
+    patterns:
+    - regex: ^\s*(?P<percent>\d+(?:\.\d+)?)\s*%\s*(?:--.*)?$
+dag:
+  fanout:
+    auto_inputs: true
+    with_upstream: true
+  reuse:
+    completed_runs: true
+    blocked_by_params:
+    - ini_file
+    - extra_cmdline

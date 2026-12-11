@@ -12,14 +12,23 @@ Inputs are positional and heterogeneous:
 from __future__ import annotations
 
 from pathlib import Path
+import shlex
 
 import pytest
 
-from tests.service._plans import assert_no_shell, chain
-from topdown_agent.service import stepplan
+from topdown_agent.service import checks
+from topdown_agent.service.executors import script as wrapper_exec
 from topdown_agent.service.models import InputError
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service import checks
+
+
+def _dry_run(params: dict, inputs: tuple[Path, ...], out: Path) -> wrapper_exec.WrapperDryRunResult:
+    out.mkdir(parents=True, exist_ok=True)
+    return wrapper_exec.dry_run(TOOL_SPECS["easypqp"], params, inputs, out)
+
+
+def _chain(dry: wrapper_exec.WrapperDryRunResult) -> str:
+    return " && ".join(shlex.join(step["run"]) for step in dry.steps if "run" in step)
 
 
 def _defaults(overrides: dict | None = None) -> dict:
@@ -55,114 +64,101 @@ class TestBuildCommand:
     def test_returns_a_step_plan(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, out)
-        assert_no_shell(cmd)
-        assert "easypqp convert" in chain(cmd)
-        assert "easypqp library" in chain(cmd)
+        dry = _dry_run(_defaults(), inputs, out)
+        assert dry.kind == "plan"
+        assert "easypqp convert" in _chain(dry)
+        assert "easypqp library" in _chain(dry)
 
     def test_convert_runs_per_mzml(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path, n_mzml=3)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, out)
+        dry = _dry_run(_defaults(), inputs, out)
         # 3 mzML inputs → 3 `easypqp convert` invocations
-        assert chain(cmd).count("easypqp convert") == 3
+        assert _chain(dry).count("easypqp convert") == 3
 
     def test_pepxml_path_in_every_convert(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path, n_mzml=2)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, out)
+        dry = _dry_run(_defaults(), inputs, out)
         # Every convert step gets the same pepXML.
-        assert chain(cmd).count(str(inputs[0])) == 2
+        assert _chain(dry).count(str(inputs[0])) == 2
 
     def test_library_consumes_psmtsv(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, out)
-        assert f"--psmtsv {inputs[-1]}" in chain(cmd)
+        dry = _dry_run(_defaults(), inputs, out)
+        assert f"--psmtsv {inputs[-1]}" in _chain(dry)
 
     def test_output_library_tsv_path(self, tmp_path: Path) -> None:
         # library.tsv is written by the FragPipe export that closes the chain,
         # not by `easypqp library` — see tests/service/test_easypqp_lib_export.py.
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, out)
-        assert f"--out {out / 'easypqp_lib_openswath.tsv'}" in chain(cmd)
-        assert str(out / "library.tsv") not in chain(cmd)
+        dry = _dry_run(_defaults(), inputs, out)
+        assert f"--out {out / 'easypqp_lib_openswath.tsv'}" in _chain(dry)
+        assert str(out / "library.tsv") not in _chain(dry)
 
     def test_fragment_types_serialized(self, tmp_path: Path) -> None:
-        import shlex
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(
-            _defaults({"fragment_types": ("c", "z")}), inputs, out
-        )
-        # cmd is ["bash","-c","<chained shlex-quoted stages>"]; split it back.
+        dry = _dry_run(_defaults({"fragment_types": ("c", "z")}), inputs, out)
         # easypqp's --fragment_types is a PythonLiteralOption → Python list repr.
-        args = shlex.split(chain(cmd))
+        args = shlex.split(_chain(dry))
         assert args[args.index("--fragment_types") + 1] == "['c', 'z']"
 
     def test_fragment_charges_serialized(self, tmp_path: Path) -> None:
-        import shlex
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(
-            _defaults({"fragment_charges": ("1", "2")}), inputs, out
-        )
-        args = shlex.split(chain(cmd))  # PythonLiteralOption → int list repr
+        dry = _dry_run(_defaults({"fragment_charges": ("1", "2")}), inputs, out)
+        args = shlex.split(_chain(dry))  # PythonLiteralOption → int list repr
         assert args[args.index("--fragment_charges") + 1] == "[1, 2]"
 
     def test_lowess_fractions_propagate(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(
+        dry = _dry_run(
             _defaults({"rt_lowess_fraction": 0.1, "im_lowess_fraction": 0.2}),
             inputs, out,
         )
-        assert "--rt_lowess_fraction 0.1" in chain(cmd)
-        assert "--im_lowess_fraction 0.2" in chain(cmd)
+        assert "--rt_lowess_fraction 0.1" in _chain(dry)
+        assert "--im_lowess_fraction 0.2" in _chain(dry)
 
     def test_specific_losses_toggle(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        on = TOOL_SPECS["easypqp"].build_command(
-            _defaults({"enable_specific_losses": True}), inputs, out
-        )
-        off = TOOL_SPECS["easypqp"].build_command(
-            _defaults({"enable_specific_losses": False}), inputs, out
-        )
-        assert "--enable_specific_losses" in chain(on)
-        assert "--no-enable_specific_losses" in chain(off)
+        on = _dry_run(_defaults({"enable_specific_losses": True}), inputs, out)
+        off = _dry_run(_defaults({"enable_specific_losses": False}), inputs, out)
+        assert "--enable_specific_losses" in _chain(on)
+        assert "--no-enable_specific_losses" in _chain(off)
 
     def test_diannpqp_toggle(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd_on = TOOL_SPECS["easypqp"].build_command(
-            _defaults({"diannpqp": True}), inputs, out
-        )
-        cmd_off = TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, out)
-        assert "--diannpqp" in chain(cmd_on)
-        assert "--no-diann-pqp" in chain(cmd_off)
+        dry_on = _dry_run(_defaults({"diannpqp": True}), inputs, out)
+        dry_off = _dry_run(_defaults(), inputs, out)
+        assert "--diannpqp" in _chain(dry_on)
+        assert "--no-diann-pqp" in _chain(dry_off)
 
     def test_pickle_dir_created_in_chain(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, out)
+        dry = _dry_run(_defaults(), inputs, out)
         # no `mkdir.exe` on Windows: the directory is made in-process, by the plan
-        assert stepplan.MakeDir(str(out / "pickles")) in cmd.steps
-        assert "mkdir" not in chain(cmd)
+        assert {"mkdir": str(out / "pickles")} in dry.steps
+        assert "mkdir" not in _chain(dry)
 
     def test_perform_calibrations_propagate(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
         out = tmp_path / "out"
-        cmd = TOOL_SPECS["easypqp"].build_command(
+        dry = _dry_run(
             _defaults({
                 "perform_rt_calibration": False,
                 "perform_im_calibration": False,
             }),
             inputs, out,
         )
-        assert "--perform_rt_calibration False" in chain(cmd)
-        assert "--perform_im_calibration False" in chain(cmd)
+        assert "--perform_rt_calibration False" in _chain(dry)
+        assert "--perform_im_calibration False" in _chain(dry)
 
 
 class TestValidateInputs:
@@ -216,16 +212,14 @@ class TestEnableUnannotated:
 
     def test_on_by_default(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
-        cmd = TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, tmp_path / "out")
-        assert "--enable_unannotated" in chain(cmd)
-        assert "--no-enable_unannotated" not in chain(cmd)
+        dry = _dry_run(_defaults(), inputs, tmp_path / "out")
+        assert "--enable_unannotated" in _chain(dry)
+        assert "--no-enable_unannotated" not in _chain(dry)
 
     def test_can_still_be_turned_off(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path)
-        cmd = TOOL_SPECS["easypqp"].build_command(
-            _defaults({"enable_unannotated": False}), inputs, tmp_path / "out"
-        )
-        assert "--no-enable_unannotated" in chain(cmd)
+        dry = _dry_run(_defaults({"enable_unannotated": False}), inputs, tmp_path / "out")
+        assert "--no-enable_unannotated" in _chain(dry)
 
 
 class TestConvertPsmSubcommand:
@@ -237,9 +231,7 @@ class TestConvertPsmSubcommand:
         base = {"convert_from_psm": True}
         base.update(overrides or {})
         inputs = _make_inputs(tmp_path, n_mzml=1)
-        return chain(TOOL_SPECS["easypqp"].build_command(
-            _defaults(base), inputs, tmp_path / "out"
-        ))
+        return _chain(_dry_run(_defaults(base), inputs, tmp_path / "out"))
 
     def test_uses_convertpsm(self, tmp_path: Path) -> None:
         chain_ = self._psm_cmd(tmp_path)
@@ -247,11 +239,8 @@ class TestConvertPsmSubcommand:
         assert "easypqp convert " not in chain_
 
     def test_feeds_psm_tsv_not_pepxml(self, tmp_path: Path) -> None:
-        import shlex
         inputs = _make_inputs(tmp_path, n_mzml=1)
-        chain_ = chain(TOOL_SPECS["easypqp"].build_command(
-            _defaults({"convert_from_psm": True}), inputs, tmp_path / "out"
-        ))
+        chain_ = _chain(_dry_run(_defaults({"convert_from_psm": True}), inputs, tmp_path / "out"))
         args = shlex.split(chain_)
         assert "--pepxml" not in args
         assert args[args.index("--psm") + 1] == str(inputs[-1])
@@ -278,7 +267,7 @@ class TestConvertPsmSubcommand:
 
     def test_glyco_flags_absent_from_pepxml_path(self, tmp_path: Path) -> None:
         inputs = _make_inputs(tmp_path, n_mzml=1)
-        chain_ = chain(TOOL_SPECS["easypqp"].build_command(
+        chain_ = _chain(_dry_run(
             _defaults({"labile_mods": "oglyc", "max_glycan_q": 0.5}),
             inputs, tmp_path / "out",
         ))
@@ -304,7 +293,7 @@ class TestConvertPsmSubcommand:
     def test_builds_without_pepxml_input(self, tmp_path: Path) -> None:
         mz = tmp_path / "run.mzML"; mz.write_text("<mzML/>")
         psm = tmp_path / "psm.tsv"; psm.write_text("h\n")
-        chain_ = chain(TOOL_SPECS["easypqp"].build_command(
+        chain_ = _chain(_dry_run(
             _defaults({"convert_from_psm": True}), (mz, psm), tmp_path / "out"
         ))
         assert "easypqp convertpsm" in chain_

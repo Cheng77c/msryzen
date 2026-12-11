@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from topdown_agent import platform_layer
+from topdown_agent.platform_layer import process_ops
 from topdown_agent.agent import bash_rules, bash_targets, inplace_guard
 from topdown_agent.path_bounds import is_within
 from topdown_agent.runtime import table_overwrite_notice
@@ -191,8 +192,12 @@ async def _terminate(proc) -> None:
     `proc.kill(); await proc.wait()` deadlocks — measured, it never returned.
     Every wait here is bounded so this function cannot become the new hang.
     """
-    with suppress(ProcessLookupError):
-        proc.kill()
+    if getattr(proc, "returncode", None) is None:
+        pid = getattr(proc, "pid", None)
+        if isinstance(pid, int) and pid > 0:
+            process_ops.kill_process_group(pid, leader_only=True)
+        with suppress(ProcessLookupError):
+            proc.kill()
     with suppress(asyncio.TimeoutError):
         await asyncio.wait_for(_drain(proc), timeout=_REAP_TIMEOUT_S)
     await _reap(proc)
@@ -948,7 +953,9 @@ async def _run_sandboxed_exec(
         except OSError as exc:
             return tool_error("SANDBOX_UNAVAILABLE", _SANDBOX_FAILED.format(exc.strerror or exc), _NEXT_SANDBOX)
         finally:
-            close_demo_mount_fds(mount_points)
+            _close_status(outcome)
+            if mount_points or getattr(mount_points, "fds", None) or getattr(mount_points, "parents", None):
+                await asyncio.to_thread(release_mount_points, mount_points)
         head = out.lstrip()[:300]
         if env["desktop"] or delay_s is None or not (
             not outcome["started"] and head.startswith(_MOUNT_POINT_RACE) and "Read-only file system" in head
@@ -962,12 +969,13 @@ def _status_pipe() -> tuple[int, int]:
     """The pipe bwrap reports on. Its write end must stay clear of the descriptor the
     seccomp wrapper pins (`9<filter` replaces whatever is there, and the report never
     comes), so it is moved above it."""
-    import fcntl
+    from topdown_agent.platform_layer import fd as fd_helpers
     from topdown_agent.service import seccomp
+
     read_end, write_end = os.pipe()
     try:
         if write_end <= seccomp.SECCOMP_FD:
-            moved = fcntl.fcntl(write_end, fcntl.F_DUPFD_CLOEXEC, seccomp.SECCOMP_FD + 1)
+            moved = fd_helpers.dup_fd_above(write_end, seccomp.SECCOMP_FD + 1, cloexec=True)
             os.close(write_end)
             write_end = moved
     except BaseException:
@@ -1045,6 +1053,7 @@ async def _execute(
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
                 pass_fds=((*((outcome["status_w"],) if outcome and "status_w" in outcome else ()),
                            *getattr(mount_points, "fds", {}).values())),
+                **process_ops.new_session_kwargs(),
             )
         except OSError as exc:  # EMFILE, ENOMEM, a binary that just vanished
             _close_status(outcome)

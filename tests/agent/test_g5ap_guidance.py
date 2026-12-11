@@ -378,8 +378,9 @@ def _visible_guidance(adapter) -> list[str]:
     from topdown_agent.agent.tools import _shared, edit_workflow, run_workflow
     from topdown_agent.service import submit_guard
     texts = [_shared._UNFILTERED_NOTE, edit_workflow._FORK_ONE_STEP, submit_guard.SAMPLES_RESUBMIT_NOTE]
+    from topdown_agent.service.specs import TOOL_SPECS, build_json_schema
     for name in ("percolator", "philosopher-report"):
-        texts.append(Path(_shared.__file__).parents[2].joinpath("schemas/tool-params", f"{name}.json").read_text(encoding="utf-8"))
+        texts.append(json.dumps(build_json_schema(TOOL_SPECS[name].param_defs), ensure_ascii=False))
     texts.append(_rtool(adapter, "run_workflow").description)
     texts.append(_rtool(adapter, "edit_workflow").description)
     return texts

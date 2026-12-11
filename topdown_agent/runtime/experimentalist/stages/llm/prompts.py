@@ -17,6 +17,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ...objective import DEFAULT_OBJECTIVE, Objective, target_banner
+from ...tool_roles import DECONV_LABEL, SEARCH_TOOL
 
 
 def _target_banner(objective: Objective = DEFAULT_OBJECTIVE) -> str:
@@ -24,7 +25,7 @@ def _target_banner(objective: Objective = DEFAULT_OBJECTIVE) -> str:
     return target_banner(objective)
 
 
-_EVIDENCE_RULES = """\
+_EVIDENCE_RULES = f"""\
 How to read the evidence:
 - A score difference is evidence only through its paired comparison: +gained/−lost
   identifications against the configuration it came from, with an exact McNemar
@@ -33,9 +34,9 @@ How to read the evidence:
   noise. +3/−0 is p = 0.25 two-sided: suggestive, not a finding.
 - Only the knobs listed as changed in a trial's configuration can have caused its
   result. The configuration shown is what the binaries actually ran.
-- A TopFD change that raises the count while raising the isotope-shift share is
+- A {DECONV_LABEL} change that raises the count while raising the isotope-shift share is
   suspect: precursors assigned one isotope off pass the target-decoy FDR unseen.
-- TopFD local metrics (feature counts, coverage) are screening signals only when
+- {DECONV_LABEL} local metrics (feature counts, coverage) are screening signals only when
   their rank correlation with the score is shown to be high on this run; more
   features is never the goal.
 """
@@ -123,7 +124,7 @@ def _append_sav_guidance(
 
 
 def render_gap_user(*, cycle_id, best_pfm=None, recent_history=None, tried_summary="",
-                    scratch_lines=(), steering=None, shift_evidence=None, mode="toppic",
+                    scratch_lines=(), steering=None, shift_evidence=None, mode=SEARCH_TOOL,
                     schedule="", incumbent="", split="A", ledger="", effects="",
                     evidence="", min_occurrences=None):
     sb = "\n".join(f"- {l}" for l in list(scratch_lines)[-10:]) if scratch_lines else "(none)"
@@ -150,7 +151,7 @@ def render_gap_user(*, cycle_id, best_pfm=None, recent_history=None, tried_summa
 
 
 # ---------- Hypothesize ----------
-HYPOTHESIZE_SYSTEM = """\
+HYPOTHESIZE_SYSTEM = f"""\
 You are a parameter-tuning expert. Your job in the Hypothesize stage: turn
 each Gap-stage knob into a FALSIFIABLE causal hypothesis.
 
@@ -164,7 +165,7 @@ HARD constraints (your output is auto-rejected otherwise):
   "gained ≤ lost on the selection split" — not "if it doesn't work"
 - `confidence`: 0.0–1.0
 
-Example GOOD: knob=toppic.num_shift; claim="num_shift=2 recovers doubly
+Example GOOD: knob={SEARCH_TOOL}.num_shift; claim="num_shift=2 recovers doubly
   modified histone forms"; mechanism="one shift slot cannot explain two
   co-occurring modifications"; expected_direction=up; expected_pct=5;
   falsifier="one-sided p for a gain > 0.25 against the incumbent"; confidence=0.6
@@ -204,7 +205,8 @@ def render_hypothesize_user(*, cycle_id, gap_knobs, history_pairs=None, history_
 
 
 # ---------- Design ----------
-DESIGN_SYSTEM = """\
+DESIGN_SYSTEM = (
+    """\
 You are a parameter-tuning expert for top-down proteomics ({tools}).
 Your job in the Design stage: propose 1-3 candidate PLANS for this cycle. Each
 plan is a set of CHANGES to the current incumbent configuration; everything you
@@ -222,9 +224,11 @@ Hard rules:
   or "exploit" (a refinement near the incumbent).
 - `justification` cites a trial id or an evidence line.
 - NEVER set cutoff/decoy/FDR params — they are fixed infrastructure.
-- The PTM axis: 'toppic.ptm_strategy' is one of unknown_only | <scenario>_var_only
-  | <scenario>_hybrid (scenarios: bacteria_archaea_standard, eukaryote_standard,
-  histone, phospho, antibody_biopharma, disease_state); 'toppic.variable_ptms' is
+"""
+    + f"- The PTM axis: '{SEARCH_TOOL}.ptm_strategy' is one of unknown_only | <scenario>_var_only\n"
+    + "  | <scenario>_hybrid (scenarios: bacteria_archaea_standard, eukaryote_standard,\n"
+    + f"  histone, phospho, antibody_biopharma, disease_state); '{SEARCH_TOOL}.variable_ptms' is\n"
+    + """\
   a '+'-joined set of dictionary ids. Do not write PTM masses or residues.
 
 How to move through this space:
@@ -245,6 +249,7 @@ Knobs of the active block:
 Knowledge:
 {ptm_card}
 """
+)
 
 DESIGN_USER = """\
 ## Cycle {cycle_id} · active block: {block}
@@ -290,7 +295,7 @@ def render_design_user(
     hypotheses: list[dict[str, Any]],
     budget_remaining: int,
     best_params: dict[str, Any] | None = None,
-    block: str = "toppic",
+    block: str = SEARCH_TOOL,
     ledger: str = "",
     effects: str = "",
     evidence: str = "",
@@ -300,9 +305,10 @@ def render_design_user(
     """Render the design user turn.
 
     `best_params` is the incumbent — what the best score was achieved with, in
-    the flat view (`topfd.<knob>` for TopFD). Without it the prompt carried the
-    number alone, and the model inferred the configuration from a fingerprint
-    list — wrongly, then built two cycles on a worse shift window.
+    the flat view (deconvolution knobs prefixed with `<deconv_tool>.`). Without
+    it the prompt carried the number alone, and the model inferred the
+    configuration from a fingerprint list — wrongly, then built two cycles on a
+    worse shift window.
     """
     hyp_block = (
         "\n".join(

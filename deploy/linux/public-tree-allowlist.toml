@@ -367,7 +367,7 @@ rule = "internal_share_jubao"
 reason = "Historical test docstring provenance note or synthetic path string in unit test."
 
 [[allow]]
-path = "tests/service/_pack_ref_fixtures/msgfplus_round7/tool.yaml"
+path = "tests/service/_pack_ref_fixtures/msgfplus_round7/2024.03.26/tools/msgfplus/meta.yml"
 rule = "internal_share_jubao"
 reason = "Historical test docstring provenance note or synthetic path string in unit test."
 
@@ -389,12 +389,7 @@ reason = "Captured lab stderr fixture used by deterministic failure-classifier t
 [[allow]]
 path = "tests/service/fixtures/failure_corpus.json"
 rule = "personal_email"
-reason = "Upstream Percolator tool banner author address inside captured stderr test fixture."
-
-[[allow]]
-path = "tests/service/fixtures/tool_option_surface/easypqp-convertpsm.flags"
-rule = "internal_share_jubao"
-reason = "Historical test docstring provenance note or synthetic path string in unit test."
+reason = "Upstream rescorer tool banner author address inside captured stderr test fixture."
 
 [[allow]]
 path = "tests/service/test_diaumpire_scans.py"
@@ -408,21 +403,6 @@ reason = "Historical test docstring provenance note or synthetic path string in 
 
 [[allow]]
 path = "tests/service/test_input_protection.py"
-rule = "internal_share_jubao"
-reason = "Historical test docstring provenance note or synthetic path string in unit test."
-
-[[allow]]
-path = "tests/service/test_ionquant.py"
-rule = "internal_share_jubao"
-reason = "Historical test docstring provenance note or synthetic path string in unit test."
-
-[[allow]]
-path = "tests/service/test_ionquant_glyco_modlist.py"
-rule = "internal_share_jubao"
-reason = "Historical test docstring provenance note or synthetic path string in unit test."
-
-[[allow]]
-path = "tests/service/test_ionquant_prefers_annotated_psm.py"
 rule = "internal_share_jubao"
 reason = "Historical test docstring provenance note or synthetic path string in unit test."
 
@@ -467,11 +447,6 @@ rule = "internal_cai2019"
 reason = "Historical test comment or fixture citing a proteomics benchmark run."
 
 [[allow]]
-path = "tests/service/test_maxquant.py"
-rule = "internal_cai2019"
-reason = "Historical test comment or fixture citing a proteomics benchmark run."
-
-[[allow]]
 path = "tests/service/test_msbooster.py"
 rule = "internal_share_jubao"
 reason = "Historical test docstring provenance note or synthetic path string in unit test."
@@ -507,17 +482,12 @@ rule = "internal_share_jubao"
 reason = "Optional local-lab reference check guarded by skip/exists check when absent."
 
 [[allow]]
-path = "tests/service/test_ptmshepherd_input_protection.py"
-rule = "internal_share_jubao"
-reason = "Historical test docstring provenance note or synthetic path string in unit test."
-
-[[allow]]
 path = "tests/service/test_registry_contract_lint.py"
 rule = "internal_share_jubao"
 reason = "Historical test docstring provenance note or synthetic path string in unit test."
 
 [[allow]]
-path = "tests/service/test_report_experiments_combined.py"
+path = "tests/packs/philosopher/test_report_experiments_combined.py"
 rule = "internal_cai2019"
 reason = "Historical test comment or fixture citing a proteomics benchmark run."
 
@@ -655,11 +625,6 @@ reason = "Comment explaining why legacy hardcoded checkout paths were removed."
 path = "topdown_agent/service/sandbox.py"
 rule = "internal_share_jubao"
 reason = "Comment explaining operator-configured deny-read path scoping."
-
-[[allow]]
-path = "topdown_agent/service/tooldefs/easypqp/native-options.txt"
-rule = "internal_share_jubao"
-reason = "Header comment noting venv used when capturing CLI option list."
 
 [[allow]]
 path = "topdown_agent/service/toolsandbox.py"

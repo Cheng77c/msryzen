@@ -11,12 +11,46 @@ from typing import Any, TypedDict, Unpack
 from topdown_agent.common.timeutil import isoformat_z, utcnow
 from topdown_agent.db.connection import ReadConn, WriteTx
 
+TOOL_ACQUIRE_EVENTS = frozenset({
+    "tool_acquire_completed",
+    "tool_acquire_failed",
+    "tool_acquire_awaiting_user",
+})
+
+_ENQUEUE_SQL = """
+INSERT INTO wake_outbox (
+    notice_id, thread_id, request_id, run_id, tool_task_id, event, is_last,
+    facts_json, created_at, next_try_at
+)
+VALUES (
+    :notice_id, :thread_id, :request_id, :run_id, :tool_task_id, :event,
+    CASE
+        WHEN :run_id IS NULL AND :tool_task_id IS NULL THEN 1
+        WHEN :request_id IS NULL THEN 1
+        ELSE NOT EXISTS (
+            SELECT 1 FROM runs
+            WHERE request_id = :request_id
+              AND (:run_id IS NULL OR run_id <> :run_id)
+              AND state IN ('QUEUED', 'RUNNING', 'CANCEL_REQUESTED')
+        ) AND NOT EXISTS (
+            SELECT 1 FROM tool_tasks
+            WHERE request_id = :request_id
+              AND (:tool_task_id IS NULL OR task_id <> :tool_task_id)
+              AND status IN ('queued', 'running')
+        )
+    END,
+    :facts_json, :created_at, :next_try_at
+)
+ON CONFLICT(notice_id) DO NOTHING
+"""
+
 
 class _NoticeContext(TypedDict, total=False):
     """Optional job and scheduling context supplied by the caller."""
 
     request_id: str | None
     run_id: str | None
+    tool_task_id: str | None
     next_try_at: datetime | None
 
 
@@ -30,9 +64,10 @@ async def enqueue(
     A duplicate returns False and preserves its row. Supply JSON facts and timezone-aware retry datetimes.
     Invalid context keys, deadline types, or a non-write handle raise TypeError. SQLite constraints propagate.
 
-    Compute is_last from the runs visible in this transaction when enqueue is called.
-    Without a run_id, is_last is always 1 so plan_wake can open a goal_continue segment.
-    In batches such as interrupt_owned, transition each job and enqueue its notice before the next job.
+    Compute is_last from the runs and tool_tasks visible in this transaction when enqueue is called.
+    Without either run_id or tool_task_id, is_last is always 1 so plan_wake can open a goal_continue segment.
+    In batches such as interrupt_owned or tool-task reconciliation, transition each job and enqueue its notice
+    before moving to the next job.
     """
     if not isinstance(tx, WriteTx):
         raise TypeError("enqueue requires a WriteTx from Database.write()")
@@ -45,6 +80,7 @@ async def enqueue(
     next_try_at = context.get("next_try_at")
     if next_try_at is not None and not isinstance(next_try_at, datetime):
         raise TypeError("next_try_at must be a datetime or None")
+    tool_task_id = context.get("tool_task_id")
     fields = {
         "notice_id": notice_id,
         "thread_id": thread_id,
@@ -52,27 +88,11 @@ async def enqueue(
         "facts_json": facts_json,
         "request_id": context.get("request_id"),
         "run_id": context.get("run_id"),
+        "tool_task_id": tool_task_id,
         "next_try_at": isoformat_z(next_try_at) if next_try_at is not None else None,
         "created_at": utcnow(),
     }
-    async with tx.execute(
-        """
-        INSERT INTO wake_outbox (
-            notice_id, thread_id, request_id, run_id, event, is_last, facts_json, created_at, next_try_at
-        )
-        VALUES (
-            :notice_id, :thread_id, :request_id, :run_id, :event,
-            NOT EXISTS (
-                SELECT 1 FROM runs
-                WHERE request_id = :request_id AND run_id <> :run_id
-                  AND state IN ('QUEUED', 'RUNNING', 'CANCEL_REQUESTED')
-            ),
-            :facts_json, :created_at, :next_try_at
-        )
-        ON CONFLICT(notice_id) DO NOTHING
-        """,
-        fields,
-    ) as cursor:
+    async with tx.execute(_ENQUEUE_SQL, fields) as cursor:
         return cursor.rowcount == 1
 
 

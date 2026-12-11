@@ -234,7 +234,7 @@ async def prod_graph(
     monkeypatch.setattr(goal, "is_demo", lambda _tid: False)
     store = await make_job_store(tmp_path)
     adapter = AgentAdapter(Mock(), None, tmp_path)
-    for name in ("build_tree_context_cached", "build_recent_user_ops_block", "build_canvas_summary",
+    for name in ("build_background_jobs_block", "build_recent_user_ops_block", "build_canvas_summary",
                  "build_unresolved_failures_block", "build_active_sweeps_block"):
         monkeypatch.setattr(adapter, name, AsyncMock(return_value=""))
 
@@ -515,7 +515,7 @@ async def tools_runner(
     monkeypatch.setattr(goal, "is_demo", lambda _tid: False)
     store = await make_job_store(tmp_path)
     adapter = AgentAdapter(Mock(), None, tmp_path)
-    for name in ("build_tree_context_cached", "build_recent_user_ops_block", "build_canvas_summary",
+    for name in ("build_background_jobs_block", "build_recent_user_ops_block", "build_canvas_summary",
                  "build_unresolved_failures_block", "build_active_sweeps_block"):
         monkeypatch.setattr(adapter, name, AsyncMock(return_value=""))
     compiled = compile_agent_graph(

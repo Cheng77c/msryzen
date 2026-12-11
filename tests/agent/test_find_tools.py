@@ -11,7 +11,7 @@ import yaml
 from langchain_core.utils.function_calling import convert_to_openai_tool
 from pydantic import ValidationError
 
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent.tools._shared import exception_to_error
 from topdown_agent.agent.tools.find_tools import build_find_tools
 from topdown_agent.service import tool_settings
@@ -46,9 +46,7 @@ def _adapter(tmp_path: Path, pack: dict | None = None, templates: list | None = 
     thread_ws = None
     if pack is not None:
         ws = tmp_path / "ws"
-        d = ws / ".msryzen" / "toolpacks" / "ws-demo"
-        d.mkdir(parents=True)
-        write_tool_yaml(d, yaml.safe_dump(pack, sort_keys=False))
+        write_pack_from_legacy(ws / ".msryzen" / "toolpacks", pack)
         thread_ws = Workspace(workspace_root=str(ws))
     calls: list[dict] = []
 

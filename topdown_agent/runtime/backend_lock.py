@@ -36,6 +36,15 @@ _held: dict[str, contextlib.ExitStack] = {}
 _guard = threading.Lock()
 
 
+def _lock_key(data_dir: str | Path) -> str:
+    resolved = os.path.realpath(data_dir)
+    if resolved.startswith("\\\\?\\UNC\\"):
+        resolved = "\\\\" + resolved[8:]
+    elif resolved.startswith("\\\\?\\"):
+        resolved = resolved[4:]
+    return os.path.normcase(resolved)
+
+
 def hold_data_dir(data_dir: str | Path, *, role: str = "backend") -> None:
     """Take the data directory's lock for the rest of this process's life.
 
@@ -43,7 +52,7 @@ def hold_data_dir(data_dir: str | Path, *, role: str = "backend") -> None:
     call it). Raises `DataDirBusy` when another process holds it.
     """
     data_dir = Path(data_dir)
-    key = os.path.normcase(os.path.realpath(data_dir))
+    key = _lock_key(data_dir)
     with _guard:
         if key in _held:
             return
@@ -70,10 +79,20 @@ def _release_all() -> None:
             _held.popitem()[1].close()
 
 
+def release_data_dir(data_dir: str | Path) -> None:
+    """Release this process's lock on ``data_dir``, if held."""
+    key = _lock_key(data_dir)
+    with _guard:
+        stack = _held.pop(key, None)
+    if stack is not None:
+        stack.close()
+
+
 def holds_data_dir(data_dir: str | Path) -> bool:
     """Whether this process holds the data directory (i.e. is its backend)."""
+    key = _lock_key(data_dir)
     with _guard:
-        return os.path.normcase(os.path.realpath(data_dir)) in _held
+        return key in _held
 
 
 def _owner(data_dir: Path) -> str:

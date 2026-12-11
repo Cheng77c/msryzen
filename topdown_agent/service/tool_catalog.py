@@ -15,12 +15,14 @@ from typing import Any
 from topdown_agent import yaml_fast
 
 from . import pack_verification, registry, tool_settings, tool_status
+from .declarative import DeclarationError
+from .executors.script import validate_wrapper
+from .packs import tool_dir as _builtin_tool_dir
 from .specs import build_json_schema
-from .tooldefs import BUILTIN_DIR
 
 
 def _install_dir(spec: Any) -> Path | None:
-    """Where this tool's pack sits, when it is one.
+    """Where this tool's pack sits, read strictly from ``spec.pack``.
 
     Only a registered user pack has a directory whose bytes a verdict can be
     about. An in-tree tool is part of the product, so there is nothing to
@@ -28,8 +30,9 @@ def _install_dir(spec: Any) -> Path | None:
     """
     if getattr(spec, "origin", None) != "user":
         return None
-    root = getattr(spec, "registry_root", None)
-    return tool_settings.user_packs_dir(Path(root) if root else None) / spec.name
+    from .toolpacks import pack_suite_dir
+
+    return pack_suite_dir(spec)
 
 
 def _verification_root(spec: Any) -> Path | None:
@@ -226,22 +229,40 @@ def _yaml_strings(node: Any, out: list[str]) -> None:
 
 @lru_cache(maxsize=64)
 def _tool_run_source(tool_name: str) -> str:
-    tool_dir = BUILTIN_DIR / tool_name
+    d = _builtin_tool_dir(tool_name)
+    if d is None:
+        return ""
     parts: list[str] = []
-    yaml_path = tool_dir / "tool.yaml"
+    yaml_path = d / "meta.yml"
     if yaml_path.is_file():
         raw = yaml_fast.safe_load(yaml_path.read_text(encoding="utf-8")) or {}
         if isinstance(raw, dict) and raw.get("run") is not None:
             _yaml_strings(raw["run"], parts)
-    parts.extend(_ast_code_strings(tool_dir / "hooks.py"))
+            parts.extend(_wrapper_script_strings(d, tool_name, raw["run"]))
     return "\n".join(parts)
+
+
+def _wrapper_script_strings(tool_dir: Path, tool_name: str, run: Any) -> list[str]:
+    """A wrapper spells its native options in its script, not in the run declaration."""
+    if not isinstance(run, dict) or run.get("form") != "wrapper":
+        return []
+    try:
+        decl = validate_wrapper(tool_dir.parents[1], tool_dir, tool_name, run)
+    except DeclarationError:
+        return []   # the pack loader reports the declaration; nothing safe to read here
+    if decl.script_path.suffix == ".py":
+        return _ast_code_strings(decl.script_path)
+    return [decl.script_path.read_text(encoding="utf-8")]
 
 
 def native_options(spec: Any) -> tuple[str, ...]:
     """Native CLI flags or config keys captured from the tool's own help/template."""
     if getattr(spec, "origin", None) != "builtin":
         return ()
-    return _read_native_options(str(BUILTIN_DIR / spec.name / "native-options.txt"))
+    d = _builtin_tool_dir(spec.name)
+    if d is None:
+        return ()
+    return _read_native_options(str(d / "native-options.txt"))
 
 
 def _hatch_mapped(spec: Any, opts: tuple[str, ...]) -> set[str]:
@@ -259,7 +280,10 @@ def _hatch_mapped(spec: Any, opts: tuple[str, ...]) -> set[str]:
 
 
 def _expand_synonyms(tool_name: str, mapped: set[str]) -> None:
-    path = BUILTIN_DIR / tool_name / "native-option-synonyms.txt"
+    d = _builtin_tool_dir(tool_name)
+    if d is None:
+        return
+    path = d / "native-option-synonyms.txt"
     for group in _read_flag_synonyms(str(path)):
         if any(flag in mapped for flag in group):
             mapped.update(group)

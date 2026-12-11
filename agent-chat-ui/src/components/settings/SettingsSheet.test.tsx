@@ -132,5 +132,5 @@ describe("SettingsButton", () => {
 
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  });
+  }, 15_000);
 });

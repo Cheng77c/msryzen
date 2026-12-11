@@ -20,7 +20,7 @@ from topdown_agent.service.models import ToolServiceConfig
 from topdown_agent.service.runner import run_tool_process
 from topdown_agent.service.specs import ToolSpec
 from topdown_agent.runtime.models import InputSpec, InputType
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 
 
 def _spec(**kw) -> ToolSpec:
@@ -32,7 +32,6 @@ def _spec(**kw) -> ToolSpec:
         param_defs={},
         expected_output_patterns=(),
         build_command=lambda params, inputs, out: ["/bin/true"],
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda inputs, params: None},
         copy_reason="writes_beside_inputs",
     )
     base.update(kw)
@@ -244,9 +243,7 @@ adapter:
         from tests import _trust_doubles
         _trust_doubles.confirm(monkeypatch, tmp_path / "trust-records", "java")
         ws = tmp_path / "ws"
-        d = ws / ".msryzen" / "toolpacks" / "jar-search"
-        d.mkdir(parents=True)
-        write_tool_yaml(d, self.MANIFEST)
+        write_pack_from_legacy(ws / ".msryzen" / "toolpacks", self.MANIFEST)
         return load_workspace_pack(ws, "jar-search")
 
     @staticmethod

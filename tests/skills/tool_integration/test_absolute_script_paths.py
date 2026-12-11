@@ -59,16 +59,15 @@ def _run_probe(ws: Path, program: Path, name: str) -> dict:
     return json.loads(proc.stdout)
 
 
-def test_subagent_prompt_injects_existing_absolute_script_paths(tmp_path: Path) -> None:
-    """Rendered subagent system prompt resolves every script path to an existing file."""
+def test_subagent_prompt_uses_platform_actions_without_bash_script_paths(tmp_path: Path) -> None:
+    """Rendered subagent system prompt directs to platform actions and exposes no bash scripts."""
     sub_raw = SUBAGENT_MD.read_text(encoding="utf-8")
     assert len(sub_raw) <= SKILL_SUBAGENT_MAX_CHARS
     assert len(_strip_pack_steps_example(sub_raw)) <= _SUBAGENT_BASE_CHARS
-    assert "脚本在 `{skill_dir}/scripts/`，用 `bash` 执行：" in sub_raw
+    assert "用 `bash` 执行" not in sub_raw
     assert sub_raw.count("不翻平台源码，读代码算预算且沙箱已屏蔽") == 1
-    assert _TRIAL_SOURCE_PHRASE in sub_raw
-    assert "`trial_report.py` 读自 `.run/execution.json`" in sub_raw
-    assert "{skill_dir}/scripts/" in sub_raw
+    assert "平台 `check` 读自 `.run/execution.json`" in sub_raw
+    assert "{skill_dir}/scripts/" not in sub_raw
 
     req = task_integrate.IntegrateRequest(
         instruction="Probe and draft demo-tool",
@@ -80,12 +79,11 @@ def test_subagent_prompt_injects_existing_absolute_script_paths(tmp_path: Path) 
     )
     msgs = task_integrate._build_initial_messages(req, tmp_path, task_integrate.PROFILES["integrate_tool"])
     sys_prompt = str(msgs[0].content)
-    _assert_rendered_script_paths_exist(sys_prompt)
-
-    rendered_phrase = _TRIAL_SOURCE_PHRASE.replace("{skill_dir}", str(SKILL_DIR.resolve()))
-    assert rendered_phrase in sys_prompt
-    cleaned = sys_prompt.replace(rendered_phrase, "")
-    assert _BARE_SCRIPT_RE.findall(cleaned) == []
+    assert "{skill_dir}" not in sys_prompt
+    assert _BARE_SCRIPT_RE.findall(sys_prompt) == []
+    assert _SCRIPT_PATH_RE.findall(sys_prompt) == []
+    for action in ("action='plan'", "action='help'", "action='scaffold'", "action='check'"):
+        assert action in sys_prompt, action
 
 
 def test_probe_tool_next_uses_absolute_existing_script_paths(tmp_path: Path) -> None:
@@ -124,12 +122,8 @@ def test_probe_tool_next_uses_absolute_existing_script_paths(tmp_path: Path) -> 
             assert Path(raw).is_absolute() and Path(raw).is_file(), raw
 
 
-def test_toolpack_check_next_uses_shared_script_path_helper(tmp_path: Path) -> None:
-    """toolpack_check reuses task_integrate's script path helper for trial_report.py."""
-    expected_trial = task_integrate.tool_integration_script_path("trial_report.py")
-    assert Path(expected_trial).is_absolute() and Path(expected_trial).is_file()
-    assert expected_trial == str((SCRIPTS_DIR / "trial_report.py").resolve())
-
+def test_toolpack_check_next_directs_to_platform_actions_without_bash_scripts(tmp_path: Path) -> None:
+    """toolpack_check receipts guide via platform actions and read_file, never trial_report.py."""
     checks = (
         {"ran": True, "ok": True},
         {"ran": True, "ok": True},
@@ -145,8 +139,9 @@ def test_toolpack_check_next_uses_shared_script_path_helper(tmp_path: Path) -> N
         checks,
         toolpack_check.ReadinessResult(ready=True, missing=()),
     )
-    assert expected_trial in chk["next"]
+    assert "submit_result" in chk["next"]
     assert _BARE_SCRIPT_RE.findall(chk["next"]) == []
+    assert _SCRIPT_PATH_RE.findall(chk["next"]) == []
 
     check_dir = tmp_path / ".msryzen" / "integrations" / "demo-tool" / "check-1"
     (check_dir / ".run").mkdir(parents=True)
@@ -154,8 +149,9 @@ def test_toolpack_check_next_uses_shared_script_path_helper(tmp_path: Path) -> N
     fail_env = toolpack_check._example_failure_envelope(
         check_dir, smoke_res, ".msryzen/toolpacks/demo-tool", ".msryzen/integrations/demo-tool/check-1/",
     )
-    assert expected_trial in fail_env["next_step"]
+    assert "register_toolpack(action='check'" in fail_env["next_step"]
     assert _BARE_SCRIPT_RE.findall(fail_env["next_step"]) == []
+    assert _SCRIPT_PATH_RE.findall(fail_env["next_step"]) == []
 
 
 def test_skill_card_forbids_parent_reading_raw_probe_outputs_and_transcript() -> None:

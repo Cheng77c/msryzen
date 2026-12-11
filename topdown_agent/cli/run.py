@@ -72,15 +72,13 @@ from topdown_agent.workspace import layout
 logger = logging.getLogger(__name__)
 
 
-#: Default wall-clock cap for a single TopPIC search trial (7200 s = 2 h),
+#: Default wall-clock cap for a single search trial (7200 s = 2 h),
 #: overridable per run via RunConfig.toppic_timeout_seconds or TOPPIC_TIMEOUT_SECONDS.
 _DEFAULT_TOPPIC_TIMEOUT = TOPPIC_TIMEOUT_SECONDS
 
 
 def _positive_seconds(env: dict[str, str] | None, name: str, default: int) -> int:
     """``env[name]`` as a positive number of seconds, else ``default``."""
-    import os
-
     env = os.environ if env is None else env
     raw = env.get(name)
     if raw:
@@ -97,7 +95,7 @@ def resolve_toppic_timeout(
     env: dict[str, str] | None = None,
     configured: int | None = None,
 ) -> int:
-    """Seconds a single toppic search may take before it is killed.
+    """Seconds a single search trial may take before it is killed.
 
     Defaults to ``TOPPIC_TIMEOUT_SECONDS`` (7200 s) or ``configured`` from
     ``RunConfig.toppic_timeout_seconds``; ``TOPPIC_TIMEOUT_SECONDS`` in the
@@ -108,29 +106,20 @@ def resolve_toppic_timeout(
 
 
 def resolve_topfd_timeout(env: dict[str, str] | None = None) -> int:
-    """Seconds a TopFD run may take in all (`TOPFD_TIMEOUT_SECONDS`, default six
-    hours). TopFD used to share the search limit above, which a large mzML
+    """Seconds a deconvolution run may take in all (`TOPFD_TIMEOUT_SECONDS`, default six
+    hours). Deconvolution used to share the search limit above, which a large mzML
     cannot meet on any thread count; its own limit is the progress window below."""
     return _positive_seconds(env, "TOPFD_TIMEOUT_SECONDS", TOPFD_TIMEOUT_SECONDS)
 
 
 def resolve_topfd_stall_seconds(env: dict[str, str] | None = None) -> int:
-    """Seconds a TopFD run may go without progress — no line printed, no output
+    """Seconds a deconvolution run may go without progress — no line printed, no output
     file growing — before it is ended (`TOPFD_STALL_SECONDS`, default twenty minutes)."""
     return _positive_seconds(env, "TOPFD_STALL_SECONDS", TOPFD_STALL_SECONDS)
 
 
 def resolve_tool_env(env: dict[str, str] | None = None) -> dict[str, str]:
-    """The environment the sweep's own tool subprocesses run with: ours, plus the
-    tool service's ``[env]`` (tool_service.toml).
-
-    Regular jobs get that section from the tool service; the sweep launches its
-    binaries directly and used to inherit only PATH, so topfd died at load time
-    looking for libonnxruntime (its RUNPATH points at a build directory that no
-    longer exists). Values already set in the environment win.
-    """
-    import os
-
+    """The environment the sweep's own tool subprocesses run with, merged with tool_service.toml [env]."""
     merged = dict(os.environ if env is None else env)
     try:
         from topdown_agent.service.service import ToolService
@@ -143,11 +132,7 @@ def resolve_tool_env(env: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def resolve_topfd_extra_args(env: dict[str, str] | None = None) -> tuple[str, ...]:
-    """An operator's thread count for the sweep's TopFD runs (`TOPFD_THREADS`).
-    Without one the Execute stage deals the physical cores out among the
-    processes it runs at once (``ExecuteStage.physical_cores``)."""
-    import os
-
+    """Operator thread count for the sweep's deconvolution runs (`TOPFD_THREADS`)."""
     env = os.environ if env is None else env
     override = env.get("TOPFD_THREADS")
     if override:
@@ -176,61 +161,28 @@ def _configured_binary(tool: str) -> str | None:
 
 
 def resolve_tool_binary(tool: str, env: dict[str, str] | None = None) -> str:
-    """Absolute path to launch ``tool`` with, for the sweep's own subprocesses.
-
-    Regular jobs go through the tool service, which reads the binary out of
-    ``tool_service.toml``; the sweep spawns its searches itself and used to
-    exec the bare name, so a deployment with toppic outside PATH (the packaged
-    image installs it under ``/opt/toppic-suite/bin``) failed the whole Execute
-    stage with ``FileNotFoundError: 'toppic'``. Resolution order:
-
-      1. ``TOPPIC_BINARY`` / ``TOPFD_BINARY`` — explicit operator override;
-      2. whatever is on the current PATH;
-      3. the tool service's configured location;
-      4. the bare name, so the failure is still the system's clear ENOENT
-         rather than something this function invented.
-    """
-    import os
-
+    """Absolute path to launch ``tool`` with (env override, PATH, tool_service.toml, or bare name)."""
     env = os.environ if env is None else env
-
-    override = env.get(f"{tool.upper()}_BINARY")
-    if override:
+    if override := env.get(f"{tool.upper()}_BINARY"):
         return override
-
-    on_path = shutil.which(tool)
-    if on_path:
+    if on_path := shutil.which(tool):
         return on_path
-
-    configured = _configured_binary(tool)
-    if configured and Path(configured).exists():
+    if (configured := _configured_binary(tool)) and Path(configured).exists():
         return configured
-
     return tool
 
 
 def resolve_toppic_extra_args(env: dict[str, str] | None = None) -> tuple[str, ...]:
-    """Extra toppic flags from the operator.
-
-    `TOPPIC_EXTRA_ARGS` (space-separated, e.g. "--lookup-table") is passed through
-    untouched; `TOPPIC_THREADS` adds a `--thread-number` when the former has none.
-    Without either, the Execute stage sets the thread count itself from the
-    physical cores and the number of searches it runs at once — the 43-sample
-    benchmark ran single-threaded on a 128-core host because the count was
-    reachable only through an environment variable nobody set.
-    """
-    import os
-
+    """Extra search-engine flags from TOPPIC_EXTRA_ARGS and TOPPIC_THREADS."""
     env = os.environ if env is None else env
     extra = tuple(env.get("TOPPIC_EXTRA_ARGS", "").split())
     if "--thread-number" in extra or "-u" in extra:
         return extra
-    override = env.get("TOPPIC_THREADS")
-    if override:
+    if override := env.get("TOPPIC_THREADS"):
         try:
             return (*extra, "--thread-number", str(max(1, int(override))))
         except ValueError:
-            pass                      # leave the count to the stage
+            pass
     return extra
 
 
@@ -239,8 +191,11 @@ class CliError(Exception):
 
 
 def _stub_mode() -> bool:
-    import os
     return os.environ.get("STAGES_STUB") == "1" or os.environ.get("STAGES_MODE", "").lower() == "stub"
+
+
+def _is_v2_harness(cfg: RunConfig) -> bool:
+    return cfg.harness == "v2" or bool(cfg.program_name or cfg.pipeline or cfg.template or cfg.phases)
 
 
 def _activate_models(args: argparse.Namespace):
@@ -299,7 +254,11 @@ def _make_stages(cfg: RunConfig, outputs_dir: Path) -> list:
     # Inject the resolved binaries rather than letting the runners default to
     # the bare command — the sweep's subprocesses do not inherit the tool
     # service's binary configuration, only PATH.
-    needs_topfd = "topfd" in cfg.pipeline_tools
+    from topdown_agent.runtime.experimentalist import tool_roles
+
+    search_tool = tool_roles.SEARCH_TOOL
+    deconv_tool = tool_roles.DECONV_TOOL
+    needs_topfd = deconv_tool in cfg.pipeline_tools
     return make_stages(
         fasta_path=cfg.fasta_path,
         msalign_path=cfg.dataset_path,
@@ -309,10 +268,10 @@ def _make_stages(cfg: RunConfig, outputs_dir: Path) -> list:
         toppic_extra_args=extra,
         toppic_timeout_seconds=resolve_toppic_timeout(configured=cfg.toppic_timeout_seconds),
         toppic_runner=SubprocessToppicRunner(
-            binary=resolve_tool_binary("toppic"), env=tool_env,
+            binary=resolve_tool_binary(search_tool), env=tool_env,
         ),
         topfd_runner=(
-            SubprocessToppicRunner(binary=resolve_tool_binary("topfd"), env=tool_env,
+            SubprocessToppicRunner(binary=resolve_tool_binary(deconv_tool), env=tool_env,
                                    stall_seconds=resolve_topfd_stall_seconds())
             if needs_topfd else None
         ),
@@ -430,20 +389,42 @@ def _read_user_config_text(path: Path | str) -> str:
     return run_io.read_text_beneath(root, rel)
 
 
+async def _run_slot_engine(
+    args: argparse.Namespace, store: Any, cfg: RunConfig, outputs: Path,
+    ctl: RunController | None, anchor: Path | None,
+) -> tuple[str, int]:
+    if ctl is not None:
+        return await ctl.start(max_cycles=args.max_cycles), ctl.cycle_id
+    from topdown_agent.runtime.search_harness import runner_bridge
+
+    rep = await runner_bridge.run_harness_cli(
+        cfg, store, outputs, anchor=anchor, max_cycles=args.max_cycles, stub_mode=_stub_mode(),
+    )
+    return rep.stop_reason.value, rep.cycles_completed
+
+
 async def _execute_start_slot(args: argparse.Namespace, store: Any, cfg: RunConfig,
-                              outputs: Path, ctl: RunController) -> int:
+                              outputs: Path, ctl: RunController | None, *, anchor: Path | None = None) -> int:
     directory = queue_directory(args)
     with beneath_io.anchor_scope(_state_anchor(args)), reserved_ticket(directory) as ticket:
-        await ctl.create()
-        beneath_io.write_text_atomic(outputs, "config.yaml", _read_user_config_text(args.config), mkdir_parents=False)
+        if ctl is not None:
+            await ctl.create()
+        else:
+            await store.insert_run(
+                cfg.run_id, json.dumps(cfg.to_serializable_dict(), default=str),
+                state="CREATED", outputs_dir=str(outputs), thread_id=cfg.thread_id,
+            )
+        merged_cfg = getattr(args, "_merged_config_yaml", None)
+        raw_cfg = merged_cfg if merged_cfg is not None else _read_user_config_text(args.config)
+        beneath_io.write_text_atomic(outputs, "config.yaml", raw_cfg, mkdir_parents=False)
         print(f"run_id={cfg.run_id}")
         async with queue_slot(store, cfg.run_id, outputs, directory, ticket=ticket) as admitted:
             if not admitted:
                 print("stopped while waiting for a slot")
                 return 0
             with _heartbeat(args, store, cfg.run_id):
-                reason = await ctl.start(max_cycles=args.max_cycles)
-    print(f"stopped: {reason}; cycles={ctl.cycle_id}")
+                reason, cycles = await _run_slot_engine(args, store, cfg, outputs, ctl, anchor)
+    print(f"stopped: {reason}; cycles={cycles}")
     return 0
 
 
@@ -618,22 +599,34 @@ def _verify_out_prefix(anchors: tuple[Path, ...], ws_anc: Path | None, out_base:
 
 
 async def _run_start_flow(args: argparse.Namespace, store: Any) -> int:
+    from topdown_agent.cli._v2_args import load_start_config_with_v2_overrides
+
     registered, ro_db = await _registered_workspaces(store, args), _ro_db_file(args)
     ws_hint, pre_anchors, ws_anc, scope_out = await _resolve_start_context(args, store, registered, ro_db)
     _verify_out_prefix(pre_anchors, ws_anc, scope_out)
     with _run_scopes(args, pre_anchors, exp_config.scope_ws_for_run(ws_hint, ws_anc), scope_out, ro_db, registered):
-        cfg = _load_yaml_config(args.config, pre_anchors, "start")
+        try:
+            cfg, args._merged_config_yaml = load_start_config_with_v2_overrides(args, pre_anchors)
+        except PathBoundsError as exc:
+            logger.warning("refusing start for config %s: %s", args.config, exc); raise
     explicit_outputs = args.outputs
     cfg, args.outputs, ws = await _bound_thread(args, cfg, store)
     outputs, anchors, anchor = _verified_start_outputs(args, cfg, explicit_outputs, ws or ws_hint, registered)
     with _run_scopes(args, anchors, exp_config.scope_ws_for_run(ws, anchor), outputs, ro_db, registered):
         beneath_io.ensure_root_dir(outputs.parent, anchor=anchor)
         exp_config.validate_config_inputs(cfg)
+        if _is_v2_harness(cfg):
+            from topdown_agent.runtime.search_harness.runner_bridge import preflight_v2_run_config
+
+            preflight_v2_run_config(cfg, anchor=anchor)
         beneath_io.ensure_root_dir(outputs, anchor=anchor)
         if (invalid := _activate_models(args)) is not None:
             await _end_for_invalid_models(store, cfg, outputs, invalid, insert=True)
-        ctl = RunController(cfg, store, CheckpointManager(outputs), _make_stages(cfg, outputs), output_dir=outputs)
-        return await _execute_start_slot(args, store, cfg, outputs, ctl)
+        ctl = (
+            None if _is_v2_harness(cfg)
+            else RunController(cfg, store, CheckpointManager(outputs), _make_stages(cfg, outputs), output_dir=outputs)
+        )
+        return await _execute_start_slot(args, store, cfg, outputs, ctl, anchor=anchor)
 
 
 async def cmd_start(args: argparse.Namespace) -> int:
@@ -694,22 +687,25 @@ async def _signal_state(args: argparse.Namespace, target: str, finished_at: bool
         return 0
 
 
-async def _execute_resume_slot(args: argparse.Namespace, store: Any, cfg: RunConfig, outputs: Path) -> int:
+async def _execute_resume_slot(
+    args: argparse.Namespace, store: Any, cfg: RunConfig, outputs: Path, *, anchor: Path | None = None,
+) -> int:
     args.outputs = outputs.parent
     if (invalid := _activate_models(args)) is not None:
         await _end_for_invalid_models(store, cfg, outputs, invalid, insert=False)
-    ckpt = CheckpointManager(outputs)
-    ctl = RunController(cfg, store, ckpt, _make_stages(cfg, outputs), output_dir=outputs)
-    await ctl.resume_from_checkpoint()
-    print(f"resumed from cycle {ctl.cycle_id}")
+    ctl = None
+    if not _is_v2_harness(cfg):
+        ctl = RunController(cfg, store, CheckpointManager(outputs), _make_stages(cfg, outputs), output_dir=outputs)
+        await ctl.resume_from_checkpoint()
+        print(f"resumed from cycle {ctl.cycle_id}")
     with beneath_io.anchor_scope(_state_anchor(args)):
         async with queue_slot(store, args.run_id, outputs, queue_directory(args)) as admitted:
             if not admitted:
                 print("stopped while waiting for a slot")
                 return 0
             with _heartbeat(args, store, args.run_id):
-                reason = await ctl.start(max_cycles=args.max_cycles)
-    print(f"stopped: {reason}; cycles={ctl.cycle_id}")
+                reason, cycles = await _run_slot_engine(args, store, cfg, outputs, ctl, anchor)
+    print(f"stopped: {reason}; cycles={cycles}")
     return 0
 
 
@@ -751,7 +747,7 @@ async def _run_resume_flow(args: argparse.Namespace, store: Any) -> int:
         exp_config.validate_config_inputs(cfg)
         if r["state"] != "CREATED":
             await store.update_run_state(args.run_id, "CREATED", expected_state=r["state"], clear_finished_at=True)
-        return await _execute_resume_slot(args, store, cfg, outputs)
+        return await _execute_resume_slot(args, store, cfg, outputs, anchor=anchor)
 
 
 async def cmd_resume(args: argparse.Namespace) -> int:
@@ -766,9 +762,12 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("--db", type=Path, default=None)
     p.add_argument("--backend", default=None, help="backend base URL; store calls go there instead of --db")
     sub = p.add_subparsers(dest="cmd", required=True)
+    from topdown_agent.cli._v2_args import add_v2_start_args
+
     pst = sub.add_parser("start")
     pst.add_argument("--thread", default=None,
                      help="conversation the run belongs to (default: the config's thread_id)")
+    add_v2_start_args(pst)
     pst.set_defaults(func=cmd_start)
     for name, fn in (("status", cmd_status), ("pause", cmd_pause), ("abort", cmd_abort)):
         sp = sub.add_parser(name)

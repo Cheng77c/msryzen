@@ -27,10 +27,9 @@ import { ZoomIn, ZoomOut, LayoutGrid, Scan } from "lucide-react";
 import { toast } from "sonner";
 
 import {
-  isConnectionAllowed,
   wouldCreateCycle,
   describeConnectionRejection,
-} from "../bottom-up/plugins/connectionRules";
+} from "./lib/typeCompat";
 import {
   NodeCard,
   NODE_W,
@@ -41,6 +40,7 @@ import {
 import { frameView } from "./lib/reveal";
 import { displayStatus } from "./lib/runStatus";
 import type { ShardSummary } from "./lib/shards";
+import type { VerificationSummary } from "./lib/verification";
 import { useLang, useT } from "@/i18n";
 import { useWorkbenchCanvasT } from "@/i18n/workbench-canvas";
 
@@ -69,7 +69,13 @@ export type GraphCanvasProps = {
   litSet: Set<string> | null;
   nodeStatusByStep: Map<
     string,
-    { status: string; queued?: boolean; error_message?: string | null; shards?: ShardSummary | null }
+    {
+      status: string;
+      queued?: boolean;
+      error_message?: string | null;
+      shards?: ShardSummary | null;
+      verification?: VerificationSummary;
+    }
   >;
   dataMissingByStep: Map<string, boolean>;
   /** Steps with a pinned run, and steps whose params/inputs have changed since
@@ -273,9 +279,9 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
     const toolOf = (id: string): string | undefined =>
       stepsRef.current.find((s) => s.step_id === id)?.tool;
 
-    // 两个工具能否衔接：有按类型派生的判定就用它（C2a），没有则退回工具对白名单。
+    // Type-checked edge validation supplied by the workbench panel.
     const ruleCheck = (ft: string, tt: string): { ok: boolean; reason?: string } =>
-      handlersRef.current.validateConnection?.(ft, tt) ?? { ok: isConnectionAllowed(ft, tt) };
+      handlersRef.current.validateConnection?.(ft, tt) ?? { ok: false };
 
     // 一条 from→to 边是否可加：链路可衔接 ∩ 非自连 ∩ 不重复 ∩ 不成环。
     // validateConnection（磁吸硬拦截）与拖拽高亮共用，保证判定一致。
@@ -332,7 +338,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
         return;
       }
       const { message, suggestion } = describeConnectionRejection(
-        ft, tt, { isSelf, isDuplicate, isCycle }, labelOfTool,
+        labelOfTool(ft), labelOfTool(tt), { isSelf, isDuplicate, isCycle },
         handlersRef.current.t,
       );
       toast.error(message, { description: suggestion, duration: suggestion ? 6000 : 4500 });
@@ -513,6 +519,7 @@ export const GraphCanvas = forwardRef<GraphCanvasHandle, GraphCanvasProps>(funct
           ),
           runError: nodeStatusByStep.get(s.step_id)?.error_message ?? null,
           runShards: nodeStatusByStep.get(s.step_id)?.shards ?? null,
+          verification: nodeStatusByStep.get(s.step_id)?.verification ?? null,
           pinned: pinnedSteps?.has(s.step_id) ?? false,
           disabled: disabledSteps?.has(s.step_id) ?? false,
           // Explicit nulls: setData merges, and an undefined would keep the

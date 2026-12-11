@@ -13,6 +13,11 @@ from topdown_agent.runtime.dag_plan import (
     _SPECTRA_TYPES, _field, _simulated_products, _simulated_workflow_inputs,
 )
 from topdown_agent.service.binding import SampleSelectionError, artifact_type, resolve
+from topdown_agent.service.role_labels import deconv_label
+
+
+def _lbl(specs: Any, tool: str) -> str:
+    return getattr(specs.get(tool), "label", None) or tool
 from topdown_agent.templates.loader import _parse_input_bindings
 from topdown_agent.templates.models import Template, TemplateEdge, TemplateStep, TemplateValidationError
 
@@ -82,14 +87,14 @@ def semantic_warnings(steps: Iterable[Any], edges: Iterable[Any], specs: Any,
                     and feature_param is not None and disabled is False):
                 emit("FEATURE_FORMAT_RISK", src.step_id, dst.step_id,
                      f"{src.step_id}（{src.tool}）→ {dst.step_id}（{dst.tool}）：feature 输入"
-                     "的列约定可能与 TopFD feature 不同；请核实格式及 no_topfd_feature 参数。"
+                     f"的列约定可能与 {deconv_label()} feature 不同；请核实格式及 no_topfd_feature 参数。"
                      "这是兼容性风险提示，不能据此断言运行失败。")
-            if (binding["role"] == "psms" and "psm_tsv.sage" in bound_types
-                    and any(s.role == "glyco_masses" for s in slots)):
+            if (binding["role"] == "psms" and any(s.role == "glyco_masses" for s in slots)
+                    and any(t.startswith("psm_tsv.") and t != "psm_tsv.quant" for t in bound_types)):
                 emit("PSM_TABLE_FORMAT_RISK", src.step_id, dst.step_id,
-                     f"{src.step_id}（{src.tool}）→ {dst.step_id}（{dst.tool}）：已解析的 psms "
-                     "来源是 Sage 表，其列格式与 IonQuant 通常读取的 Philosopher psm.tsv "
-                     "约定不同；请核实转换与字段兼容性，类型同为 psm_tsv 并不保证可用。")
+                     f"{src.step_id}（{src.tool}）→ {dst.step_id}（{dst.tool}）：已解析的 psms 来源是 "
+                     f"{_lbl(specs, src.tool)} 表，其列格式与 {_lbl(specs, dst.tool)} 通常读取的 "
+                     "Philosopher psm.tsv 约定不同；请核实转换与字段兼容性，类型同为 psm_tsv 并不保证可用。")
             if (binding["role"].startswith("spectra") and "mzml" in bound_types
                     and processed_mzml and "pepxml" in dst_types):
                 emit("PROCESSED_SPECTRA_RISK", src.step_id, dst.step_id,
@@ -106,7 +111,7 @@ def semantic_warnings(steps: Iterable[Any], edges: Iterable[Any], specs: Any,
                     and "percolator_tsv" in dst_types and any(s.type == "pin" for s in slots)):
                 emit("PIN_TABLE_FORMAT_RISK", src.step_id, dst.step_id,
                      f"{src.step_id}（{src.tool}）→ {dst.step_id}（{dst.tool}）：这里解析到的是"
-                     "解卷积通用 TSV，并非已声明的 PIN 特征表；请核实 Percolator 需要的"
+                     f"解卷积通用 TSV，并非已声明的 PIN 特征表；请核实 {_lbl(specs, dst.tool)} 需要的"
                      "特征列和目标/诱饵标签，TSV 扩展名本身不能证明满足 PIN 合同。")
         if any(s.role == "glyco_masses" and s.type == "file" for s in slots):
             actual = ", ".join(dict.fromkeys(
@@ -131,7 +136,7 @@ def semantic_warnings(steps: Iterable[Any], edges: Iterable[Any], specs: Any,
         return {o.type for o in getattr(specs.get(by_id[sid].tool), "outputs", ())}
 
     searches = {s.step_id for s in template.steps
-                if types_of(s.step_id) & {"pepxml", "pin", "psm_tsv.sage", "prsm_tsv"}
+                if any(t in {"pepxml", "pin", "prsm_tsv"} or t.startswith("psm_tsv.") for t in types_of(s.step_id))
                 and any(sl.type == "fasta" for sl in getattr(specs.get(s.tool), "inputs", ()))
                 and any(sl.type.split(".")[0] in spectra_types
                         for sl in getattr(specs.get(s.tool), "inputs", ()))}

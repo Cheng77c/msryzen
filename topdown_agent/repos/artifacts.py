@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
 
+from topdown_agent.db.bootstrap import sqlite_uri_path
 from topdown_agent.db.connection import WriteTx
 from topdown_agent.path_bounds import is_link_or_junction, is_within, is_within_nofollow, str_within
 from topdown_agent.repos.threads import locate, rel_under, root_join
@@ -97,7 +98,7 @@ def bound_source_sync(
     """Look up an artifact's bound workspace source path using a read-only SQLite connection."""
     from topdown_agent.runtime.state_db import studio_db_path
 
-    db_path = Path(database if database is not None else studio_db_path()).resolve()
+    db_path = sqlite_uri_path(Path(database if database is not None else studio_db_path()).resolve())
     with closing(sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True, timeout=2)) as connection:
         row = connection.execute(
             "SELECT a.thread_id, a.source_state, r.abs_path, a.source_rel "

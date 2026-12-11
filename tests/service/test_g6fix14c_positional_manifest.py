@@ -1,11 +1,15 @@
 """A positional contract must be complete and checkable at load time."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
-from tests.service._toolyaml import load_pack
-from tests.service.test_toolpacks_loader import _clone
+from tests.helpers.user_pack import clone_pack_fixture
+from topdown_agent.service import packs
 from topdown_agent.service.toolpacks import ToolpackError
+
+DEMO_SUITE = Path(__file__).parent / "_toolpack_fixtures" / "demotool" / "9.9.9"
 
 
 def _manifest(data):
@@ -18,7 +22,9 @@ def _manifest(data):
 
 
 def test_positional_contract_is_loaded_in_order(tmp_path):
-    _, spec, _ = load_pack(_clone(tmp_path, _manifest))
+    spec = packs.load_suite(
+        clone_pack_fixture(DEMO_SUITE, tmp_path, _manifest), origin="user", strict=False,
+    )["demotool"]
     assert spec.positional_roles == ("spectra", "database")
 
 
@@ -40,4 +46,4 @@ def test_incomplete_positional_contract_is_refused(tmp_path, bad):
             data["positional_roles"] = "spectra"
 
     with pytest.raises(ToolpackError, match="positional"):
-        load_pack(_clone(tmp_path, change))
+        packs.load_suite(clone_pack_fixture(DEMO_SUITE, tmp_path, change), origin="user", strict=False)

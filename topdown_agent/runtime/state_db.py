@@ -50,7 +50,7 @@ def _shared_database() -> Database:
     """
     global _database
     want = bootstrap.state_database(state_dir())
-    if _database is None or _database.db_path != want.db_path:
+    if _database is None or not _database.matches_path(want.db_path):
         _database = want
     return _database
 

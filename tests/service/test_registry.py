@@ -6,14 +6,13 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests import _trust_doubles
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.service import registry, tool_settings
 from topdown_agent.service.models import ToolBinaryConfig, ToolServiceConfig
 from topdown_agent.service.service import ToolService
 from topdown_agent.service.specs import TOOL_SPECS
-from tests.service._toolyaml import write_tool_yaml
 
 # A program that exists here. Windows has no /bin/true; the tests only need *a*
 # real binary, and the interpreter running them is one.
@@ -44,9 +43,7 @@ def _confirmed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _pack(ws: Path, data: dict | None = None) -> None:
-    d = ws / ".msryzen" / "toolpacks" / "ws-demo"
-    d.mkdir(parents=True, exist_ok=True)
-    write_tool_yaml(d, yaml.safe_dump(data or PACK, sort_keys=False))
+    write_pack_from_legacy(ws / ".msryzen" / "toolpacks", data or PACK)
 
 
 def test_without_a_workspace_it_is_the_global_registry() -> None:
@@ -95,13 +92,12 @@ USER_PACK = {**PACK, "name": "user-demo"}
 
 def _user_pack(root: Path, data: dict | None = None, name: str = "user-demo",
                files: dict[str, str] | None = None) -> Path:
-    d = root / ".msryzen/state/registry" / "toolpacks" / name
-    d.mkdir(parents=True, exist_ok=True)
-    write_tool_yaml(d, yaml.safe_dump(data or USER_PACK, sort_keys=False))
-    for rel, text in (files or {}).items():
-        (d / rel).parent.mkdir(parents=True, exist_ok=True)
-        (d / rel).write_text(text)
-    return d
+    return write_pack_from_legacy(
+        root / ".msryzen/state/registry" / "toolpacks",
+        data or USER_PACK,
+        suite=name,
+        files=files,
+    )
 
 
 def test_disabling_moves_a_tool_out_of_tools_and_changes_the_revision(

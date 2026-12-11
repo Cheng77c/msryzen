@@ -17,19 +17,21 @@ running the audit.
 from __future__ import annotations
 
 import inspect
+import json
 import re
+import tempfile
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import pytest
-import yaml
 
-from tests.service import _plans
-from topdown_agent.service import hookkit
-from topdown_agent.service import specs as specs_mod
-from topdown_agent.service.models import InputError, ParamError
-from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import BUILTIN_DIR, hooks_module
-from topdown_agent.service import checks
+from tests.helpers.tool_dirs import tool_decl
+from topdown_agent.service import executors, hookkit, stepplan
+from topdown_agent.service.models import InputError, ParamDef, ParamError
+from topdown_agent.service.specs import TOOL_SPECS, ToolSpec
+from topdown_agent.service import packs
+from topdown_agent.service.packs import fields
 
 BU_TOOLS = (
     "msconvert", "philosopher-database", "msfragger-closed", "msbooster",
@@ -75,176 +77,10 @@ def _out(tmp_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def _shepherd_config(tmp_path: Path, overrides: dict | None = None) -> str:
-    f = _seed(tmp_path, "psm.tsv", "sample.mzML")
-    out = _out(tmp_path)
-    TOOL_SPECS["ptmshepherd"].build_command(  # type: ignore[index]
-        _defaults("ptmshepherd", overrides), (f["psm.tsv"], f["sample.mzML"]), out,
-    )
-    return (out / "ptmshepherd_config.txt").read_text()
-
-
-class TestPtmShepherdGlycoKey:
-    def test_emits_run_glyco_mode_not_glyco_mode(self, tmp_path: Path) -> None:
-        """PTM-Shepherd 3.0.11 reads `run_glyco_mode`; `glyco_mode` is the
-        FragPipe-side name and is silently ignored by the tool."""
-        cfg = _shepherd_config(tmp_path, {"glyco_mode": True})
-        assert "run_glyco_mode = true" in cfg
-        assert not re.search(r"^glyco_mode\s*=", cfg, re.MULTILINE)
-
-    def test_glyco_block_present_when_enabled(self, tmp_path: Path) -> None:
-        cfg = _shepherd_config(tmp_path, {"glyco_mode": True})
-        for key in ("n_glyco", "cap_y_ions", "diag_ions", "remainder_masses",
-                    "glyco_fdr", "glyco_ppm_tol", "remainder_mass_allowed_res"):
-            assert re.search(rf"^{key}\s*=", cfg, re.MULTILINE), key
-
-    def test_glyco_block_absent_when_disabled(self, tmp_path: Path) -> None:
-        cfg = _shepherd_config(tmp_path, {"glyco_mode": False})
-        assert "run_glyco_mode = false" in cfg
-        assert not re.search(r"^cap_y_ions\s*=", cfg, re.MULTILINE)
-
-    def test_n_glyco_is_wired(self, tmp_path: Path) -> None:
-        """Was declared but never read by build_command."""
-        cfg = _shepherd_config(tmp_path, {"glyco_mode": True, "n_glyco": False})
-        assert "n_glyco = false" in cfg
-
-    def test_keys_unknown_to_ptmshepherd_are_gone(self, tmp_path: Path) -> None:
-        cfg = _shepherd_config(tmp_path)
-        for dead in ("normalization-psms", "normalization-scans", "run-shepherd"):
-            assert dead not in cfg
-
-    def test_ghost_params_are_declarable(self, tmp_path: Path) -> None:
-        """These were read by build_command but not declared, so
-        service.validate rejected them as UNKNOWN_PARAM."""
-        spec = TOOL_SPECS["ptmshepherd"]  # type: ignore[index]
-        for name in ("histo_bindivs", "histo_smoothbins", "histo_normalizeTo",
-                     "peakpicking_mass_units", "spectra_condPeaks", "spectra_condRatio",
-                     "spectra_maxPrecursorCharge", "localization_background",
-                     "localization_allowed_res", "localize_delta_mass",
-                     "use_msfragger_localization", "msfragger_massdiff_to_varmod"):
-            assert name in spec.param_defs, name
-        cfg = _shepherd_config(tmp_path, {"histo_bindivs": 1234})
-        assert "histo_bindivs = 1234" in cfg
-
-    def test_diagmine_mode(self, tmp_path: Path) -> None:
-        cfg = _shepherd_config(tmp_path, {"run_diagmine_mode": True, "diagmine_minPeps": 7})
-        assert "run_diagmine_mode = true" in cfg
-        assert "diagmine_minPeps = 7" in cfg
-
-    def test_extra_params_overrides_and_appends(self, tmp_path: Path) -> None:
-        cfg = _shepherd_config(
-            tmp_path, {"extra_params": "spectra_ppmtol = 5.0; brand_new_key = 3"},
-        )
-        assert "spectra_ppmtol = 5.0" in cfg
-        assert cfg.count("spectra_ppmtol") == 1
-        assert "brand_new_key = 3" in cfg
-
-
 # ---------------------------------------------------------------------------
 # P0-2 / P1-4 — DIA-NN emitted an option the binary does not recognise, and
 # could not express a library-free search
 # ---------------------------------------------------------------------------
-
-
-def _diann_cmd(tmp_path: Path, overrides: dict | None = None) -> list[str]:
-    f = _seed(tmp_path, "run.mzML", "lib.tsv", "db.fasta")
-    params = _defaults("diann", {"library_path": str(f["lib.tsv"])})
-    if overrides:
-        params.update(overrides)
-    return TOOL_SPECS["diann"].build_command(  # type: ignore[index]
-        params, (f["run.mzML"], f["db.fasta"]), _out(tmp_path),
-    )
-
-
-class TestDiannQuantFlags:
-    def test_no_quant_is_never_emitted(self, tmp_path: Path) -> None:
-        """`--no-quant` is not a DIA-NN 1.8.x option — the binary answers
-        'unrecognised option' and quantifies anyway."""
-        cmd = _diann_cmd(tmp_path, {"skip_quant": True})
-        assert "--no-quant" not in cmd
-
-    def test_real_quant_switches(self, tmp_path: Path) -> None:
-        cmd = _diann_cmd(tmp_path, {"no_quant_files": True, "quant_only": True})
-        assert "--no-quant-files" in cmd
-        assert "--quant-only" in cmd
-
-
-class TestDiannLibraryFree:
-    def test_fasta_search_without_library(self, tmp_path: Path) -> None:
-        f = _seed(tmp_path, "run.mzML", "db.fasta")
-        params = _defaults("diann", {
-            "fasta_search": True, "gen_spec_lib": True, "predictor": True,
-            "fasta_path": str(f["db.fasta"]),
-        })
-        params.pop("library_path", None)
-        cmd = TOOL_SPECS["diann"].build_command(  # type: ignore[index]
-            params, (f["run.mzML"],), _out(tmp_path),
-        )
-        assert "--fasta-search" in cmd
-        assert "--gen-spec-lib" in cmd
-        assert "--predictor" in cmd
-        assert "--out-lib" in cmd
-        assert "--lib" not in cmd
-
-    def test_validate_inputs_allows_library_free(self, tmp_path: Path) -> None:
-        """validate_inputs guards submit; it must agree with build_command."""
-        f = _seed(tmp_path, "run.mzML", "db.fasta")
-        spec = TOOL_SPECS["diann"]  # type: ignore[index]
-        params = _defaults("diann", {"fasta_search": True, "fasta_path": str(f["db.fasta"])})
-        params.pop("library_path", None)
-        checks.validate_inputs(spec, (f["run.mzML"],), params)  # must not raise
-        params.pop("fasta_path")
-        with pytest.raises(ParamError, match="fasta"):
-            checks.validate_inputs(spec, (f["run.mzML"],), params)
-
-    def test_validate_inputs_still_requires_library_otherwise(self, tmp_path: Path) -> None:
-        f = _seed(tmp_path, "run.mzML")
-        params = _defaults("diann")
-        params.pop("library_path", None)
-        with pytest.raises(ParamError, match="library_path"):
-            checks.validate_inputs(TOOL_SPECS["diann"], (f["run.mzML"],), params)  # type: ignore[index]  # reason: TOOL_SPECS is keyed by ToolName
-
-    def test_missing_library_and_no_fasta_search_still_errors(self, tmp_path: Path) -> None:
-        f = _seed(tmp_path, "run.mzML")
-        params = _defaults("diann")
-        params.pop("library_path", None)
-        with pytest.raises(InputError, match="library_path"):
-            TOOL_SPECS["diann"].build_command(  # type: ignore[index]
-                params, (f["run.mzML"],), _out(tmp_path),
-            )
-
-    def test_fasta_search_requires_fasta(self, tmp_path: Path) -> None:
-        f = _seed(tmp_path, "run.mzML")
-        params = _defaults("diann", {"fasta_search": True})
-        params.pop("library_path", None)
-        with pytest.raises(InputError, match="fasta"):
-            TOOL_SPECS["diann"].build_command(  # type: ignore[index]
-                params, (f["run.mzML"],), _out(tmp_path),
-            )
-
-    def test_digest_and_accuracy_knobs(self, tmp_path: Path) -> None:
-        cmd = _diann_cmd(tmp_path, {
-            "cut": "K*,R*", "missed_cleavages": 2, "min_pep_len": 7, "max_pep_len": 30,
-            "max_pr_charge": 4, "mass_acc": 15.0, "mass_acc_ms1": 12.0, "scan_window": 8,
-            "met_excision": True, "unimod4": True, "unimod35": True, "max_var_mods": 2,
-            "var_mods": "UniMod:21,79.966331,STY", "pg_level": 2, "smart_profiling": True,
-        })
-        pairs = list(zip(cmd, cmd[1:]))
-        assert ("--cut", "K*,R*") in pairs
-        assert ("--missed-cleavages", "2") in pairs
-        assert ("--mass-acc", "15.0") in pairs
-        assert ("--mass-acc-ms1", "12.0") in pairs
-        assert ("--window", "8") in pairs
-        assert ("--var-mods", "2") in pairs
-        assert ("--var-mod", "UniMod:21,79.966331,STY") in pairs
-        assert ("--pg-level", "2") in pairs
-        for flag in ("--met-excision", "--unimod4", "--unimod35", "--smart-profiling"):
-            assert flag in cmd
-
-    def test_extra_cmdline_is_shell_quoted(self, tmp_path: Path) -> None:
-        cmd = _diann_cmd(tmp_path, {"extra_cmdline": "--out-lib '/tmp/a b'"})
-        assert "--out-lib" in cmd
-        assert "/tmp/a b" in cmd
 
 
 # ---------------------------------------------------------------------------
@@ -252,187 +88,9 @@ class TestDiannLibraryFree:
 # ---------------------------------------------------------------------------
 
 
-def _fragger_params_text(tmp_path: Path, overrides: dict | None = None) -> str:
-    f = _seed(tmp_path, "run.mzML", "db.fasta")
-    out = _out(tmp_path)
-    params = _defaults("msfragger-closed", {
-        "database_path": str(f["db.fasta"]), "binary_path": "/opt/msfragger.jar",
-    })
-    if overrides:
-        params.update(overrides)
-    TOOL_SPECS["msfragger-closed"].build_command(  # type: ignore[index]
-        params, (f["run.mzML"],), out,
-    )
-    return (out / "fragger.params").read_text()
-
-
-class TestMsfraggerAcquisitionAndEnzymes:
-    def test_etd_ion_series_and_activation(self, tmp_path: Path) -> None:
-        text = _fragger_params_text(tmp_path, {
-            "fragment_ion_series": "c,z", "activation_types": "ETD", "analyzer_types": "FTMS",
-        })
-        assert "fragment_ion_series = c,z" in text
-        assert "activation_types = ETD" in text
-        assert "analyzer_types = FTMS" in text
-
-    def test_dia_data_type(self, tmp_path: Path) -> None:
-        text = _fragger_params_text(tmp_path, {"data_type": 1, "reuse_dia_fragment_peaks": 1})
-        assert "data_type = 1" in text
-        assert "reuse_dia_fragment_peaks = 1" in text
-
-    def test_dia_forces_isotope_error_zero(self, tmp_path: Path) -> None:
-        """MSFragger aborts at startup when data_type>0 and isotope_error!=0
-        ("Change isotope_error to 0"). Caught by a parse-only smoke run, so the
-        renderer must honor the constraint rather than emit a command that dies."""
-        text = _fragger_params_text(tmp_path, {"data_type": 1})  # default isotope_error=0/1/2
-        assert "isotope_error = 0" in text
-        assert "isotope_error = 0/1/2" not in text
-        # DDA (data_type=0) keeps the multi-isotope default untouched.
-        dda = _fragger_params_text(tmp_path, {"data_type": 0})
-        assert "isotope_error = 0/1/2" in dda
-
-    def test_second_enzyme(self, tmp_path: Path) -> None:
-        text = _fragger_params_text(tmp_path, {
-            "enzyme_name_2": "lysc", "enzyme_cut_2": "K", "allowed_missed_cleavage_2": 3,
-        })
-        assert "search_enzyme_name_2 = lysc" in text
-        assert "search_enzyme_cut_2 = K" in text
-        assert "allowed_missed_cleavage_2 = 3" in text
-
-    def test_single_enzyme_writes_null_sentinel(self, tmp_path: Path) -> None:
-        assert "search_enzyme_name_2 = null" in _fragger_params_text(tmp_path)
-
-    def test_glyco_labile_companions(self, tmp_path: Path) -> None:
-        text = _fragger_params_text(tmp_path, {
-            "labile_search_mode": "nglycan",
-            "Y_type_masses": "0/203.07937",
-            "diagnostic_fragments": "204.086646",
-            "diagnostic_intensity_filter": 0.1,
-            "remainder_fragment_masses": "203.07937",
-            "restrict_deltamass_to": "N",
-        })
-        assert "Y_type_masses = 0/203.07937" in text
-        assert "diagnostic_fragments = 204.086646" in text
-        assert "diagnostic_intensity_filter = 0.1" in text
-        assert "remainder_fragment_masses = 203.07937" in text
-        assert "restrict_deltamass_to = N" in text
-
-    def test_arbitrary_fixed_mods(self, tmp_path: Path) -> None:
-        text = _fragger_params_text(tmp_path, {
-            "fixed_mods": "add_S_serine = 79.96633; add_Nterm_protein = 42.0106",
-        })
-        assert "add_S_serine = 79.96633" in text
-        assert "add_Nterm_protein = 42.0106" in text
-
-    def test_fixed_mods_rejects_non_add_keys(self, tmp_path: Path) -> None:
-        with pytest.raises(ParamError, match="add_"):
-            _fragger_params_text(tmp_path, {"fixed_mods": "oxidation = 15.9949"})
-
-    def test_previously_hardcoded_keys_are_tunable(self, tmp_path: Path) -> None:
-        text = _fragger_params_text(tmp_path, {
-            "output_report_topN": 5, "max_fragment_charge": 3, "use_topN_peaks": 300,
-            "clear_mz_range": "125.0 131.0", "write_calibrated_mzml": 1,
-            "min_matched_fragments": 6, "precursor_mass_mode": "selected",
-        })
-        assert "output_report_topN = 5" in text
-        assert "max_fragment_charge = 3" in text
-        assert "use_topN_peaks = 300" in text
-        assert "clear_mz_range = 125.0 131.0" in text
-        assert "write_calibrated_mzml = 1" in text
-        assert "min_matched_fragments = 6" in text
-        assert "precursor_mass_mode = selected" in text
-
-    def test_defaults_keep_previous_behaviour(self, tmp_path: Path) -> None:
-        """The knobs we un-hardcoded must still render their old values."""
-        text = _fragger_params_text(tmp_path)
-        for line in ("data_type = 0", "fragment_ion_series = b,y", "precursor_charge = 1 4",
-                     "override_charge = 0", "max_fragment_charge = 2", "clip_nTerm_M = 1",
-                     "deisotope = 1", "deneutralloss = 1", "remove_precursor_peak = 1",
-                     "intensity_transform = 0", "require_precursor = 1",
-                     "search_enzyme_sense_1 = C", "max_variable_mods_combinations = 5000",
-                     "output_report_topN = 1", "report_alternative_proteins = 1"):
-            assert line in text, line
-
-    def test_delta_mass_exclude_default_still_derived(self, tmp_path: Path) -> None:
-        closed = _fragger_params_text(tmp_path)
-        assert "delta_mass_exclude_ranges = (-0.00001,0.00001)" in closed
-        open_search = _fragger_params_text(tmp_path, {"localize_delta_mass": 1})
-        assert "delta_mass_exclude_ranges = (-1.5,3.5)" in open_search
-
-    def test_extra_params_overrides(self, tmp_path: Path) -> None:
-        text = _fragger_params_text(tmp_path, {"extra_params": "output_max_expect = 1.0"})
-        assert "output_max_expect = 1.0" in text
-        assert len(re.findall(r"^output_max_expect", text, re.MULTILINE)) == 1
-
-
 # ---------------------------------------------------------------------------
 # P1-5 … P1-7 — IonQuant labelling / MBR / ion mobility
 # ---------------------------------------------------------------------------
-
-
-def _ionquant_cmd(tmp_path: Path, overrides: dict | None = None) -> list[str]:
-    src = tmp_path / "in"
-    src.mkdir(exist_ok=True)
-    mz = src / "run.mzML"; mz.write_text("<mzML/>")
-    psm = src / "psm.tsv"; psm.write_text("Assigned Modifications\n")
-    return TOOL_SPECS["ionquant"].build_command(  # type: ignore[index]
-        _defaults("ionquant", overrides), (mz, psm), _out(tmp_path),
-    )
-
-
-class TestIonQuantCoverage:
-    def test_silac_labels(self, tmp_path: Path) -> None:
-        cmd = _ionquant_cmd(tmp_path, {
-            "light_labels": "K0.0;R0.0", "heavy_labels": "K8.014199;R10.008269",
-            "label_formula": "C(2)H(2)O", "requantify": False,
-        })
-        pairs = list(zip(cmd, cmd[1:]))
-        assert ("--light", "K0.0;R0.0") in pairs
-        assert ("--heavy", "K8.014199;R10.008269") in pairs
-        assert ("--formula", "C(2)H(2)O") in pairs
-        assert ("--requantify", "0") in pairs
-
-    def test_label_flags_absent_without_labels(self, tmp_path: Path) -> None:
-        cmd = _ionquant_cmd(tmp_path)
-        for flag in ("--light", "--medium", "--heavy", "--formula", "--requantify"):
-            assert flag not in cmd
-
-    def test_mbr_tuning_is_sent_whenever_it_is_set(self, tmp_path: Path) -> None:
-        """Not gated on --mbr: FragPipe sends the block on every label-free run.
-
-        chemprot-ABPP-ipIAA's captured run has `--mbr 0` and still carries
-        `--mbrrttol 1 --mbrtoprun 10 --ionfdr 0.01 --proteinfdr 1 --peptidefdr 1`
-        (IonQuant's transferred-ion FDR thresholds also bound the requantify
-        pass). Gating them here dropped `--ionfdr 0.01` from six templates —
-        see tests/templates/test_ionquant_matches_captured_runs.py.
-        """
-        off = _ionquant_cmd(tmp_path, {"mbrrttol": 2.0})
-        assert ("--mbrrttol", "2.0") in list(zip(off, off[1:]))
-        unset = _ionquant_cmd(tmp_path, {})
-        assert "--mbrrttol" not in unset
-        on = _ionquant_cmd(tmp_path, {"mbr": True, "mbrrttol": 2.0, "mbrtoprun": 5,
-                                      "ionfdr": 0.05})
-        pairs = list(zip(on, on[1:]))
-        assert ("--mbrrttol", "2.0") in pairs
-        assert ("--mbrtoprun", "5") in pairs
-        assert ("--ionfdr", "0.05") in pairs
-
-    def test_ion_mobility_and_quant_strategy(self, tmp_path: Path) -> None:
-        cmd = _ionquant_cmd(tmp_path, {
-            "ionmobility": True, "imtol": 0.03, "uniqueness": 1,
-            "intensitymode": 1, "minions": 2, "locprob": 0.75,
-        })
-        pairs = list(zip(cmd, cmd[1:]))
-        assert ("--ionmobility", "1") in pairs
-        assert ("--imtol", "0.03") in pairs
-        assert ("--uniqueness", "1") in pairs
-        assert ("--intensitymode", "1") in pairs
-        assert ("--minions", "2") in pairs
-        assert ("--locprob", "0.75") in pairs
-
-    def test_extra_cmdline(self, tmp_path: Path) -> None:
-        cmd = _ionquant_cmd(tmp_path, {"extra_cmdline": "--excludemods K42.0106"})
-        assert "--excludemods" in cmd
 
 
 # ---------------------------------------------------------------------------
@@ -440,91 +98,9 @@ class TestIonQuantCoverage:
 # ---------------------------------------------------------------------------
 
 
-def _umpire_params(tmp_path: Path, overrides: dict | None = None) -> str:
-    f = _seed(tmp_path, "run.mzML")
-    out = _out(tmp_path)
-    TOOL_SPECS["diaumpire"].build_command(  # type: ignore[index]
-        _defaults("diaumpire", overrides), (f["run.mzML"],), out,
-    )
-    return (out / "diaumpire_se.params").read_text()
-
-
-class TestDiaUmpireWindows:
-    def test_window_scheme_written(self, tmp_path: Path) -> None:
-        # WindowSize is an int: DIA_Umpire_SE parses it with Integer.parseInt
-        # and dies on "25.0" (FragPipe's own default params write `= 10`).
-        text = _umpire_params(tmp_path, {"WindowType": "V_SWATH", "WindowSize": 25})
-        assert "WindowType = V_SWATH" in text
-        assert "WindowSize = 25\n" in text
-
-    def test_signal_extraction_knobs(self, tmp_path: Path) -> None:
-        text = _umpire_params(tmp_path, {"Resolution": 120000, "StartCharge": 2,
-                                         "EndRT": 90.0, "MinFrag": 6})
-        assert "SE.Resolution = 120000" in text
-        assert "SE.StartCharge = 2" in text
-        assert "SE.EndRT = 90.0" in text
-        assert "SE.MinFrag = 6" in text
-
-    def test_extra_params(self, tmp_path: Path) -> None:
-        text = _umpire_params(tmp_path, {"extra_params": "SE.MS1PPM = 5.0"})
-        assert "SE.MS1PPM = 5.0" in text
-        assert len(re.findall(r"^SE\.MS1PPM", text, re.MULTILINE)) == 1
-
-
 # ---------------------------------------------------------------------------
 # P1-9 / P2-1 — TMT-Integrator hyperplex + previously undeclared keys
 # ---------------------------------------------------------------------------
-
-
-def _tmt_config(tmp_path: Path, overrides: dict | None = None) -> dict:
-    src = tmp_path / "in"; src.mkdir(exist_ok=True)
-    psm = src / "psm.tsv"; psm.write_text("Probability\n1\n")
-    annot = src / "annot.txt"; annot.write_text("126 pool\n")
-    out = _out(tmp_path)
-    params = _defaults("tmtintegrator", {"annotation_file": str(annot)})
-    if overrides:
-        params.update(overrides)
-    TOOL_SPECS["tmtintegrator"].build_command(params, (psm,), out)  # type: ignore[index]
-    return yaml.safe_load((out / "tmt-i_config.yml").read_text())["tmtintegrator"]
-
-
-class TestTmtIntegratorCoverage:
-    def test_ghost_params_are_honored(self, tmp_path: Path) -> None:
-        conf = _tmt_config(tmp_path, {"label_masses": 304.20715, "min_ntt": 2,
-                                      "max_pep_prob_thres": 0.99, "glyco_qval": 0.01})
-        assert conf["label_masses"] == 304.20715
-        assert conf["min_ntt"] == 2
-        assert conf["max_pep_prob_thres"] == 0.99
-        assert conf["glyco_qval"] == 0.01
-
-    def test_print_ref_int_and_glycan_composition_not_hardcoded(self, tmp_path: Path) -> None:
-        conf = _tmt_config(tmp_path, {"print_RefInt": True, "use_glycan_composition": True})
-        assert conf["print_RefInt"] is True
-        assert conf["use_glycan_composition"] is True
-
-    def test_hyperplex_and_report_shape(self, tmp_path: Path) -> None:
-        conf = _tmt_config(tmp_path, {
-            "medium_subplex": "18:pool", "heavy_subplex": "18:pool",
-            "abn_type": 1, "min_resolution": 30000.0,
-        })
-        assert conf["medium_subplex"] == "18:pool"
-        assert conf["heavy_subplex"] == "18:pool"
-        assert conf["abn_type"] == 1
-        assert conf["min_resolution"] == 30000.0
-
-    def test_optional_keys_absent_by_default(self, tmp_path: Path) -> None:
-        conf = _tmt_config(tmp_path)
-        for key in ("medium_subplex", "heavy_subplex", "abn_type", "min_resolution",
-                    "combined_protein"):
-            assert key not in conf
-
-    def test_extra_params_typed_via_yaml(self, tmp_path: Path) -> None:
-        conf = _tmt_config(tmp_path, {"extra_params": "some_flag = true; some_int = 3"})
-        assert conf["some_flag"] is True
-        assert conf["some_int"] == 3
-
-    def test_itraq4_label_mass_matches_fragpipe(self) -> None:
-        assert hooks_module("tmtintegrator")._default_label_mass(4) == 144.10207
 
 
 # ---------------------------------------------------------------------------
@@ -532,222 +108,14 @@ class TestTmtIntegratorCoverage:
 # ---------------------------------------------------------------------------
 
 
-class TestPeptideProphetModels:
-    def test_ptm_motif_models_and_thresholds(self, tmp_path: Path) -> None:
-        f = _seed(tmp_path, "run.pepXML", "db.fasta")
-        cmd = TOOL_SPECS["peptideprophet"].build_command(  # type: ignore[index]
-            _defaults("peptideprophet", {"phospho": True, "glyc": True, "min_prob": 0.5,
-                                         "min_pep_len": 9, "mass_width": 3.0,
-                                         "ignore_charges": "1,5"}),
-            (f["run.pepXML"], f["db.fasta"]), _out(tmp_path),
-        )
-        chain = _plans.chain(cmd)
-        assert "--phospho" in chain
-        assert "--glyc" in chain
-        assert "--minprob 0.5" in chain
-        assert "--minpeplen 9" in chain
-        assert "--masswidth 3.0" in chain
-        assert "--ignorechg 1,5" in chain
-
-
-class TestPhilosopherDatabaseCoverage:
-    def test_add_and_proteome_id(self, tmp_path: Path) -> None:
-        f = _seed(tmp_path, "db.fasta", "extra.fasta")
-        cmd = TOOL_SPECS["philosopher-database"].build_command(  # type: ignore[index]
-            _defaults("philosopher-database", {
-                "add_sequences": str(f["extra.fasta"]), "proteome_id": "UP000005640",
-            }),
-            (f["db.fasta"],), _out(tmp_path),
-        )
-        cmd = _plans.the_argv(cmd)
-        pairs = list(zip(cmd, cmd[1:]))
-        assert ("--add", str(f["extra.fasta"])) in pairs
-        assert ("--id", "UP000005640") in pairs
-
-
-class TestPhilosopherReportCoverage:
-    def test_filter_thresholds_and_report_formats(self, tmp_path: Path) -> None:
-        f = _seed(tmp_path, "interact.pep.xml", "db.fasta")
-        cmd = TOOL_SPECS["philosopher-report"].build_command(  # type: ignore[index]
-            _defaults("philosopher-report", {
-                "pep_prob": 0.9, "prot_prob": 0.8, "min_pep_len": 8,
-                "peptide_weight": 0.5, "map_mods": True, "report_mzid": True,
-                "report_ionmobility": True,
-            }),
-            (f["interact.pep.xml"], f["db.fasta"]), _out(tmp_path),
-        )
-        chain = _plans.chain(cmd)
-        assert "--pepProb 0.9" in chain
-        assert "--protProb 0.8" in chain
-        assert "--minPepLen 8" in chain
-        assert "--weight 0.5" in chain
-        assert "--mapmods" in chain
-        assert "--mzid" in chain
-        assert "--ionmobility" in chain
-
-
 # ---------------------------------------------------------------------------
 # P1-16 / P1-11 — Percolator + PTMProphet
 # ---------------------------------------------------------------------------
 
 
-class TestPercolatorCoverage:
-    def _cmd(self, tmp_path: Path, overrides: dict) -> list[str]:
-        f = _seed(tmp_path, "run.pin")
-        return TOOL_SPECS["percolator"].build_command(  # type: ignore[index]
-            _defaults("percolator", overrides), (f["run.pin"],), _out(tmp_path),
-        )
-
-    def test_pep_algorithm(self, tmp_path: Path) -> None:
-        assert "--pava-pep" in self._cmd(tmp_path, {"pep_algorithm": "pava"})
-        assert "--irls-pep" in self._cmd(tmp_path, {"pep_algorithm": "irls"})
-        assert not any(f.endswith("-pep") for f in self._cmd(tmp_path, {}))
-
-    def test_training_controls(self, tmp_path: Path) -> None:
-        cmd = self._cmd(tmp_path, {"quick_validation": True, "nested_xval_bins": 5,
-                                   "train_fdr_initial": 0.02, "default_direction": "hyperscore"})
-        pairs = list(zip(cmd, cmd[1:]))
-        assert "--quick-validation" in cmd
-        assert ("--nested-xval-bins", "5") in pairs
-        assert ("--train-fdr-initial", "0.02") in pairs
-        assert ("--default-direction", "hyperscore") in pairs
-
-    def test_pin_stays_last_positional(self, tmp_path: Path) -> None:
-        cmd = self._cmd(tmp_path, {"extra_cmdline": "--no-analytics"})
-        assert cmd[-1].endswith("run.pin")
-        assert "--no-analytics" in cmd
-
-
-class TestPtmProphetCoverage:
-    def _cmd(self, tmp_path: Path, overrides: dict | None = None) -> list[str]:
-        f = _seed(tmp_path, "interact.pep.xml", "run.mzML")
-        return TOOL_SPECS["ptmprophet"].build_command(  # type: ignore[index]
-            _defaults("ptmprophet", overrides),
-            (f["interact.pep.xml"], f["run.mzML"]), _out(tmp_path),
-        )
-
-    def test_threads_is_tunable(self, tmp_path: Path) -> None:
-        """`threads` replaces legacy `maxthreads`."""
-        assert "threads" in TOOL_SPECS["ptmprophet"].param_defs
-        assert "MAXTHREADS=8" in self._cmd(tmp_path, {"threads": 8})
-
-    def test_order_sensitive_flags_precede_mods(self, tmp_path: Path) -> None:
-        cmd = self._cmd(tmp_path, {"nostack": True, "lability": True,
-                                   "massdiffmode": True, "denoise": True})
-        mods_idx = next(i for i, a in enumerate(cmd) if a.startswith("STY:"))
-        for flag in ("NOSTACK", "LABILITY", "MASSDIFFMODE", "DENOISE"):
-            assert cmd.index(flag) < mods_idx, flag
-        # MINPROB must follow the mods string (PTMProphet is order-sensitive).
-        assert next(i for i, a in enumerate(cmd) if a.startswith("MINPROB=")) > mods_idx
-
-    def test_tolerance_variants(self, tmp_path: Path) -> None:
-        cmd = self._cmd(tmp_path, {"daltontol": 0.05, "ppmtol": 5.0, "maxfragz": -1,
-                                   "cions": "y,z"})
-        assert "DALTONTOL=0.05" in cmd
-        assert "PPMTOL=5.0" in cmd
-        assert "MAXFRAGZ=-1" in cmd
-        assert "CIONS=y,z" in cmd
-
-
 # ---------------------------------------------------------------------------
 # P1-14 / P1-15 — EasyPQP + MSBooster
 # ---------------------------------------------------------------------------
-
-
-class TestEasyPqpCoverage:
-    def _chain(self, tmp_path: Path, overrides: dict) -> str:
-        src = tmp_path / "in"; src.mkdir(exist_ok=True)
-        pep = src / "interact.pep.xml"; pep.write_text("x")
-        psm = src / "psm.tsv"; psm.write_text("x")
-        (src / "peptide.tsv").write_text("x")
-        mz = src / "run.mzML"; mz.write_text("x")
-        cmd = TOOL_SPECS["easypqp"].build_command(  # type: ignore[index]
-            _defaults("easypqp", overrides), (pep, mz, psm), _out(tmp_path),
-        )
-        return _plans.chain(cmd)
-
-    def test_rt_im_reference_alignment(self, tmp_path: Path) -> None:
-        chain = self._chain(tmp_path, {"rt_reference": "/ref/irt.tsv", "rt_filter": "QC",
-                                       "im_reference": "/ref/im.tsv",
-                                       "rt_psm_fdr_threshold": 0.005, "min_peptides": 10})
-        assert "--rt_reference /ref/irt.tsv" in chain
-        assert "--rt_filter QC" in chain
-        assert "--im_reference /ref/im.tsv" in chain
-        assert "--rt_psm_fdr_threshold 0.005" in chain
-        assert "--min_peptides 10" in chain
-
-    def test_pi0_lambda_triplet(self, tmp_path: Path) -> None:
-        chain = self._chain(tmp_path, {"pi0_lambda": "0.4 0 0"})
-        assert "--pi0_lambda 0.4 0 0" in chain
-
-    def test_pi0_lambda_validates(self, tmp_path: Path) -> None:
-        with pytest.raises(ParamError, match="pi0_lambda"):
-            self._chain(tmp_path, {"pi0_lambda": "0.4 0"})
-
-    def test_proteotypic_and_consensus_toggles(self, tmp_path: Path) -> None:
-        chain = self._chain(tmp_path, {"proteotypic": False, "consensus": False})
-        assert "--no-proteotypic" in chain
-        assert "--no-consensus" in chain
-
-    def test_convert_unimod_controls(self, tmp_path: Path) -> None:
-        chain = self._chain(tmp_path, {"unimod_xml": "/db/unimod.xml",
-                                       "exclude_range": "-1.5,3.5",
-                                       "enable_massdiff": True, "precision_digits": 4})
-        assert "--unimod /db/unimod.xml" in chain
-        assert "--exclude-range -1.5,3.5" in chain
-        assert "--enable_massdiff" in chain
-        assert "--precision_digits 4" in chain
-
-
-class TestMsBoosterCoverage:
-    def _params_text(self, tmp_path: Path, overrides: dict | None = None) -> str:
-        src = tmp_path / "in"; src.mkdir(exist_ok=True)
-        pin = src / "run.pin"; pin.write_text("x")
-        mz = src / "run.mzML"; mz.write_text("x")
-        fragger = src / "fragger.params"; fragger.write_text("x")
-        out = _out(tmp_path)
-        TOOL_SPECS["msbooster"].build_command(  # type: ignore[index]
-            _defaults("msbooster", overrides), (pin, mz, fragger), out,
-        )
-        return (out / "msbooster_params.txt").read_text()
-
-    def test_koina_and_tolerance(self, tmp_path: Path) -> None:
-        text = self._params_text(tmp_path, {
-            "use_koina": True, "koina_url": "https://koina.example/v2",
-            "ppm_tolerance": 15.0, "instrument": "LUMOS",
-            "fragmentation_type": "HCD", "find_best_rt_model": True,
-        })
-        assert "useKoina = true" in text
-        assert "KoinaURL = https://koina.example/v2" in text
-        assert "ppmTolerance = 15.0" in text
-        assert "instrument = LUMOS" in text
-        assert "FragmentationType = HCD" in text
-        assert "findBestRtModel = true" in text
-
-    def test_defaults_unchanged(self, tmp_path: Path) -> None:
-        text = self._params_text(tmp_path)
-        assert "useKoina = false" in text
-        assert "KoinaURL = " in text
-        assert "useDetect = false" in text
-        assert "deletePreds = false" in text
-
-    def test_extra_params(self, tmp_path: Path) -> None:
-        text = self._params_text(tmp_path, {"extra_params": "numPinColumns = 90000"})
-        assert "numPinColumns = 90000" in text
-
-
-class TestOpairCoverage:
-    def test_verbosity_and_extra(self, tmp_path: Path) -> None:
-        src = tmp_path / "in"; src.mkdir(exist_ok=True)
-        psm = src / "psm.tsv"; psm.write_text("x")
-        mz = src / "run.mzML"; mz.write_text("x")
-        cmd = TOOL_SPECS["opair"].build_command(  # type: ignore[index]
-            _defaults("opair", {"verbosity": "minimal", "extra_cmdline": "-q 1"}),
-            (psm, mz), _out(tmp_path),
-        )
-        chain = _plans.chain(cmd)
-        assert "-v minimal" in chain
-        assert "-q 1" in chain
 
 
 # ---------------------------------------------------------------------------
@@ -760,19 +128,23 @@ _INFRA_KEYS = {
     "grppr_jar_path", "classpath_extra", "dotnet_bin", "fragpipe_jar_path",
 }
 
-_EXTRA_SOURCES = {
-    "msfragger-closed": ("_render_msfragger_closed_params",),
-    "maxquant": ("_render_maxquant_mqpar",),
-    # build_command only plans the steps; the search argv (all params) is built here
-    "mspathfindert": ("_mspathfindert_argv",),
-}
+def _wrapper_script_source(spec) -> str:
+    pack = getattr(spec, "pack", None)
+    meta = getattr(pack, "meta", None) if pack is not None else None
+    run = meta.get("run") if hasattr(meta, "get") else None
+    if hasattr(run, "get") and run.get("form") == "wrapper" and run.get("script"):
+        rel = Path(str(run["script"]))
+        cand = pack.tool_dir / rel
+        if not cand.is_file():
+            cand = pack.suite_dir / rel
+        if cand.is_file():
+            return cand.read_text(encoding="utf-8")
+    return ""
 
 
 def _params_read_by(tool: str) -> set[str]:
     spec = TOOL_SPECS[tool]  # type: ignore[index]
-    source = inspect.getsource(spec.build_command)
-    for helper in _EXTRA_SOURCES.get(tool, ()):
-        source += inspect.getsource(getattr(hooks_module(tool), helper))
+    source = inspect.getsource(spec.build_command) + _wrapper_script_source(spec)
     keys: set[str] = set()
     for pattern in (r'params\.get\(\s*[\'"]([A-Za-z0-9_]+)[\'"]',
                     r'params\[\s*[\'"]([A-Za-z0-9_]+)[\'"]\s*\]',
@@ -805,15 +177,15 @@ def test_escape_hatch_declared(tool: str) -> None:
 
 class TestEscapeHatchHelpers:
     def test_extra_argv_respects_quotes(self) -> None:
-        assert specs_mod._extra_argv("--a 'x y' --b") == ["--a", "x y", "--b"]
+        assert hookkit.extra_argv("--a 'x y' --b") == ["--a", "x y", "--b"]
 
     def test_extra_argv_empty(self) -> None:
-        assert specs_mod._extra_argv("") == []
-        assert specs_mod._extra_argv(None) == []
+        assert hookkit.extra_argv("") == []
+        assert hookkit.extra_argv(None) == []
 
     def test_extra_argv_rejects_unbalanced_quotes(self) -> None:
         with pytest.raises(ParamError):
-            specs_mod._extra_argv("--a 'unterminated")
+            hookkit.extra_argv("--a 'unterminated")
 
     def test_parse_extra_params(self) -> None:
         assert hookkit.parse_extra_params("a = 1\n# c\nb=2;c = x y") == {
@@ -859,24 +231,7 @@ _KNOWN_INERT_PARAMS = {
 
 def _param_consuming_source(tool: str) -> str:
     spec = TOOL_SPECS[tool]  # type: ignore[index]
-    source = inspect.getsource(spec.build_command)
-    for helper in _EXTRA_SOURCES.get(tool, ()):
-        source += inspect.getsource(getattr(hooks_module(tool), helper))
-    for fn in (spec.hook("validate_inputs"), spec.hook("parse_progress")):
-        try:
-            source += inspect.getsource(fn)
-        except (OSError, TypeError):  # builtins / lambdas
-            pass
-    # A steps declaration (tooldefs/<tool>/tool.yaml run.steps) names the params it
-    # reads in its pieces; its build_command is generic executor code.
-    run = yaml.safe_load((BUILTIN_DIR / tool / "tool.yaml").read_text())["run"]
-    if run["kind"] == "steps":
-        for step in run["steps"]["steps"]:
-            for piece in step["args"]:
-                head, _, rest = str(piece).partition(":")
-                if head in ("flag", "opt", "present", "switch", "param", "extra"):
-                    source += f' "{rest.rsplit(":", 1)[-1].rsplit("=", 1)[-1]}"'
-    return source
+    return inspect.getsource(spec.build_command) + _wrapper_script_source(spec)
 
 
 def _sentinel_for(pd) -> object:
@@ -897,6 +252,197 @@ def _sentinel_for(pd) -> object:
     return "_probe_sentinel_"
 
 
+def _capture_command(
+    spec: ToolSpec,
+    params: Mapping[str, Any],
+    inputs: tuple[Path, ...],
+) -> tuple[str, tuple[tuple[str, str], ...]]:
+    """Build the command into a fresh output directory and return normalized plan + written files."""
+    with tempfile.TemporaryDirectory(prefix="ipcov-out-") as tmp:
+        d = Path(tmp)
+        cmd = spec.build_command(dict(params), inputs, d)
+        plan_json = json.dumps(stepplan.as_plan(cmd).record(), sort_keys=True).replace(str(d), "@out")
+        written = tuple(sorted(
+            (f.name, f.read_text(errors="ignore").replace(str(d), "@out"))
+            for f in d.rglob("*") if f.is_file()
+        ))
+    return (plan_json, written)
+
+
+def _probe_inputs_for_steps(steps_decl: Mapping[str, Any], probe_root: Path) -> tuple[Path, ...]:
+    groups = steps_decl.get("inputs") or {}
+    inputs: list[Path] = []
+    for group, conf in groups.items():
+        names = conf.get("names") or ()
+        suffixes = conf.get("suffixes") or (".dat",)
+        contains = conf.get("name_contains") or ()
+        if names:
+            fname = str(names[0])
+        elif contains:
+            fname = f"{contains[0]}{suffixes[0]}"
+        else:
+            fname = f"in_{group}{suffixes[0]}"
+        p = probe_root / fname
+        p.write_text(">rev_sp|X\nPEPTIDEK\n>sp|X\nPEPTIDEK\n" if fname.lower().endswith((".fasta", ".fas")) else "x\n")
+        inputs.append(p)
+    return tuple(inputs)
+
+
+_NUMERIC_TRIGGER_OFFSETS = {"gt": 1, "gte": 0, "lt": -1, "lte": 0}
+
+
+def _trigger_value(expected: Any, pd: ParamDef) -> Any:
+    if not isinstance(expected, Mapping):
+        return expected
+    for op, offset in _NUMERIC_TRIGGER_OFFSETS.items():
+        if op in expected:
+            return expected[op] + offset
+    if "in" in expected:
+        return expected["in"][0]
+    if "truthy" in expected:
+        if pd.type == "bool":
+            return bool(expected["truthy"])
+        return _sentinel_for(pd) if expected["truthy"] else None
+    if "set" in expected:
+        return _sentinel_for(pd) if expected["set"] else None
+    if "non_blank" in expected:
+        return "_probe_" if expected["non_blank"] else ""
+    blocked = set(expected.get("not_in") or ())
+    if "not_equals" in expected:
+        blocked.add(expected["not_equals"])
+    candidates = [v for v in (pd.enum_values or ()) if v != pd.default] or [_sentinel_for(pd), "_alt_probe_"]
+    return next((v for v in candidates if v not in blocked), "_alt_probe_")
+
+
+def _guard_probe_pair(
+    base: Mapping[str, Any],
+    guard: Mapping[str, Any],
+    name: str,
+    param_defs: Mapping[str, ParamDef],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    guard_base = dict(base)
+    when = guard.get("when") or {}
+    for key, expected in when.items():
+        if key != name and key in param_defs:
+            guard_base[key] = _trigger_value(expected, param_defs[key])
+    mp = guard.get("missing_path")
+    if isinstance(mp, str) and mp and mp != name:
+        guard_base[mp] = "_nonexistent_guard_probe_path_"
+    guard_probed = dict(guard_base)
+    if mp == name:
+        guard_probed[name] = "_nonexistent_guard_probe_path_"
+    elif name in when:
+        guard_probed[name] = _trigger_value(when[name], param_defs[name])
+    return guard_base, guard_probed
+
+
+_TEMPLATE_PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
+
+
+def _raised_by_guard(exc: Exception, guard: Mapping[str, Any]) -> bool:
+    """True when ``exc`` carries this guard's message (placeholders aside), not some other rejection."""
+    fragments = [f.strip() for f in _TEMPLATE_PLACEHOLDER_RE.split(str(guard.get("message") or ""))]
+    fragments = [f for f in fragments if f]
+    return bool(fragments) and all(f in str(exc) for f in fragments)
+
+
+def _probe_guard_param(
+    spec: ToolSpec,
+    base: Mapping[str, Any],
+    inputs: tuple[Path, ...],
+    name: str,
+    steps_decl: Mapping[str, Any],
+) -> bool:
+    for guard in steps_decl.get("build_guards") or ():
+        when = guard.get("when") or {}
+        if guard.get("missing_path") != name and name not in when:
+            continue
+        guard_base, guard_probed = _guard_probe_pair(base, guard, name, spec.param_defs)
+        try:
+            _capture_command(spec, guard_base, inputs)
+        except (ParamError, InputError):
+            continue
+        try:
+            _capture_command(spec, guard_probed, inputs)
+        except (ParamError, InputError) as exc:
+            if _raised_by_guard(exc, guard):
+                return True
+    return False
+
+
+def _arming_conditions(args: Any, inherited: Mapping[str, Any] | None = None):
+    """Yield the cumulative ``when`` map guarding every conditional arg group, nested ones included."""
+    for piece in args or ():
+        if isinstance(piece, Mapping) and "when" in piece and "args" in piece:
+            cond = {**(inherited or {}), **piece["when"]}
+            yield cond
+            yield from _arming_conditions(piece["args"], cond)
+
+
+def _probe_in_armed_groups(
+    spec: ToolSpec,
+    base: Mapping[str, Any],
+    inputs: tuple[Path, ...],
+    name: str,
+    steps_decl: Mapping[str, Any],
+) -> bool:
+    """Arm each conditional arg group (other params set to satisfy its ``when``), then
+    require that changing ``name`` alone still changes the rendered command."""
+    conds = [c for step in steps_decl.get("steps") or () for c in _arming_conditions(step.get("args"))]
+    for cond in conds:
+        armed = dict(base)
+        armed.update({
+            key: _trigger_value(expected, spec.param_defs[key])
+            for key, expected in cond.items() if key != name and key in spec.param_defs
+        })
+        pd = spec.param_defs[name]
+        # A group gated on ``name`` itself is armed by the value its own when asks for.
+        probe_value = _trigger_value(cond[name], pd) if name in cond else _sentinel_for(pd)
+        probed = {**armed, name: probe_value}
+        try:
+            if _capture_command(spec, armed, inputs) != _capture_command(spec, probed, inputs):
+                return True
+        except (ParamError, InputError):
+            continue
+    return False
+
+
+def _probe_steps_params(spec: ToolSpec, steps_decl: Mapping[str, Any]) -> tuple[set[str], set[str]]:
+    """Return ``(argv_read, guard_read)`` verified behaviorally against ``spec.build_command``."""
+    with tempfile.TemporaryDirectory(prefix="ipcov-in-") as tmp:
+        inputs = _probe_inputs_for_steps(steps_decl, Path(tmp))
+        return _probe_steps_params_with(spec, steps_decl, inputs)
+
+
+def _probe_steps_params_with(
+    spec: ToolSpec, steps_decl: Mapping[str, Any], inputs: tuple[Path, ...],
+) -> tuple[set[str], set[str]]:
+    base: dict[str, Any] = {n: pd.default for n, pd in spec.param_defs.items()}
+    base["binary_path"] = spec.default_binary
+    full = _capture_command(spec, base, inputs)
+    # A "changed" render only means something if the same params always render the same.
+    assert _capture_command(spec, base, inputs) == full, f"{spec.name}: rendering defaults is not deterministic"
+    kv_hatches = {h.param for h in getattr(spec, "escape_hatches", ()) if h.style == "key_value"}
+    argv_read: set[str] = set()
+    guard_read: set[str] = set()
+    for name, pd in spec.param_defs.items():
+        if name in {"binary_path", "jar_path"}:
+            continue
+        probed = dict(base)
+        probed[name] = "_probe_k_ = _probe_v_" if name in kv_hatches else _sentinel_for(pd)
+        try:
+            changed: object = _capture_command(spec, probed, inputs)
+        except (ParamError, InputError):
+            # A bare rejection proves nothing (generic validation rejects too); only a
+            # declared build_guard that this param demonstrably trips counts below.
+            changed = full
+        if changed != full or _probe_in_armed_groups(spec, base, inputs, name, steps_decl):
+            argv_read.add(name)
+        elif _probe_guard_param(spec, base, inputs, name, steps_decl):
+            guard_read.add(name)
+    return argv_read, guard_read
+
+
 def _generically_emitted(tool: str) -> set[str]:
     """Params a generically-driven build_command emits without naming them.
 
@@ -913,8 +459,11 @@ def _generically_emitted(tool: str) -> set[str]:
     base = {n: pd.default for n, pd in spec.param_defs.items()}
     base["binary_path"] = spec.default_binary
     # One input per declared extension, so multi-slot tools bind every slot.
-    import tempfile
-    probe_root = Path(tempfile.mkdtemp())
+    with tempfile.TemporaryDirectory(prefix="ipcov-gen-") as tmp:
+        return _generically_emitted_from(spec, base, Path(tmp))
+
+
+def _generically_emitted_from(spec: ToolSpec, base: dict, probe_root: Path) -> set[str]:
     inputs = tuple(
         probe_root / f"in{i}{ext}"
         for i, ext in enumerate(spec.supported_input_extensions or (".dat",))
@@ -925,16 +474,10 @@ def _generically_emitted(tool: str) -> set[str]:
     def _shot(params: dict) -> tuple | None:
         """argv plus anything build_command wrote — a config-driven tool
         delivers its parameters through a rendered file, not through argv."""
-        d = Path(tempfile.mkdtemp())
         try:
-            argv = spec.build_command(dict(params), inputs, d)
+            return _capture_command(spec, params, inputs)
         except Exception:
             return None
-        written = tuple(sorted(
-            (f.name, f.read_text(errors="ignore"))
-            for f in d.rglob("*") if f.is_file()))
-        # Absolute temp paths differ per call; compare only the shape.
-        return (tuple(a.replace(str(d), "@out") for a in argv), written)
 
     full = _shot(base)
     if full is None:
@@ -955,10 +498,31 @@ def _generically_emitted(tool: str) -> set[str]:
 
 @pytest.mark.parametrize("tool", sorted(TOOL_SPECS))
 def test_no_declared_but_unread_parameters(tool: str) -> None:
+    decl = tool_decl(tool)
+    assert decl is not None
+    spec = TOOL_SPECS[tool]  # type: ignore[index]  # reason: TOOL_SPECS is keyed by ToolName
+    if packs.run_kind(decl["run"]) == "steps":
+        argv_read, guard_read = _probe_steps_params(spec, decl["run"]["steps"])
+        pack = getattr(spec, "pack", None)
+        preflight_read = fields.preflight_referenced_params(getattr(pack, "meta", None))
+        dead = sorted(
+            name for name in spec.param_defs
+            if name not in {"binary_path", "jar_path"}
+            and (tool, name) not in _KNOWN_INERT_PARAMS
+            and name not in argv_read
+            and name not in guard_read
+            and name not in preflight_read
+        )
+        assert not dead, (
+            f"{tool} declares params with no observable command or guard effect: {dead} — "
+            "they show up in describe_tool and the params form but change nothing"
+        )
+        return
+
     source = _param_consuming_source(tool)
     generic = _generically_emitted(tool)
     dead = sorted(
-        name for name in TOOL_SPECS[tool].param_defs  # type: ignore[index]
+        name for name in spec.param_defs
         if name not in {"binary_path", "jar_path"}
         and (tool, name) not in _KNOWN_INERT_PARAMS
         and name not in generic
@@ -971,11 +535,173 @@ def test_no_declared_but_unread_parameters(tool: str) -> None:
     )
 
 
-def test_msfragger_deisotope_knobs_are_live(tmp_path: Path) -> None:
-    """Regression: both were declared while the renderer still wrote a
-    hardcoded `deisotope = 1` / `deneutralloss = 1`."""
-    text = _fragger_params_text(tmp_path, {"deisotope": 2, "deneutralloss": 0})
-    assert "deisotope = 2" in text
-    assert "deneutralloss = 0" in text
-    default = _fragger_params_text(tmp_path)
-    assert "deisotope = 1" in default and "deneutralloss = 1" in default
+def _synthetic_steps_spec(params: list[ParamDef], steps_decl: dict[str, Any]) -> ToolSpec:
+    holder: list[ToolSpec] = []
+    callbacks = executors.build_callbacks(
+        "steps", None, "synthetic-steps", {"kind": "steps", **steps_decl},
+        spec=lambda: holder[0], validate=True,
+    )
+    spec = ToolSpec(
+        name="synthetic-steps",  # type: ignore[arg-type]  # reason: synthetic tool outside ToolName
+        default_binary="/bin/tool",
+        version="1.0",
+        supported_input_extensions=(".mzML",),
+        param_defs={p.name: p for p in params},
+        expected_output_patterns=("*.out",),
+        build_command=callbacks["build_command"],
+    )
+    holder.append(spec)
+    return spec
+
+
+def test_steps_behavioral_probe_detects_all_piece_forms_and_guard_params() -> None:
+    """Behavioral probing detects every argv-emitting piece and verifies guard-only rejections."""
+    params = [
+        ParamDef("threads", "int", 2, "threads"),
+        ParamDef("mode", "str", "", "mode"),
+        ParamDef("start_scan", "int", None, "start_scan"),
+        ParamDef("run_label", "str", "", "run_label"),
+        ParamDef("fast_mode", "bool", False, "fast_mode"),
+        ParamDef("score_extended", "bool", None, "score_extended"),
+        ParamDef("fmt", "str", None, "fmt", enum_values=("tsv", "csv")),
+        ParamDef("includes", "str_list", [], "includes"),
+        ParamDef("fixed_mods", "str", "", "fixed_mods"),
+        ParamDef("extra_files", "str_list", [], "extra_files"),
+        ParamDef("db_override", "str", "", "db_override"),
+        ParamDef("param_file", "str", "", "param_file"),
+        ParamDef("pos_arg", "int", 1, "pos_arg"),
+        ParamDef("extra_cmdline", "str", "", "extra_cmdline"),
+        ParamDef("threshold", "float", 0.0, "threshold"),
+        ParamDef("guard_mode", "str", "lenient", "guard_mode", enum_values=("lenient", "strict")),
+        ParamDef("guard_path", "str", "", "guard_path"),
+    ]
+    steps_decl = {
+        "inputs": {"spectra": {"suffixes": [".mzML"], "required": True}},
+        "build_guards": [
+            {
+                "when": {"guard_mode": "strict"},
+                "missing_path": "guard_path",
+                "error": "param",
+                "message": "guard_path must exist in strict mode",
+            },
+        ],
+        "steps": [
+            {
+                "when": {"has_input": "spectra"},
+                "args": [
+                    "binary",
+                    "flag:--t=int:threads|4",
+                    "opt:--m=str:mode",
+                    "present:-start=int:start_scan",
+                    "nonempty:--label=str:run_label",
+                    "switch:--fast=fast_mode",
+                    "bool_pair:-Score:true|-Score:false=?score_extended",
+                    "value_flag:?fmt=tsv:-t,csv:-c",
+                    "repeat_flag:--inc=param:includes",
+                    "split_flag:--mod=,:fixed_mods",
+                    "opt_list:--extra-in=extra_files",
+                    "flag_or_input:--db=db_override:spectra",
+                    "attach:-ParamFile=:nonempty:str:param_file",
+                    "param:int:pos_arg",
+                    "extra:extra_cmdline",
+                    {"when": {"threshold": {"gt": 0}}, "args": ["const:--use-thresh"]},
+                ],
+            },
+        ],
+    }
+    spec = _synthetic_steps_spec(params, steps_decl)
+    argv_read, guard_read = _probe_steps_params(spec, steps_decl)
+    expected_argv = {
+        "threads", "mode", "start_scan", "run_label", "fast_mode", "score_extended",
+        "fmt", "includes", "fixed_mods", "extra_files", "db_override", "param_file",
+        "pos_arg", "extra_cmdline", "threshold",
+    }
+    assert argv_read == expected_argv
+    assert guard_read == {"guard_mode", "guard_path"}
+
+
+def test_steps_behavioral_probe_rejects_inert_when_and_arms_gated_groups() -> None:
+    """A when selecting identical argv and an unread param fail; a gated param passes only once armed."""
+    params = [
+        ParamDef("real_threads", "int", 2, "real_threads"),
+        ParamDef("inert_when", "bool", False, "inert_when"),
+        ParamDef("gate", "str", "", "gate"),
+        ParamDef("gated_flag", "bool", False, "gated_flag"),
+        ParamDef("unused_param", "str", "", "unused_param"),
+    ]
+    steps_decl = {
+        "inputs": {"spectra": {"suffixes": [".mzML"], "required": True}},
+        "steps": [
+            {
+                "args": [
+                    "binary",
+                    "flag:--t=int:real_threads",
+                    {"when": {"inert_when": True}, "args": ["const:--same"]},
+                    {"when": {"inert_when": False}, "args": ["const:--same"]},
+                    # gated_flag renders only once gate is non-blank: the probe must
+                    # arm the group to see it.
+                    {"when": {"gate": {"non_blank": True}},
+                     "args": ["flag:--gate=str:gate", "switch:--gated=gated_flag"]},
+                ],
+            },
+        ],
+    }
+    spec = _synthetic_steps_spec(params, steps_decl)
+    argv_read, guard_read = _probe_steps_params(spec, steps_decl)
+    assert argv_read == {"real_threads", "gate", "gated_flag"}
+    assert guard_read == set()
+    assert {"inert_when", "unused_param"}.isdisjoint(argv_read | guard_read)
+
+
+def test_steps_probe_arms_a_group_gated_on_the_probed_param_itself() -> None:
+    """An enum whose default is None and whose sentinel is the excluded value is still seen.
+
+    The only group reading ``kind`` is guarded ``kind: {not_equals: none}``; the plain
+    sentinel ("none") disarms it, so the probe must use the value the group asks for.
+    """
+    params = [
+        ParamDef("kind", "enum", None, "kind", enum_values=("none", "alpha", "beta")),
+        ParamDef("unused_enum", "enum", None, "unused_enum", enum_values=("none", "x")),
+    ]
+    steps_decl = {
+        "inputs": {"spectra": {"suffixes": [".mzML"], "required": True}},
+        "steps": [
+            {
+                "args": [
+                    "binary",
+                    {"when": {"kind": {"not_equals": "none"}}, "args": ["present:-k=str:kind"]},
+                    {"when": {"unused_enum": {"not_equals": "none"}}, "args": ["const:--same"]},
+                    {"when": {"unused_enum": "none"}, "args": ["const:--same"]},
+                ],
+            },
+        ],
+    }
+    spec = _synthetic_steps_spec(params, steps_decl)
+    assert _sentinel_for(spec.param_defs["kind"]) == "none"
+    argv_read, guard_read = _probe_steps_params(spec, steps_decl)
+    assert argv_read == {"kind"}
+    assert guard_read == set()
+
+
+def test_guard_probe_ignores_rejections_that_are_not_the_guard_message() -> None:
+    """A rejection from anything other than the guard (e.g. generic validation) is not a guard read."""
+    guard = {"when": {"mode": "strict"}, "error": "param", "message": "mode {mode} needs a reference"}
+    steps_decl = {"build_guards": [guard]}
+    pd = ParamDef("mode", "enum", "lenient", "mode", enum_values=("lenient", "strict"))
+
+    def _spec_raising(message: str) -> ToolSpec:
+        def build(params: dict, inputs: tuple, out: Path) -> list[str]:
+            if params.get("mode") == "strict":
+                raise ParamError(message)
+            return ["tool"]
+        return ToolSpec(
+            name="synthetic-guard",  # type: ignore[arg-type]  # reason: synthetic tool outside ToolName
+            default_binary="/bin/tool", version="1.0", supported_input_extensions=(".mzML",),
+            param_defs={"mode": pd}, expected_output_patterns=("*.out",), build_command=build,
+        )
+
+    base = {"mode": "lenient"}
+    unrelated = _spec_raising("mode: value 'strict' is not one of the allowed values")
+    assert not _probe_guard_param(unrelated, base, (), "mode", steps_decl)
+    tripped = _spec_raising("step 'x' [guard]: mode strict needs a reference")
+    assert _probe_guard_param(tripped, base, (), "mode", steps_decl)

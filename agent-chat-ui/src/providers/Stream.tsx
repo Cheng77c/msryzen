@@ -1066,7 +1066,7 @@ const StreamSession = ({
       }
     }
 
-    // Notify for terminal nodes the log poller did not announce: no output_dir (e.g. msconvert), or the
+    // Notify for terminal nodes the log poller did not announce: no output_dir (e.g. a format converter), or the
     // node poll saw the end first (the log poll is slower and paused while hidden). An output_dir node
     // never log-polled here did not finish this session. Stale transitions are suppressed as above.
     for (const [nodeId, state] of jobNodeStates.entries()) {

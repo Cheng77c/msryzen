@@ -143,7 +143,7 @@ def test_an_incomplete_scan_merges_with_the_previous_result(tmp_path):
     _detect(tmp_path)
     _detect(tmp_path, budget=0.0)
     assert _st(_slim(), "toppic").state == "ok"
-    assert any(c["tool"] == "toppic" for c in tool_supply.snapshot().candidates)
+    assert any(c["tool"] == "toppic-suite" for c in tool_supply.snapshot().candidates)
 
 
 def test_a_late_old_scan_does_not_overwrite_a_newer_result(tmp_path):
@@ -169,7 +169,8 @@ def test_a_late_old_scan_does_not_overwrite_a_newer_result(tmp_path):
     t.join(15)
     assert not t.is_alive()
     tools_found = {c["tool"] for c in tool_supply.snapshot().candidates}
-    assert tools_found == {"topfd"}, tools_found     # the old scan's toppic did not land
+    paths_found = {c["path"] for c in tool_supply.snapshot().candidates}
+    assert tools_found == {"toppic-suite"} and paths_found == {newer}, (tools_found, paths_found)
     assert os.path.isfile(old_prog) and os.path.isfile(newer)
 
 
@@ -260,7 +261,7 @@ def test_a_slow_app_paths_and_a_slow_version_read_are_inside_the_limit(tmp_path,
     took = time.monotonic() - t0
     gate.set()
     assert took < 3.0, took
-    assert snap.complete is True and [c["tool"] for c in snap.candidates] == ["topfd"]
+    assert snap.complete is True and [c["tool"] for c in snap.candidates] == ["toppic-suite"]
 
 
 # ── 3. user and workspace packs are not judged by the package list ───────
@@ -447,30 +448,50 @@ def _pe_with_version(major: int) -> bytes:
 # ── 11. the thirteen known programs, by DEC-069 ──────────────────────────
 
 BOUND = {
-    "maxquant": ["maxquant"], "msfragger": ["msfragger-closed"], "diann": ["diann"],
-    "msconvert": ["msconvert"], "toppic": ["toppic"], "topfd": ["topfd"],
+    "crystalc": ["crystalc"],
+    "dia-umpire": ["diaumpire"],
+    "diann": ["diann"],
+    "diatracer": ["diatracer"],
+    "easypqp": ["easypqp"],
+    "informed-proteomics": ["mspathfindert", "pbfgen", "promex"],
+    "ionquant": ["ionquant"],
+    "maxquant": ["maxquant"],
+    "msbooster": ["msbooster"],
+    "msconvert": ["msconvert"],
+    "msfragger": ["msfragger-closed"],
+    "opair": ["opair"],
+    "openms": ["decoy-database", "flashdeconv"],
+    "percolator": ["percolator"],
+    "percolator-to-pepxml": ["percolator-to-pepxml"],
     "philosopher": ["philosopher-database", "peptideprophet", "iprophet", "proteinprophet",
                     "philosopher-report", "freequant", "labelquant", "abacus"],
-    "sage": ["sage"], "percolator": ["percolator"],
+    "ptmprophet": ["ptmprophet"],
+    "ptmshepherd": ["ptmshepherd"],
+    "sage": ["sage"],
+    "tmtintegrator": ["tmtintegrator"],
+    "toppic-suite": ["topfd", "toppic"],
 }
 DETECT_ONLY = ("comet", "msgfplus", "skyline", "mzmine")
 
 
 def _fake_runtimes(tmp_path):
     _runtime(tmp_path, "java")
-    _runtime(tmp_path, "dotnet", 'echo "Microsoft.NETCore.App 8.0.1 [x]"')
-    tool_settings.set_license("msfragger-closed", True)
+    _runtime(tmp_path, "dotnet", 'echo "Microsoft.NETCore.App 8.0.1 [x]\nMicrosoft.NETCore.App 6.0.1 [x]"')
+    for licensed in tool_supply.LICENSED:
+        tool_settings.set_license(licensed, True)
 
 
 @pytest.mark.parametrize("known", sorted(BOUND))
 def test_a_known_program_with_a_tool_definition_binds_to_every_such_tool(known, tmp_path):
-    kt = next(k for k in tool_discovery.KNOWN_TOOLS if k.id == known)
-    prog = _program(tmp_path, f"{known}/{kt.files[0].replace('*', '4.4')}")
+    expected_by_tool: dict[str, str] = {}
+    for name in BOUND[known]:
+        globs = tool_supply._filenames(TOOL_SPECS[name], known)
+        expected_by_tool[name] = _program(tmp_path, f"{known}/{globs[0].replace('*', '4.4')}")
     _fake_runtimes(tmp_path)
     _detect(tmp_path)
     for name in BOUND[known]:
         sup = tool_supply.resolve(TOOL_SPECS[name], None, bundled_tools=frozenset())
-        assert (sup.state, sup.binary) == ("installed", prog), (known, name, sup)
+        assert (sup.state, sup.binary) == ("installed", expected_by_tool[name]), (known, name, sup)
 
 
 def test_fragpipe_binds_the_programs_in_its_install_directory(tmp_path):
@@ -506,7 +527,8 @@ def test_openms_binds_the_registered_tools_in_its_install_directory(tmp_path):
 
 @pytest.mark.parametrize("known", DETECT_ONLY)
 def test_a_known_program_with_no_tool_definition_is_detect_only_and_says_why(known, tmp_path):
-    kt = next(k for k in tool_discovery.KNOWN_TOOLS if k.id == known)
+    kt = tool_discovery.program(known)
+    assert kt is not None
     prog = _program(tmp_path, f"{known}/{kt.files[0].replace('*', '4.4')}")
     _detect(tmp_path)
     rows = {r["tool"]: r for r in tool_supply.summary()["detect_only"]}
@@ -516,9 +538,8 @@ def test_a_known_program_with_no_tool_definition_is_detect_only_and_says_why(kno
 
 
 def test_every_known_program_is_accounted_for():
-    ids = {k.id for k in tool_discovery.KNOWN_TOOLS}
-    assert len(ids) == 15
-    assert ids == set(BOUND) | set(DETECT_ONLY) | {"fragpipe", "openms"}
+    ids = {k.id for k in tool_discovery.known_probes()}
+    assert ids == set(BOUND) | set(DETECT_ONLY) | {"fragpipe"}
     for known in ids:
         bound = tool_supply.bound_tools(known)
         if known in DETECT_ONLY:
@@ -551,10 +572,12 @@ def test_a_link_called_like_the_tool_that_leads_elsewhere_is_refused(tmp_path):
 
 
 def test_a_tool_with_no_known_program_takes_only_the_file_its_definition_names(tmp_path):
-    spec = TOOL_SPECS["easypqp"]                         # default_binary ends in `easypqp`
-    right = _program(tmp_path, "ep/easypqp")
+    spec = dataclasses.replace(
+        TOOL_SPECS["easypqp"], name="custom-unprobed", default_binary="custom-unprobed", pack=None,
+    )
+    right = _program(tmp_path, "ep/custom-unprobed")
     wrong = _program(tmp_path, "ep/notepad")
-    assert tool_supply.known_id("easypqp") is None
+    assert tool_supply.known_id("custom-unprobed") is None
     assert tool_supply.validate_path(spec, wrong)[0] is None
     assert tool_supply.validate_path(spec, right)[0] == os.path.realpath(right)
 

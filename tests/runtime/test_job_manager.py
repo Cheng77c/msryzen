@@ -260,7 +260,7 @@ async def test_submit_step_failed(
         output_dir=str(tmp_path / "out"),
         params={}, thread_id=TH,
     )
-    await asyncio.sleep(0.05)
+    await asyncio.wait_for(manager._await_node(ref.node_id), timeout=5.0)
 
     node = await store.get_node(ref.node_id)
     assert node is not None

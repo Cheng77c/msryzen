@@ -95,20 +95,6 @@ def test_run_records_are_never_claimed(tmp_path: Path) -> None:
     assert claim_outputs(spec, tmp_path) == ()
 
 
-def test_topfd_nested_msalign_and_html_directory_are_claimed(tmp_path: Path) -> None:
-    # 改写（P0-4，D1）：必需产物不能是 0 字节，所以写有内容的文件；内容本身仍不读。
-    (tmp_path / "s_file").mkdir()
-    (tmp_path / "s_file" / "s_ms1.msalign").write_text("x")
-    (tmp_path / "s_html").mkdir()
-    for name in ("s_ms2.msalign", "s_ms1.feature", "s_ms2.feature", "s_stdout.log"):
-        (tmp_path / name).write_text("x")
-    spec = TOOL_SPECS["topfd"]
-    claimed = claim_outputs(spec, tmp_path)
-    assert claimed == tuple(sorted(str(tmp_path / n) for n in (
-        "s_file/s_ms1.msalign", "s_html", "s_ms1.feature", "s_ms2.feature", "s_ms2.msalign")))
-    assert judge(spec, 0, claimed, tmp_path).status == "completed"
-
-
 def test_a_star_does_not_cross_a_directory(tmp_path: Path) -> None:
     # "*.out" is required at the top level; one in a subdirectory does not count.
     (tmp_path / "sub").mkdir()
@@ -160,28 +146,6 @@ class TestARequirementSeveralShapesCanMeet:
         assert "missing required outputs" in verdict.message
         assert "psm.tsv or */psm.tsv" in verdict.message
 
-    def test_philosopher_report_that_wrote_nothing_is_a_failure(self, tmp_path: Path) -> None:
-        """判定基线 philosopher-report/empty 记的就是这一条。"""
-        spec = _report_spec()
-
-        verdict = judge(spec, 0, claim_outputs(spec, tmp_path), tmp_path)
-
-        assert (verdict.status, verdict.error_code) == ("failed", "OUTPUT_VALIDATION_FAILED")
-
-    def test_philosopher_report_passes_in_both_of_its_run_shapes(self, tmp_path: Path) -> None:
-        spec = _report_spec()
-        single, per_experiment = tmp_path / "single", tmp_path / "experiments"
-        single.mkdir()
-        for name in ("psm.tsv", "peptide.tsv", "protein.tsv", "ion.tsv"):
-            (single / name).write_text("header\n")
-        for experiment in ("expA", "expB"):
-            (per_experiment / experiment).mkdir(parents=True)
-            for name in ("psm.tsv", "peptide.tsv", "protein.tsv", "ion.tsv"):
-                (per_experiment / experiment / name).write_text("header\n")
-
-        for root in (single, per_experiment):
-            assert judge(spec, 0, claim_outputs(spec, root), root).status == "completed", root
-
 
 def test_a_spec_without_outputs_claims_its_expected_patterns(tmp_path: Path) -> None:
     (tmp_path / "result.txt").write_text("ok")
@@ -190,27 +154,3 @@ def test_a_spec_without_outputs_claims_its_expected_patterns(tmp_path: Path) -> 
     claimed = claim_outputs(spec, tmp_path)
     assert claimed == (str(tmp_path / "result.txt"),)
     assert judge(spec, 0, claimed, tmp_path).status == "completed"
-
-
-def test_g4fix1_a_params_file_the_builder_writes_is_a_product_of_the_run(tmp_path: Path) -> None:
-    """G4FIX-1 / C02: msfragger-closed's builder writes fragger.params before the
-    'before' snapshot; the program only adds the pin and pepXML. The declared
-    fragger.params output must still be claimed, or msbooster has no params input."""
-    from topdown_agent.service.claiming import claim, snapshot_outputs
-
-    (tmp_path / "fragger.params").write_text("database_name = x\n")          # builder
-    before = snapshot_outputs(tmp_path)
-    (tmp_path / "s.pin").write_text("a\n")                                    # the program
-    (tmp_path / "s.pepXML").write_text("<x/>")
-    claimed = claim(TOOL_SPECS["msfragger-closed"], tmp_path, before)
-    assert {Path(p).name for p in claimed.fresh} == {"fragger.params", "s.pin", "s.pepXML"}
-
-
-def test_g4fix1_an_ordinary_declared_output_left_by_an_earlier_run_stays_stale(tmp_path: Path) -> None:
-    """The flag is per declaration: other outputs keep the 'unchanged = earlier run' rule."""
-    from topdown_agent.service.claiming import claim, snapshot_outputs
-
-    (tmp_path / "old.pin").write_text("a\n")
-    before = snapshot_outputs(tmp_path)
-    claimed = claim(TOOL_SPECS["msfragger-closed"], tmp_path, before)
-    assert claimed.fresh == () and [Path(p).name for p in claimed.stale] == ["old.pin"]

@@ -8,9 +8,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-import yaml
-
-from topdown_agent.service import tooldefs, user_packs
+from tests.helpers.user_pack import write_user_pack
+from topdown_agent.service import user_packs
+from topdown_agent.service.packs import loader as pack_loader
 
 SCRIPT = Path(__file__).resolve().parents[3] / "topdown_agent/skills/tool-integration/scripts/lint_pack.py"
 
@@ -41,9 +41,7 @@ def _run(ws: Path, *args: str) -> tuple[int, dict]:
 
 def _base_manifest(name: str = "demo-lint") -> dict:
     return {
-        "schema_version": 2,
-        "name": name,
-        "version": "1.0",
+        "id": name,
         "label": "Demo Lint",
         "summary": "Minimal tool pack",
         "family": ["bottom-up"],
@@ -75,29 +73,46 @@ def _steps_run(args: list[str]) -> dict:
     }
 
 
-def _write_pack(ws: Path, name: str, data: dict) -> Path:
-    pack = ws / ".msryzen" / "toolpacks" / name
-    pack.mkdir(parents=True, exist_ok=True)
-    (pack / "tool.yaml").write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+def _write_pack(ws: Path, name: str, data: dict, *, tool_files: dict[str, str] | None = None) -> Path:
+    suite_dir = write_user_pack(
+        ws / ".msryzen" / "toolpacks",
+        name,
+        "1.0",
+        tools={name: data},
+        tool_files={name: tool_files} if tool_files else None,
+    )
     # A probe folder with unrelated text, so PROBE_FILES_NOT_FOUND stays out of these cases.
     probe = ws / ".msryzen" / "integrations" / name
     probe.mkdir(parents=True, exist_ok=True)
     (probe / "help.txt").write_text("usage: unrelated tool\n", encoding="utf-8")
-    return pack
+    return suite_dir
 
 
 def _locate_pack(spec):
     return (spec.default_binary, getattr(spec, "launcher", None))
 
 
-def test_lint_missing_and_unreadable_manifest(tmp_path: Path) -> None:
+def test_lint_missing_unreadable_legacy_and_schema_invalid(tmp_path: Path) -> None:
     rc, env = _run(tmp_path, str(tmp_path / "does-not-exist"))
     assert rc == 1 and env["error_code"] == "MANIFEST_NOT_FOUND"
-    bad_pack = tmp_path / ".msryzen" / "toolpacks" / "broken-yaml"
+    bad_pack = tmp_path / ".msryzen" / "toolpacks" / "broken-yaml" / "1.0"
     bad_pack.mkdir(parents=True)
-    (bad_pack / "tool.yaml").write_text("schema_version: [unclosed\n", encoding="utf-8")
+    (bad_pack / "suite.yml").write_text("pack_schema: [unclosed\n", encoding="utf-8")
     rc2, env2 = _run(tmp_path, str(bad_pack))
     assert rc2 == 1 and env2["error_code"] == "MANIFEST_UNREADABLE"
+
+    legacy = tmp_path / ".msryzen" / "toolpacks" / "legacy-demo"
+    legacy.mkdir(parents=True)
+    (legacy / "tool.yaml").write_text("schema_version: 2\nname: legacy-demo\n", encoding="utf-8")
+    rc3, env3 = _run(tmp_path, str(legacy))
+    assert rc3 == 1 and env3["error_code"] == "LEGACY_PACK_FORMAT"
+
+    bad_schema = _base_manifest("bad-schema")
+    bad_schema["params"][0]["type"] = "bogus_type"
+    pack4 = _write_pack(tmp_path, "bad-schema", bad_schema)
+    rc4, env4 = _run(tmp_path, str(pack4))
+    assert rc4 == 1 and env4["error_code"] == "SCHEMA_INVALID"
+    assert "params.0.type" in env4["field"]
 
 
 def test_lint_clean_pack_has_zero_warnings(tmp_path: Path) -> None:
@@ -115,7 +130,7 @@ def test_mode_switch_exposed_positive_and_negative(tmp_path: Path) -> None:
     pack = _write_pack(tmp_path, "mode-switch", data)
     rc, env = _run(tmp_path, str(pack))
     assert rc == 0 and [w["code"] for w in env["data"]["warnings"]] == ["MODE_SWITCH_EXPOSED"]
-    spec = tooldefs.load(pack, origin="workspace", strict=True)
+    spec = pack_loader.load_suite(pack, origin="workspace", strict=True)["mode-switch"]
     assert spec.name == "mode-switch"
 
     clean = _base_manifest("mode-clean")
@@ -129,12 +144,8 @@ def test_mode_switch_exposed_positive_and_negative(tmp_path: Path) -> None:
 
 def test_result_setting_hardcoded_positive_and_negative(tmp_path: Path) -> None:
     data = _base_manifest("hardcoded-cfg")
-    (tmp_path / ".msryzen" / "toolpacks" / "hardcoded-cfg").mkdir(parents=True, exist_ok=True)
-    (tmp_path / ".msryzen" / "toolpacks" / "hardcoded-cfg" / "search.cfg").write_text(
-        "fdr=0.01\n", encoding="utf-8"
-    )
     data["run"] = _steps_run(["binary", "pack:search.cfg", "input:primary", "opt:--threads=int:threads"])
-    pack = _write_pack(tmp_path, "hardcoded-cfg", data)
+    pack = _write_pack(tmp_path, "hardcoded-cfg", data, tool_files={"search.cfg": "fdr=0.01\n"})
     rc, env = _run(tmp_path, str(pack))
     assert rc == 0 and "RESULT_SETTING_HARDCODED" in [w["code"] for w in env["data"]["warnings"]]
 
@@ -142,40 +153,32 @@ def test_result_setting_hardcoded_positive_and_negative(tmp_path: Path) -> None:
     paramed["params"].append(
         {"name": "config_file", "type": "str", "default": "pack:search.cfg", "description": "Override search config"}
     )
-    (tmp_path / ".msryzen" / "toolpacks" / "param-cfg").mkdir(parents=True, exist_ok=True)
-    (tmp_path / ".msryzen" / "toolpacks" / "param-cfg" / "search.cfg").write_text("fdr=0.01\n", encoding="utf-8")
     paramed["run"] = _steps_run(["binary", "opt:--cfg=str:config_file", "input:primary", "opt:--threads=int:threads"])
-    pack2 = _write_pack(tmp_path, "param-cfg", paramed)
+    pack2 = _write_pack(tmp_path, "param-cfg", paramed, tool_files={"search.cfg": "fdr=0.01\n"})
     rc2, env2 = _run(tmp_path, str(pack2))
     assert rc2 == 0 and env2["data"]["warnings"] == []
 
 
 def test_wrapper_flag_undefined_positive_and_negative(tmp_path: Path) -> None:
-    pack_dir = tmp_path / ".msryzen" / "toolpacks" / "wrap-bad"
-    (pack_dir / "scripts").mkdir(parents=True)
-    wrapper = pack_dir / "scripts" / "wrap.py"
-    wrapper.write_text(
+    wrapper_src = (
         "#!/usr/bin/env python3\nimport argparse\n"
-        "ap = argparse.ArgumentParser()\nap.add_argument('--threads')\nap.parse_known_args()\n",
-        encoding="utf-8",
+        "ap = argparse.ArgumentParser()\nap.add_argument('--threads')\nap.parse_known_args()\n"
     )
-    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
     data = _base_manifest("wrap-bad")
     data["binary"] = {"program": "scripts/wrap.py"}
     data["params"].append({"name": "bogus", "type": "int", "default": 2, "description": "Bogus flag"})
     data["run"] = _steps_run(["binary", "input:primary", "opt:--threads=int:threads", "opt:--bogus=int:bogus"])
-    _write_pack(tmp_path, "wrap-bad", data)
+    pack_dir = _write_pack(tmp_path, "wrap-bad", data, tool_files={"scripts/wrap.py": wrapper_src})
+    wrapper = pack_dir / "tools" / "wrap-bad" / "scripts" / "wrap.py"
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IXUSR)
     rc, env = _run(tmp_path, str(pack_dir))
     assert rc == 0 and "WRAPPER_FLAG_UNDEFINED" in [w["code"] for w in env["data"]["warnings"]]
 
-    pack_ok = tmp_path / ".msryzen" / "toolpacks" / "wrap-ok"
-    (pack_ok / "scripts").mkdir(parents=True)
-    wrapper_ok = pack_ok / "scripts" / "wrap.py"
-    wrapper_ok.write_text(wrapper.read_text(encoding="utf-8"), encoding="utf-8")
-    wrapper_ok.chmod(wrapper_ok.stat().st_mode | stat.S_IXUSR)
     ok_data = _base_manifest("wrap-ok")
     ok_data["binary"] = {"program": "scripts/wrap.py"}
-    _write_pack(tmp_path, "wrap-ok", ok_data)
+    pack_ok = _write_pack(tmp_path, "wrap-ok", ok_data, tool_files={"scripts/wrap.py": wrapper_src})
+    wrapper_ok = pack_ok / "tools" / "wrap-ok" / "scripts" / "wrap.py"
+    wrapper_ok.chmod(wrapper_ok.stat().st_mode | stat.S_IXUSR)
     rc2, env2 = _run(tmp_path, str(pack_ok))
     assert rc2 == 0 and env2["data"]["warnings"] == []
 
@@ -216,20 +219,24 @@ def test_attack_a8_lint_warnings_are_disjoint_from_platform_errors(tmp_path: Pat
     m2["run"] = _steps_run(["binary", "const:--fixed-cutoff=0.01", "input:primary", "opt:--threads=int:threads"])
     cases.append(_write_pack(tmp_path, "a8-const", m2))
 
-    p3 = tmp_path / ".msryzen" / "toolpacks" / "a8-wrap"
-    (p3 / "scripts").mkdir(parents=True)
-    sc = p3 / "scripts" / "w.py"
-    sc.write_text(
-        "#!/usr/bin/env python3\nimport argparse\n"
-        "ap = argparse.ArgumentParser()\nap.add_argument('--threads')\nap.parse_known_args()\n",
-        encoding="utf-8",
-    )
-    sc.chmod(sc.stat().st_mode | stat.S_IXUSR)
     m3 = _base_manifest("a8-wrap")
     m3["binary"] = {"program": "scripts/w.py"}
     m3["params"].append({"name": "extra", "type": "int", "default": 1, "description": "Extra"})
     m3["run"] = _steps_run(["binary", "input:primary", "opt:--threads=int:threads", "opt:--extra=int:extra"])
-    cases.append(_write_pack(tmp_path, "a8-wrap", m3))
+    p3 = _write_pack(
+        tmp_path,
+        "a8-wrap",
+        m3,
+        tool_files={
+            "scripts/w.py": (
+                "#!/usr/bin/env python3\nimport argparse\n"
+                "ap = argparse.ArgumentParser()\nap.add_argument('--threads')\nap.parse_known_args()\n"
+            ),
+        },
+    )
+    sc = p3 / "tools" / "a8-wrap" / "scripts" / "w.py"
+    sc.chmod(sc.stat().st_mode | stat.S_IXUSR)
+    cases.append(p3)
 
     p4 = _write_pack(tmp_path, "a8-size", _base_manifest("a8-size"))
     (p4 / "blob.bin").write_bytes(b"x" * 2048)
@@ -240,12 +247,12 @@ def test_attack_a8_lint_warnings_are_disjoint_from_platform_errors(tmp_path: Pat
         rc, env = _run(tmp_path, str(pack_dir), "--max-mb", "0.001")
         assert rc == 0 and env["ok"], env
         codes = [w["code"] for w in env["data"]["warnings"]]
-        assert codes, f"expected lint warnings for {pack_dir.name}"
+        assert codes, f"expected lint warnings for {pack_dir.parent.name}"
         seen_codes.update(codes)
         assert set(codes).isdisjoint(PLATFORM_ERROR_CODES)
         # Every pack triggering a lint warning must still pass strict platform inspection.
-        loaded = tooldefs.load(pack_dir, origin="workspace", strict=True)
-        assert loaded.name == pack_dir.name
+        loaded = pack_loader.load_suite(pack_dir, origin="workspace", strict=True)
+        assert pack_dir.parent.name in loaded
         insp = user_packs.inspect(str(pack_dir), _locate_pack, root=reg_root)
         assert insp.report["ok"] is True, insp.errors_en
         assert not insp.errors_en and not insp.warnings_en

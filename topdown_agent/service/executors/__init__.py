@@ -10,18 +10,17 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..declarative import DeclarationError
-from . import argv, config_file, hooks, steps
+from . import argv, config_file, script, steps
 
 EXECUTORS = {
     "argv": argv.build_callbacks,
     "config_file": config_file.build_callbacks,
     "steps": steps.build_callbacks,
-    "hooks": hooks.build_callbacks,
+    "wrapper": script.build_callbacks,
 }
 
 
-# Where each executor's declaration keeps its input slots. `hooks` has none:
-# a Python callback declares nothing the DAG can read.
+# Where each executor's declaration keeps its input slots.
 SLOTS = {
     "argv": argv.input_roles,
     "config_file": argv.input_roles,     # same `inputs:` shape

@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from topdown_agent import path_bounds
+from topdown_agent.service import role_labels as _role_labels
 
 _API = "/api/v1"
 _DEFAULT_PORT = "7000"
@@ -74,8 +75,8 @@ class ViewerError(RuntimeError):
 #
 # ``roots`` says which directory to offer, in order. ``"parent"`` is the run's
 # group directory (``<group>/<step_id>`` → ``<group>``), which is where a
-# pipeline's sibling steps live: TopPIC's identifications are only half a
-# dataset, the spectra come from the msconvert step next to it. The first
+# pipeline's sibling steps live: search identifications are only half a
+# dataset, the spectra come from the converter step next to it. The first
 # candidate the viewer *accepts* wins; a rejected one costs one 400 and leaves
 # nothing behind (the viewer validates before it creates the job).
 _NO_VIEW_DEFAULT = "这一步的结果暂无交互可视化。"
@@ -408,13 +409,13 @@ def deep_link(slug: str, view: str | None = None, entity_id: str | None = None,
     )
 
 
-# ── Which TopPIC entity a link opens ─────────────────────────────────────────
+# ── Which top-down entity a link opens ───────────────────────────────────────
 #
-# TopPIC writes a "Prsm ID" column into both its prsm and proteoform tables but
+# Top-down search writes a "Prsm ID" column into both its prsm and proteoform tables but
 # numbers the rows independently: in a real run Prsm ID 279 is scan 4826 in
 # ``*_prsm.tsv`` and scan 4828 in ``*_proteoform.tsv``. The viewer imports
 # prsm.xml, so its PrSM ids follow the prsm table; its proteoform pages are
-# keyed by the viewer's own proteoform id, which is not TopPIC's "Proteoform
+# keyed by the viewer's own proteoform id, which is not the table's "Proteoform
 # ID" either. A link built from the wrong column opens a real, *different* row
 # and nothing in the URL says so — so an entity link is checked against the
 # viewer first, and carries a summary the model can compare with its own words.
@@ -426,7 +427,7 @@ _SUMMARY_PRSMS_MAX = 20
 
 
 def _entity_collection(view: str | None, dataset: dict) -> str | None:
-    """``"prsms"`` / ``"proteoforms"`` when *view* opens a TopPIC entity."""
+    """``"prsms"`` / ``"proteoforms"`` when *view* opens a top-down entity."""
     if view == "matches" and dataset.get("analysis_mode") == "TOP_DOWN":
         return "prsms"             # the alias resolves to td.prsms there
     return _ENTITY_VIEWS.get(view or "")
@@ -512,7 +513,7 @@ def prsm_ids_for_scan(slug: str, cutoff: str, scan: str) -> list[int]:
 
 def check_entity(slug: str, view: str | None, entity_id: str | None = None,
                  scan: str | None = None, cutoff: str | None = None) -> dict:
-    """Resolve and verify the TopPIC entity a deep link would open.
+    """Resolve and verify the top-down entity a deep link would open.
 
     Returns ``{"entity_id": …, "summary": …}`` for a PrSM / proteoform view, or
     ``{}`` when there is nothing to check. Raises instead of letting a link
@@ -531,7 +532,7 @@ def check_entity(slug: str, view: str | None, entity_id: str | None = None,
     cutoff = cutoff or default_cutoff(dataset)
     if collection is None or cutoff is None:
         if scan:
-            raise ViewerError("scan 只能配合 TopPIC 结果的 prsms / proteoforms 视图使用",
+            raise ViewerError(f"scan 只能配合 {_role_labels.search_label()} 结果的 prsms / proteoforms 视图使用",
                               code="INVALID_ARGUMENT", retryable=False)
         return {}
     is_prsm = collection == "prsms"
@@ -565,12 +566,12 @@ def check_entity(slug: str, view: str | None, entity_id: str | None = None,
     detail = _get_entity(slug, cutoff, collection, entity_id)
     if detail is None:
         hint = ("PrSM 编号要取自 *_prsm.tsv 的 Prsm ID" if is_prsm else
-                "蛋白型页面用的是可视化服务自己的编号，不是 TopPIC 表里的 Proteoform ID；用 scan 定位")
+                f"蛋白型页面用的是可视化服务自己的编号，不是 {_role_labels.search_label()} "
+                "表里的 Proteoform ID；用 scan 定位")
         raise ViewerError(
             f"编号 {entity_id} 在这份数据的 {collection} 里不存在（{hint}）"
             + (f"；scan {scan} 对应的编号是 {scan_ids}" if scan else ""),
-            code="ENTITY_NOT_FOUND", retryable=False,
-            data={"candidates": by_scan} if by_scan else None)
+            code="ENTITY_NOT_FOUND", retryable=False, data={"candidates": by_scan} if by_scan else None)
     summary = summarize_one(detail)
     if by_scan is not None and str(summary[key]) not in {str(c[key]) for c in by_scan}:
         opened = (f"scan {summary['scan']} 的那条" if is_prsm else
@@ -646,7 +647,7 @@ def ensure_dataset(*, candidates: list[tuple[str, str | None]], slug: str, name:
     """Idempotently make *slug* exist in the viewer; return its dataset record.
 
     ``candidates`` are ``(source_path, import_type)`` pairs tried in order —
-    see the tool.yaml ``viewer.imports``. An already-imported slug short-circuits: that is what
+    see the meta.yml ``viewer.imports``. An already-imported slug short-circuits: that is what
     makes calling ``prepare`` twice free.
     """
     existing = get_dataset(slug)
@@ -715,13 +716,13 @@ def node_candidates(node: Any) -> list[tuple[str, str | None]]:
     return out
 
 
-#: The one place a declared import type may be widened: TopPIC output is either
+#: The one place a declared import type may be widened: top-down search output is either
 #: the HTML tree or the native XML/msalign pair, and which one a directory holds
 #: is not something the caller can be asked to know. Nothing else is widened —
 #: **never** fall back to "let the viewer decide" on a caller-supplied path —
 #: pointing at a search directory could auto-detect an mzML inside it and import
 #: it as spectra-only, returning a link without identifications.
-#: BU_DIA_NN reads all_report.parquet; DIA-NN 1.8 writes report.tsv only.
+#: BU_DIA_NN reads all_report.parquet; DIA 1.8 writes report.tsv only.
 _UNSUPPORTED_IMPORT_TYPES = frozenset({"BU_DIA_NN"})
 _TOPPIC_PAIR = ("TD_TOPPIC_HTML", "TD_TOPPIC_NATIVE")
 
@@ -747,8 +748,8 @@ def no_view_hint(node: Any) -> str:
 
 def viewer_of(tool: Any) -> Any:
     """The tool's declared ``viewer`` section (an empty one for a tool that declares none)."""
+    from topdown_agent.service.packs.fields import Viewer
     from topdown_agent.service.specs import TOOL_SPECS
-    from topdown_agent.service.tooldefs.fields import Viewer
     return getattr(TOOL_SPECS.get(str(tool)), "viewer", None) or Viewer()
 
 
@@ -874,17 +875,16 @@ def _save_recipe_probe(api: str, started: float, order: int, enabled: bool, reci
             _RECIPE_PROBE_CACHE[api] = (started, enabled, recipes)
             _RECIPE_CACHE_ORDER[api] = order
 
-#: Name prefixes of tool families no single registered tool stands for, and the names the
-#: viewer's import recipes use for them. A registered tool declares its own
-#: (`viewer.recipe_aliases`).
-_TOOL_FAMILY_ALIASES: dict[str, tuple[str, ...]] = {
-    "msfragger": ("msfragger", "fragpipe"),
-    "philosopher": ("philosopher", "fragpipe"),
-    "fp-tmt": ("fptmt", "tmtintegrator", "fragpipe"),
+#: Non-registered family aliases; registered suites/companions are derived dynamically.
+_STATIC_FAMILY_ALIASES: dict[str, tuple[str, ...]] = {
     "pfind": ("pfind",),
 }
 
-_SPECTRA_TOOLS = frozenset({"thermorawfileparser"})   # a converter no tool.yaml declares
+def _suite_family_aliases() -> dict[str, tuple[str, ...]]:
+    return _role_labels.suite_family_aliases(_STATIC_FAMILY_ALIASES)
+
+
+_SPECTRA_TOOLS = frozenset({"thermorawfileparser"})   # a converter no meta.yml declares
 
 
 def _norm_token(text: str) -> str:
@@ -992,7 +992,7 @@ def matching_import_recipes(tool_or_name: str | None, recipes: list[dict]) -> li
 
     candidate_norms: list[str] = [exact_norm]
     base_prefix = raw.split("-", 1)[0].split("_", 1)[0]
-    families = {**_TOOL_FAMILY_ALIASES, **_declared_aliases()}
+    families = {**_suite_family_aliases(), **_declared_aliases()}
     for key, aliases in families.items():
         if raw == key or raw.startswith(f"{key}-") or base_prefix == key:
             for norm_alias in (_norm_token(alias) for alias in aliases):

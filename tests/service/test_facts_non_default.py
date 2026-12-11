@@ -6,14 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.service._toolyaml import load_pack
-from tests.service.test_toolpacks_loader import _clone
+from tests.helpers.user_pack import clone_pack_fixture
+from topdown_agent.service import packs
 from topdown_agent.service.facts import compute_facts
 from topdown_agent.service.models import ParamDef
 from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.service.toolpacks import ToolpackError
 
-DEMO = Path(__file__).parent / "_toolpack_fixtures" / "demotool"
+DEMO_SUITE = Path(__file__).parent / "_toolpack_fixtures" / "demotool" / "9.9.9"
 
 
 def _facts(spec, params):
@@ -70,14 +70,14 @@ def test_paramdef_without_effect_is_unchanged():
 # ── toolpack manifests ───────────────────────────────────────────────────────
 
 def test_manifest_without_effect_loads_as_before(tmp_path):
-    _, spec, _ = load_pack(_clone(tmp_path))
+    spec = packs.load_suite(clone_pack_fixture(DEMO_SUITE, tmp_path), origin="user", strict=False)["demotool"]
     assert all(p.effect == "" for p in spec.param_defs.values())
 
 
 def test_manifest_effect_is_parsed_and_reaches_facts(tmp_path):
     def mutate(data):
         next(p for p in data["params"] if p["name"] == "mode")["effect"] = "result"
-    _, spec, _ = load_pack(_clone(tmp_path, mutate))
+    spec = packs.load_suite(clone_pack_fixture(DEMO_SUITE, tmp_path, mutate), origin="user", strict=False)["demotool"]
     assert spec.param_defs["mode"].effect == "result"
     assert _facts(spec, {"mode": "thorough"})["non_default_params"]["params"] == [
         {"name": "mode", "value": "thorough", "default": "fast"}]
@@ -88,7 +88,7 @@ def test_manifest_with_unknown_effect_is_rejected(tmp_path):
     def mutate(data):
         data["params"][0]["effect"] = "important"
     with pytest.raises(ToolpackError, match="'important' is not one of"):
-        load_pack(_clone(tmp_path, mutate))
+        packs.load_suite(clone_pack_fixture(DEMO_SUITE, tmp_path, mutate), origin="user", strict=False)
 
 
 def test_tool_integration_card_asks_for_the_effect_field():

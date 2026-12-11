@@ -81,22 +81,24 @@ async def test_lineage_nodes_inputs_outputs_and_runs(env, where: str) -> None:
     store, ws, ext = env
     raw = _place(ws, ext, where, "in", "a.raw")
     out = _place(ws, ext, where, "runs", "r1")
+    log = str(Path(out) / "topfd.log")
+    out_file = str(Path(out) / "a.msalign")
     await store.ensure_lineage_root("r1", raw, thread_id="t1")
     assert await store.get_root_input_path("r1") == raw
     node = NodeFact(node_id="n1", root_id="r1", parent_node_id=None, job_group_id=None, tool="topfd",
                     inputs=[InputSpec(path=raw, input_type=InputType.PRIMARY, name="raw")],
-                    output_dir=out, log_file=f"{out}/topfd.log", output_files=[f"{out}/a.msalign"])
+                    output_dir=out, log_file=log, output_files=[out_file])
     await store.insert_node(node)
     got = await store.get_node("n1")
     assert got is not None
-    assert (got.output_dir, got.log_file, got.output_files) == (out, f"{out}/topfd.log", [f"{out}/a.msalign"])
+    assert (got.output_dir, got.log_file, got.output_files) == (out, log, [out_file])
     assert [i.path for i in got.inputs] == [raw]
     await store.insert_node_run(NodeRun(run_id="nr1", node_id="n1", version=1, params={}, status="COMPLETED",
-                                        submitted_at=_utcnow(), output_dir=out, log_file=f"{out}/topfd.log",
-                                        output_files=[f"{out}/a.msalign", _place(ws, ext, where, "x.txt")]))
+                                        submitted_at=_utcnow(), output_dir=out, log_file=log,
+                                        output_files=[out_file, _place(ws, ext, where, "x.txt")]))
     run = (await store.list_node_runs("n1"))[0]
-    assert (run.output_dir, run.log_file) == (out, f"{out}/topfd.log")
-    assert run.output_files == [f"{out}/a.msalign", _place(ws, ext, where, "x.txt")]
+    assert (run.output_dir, run.log_file) == (out, log)
+    assert run.output_files == [out_file, _place(ws, ext, where, "x.txt")]
     await _assert_relative(store)
 
 

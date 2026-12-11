@@ -7,13 +7,15 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.helpers.tool_dirs import tool_decl, tool_dir
+from tests.helpers.user_pack import default_suite_doc
 from topdown_agent.service import artifact_types as A
-from topdown_agent.service import tooldefs
+from topdown_agent.service import packs
 from topdown_agent.service.specs import TOOL_SPECS, InputRole, OutputDecl
 from topdown_agent.service.toolpacks import ToolpackError
 
 TYPES = A.load()
-SAGE = tooldefs.BUILTIN_DIR / "sage"
+SAGE = tool_dir("sage")
 
 
 @pytest.mark.parametrize("name", sorted(TOOL_SPECS))
@@ -56,17 +58,21 @@ def test_input_roles_stay_empty_for_in_tree_tools() -> None:
     assert all(not s.input_roles for s in TOOL_SPECS.values() if s.origin == "builtin" and not s.invocation)
 
 
-# ── the same fields declared by a pack's tool.yaml ────────────────────────
+# ── the same fields declared by a pack's meta.yml ─────────────────────────
 
 def _sage_copy(root: Path, mutate) -> Path:
-    """Copy tooldefs/sage under `root`, editing its tool.yaml."""
-    dst = root / "sage"
+    """Copy sage under ``root`` as a versioned suite pack, editing its meta.yml."""
+    suite_dir = root / "sage" / "1.0.0"
+    dst = suite_dir / "tools" / "sage"
     shutil.copytree(SAGE, dst)
-    manifest = dst / "tool.yaml"
-    data = yaml.safe_load(manifest.read_text(encoding="utf-8"))
+    (suite_dir / "suite.yml").write_text(
+        yaml.safe_dump(default_suite_doc("sage", "1.0.0"), sort_keys=False), encoding="utf-8",
+    )
+    data = tool_decl("sage")
+    assert data is not None
     mutate(data)
-    manifest.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    return dst
+    (dst / "meta.yml").write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    return suite_dir
 
 
 def test_a_manifest_slot_maps_from_and_as_onto_the_dataclass(tmp_path: Path) -> None:
@@ -74,7 +80,7 @@ def test_a_manifest_slot_maps_from_and_as_onto_the_dataclass(tmp_path: Path) -> 
         d["inputs"] = [{"role": "database", "type": "fasta", "extensions": [".fasta"],
                         "from": "workflow", "as": "param:db"}]
         d["outputs"] = [{"pattern": "results.sage.tsv", "type": "psm_tsv.sage", "required": True}]
-    spec = tooldefs.load(_sage_copy(tmp_path, mutate), origin="user", strict=False)
+    spec = packs.load_suite(_sage_copy(tmp_path, mutate), origin="user", strict=False)["sage"]
     assert spec.inputs == (InputRole("database", (".fasta",), type="fasta",
                                      from_="workflow", as_="param:db"),)
     assert spec.outputs == (OutputDecl("results.sage.tsv", "psm_tsv.sage", required=True),)
@@ -84,13 +90,13 @@ def test_a_manifest_naming_an_unknown_type_is_refused(tmp_path: Path) -> None:
     def mutate(d: dict) -> None:
         d["outputs"] = [{"pattern": "results.sage.tsv", "type": "no_such_type"}]
     with pytest.raises(ToolpackError, match="no_such_type"):
-        tooldefs.load(_sage_copy(tmp_path, mutate), origin="user", strict=False)
+        packs.load_suite(_sage_copy(tmp_path, mutate), origin="user", strict=False)
 
 
 def test_facts_come_from_the_facts_section(tmp_path: Path) -> None:
     def top_level(d: dict) -> None:
         d["facts"] = {"psm": {"output_type": "psm_tsv.sage", "q_column": "spectrum_q"}}
-    spec = tooldefs.load(_sage_copy(tmp_path / "b", top_level), origin="user", strict=False)
+    spec = packs.load_suite(_sage_copy(tmp_path / "b", top_level), origin="user", strict=False)["sage"]
     assert spec.facts == {"psm": {"output_type": "psm_tsv.sage", "q_column": "spectrum_q"}}
 
 
@@ -98,4 +104,4 @@ def test_an_unknown_fact_kind_is_refused(tmp_path: Path) -> None:
     def mutate(d: dict) -> None:
         d["facts"] = {"verdict": {"output_type": "psm_tsv.sage"}}
     with pytest.raises(ToolpackError, match="verdict"):
-        tooldefs.load(_sage_copy(tmp_path, mutate), origin="user", strict=False)
+        packs.load_suite(_sage_copy(tmp_path, mutate), origin="user", strict=False)

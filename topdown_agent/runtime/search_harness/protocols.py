@@ -113,6 +113,8 @@ class ActionResolution:
     authorized_file_params: dict[str, tuple[str, ...]] = field(default_factory=dict)
     inputs: tuple[str, ...] | None = None
     direct_outcome: PipelineOutcome | None = None
+    extra_metrics: dict[str, float] = field(default_factory=dict)
+    extra_evidence: tuple[EvidenceRecord, ...] = ()
 
 
 @runtime_checkable

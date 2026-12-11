@@ -12,7 +12,7 @@ export type ProgramCandidate = {
   tool: string;
   label: string;
   path: string;
-  found_by: "registry" | "app_paths" | "path" | "common_dir";
+  found_by: "registry" | "app_paths" | "path" | "common_dir" | "install_dir";
   version: string | null;
   version_source: "registry" | "file_resource" | "file_name" | null;
   state: ProgramState;

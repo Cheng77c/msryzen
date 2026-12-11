@@ -41,6 +41,7 @@ from topdown_agent.path_bounds import is_within
 from topdown_agent.runtime import background as bg
 from topdown_agent.runtime import run_records, run_table, task_lifecycle
 from topdown_agent.runtime.graph_doc import open_tabs
+from topdown_agent.runtime.node_origin import attach_run_verification
 from topdown_agent.runtime.plan_run import ApprovalStale
 from topdown_agent.runtime.store import JobStore
 from topdown_agent.workspace import WorkspaceError, layout
@@ -842,10 +843,10 @@ def build_run_workflow_tools(adapter: AgentAdapter) -> list[BaseTool]:
             if vw:
                 detail["verify_warnings"] = vw
                 note += verify_step.format_verify_warnings(vw)
+            await attach_run_verification(detail, nodes, adapter._jm._store)
             ws_root = await _resolve_workspace_root(thread_id, data)
             from topdown_agent.runtime.facts_batch import batch_path_for_nodes
-            batch = await batch_path_for_nodes(nodes, run_dir, job_id)
-            if batch:
+            if batch := await batch_path_for_nodes(nodes, run_dir, job_id):
                 shown_batch = model_display_path(batch, ws_root) or batch
                 detail["facts_batch"] = shown_batch
                 note += f" The run's counts summed over its samples: {shown_batch}"

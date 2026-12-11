@@ -43,21 +43,6 @@ def test_windows_crash_codes_are_named_in_hex() -> None:
     assert "0xC00000FD 栈溢出" in _judge(0xC00000FD).message
 
 
-@pytest.mark.parametrize("code", [193, 2203263403])
-def test_mspathfindert_real_baseline_exits_stay_completed(code, tmp_path: Path) -> None:
-    """Real records: Wine exit 193 (phase1/p0-4/a100/nm/results.json), Windows exit 2203263403
-    (phase0/z5-winbaseline/tool-matrix/results.json): the FDR step failed, the target table was written."""
-    spec = TOOL_SPECS["mspathfindert"]
-    files = []
-    for rel in S.required_files(spec):
-        f = tmp_path / rel
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text("content")
-        files.append(str(f))
-    v = claiming.judge(spec, code, tuple(files), tmp_path)
-    assert v.status == "completed", v
-
-
 def test_an_unknown_exit_status_is_never_completed() -> None:
     v = _judge(None)
     assert v.status == "failed" and v.error_code == "LOST", v
@@ -68,12 +53,6 @@ def test_the_message_names_the_exit_when_the_product_is_missing(code=3, word="ex
                            expected_output_patterns=(), required_any=(("a.tsv",),))
     v = _judge(code, spec)
     assert v.status == "failed" and word in v.message and "a.tsv" in v.message, v
-
-
-def test_abacus_declares_its_required_product() -> None:
-    spec = TOOL_SPECS["abacus"]
-    assert S.has_required(spec)
-    assert claiming.missing_required(spec, (), "/out") != []
 
 
 def test_a_child_holding_the_pipe_does_not_hold_the_run(tmp_path: Path) -> None:
@@ -141,15 +120,6 @@ def test_a_child_writing_every_50ms_does_not_hold_the_run(tmp_path: Path) -> Non
 # target table was written: completed, as in the baseline.
 HASH_EXITS = {"st_1.mzML": 3342185290, "st_3.mzML": 3685202956,
               "Mit_Old1_T1.mzML": 3807790244, "sample.mzML": 3467328467}
-
-
-@pytest.mark.parametrize("name", sorted(HASH_EXITS))
-def test_mspathfindert_hash_exit_codes_in_the_crash_range_stay_completed(name, tmp_path: Path) -> None:
-    spec = TOOL_SPECS["mspathfindert"]
-    f = tmp_path / f"{name.rsplit('.', 1)[0]}_IcTarget.tsv"
-    f.write_text("Scan\tSequence\n")
-    v = claiming.judge(spec, HASH_EXITS[name], (str(f),), tmp_path)
-    assert v.status == "completed", v
 
 
 def test_a_hash_exit_is_never_worded_as_a_crash(tmp_path: Path) -> None:

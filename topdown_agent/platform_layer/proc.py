@@ -37,6 +37,11 @@ Where the supervisor does not answer in time the backend SIGKILLs both groups.
 SERVICE, SESSION and SHARED are unchanged, and so is a TASK started with
 ``outlives_backend=True`` (the AutoSearch runner). Other POSIX systems (no /proc) also
 run unchanged and have no ``identity``.
+
+**Windows** runs every kind (including ``outlives_backend=True``) via ``proc_windows.py`` / ``winlaunch.py`` (Job
+object + control pipe; backend exit ends the tree as ``parent_lost``). ``rss_bytes`` caps Job commit memory;
+``fsize_bytes``/``nproc`` warn once and are not applied; ``kill_grace_seconds``/``rss_poll_seconds``/``graceful_exit``
+are ignored; bare ``argv[0]`` resolves via ``env`` PATH; ``result_path`` is honored for every kind.
 """
 from __future__ import annotations
 
@@ -57,6 +62,8 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
+
+from . import process_ops
 
 if TYPE_CHECKING:
     from topdown_agent.service.limits import ResourceLimits
@@ -173,22 +180,21 @@ async def spawn(
 ) -> "ProcessHandle":
     """Start ``argv`` as a process of ``kind``. The environment is exactly ``env``.
 
-    ``kill_grace_seconds`` and ``rss_poll_seconds`` are the runner's
-    ``kill_grace_seconds`` and ``heartbeat_interval``.
+    ``kill_grace_seconds`` and ``rss_poll_seconds`` are the runner's ``kill_grace_seconds`` and ``heartbeat_interval``.
 
-    ``result_path`` (TASK under the supervisor): the supervisor's result record
-    is also written there (temp file, fsync, rename), so what happened to the
-    tree survives the backend. Its directory must exist.
+    ``result_path`` (Linux TASK / all Windows kinds): the launcher's result record is also written there (temp file,
+    fsync, rename), so what happened to the tree survives the backend. Its directory must exist.
 
-    ``outlives_backend`` (POSIX): a TASK that is meant to live on when the backend
-    goes — the AutoSearch runner, which a later backend finds again by its pidfile —
-    is started unsupervised, as before. Everything else is tied to the backend.
+    ``outlives_backend`` (POSIX): a TASK meant to live on when the backend goes (the AutoSearch runner, found by its
+    pidfile) starts unsupervised, as before. Everything else is tied to the backend.
 
-    ``graceful_exit`` (POSIX): give the remaining process group the configured
-    grace period to finish after the task itself exits.
+    ``graceful_exit`` (POSIX): give the remaining process group the configured grace period after the task exits.
+    ``sandbox_status_token`` (Linux TASK): receive the original wait status from the program inside the sandbox.
 
-    ``sandbox_status_token`` (Linux TASK): receive the original wait status
-    from the program inside the sandbox.
+    **Windows**: every kind (including ``outlives_backend=True``) uses ``winlaunch.py`` (Job object + control pipe,
+    ``parent_lost`` on backend exit); ``rss_bytes`` caps Job commit memory, ``fsize_bytes``/``nproc`` warn once and
+    are not applied, ``kill_grace_seconds``/``rss_poll_seconds``/``graceful_exit`` are ignored, bare ``argv[0]``
+    resolves against ``env`` PATH, and ``result_path`` is honored for every kind.
     """
     kind = Kind(kind)
     argv = [os.fspath(a) for a in argv]
@@ -196,6 +202,13 @@ async def spawn(
         raise ValueError("empty argv")
     if kind is Kind.SERVICE and limits is not None:
         raise ValueError("a service takes no limits")
+    if _windows_platform():
+        from . import proc_windows
+        return await proc_windows.spawn_windows(
+            kind, argv, proc_windows.WindowsSpawnOptions(
+                env=env, cwd=os.fspath(cwd), limits=limits, stdin=stdin, stdout=stdout,
+                stderr=stderr, limit=limit, result_path=result_path,
+                sandbox_status_token=sandbox_status_token))
     cls = (_SupervisedHandle if kind is Kind.TASK and not outlives_backend and _supervised_platform()
            else _PosixHandle)
     if sandbox_status_token and cls is not _SupervisedHandle:
@@ -220,10 +233,10 @@ class ProcessHandle:
 
     _proc: asyncio.subprocess.Process
 
-    #: Who to find again after a restart (``platform_layer.residual``): a dict
-    #: with platform, supervisor_pid, supervisor_ctime, tool_pgid, tool_ctime,
-    #: boot_id (+ launcher_pid, launcher_ctime on Windows). None until the
-    #: process has started, and always None where nothing supervises it.
+    #: Who to find again after a restart (``platform_layer.residual``): a dict with
+    #: platform, supervisor_pid, supervisor_ctime, tool_pid, tool_pgid, tool_ctime,
+    #: boot_id on Linux, or the same plus launcher_pid/launcher_ctime (tool_pgid and
+    #: boot_id None) on Windows. None until started, and None on unsupervised paths.
     identity: dict | None = None
 
     @property
@@ -283,14 +296,14 @@ class _PosixHandle(ProcessHandle):
             # prlimit_available probes PATH (blocking): off the event loop.
             if await asyncio.to_thread(prlimit_available):
                 argv = build_prlimit_prefix(limits) + argv
-            elif kind is Kind.TASK:
+            elif kind is Kind.TASK and process_ops.supports_rlimits():
                 # The runner's fallback; the kernel runs without quotas instead.
                 preexec = build_setrlimit_preexec(limits)
         started = time.monotonic()
         try:
             proc = await asyncio.create_subprocess_exec(
                 *argv, cwd=cwd, env=dict(env), stdin=stdin, stdout=stdout, stderr=stderr,
-                start_new_session=True, preexec_fn=preexec, limit=limit)
+                **process_ops.subprocess_spawn_kwargs(preexec), limit=limit)
         except OSError as exc:
             raise SpawnFailed(Outcome(reason=SPAWN_FAILED, exit_code=None,
                                       wall_seconds=time.monotonic() - started,
@@ -344,14 +357,7 @@ class _PosixHandle(ProcessHandle):
             await self._watchdog
         if self._graceful_exit:
             await _finish_process_group(self.pid, self._grace)
-        reason = self._reason
-        if reason is None:
-            if code == -signal.SIGXCPU:
-                reason = "limit:CPU"
-            elif code == -signal.SIGXFSZ:
-                reason = "limit:FSIZE"
-            else:
-                reason = EXITED
+        reason = self._reason or process_ops.rlimit_exit_reason(code) or EXITED
         self._outcome = Outcome(reason=reason, exit_code=code,
                                 wall_seconds=round(time.monotonic() - self._started, 3),
                                 peak_memory_bytes=self._peak_rss, memory_measure="rss_tree")
@@ -360,6 +366,11 @@ class _PosixHandle(ProcessHandle):
     async def stop(self) -> Outcome:
         await self._end(CANCELLED)
         return await self.wait()
+
+
+def _windows_platform() -> bool:
+    """Windows uses ``winlaunch.py`` (Job Object + control pipe) for every spawn."""
+    return sys.platform == "win32"
 
 
 def _supervised_platform() -> bool:
@@ -687,19 +698,20 @@ async def _finish_process_group(pgid: int, grace_seconds: float) -> None:
         os.killpg(pgid, signal.SIGKILL)
 
 
+async def _signal_target(pid: int, *, force: bool) -> None:
+    with suppress(ProcessLookupError, PermissionError, OSError):
+        os.killpg(os.getpgid(pid), signal.SIGKILL if force else signal.SIGTERM)
+
+
 async def _kill_group_graceful(process: asyncio.subprocess.Process, grace_seconds: float) -> None:
     """The runner's ``_kill_group_async``: SIGTERM the group, SIGKILL after the grace."""
     if process.returncode is not None:
         return
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGTERM)
-    try:
+    await _signal_target(process.pid, force=False)
+    with suppress(asyncio.TimeoutError):
         await asyncio.wait_for(process.wait(), timeout=grace_seconds)
         return
-    except asyncio.TimeoutError:
-        pass
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGKILL)
+    await _signal_target(process.pid, force=True)
     with suppress(asyncio.TimeoutError):
         await asyncio.wait_for(process.wait(), timeout=5)
 
@@ -708,8 +720,7 @@ async def _kill_tree_now(proc: asyncio.subprocess.Process) -> None:
     """The kernel's ``kill_process_tree``: SIGKILL the group and the child, then reap."""
     if proc.returncode is not None:
         return
-    with suppress(ProcessLookupError, PermissionError, OSError):
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    await _signal_target(proc.pid, force=True)
     with suppress(ProcessLookupError):
         proc.kill()
     with suppress(asyncio.TimeoutError):
@@ -767,30 +778,29 @@ class _Prepared:
         self.files: tuple[str, int, int, int, int] | None = None
 
 
-def _prepare_supervisor_files_sync(env: Mapping[str, str], box: _Prepared) -> None:
-    """The supervisor's env file and its two pipes, made in one go (pool thread). The
-    control pipe's write end is non-blocking: the loop writes cancel lines to it, and a
-    full pipe (EAGAIN, an OSError the writer ignores) only means a cancel is already queued."""
-    fd, env_file = tempfile.mkstemp(prefix="supervisor-env-", suffix=".json", dir=_env_dir())
+def _prepare_supervisor_files_sync(
+    env: Mapping[str, str], box: _Prepared, *,
+    prefix: str = "supervisor-env-", use_private_dir: bool = True, nonblocking_ctl: bool = True,
+) -> None:
+    """Env file and control/status pipes, made in one go (pool thread)."""
+    fd, env_file = tempfile.mkstemp(prefix=prefix, suffix=".json", dir=_env_dir() if use_private_dir else None)
     fds: list[int] = []
     try:
-        try:
-            fh = os.fdopen(fd, "w", encoding="ascii")
-        except BaseException:
-            os.close(fd)
-            raise
-        with fh:
+        with os.fdopen(fd, "w", encoding="ascii") as fh:
+            fd = -1
             json.dump(dict(env), fh)          # ASCII escapes: surrogate-escaped bytes round-trip
-        fds.extend(os.pipe())
-        fds.extend(os.pipe())
-        os.set_blocking(fds[1], False)
+        fds.extend((*os.pipe(), *os.pipe()))
+        if nonblocking_ctl:
+            os.set_blocking(fds[1], False)
     except BaseException:
+        if fd >= 0:
+            fds.append(fd)
         _release_supervisor_files_sync(env_file, *fds)
         raise
-    files = (env_file, *fds)
+    files = (env_file, fds[0], fds[1], fds[2], fds[3])
     with box.lock:
         if not box.abandoned:
-            box.files = files               # type: ignore[assignment]
+            box.files = files
             return
     _release_supervisor_files_sync(*files)
 
@@ -825,19 +835,24 @@ async def _finish_shielded(coro: Any) -> None:
         log.exception("cleanup after an aborted start failed")
 
 
-async def _abort_start(handle: "_SupervisedHandle | None", env_file: str | None) -> None:
+async def _abort_start(
+    handle: "ProcessHandle | None", env_file: str | None,
+    launcher_proc: asyncio.subprocess.Process | None = None,
+) -> None:
     if handle is not None:
         with suppress(Exception):
             await handle.stop()
+    elif launcher_proc is not None:
+        with suppress(ProcessLookupError, OSError):
+            launcher_proc.kill()
     if env_file is not None:
         await _pool_call(_unlink, env_file)
 
 
-async def _prepare_supervisor_files(env: Mapping[str, str]) -> tuple[str, int, int, int, int]:
-    """``_prepare_supervisor_files_sync`` off the event loop. A cancel that lands while the
-    thread is still working cannot stop it: it releases what it made when it finishes."""
+async def _prepare_supervisor_files(env: Mapping[str, str], worker: Any = None) -> tuple[str, int, int, int, int]:
+    """Run ``worker`` (default ``_prepare_supervisor_files_sync``) off the event loop; release on cancel."""
     box = _Prepared()
-    fut = asyncio.wrap_future(_SUP_POOL.submit(_prepare_supervisor_files_sync, dict(env), box))
+    fut = asyncio.wrap_future(_SUP_POOL.submit(worker or _prepare_supervisor_files_sync, dict(env), box))
     try:
         await asyncio.shield(fut)
     except BaseException:
@@ -869,9 +884,9 @@ def run_sync(
     """Run a TASK to its end from synchronous code: (outcome, stdout, stderr).
 
     For the entries that are plain functions (the tools doctor, hookkit's
-    workspace helpers, the AutoSearch TopPIC runner). ``on_line(bytes)`` sees
-    each stdout line as it arrives; a line ends at "\\n" or at "\\r" (TopFD and
-    TopPIC redraw a progress line with "\\r" for a whole phase, and a caller
+    workspace helpers, the AutoSearch search runner). ``on_line(bytes)`` sees
+    each stdout line as it arrives; a line ends at "\\n" or at "\\r" (tools may
+    redraw a progress line with "\\r" for a whole phase, and a caller
     watching for progress would otherwise see nothing until the phase ends).
     A timeout is ``limits.wall_seconds``: the
     launcher ends the tree and the outcome reads ``limit:WALL``. Runs an event

@@ -1,8 +1,0 @@
-Philosopher 5.1.0 — GNU General Public License v3.0 (GPL-3.0-only)
-Upstream: https://github.com/Nesvilab/philosopher
-
-Philosopher is licensed under the GNU General Public License, Version 3:
-  https://www.gnu.org/licenses/gpl-3.0.txt
-
-Corresponding source code is available at:
-  https://github.com/Nesvilab/philosopher/releases/tag/v5.1.0

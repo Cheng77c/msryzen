@@ -164,15 +164,17 @@ def test_fasta_decoy_blocking_mixed_prefixes_and_midfile_ratio(
 def test_fasta_unreadable_or_non_utf8_header_is_nonblocking_hint(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from topdown_agent.service import beneath_io
+
     p_perm = _w(tmp_path, ">P1\nMKV\n", "perm.fasta")
-    real_open = Path.open
+    real_open = beneath_io.open_file
 
-    def deny_open(self: Path, *args, **kwargs):
-        if self == p_perm:
+    def deny_open(root, rel, *args, **kwargs):
+        if Path(rel).name == p_perm.name:
             raise PermissionError("denied")
-        return real_open(self, *args, **kwargs)
+        return real_open(root, rel, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "open", deny_open)
+    monkeypatch.setattr(beneath_io, "open_file", deny_open)
     found_perm = rc.check_fasta(p_perm, None, ["db"])
     assert len(found_perm) == 1
     assert not found_perm[0].blocking and found_perm[0].code in rc.HINT_CODES

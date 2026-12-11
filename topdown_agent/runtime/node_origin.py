@@ -16,6 +16,7 @@ meet it.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -42,6 +43,67 @@ def execution_facts(node: Any) -> dict | None:
     execution = ((getattr(node, "metadata", None) or {}).get("execution"))
     facts = execution.get("facts") if isinstance(execution, dict) else None
     return facts if isinstance(facts, dict) else None
+
+
+def verification_from_metadata(metadata: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Extract normalized verification summary from a node or run metadata dict."""
+    from topdown_agent.service.result_checks import normalize_verification
+
+    if not isinstance(metadata, Mapping):
+        return None
+    execution = metadata.get("execution")
+    raw = execution.get("verification") if isinstance(execution, Mapping) else None
+    return normalize_verification(raw)
+
+
+def execution_verification(node: Any) -> dict[str, Any] | None:
+    """The normalized verification summary a node's execution record carries, or None."""
+    return verification_from_metadata(getattr(node, "metadata", None))
+
+
+async def node_verification_for(store: Any, node: Any) -> dict[str, Any] | None:
+    """Return verification for *node*, following alias origin for reused completed steps."""
+    if getattr(node, "status", None) != "COMPLETED":
+        return None
+    if (own := execution_verification(node)) is not None:
+        return own
+    meta = getattr(node, "metadata", None) or {}
+    if store is None or getattr(node, "output_dir", None) or not meta.get("reused_from"):
+        return None
+    origin = await resolve_origin_safe(store, node)
+    return execution_verification(origin.node) if origin.node is not None else None
+
+
+async def attach_run_verification(
+    detail: dict[str, Any], nodes: Sequence[Any], store: Any = None,
+) -> dict[str, Any] | None:
+    """Summarize completed step verifications and attach ``detail['verification']`` when present."""
+    from topdown_agent.service.result_checks import not_checked_verification, summarize_verifications
+
+    collected: list[tuple[str | None, dict[str, Any] | None]] = []
+    for node in nodes:
+        if getattr(node, "status", None) != "COMPLETED":
+            continue
+        meta = getattr(node, "metadata", None) or {}
+        if meta.get("kind") == "verify":
+            continue
+        label = str(meta.get("workflow_step_id") or getattr(node, "tool", "") or "") or None
+        collected.append((label, await node_verification_for(store, node)))
+    if not any(ver is not None for _, ver in collected):
+        return None
+    items: list[tuple[str | None, dict[str, Any]]] = [
+        (
+            label,
+            ver
+            if ver is not None
+            else not_checked_verification("completed step has no verification record", step=label),
+        )
+        for label, ver in collected
+    ]
+    summary = summarize_verifications(items)
+    if summary is not None:
+        detail["verification"] = summary
+    return summary
 
 
 async def resolve_origin_safe(store: Any, node: Any) -> Origin:

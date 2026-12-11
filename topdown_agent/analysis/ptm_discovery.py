@@ -1,11 +1,11 @@
-"""Blind PTM discovery from TopPIC proteoform output.
+"""Blind PTM discovery from top-down proteoform output.
 
-When TopPIC runs an unexpected-shift search (num_shift > 0, no variable-mod
+When a search runs an unexpected-shift search (num_shift > 0, no variable-mod
 list), it reports each proteoform's modifications as raw mass shifts in the
 ``Proteoform`` column, e.g. ``M.PE(PAK)[+42.0106]SAPA...``. This module
 aggregates those shifts across a run, matches them to a table of known
 modification masses, and reports which PTMs were "rediscovered" — without ever
-telling TopPIC what to look for.
+telling the search engine what to look for.
 
 Used to measure whether an iterative sweep recovers the true modifications of a
 PTM-rich sample (e.g. histone acetyl/methyl/phospho).
@@ -19,37 +19,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from topdown_agent.analysis.prsm import _parse_toppic_header, _passes_toppic_cutoff
+from topdown_agent.runtime.search_harness.ptm_catalog import default_ptm_catalog
 
-# Monoisotopic masses (Da). Ordering matters only for tie-breaks at equal
-# distance; Acetyl (42.0106) vs Trimethyl (42.0470) are 0.036 Da apart, so a
-# ±0.02 Da tolerance separates them cleanly.
-KNOWN_PTMS: dict[str, float] = {
-    "Methyl": 14.015650,
-    "Oxidation": 15.994915,
-    "Formyl": 27.994915,
-    "Dimethyl": 28.031300,
-    "Acetyl/Trimethyl-rev": 0.0,  # placeholder removed below
-    "Acetyl": 42.010565,
-    "Trimethyl": 42.046950,
-    "Crotonyl": 68.026215,
-    "Phospho": 79.966331,
-    "Succinyl": 100.016044,
-    "GG-ubiquitin": 114.042927,
-}
-del KNOWN_PTMS["Acetyl/Trimethyl-rev"]
+# Monoisotopic masses (Da) derived from the single-source unified PTM catalog.
+# Acetyl (42.0106) vs Trimethyl (42.0470) are 0.036 Da apart, so a +/-0.02 Da
+# tolerance separates them cleanly.
+_CATALOG = default_ptm_catalog()
+KNOWN_PTMS: dict[str, float] = _CATALOG.short_name_mass_map(blind_safe=True)
 
-# TopPIC sometimes emits named mods (when a variable-mod list IS supplied, or in
-# the authors' reference results). Map names → mass so the same analyzer scores
-# both blind (numeric) and named output. Used for ground-truth validation.
-_NAME_TO_MASS: dict[str, float] = {
-    "Acetyl": 42.010565,
-    "Methyl": 14.015650,
-    "Dimethyl": 28.031300,
-    "Trimethyl": 42.046950,
-    "Phospho": 79.966331,
-    "Oxidation": 15.994915,
-    "Succinyl": 100.016044,
-}
+# Named modification lookup (canonical short names, full names, and aliases)
+# derived from the same catalog so blind and named outputs stay consistent.
+_NAME_TO_MASS: dict[str, float] = _CATALOG.alias_mass_map()
 
 _BRACKET_RE = re.compile(r"\[([^\]]+)\]")
 
@@ -86,7 +66,7 @@ def extract_shifts(proteoform: str) -> list[float]:
 
 
 def parse_proteoform_tsv(path: str | Path) -> tuple[int, list[float]]:
-    """Return (#passing proteoforms, all shift masses) from one TopPIC TSV."""
+    """Return (#passing proteoforms, all shift masses) from one proteoform TSV."""
     shifts: list[float] = []
     n_pass = 0
     with open(path, encoding="utf-8", errors="replace") as fh:
@@ -223,13 +203,13 @@ class OpenSearchAccumulator:
         self.cumulative_recovered: Counter = Counter()
         self.cumulative_unmatched: Counter = Counter()  # mass_bin (0.1 Da) -> support
 
-    def add_report(self, report: "DiscoveryReport") -> None:
+    def add_report(self, report: DiscoveryReport) -> None:
         for name, support in report.recovered.items():
             self.cumulative_recovered[name] += support
         for mass_bin, support in report.unmatched_peaks:
             self.cumulative_unmatched[round(mass_bin, 1)] += support
 
-    def report(self, min_support: int = 2, unimod: "UnimodTable | None" = None) -> dict:
+    def report(self, min_support: int = 2, unimod: UnimodTable | None = None) -> dict:
         unimod = unimod or UnimodTable()
         candidates = []
         for mass_bin, support in self.cumulative_unmatched.most_common():

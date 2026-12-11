@@ -30,7 +30,7 @@ export type TabSlice = {
   selection: string[];
   /** Raw input datasets for THIS tab (panel-scoped). The tab is the only
    *  source of its inputs — nothing thread-level is merged in — so top-down's
-   *  files don't leak into the bottom-up msconvert auto-fill. */
+   *  files don't leak into the bottom-up format-converter auto-fill. */
   raw_paths?: string[];
   template_id?: string;
   data_requirements?: {

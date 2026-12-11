@@ -36,43 +36,52 @@ STRICT_LIMITS: dict[str, int] = {
 # Provisional initial strict-mode candidate table; L10-3 will re-rank using measured invalid-argument rates.
 STRICT_CANDIDATES: tuple[str, ...] = ("find_tools",)
 
-TOOL_INPUT_EXAMPLES: dict[str, list[dict[str, Any]]] = {
-    "edit_workflow": [
-        {
-            "ops": [
-                {"op": "add_step", "tool": "msconvert", "step_id": "convert"},
-                {"op": "add_step", "tool": "topfd", "step_id": "deconv"},
-                {"op": "connect", "from": "convert", "to": "deconv"},
-                {"op": "bind_input", "step_id": "convert", "role": "spectra", "source": "workflow.raw"},
-            ],
-        },
-        {
-            "ops": [
-                {"op": "clone_tab", "source_tab_id": "tab-main", "title": "shift-1", "share_upstream_of": "search"},
-                {"op": "set_params", "step_id": "search", "params": {"num_shift": 1}},
-            ],
-        },
-    ],
-    "start_autosearch": [
-        {
-            "mode": "toppic",
-            "dataset_path": "/workspace/data/sample_ms2.msalign",
-            "fasta_path": "/workspace/data/uniprot.fasta",
-            "max_wall_clock_hours": 4.0,
-        },
-        {
-            "mode": "joint",
-            "mzml_path": "/workspace/data/sample.mzML",
-            "fasta_path": "/workspace/data/uniprot.fasta",
-            "goal_value": 1500.0,
-            "validation": "holdout",
-        },
-    ],
-    "visualize": [
-        {"action": "prepare", "node_id": "toppic"},
-        {"action": "open", "slug": "run-toppic", "view": "prsms"},
-    ],
-}
+def _build_tool_input_examples() -> dict[str, list[dict[str, Any]]]:
+    from topdown_agent.runtime.experimentalist import tool_roles
+
+    converter = tool_roles.CONVERTER_TOOL
+    deconv = tool_roles.DECONV_TOOL
+    search = tool_roles.SEARCH_TOOL
+    return {
+        "edit_workflow": [
+            {
+                "ops": [
+                    {"op": "add_step", "tool": converter, "step_id": "convert"},
+                    {"op": "add_step", "tool": deconv, "step_id": "deconv"},
+                    {"op": "connect", "from": "convert", "to": "deconv"},
+                    {"op": "bind_input", "step_id": "convert", "role": "spectra", "source": "workflow.raw"},
+                ],
+            },
+            {
+                "ops": [
+                    {"op": "clone_tab", "source_tab_id": "tab-main", "title": "shift-1", "share_upstream_of": "search"},
+                    {"op": "set_params", "step_id": "search", "params": {"num_shift": 1}},
+                ],
+            },
+        ],
+        "start_autosearch": [
+            {
+                "mode": search,
+                "dataset_path": "/workspace/data/sample_ms2.msalign",
+                "fasta_path": "/workspace/data/uniprot.fasta",
+                "max_wall_clock_hours": 4.0,
+            },
+            {
+                "mode": "joint",
+                "mzml_path": "/workspace/data/sample.mzML",
+                "fasta_path": "/workspace/data/uniprot.fasta",
+                "goal_value": 1500.0,
+                "validation": "holdout",
+            },
+        ],
+        "visualize": [
+            {"action": "prepare", "node_id": search},
+            {"action": "open", "slug": f"run-{search}", "view": "prsms"},
+        ],
+    }
+
+
+TOOL_INPUT_EXAMPLES: dict[str, list[dict[str, Any]]] = _build_tool_input_examples()
 
 
 def strip_null_defaults(node: Any) -> None:

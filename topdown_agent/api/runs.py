@@ -48,10 +48,14 @@ router = APIRouter()
 def _serialize_run(run: NodeRun) -> dict[str, Any]:
     # The facts the run computed, so a version list can show the numbers
     # without a request per run. A run that computed none says nothing.
+    from topdown_agent.runtime.node_origin import verification_from_metadata
+
     execution = (run.metadata or {}).get("execution")
     facts = execution.get("facts") if isinstance(execution, dict) else None
+    verification = verification_from_metadata(run.metadata)
     return {
         **({"facts": facts} if facts is not None else {}),
+        **({"verification": verification} if verification is not None else {}),
         "run_id": run.run_id,
         "node_id": run.node_id,
         "version": run.version,

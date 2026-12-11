@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
+import os
 import re
 import signal
 import sys
@@ -41,7 +43,6 @@ def _spec(
         param_defs={},
         expected_output_patterns=(),
         build_command=lambda params, inputs, out: [sys.executable, "-c", code],
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a: None},
         outputs=outputs,
         staged_input_indexes=staged_input_indexes,
         copy_reason=copy_reason,
@@ -138,12 +139,17 @@ async def test_snapshot_cancel_during_execution(tmp_path: Path) -> None:
         cancel.set()
 
     tripper = asyncio.create_task(trip())
-    res = await run_tool_process(
-        _spec(code), (), out,
-        {"binary_path": sys.executable, "run_id": "r-cancel"}, _cfg(),
-        cancel_requested=cancel, on_progress=rec,
-    )
-    await tripper
+    try:
+        res = await run_tool_process(
+            _spec(code), (), out,
+            {"binary_path": sys.executable, "run_id": "r-cancel"}, _cfg(),
+            cancel_requested=cancel, on_progress=rec,
+        )
+    finally:
+        if not tripper.done():
+            tripper.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await tripper
     assert _snapshot(res, rec.events, tmp_path) == {
         "tool": "msconvert",
         "run_id": "r-cancel",
@@ -228,6 +234,9 @@ async def test_snapshot_shutdown_interrupts_run(tmp_path: Path, monkeypatch: pyt
         )
     )
     while not (ready.exists() and any(e.status == "running" for e in rec.events)):
+        if task.done():
+            res = await task
+            pytest.fail(f"run_tool_process finished before ready: status={res.status} error={res.error_message!r}")
         await asyncio.sleep(0.02)
     task.cancel()
     res = await task
@@ -345,7 +354,11 @@ async def test_snapshot_stall_timeout(tmp_path: Path) -> None:
     }
 
 
-async def test_snapshot_resource_limit_cpu(tmp_path: Path) -> None:
+async def test_snapshot_resource_limit_cpu(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Pin host core count to 1 so cpu_seconds=1 is not multiplied by host cores.
+    if hasattr(os, "sched_getaffinity"):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {0})
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
     out = tmp_path / "out"
     res = await run_tool_process(
         _spec("while True:\n    pass"), (), out,
@@ -570,7 +583,7 @@ async def test_snapshot_completed_run(tmp_path: Path) -> None:
         "execution_keys": [
             "argv", "binary", "facts", "inputs", "launcher", "manifest", "modifications",
             "network", "observation", "params_effective", "run_id", "sandbox",
-            "staged_copies_changed", "staging_cleanup_errors", "tool_origin",
+            "staged_copies_changed", "staging_cleanup_errors", "tool_origin", "verification",
         ],
         "execution_sandbox": "none",
         "execution_network": "host",

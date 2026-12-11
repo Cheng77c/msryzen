@@ -6,7 +6,7 @@
 
 ## 一条命令在线安装到用户目录
 
-在终端中执行以下脚本（极简 Ubuntu 容器或服务器需预装 `curl` 或 `wget`），安装器会自动校验平台、下载核心运行时与默认工具模块、校验 SHA-256 摘要，并将入口脚本写入 `~/.local/bin/msryzen`：
+在终端中执行以下脚本（极简 Ubuntu 容器或服务器需预装 `curl` 或 `wget`），安装器会自动校验平台、下载核心运行时、校验 SHA-256 摘要、导入安装包自带的预装开源工具离线包，并将入口脚本写入 `~/.local/bin/msryzen`：
 
 ```bash
 curl -fsSL https://github.com/Cheng77c/msryzen/releases/latest/download/install.sh | bash
@@ -40,19 +40,19 @@ bash /path/to/offline-bundle/install.sh --offline /path/to/offline-bundle
 
 ---
 
-## 安装含厂商读取库的模块前需确认非商业许可
+## 预装开源工具与第三方许可说明
 
-默认安装包含 `wine`、`topdown`（含 ProteoWizard `msconvert`）与 `informed-proteomics` 模块。这些工具附带 Thermo、Agilent、Bruker、SCIEX、Waters、Shimadzu 等厂商的原始数据读取库，**仅限非商业用途**。
+默认安装仅随安装包附带可再分发的预装开源工具离线包（`packs/_release/preinstall.yml` 中的 `toppic-suite@1.8.1` 与 `sage@0.14.7`），安装期自动经 `tool_supply import-offline` 导入用户工具目录，不再默认捆绑含厂商原始数据读取库的模块。
 
-- 交互式安装（含终端下执行 `curl -fsSL ... | bash`）时，安装器会通过终端列出需接受的厂商许可摘要及完整协议目录，输入 `y` 确认后继续。
-- 无终端的非交互式或无人值守安装时，须显式传入 `--accept-vendor-licenses`：
+- 商业工具、需登录下载的工具或厂商读取库一律由用户自行合法获取后，通过应用内工具接入流程（情况 ②/③：`detect`/`link` 或设置页引导流程）接入。
+- 若后续安装的自定义或可选模块声明了厂商许可，交互式安装会提示确认，无终端的非交互式安装可显式传入 `--accept-vendor-licenses`：
 
 ```bash
 curl -fsSL https://github.com/Cheng77c/msryzen/releases/latest/download/install.sh | bash -s -- --accept-vendor-licenses
 bash install.sh --offline /path/to/offline-bundle --accept-vendor-licenses
 ```
 
-完整许可文本随安装包存放在 `~/.local/share/msryzen/runtime-<版本>-<摘要>/app/licenses/` 及各模块目录下的 `licenses/`；运行 `msryzen --version` 可随时查看当前版本、运行时摘要及厂商版权声明。
+完整许可文本随安装包存放在 `~/.local/share/msryzen/runtime-<版本>-<摘要>/app/licenses/`；运行 `msryzen --version` 可随时查看当前版本、运行时摘要与许可声明。
 
 ---
 
@@ -129,7 +129,7 @@ msryzen uninstall --purge-state  # 经确认后一并清理用户状态目录
 msryzen doctor
 ```
 
-`doctor` 会依次检查运行时完整性、文件权限、PostgreSQL Unix 套接字路径、端口可用性、已安装工具模块、服务状态与模型配置。注意：Wine 前缀（`wine-prefix`）在首次 `msryzen start` 时初始化；首次启动前运行 `doctor` 会将 `wine-prefix` 及依赖 Wine 的工具标记为 `SKIP`（待首次启动创建），不影响自检返回正常状态，首次启动后再次运行即可全部校验通过。
+`doctor` 会依次检查运行时完整性、文件权限、PostgreSQL Unix 套接字路径、端口可用性、已导入工具包与已安装运行时模块、服务状态与模型配置。若安装了可选的 `wine` 运行时模块，其前缀（`wine-prefix`）会在首次 `msryzen start` 时初始化；首次启动前运行 `doctor` 会将其标记为 `SKIP`，首次启动后再次运行即可校验通过。
 
 ### 查看与跟踪日志
 

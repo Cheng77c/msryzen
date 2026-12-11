@@ -28,6 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from topdown_agent.platform_layer import fs
+
 # Run records (.run/status.json while running, see runtime/run_records.py)
 # are bookkeeping, not products.
 _RUN_DIR = ".run"
@@ -37,8 +39,9 @@ _RUN_DIR = ".run"
 Snapshot = dict[str, tuple[int, int, int, int]]
 
 
-def _key(st: os.stat_result) -> tuple[int, int, int, int]:
-    return (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+def _key(path: str | os.PathLike[str], st: os.stat_result) -> tuple[int, int, int, int]:
+    # Windows st_ctime_ns is CreationTime; read NTFS ChangeTime so in-place rewrites are detected.
+    return (st.st_ino, st.st_size, st.st_mtime_ns, fs.lstat_change_time_ns(path, st))
 
 
 def snapshot_outputs(output_root: str | Path) -> Snapshot:
@@ -53,7 +56,7 @@ def snapshot_outputs(output_root: str | Path) -> Snapshot:
         for name in (*dirnames, *filenames):
             full = os.path.join(dirpath, name)
             try:
-                snap[Path(os.path.relpath(full, root)).as_posix()] = _key(os.lstat(full))
+                snap[Path(os.path.relpath(full, root)).as_posix()] = _key(full, os.lstat(full))
             except OSError:
                 continue
     return snap
@@ -62,7 +65,7 @@ def snapshot_outputs(output_root: str | Path) -> Snapshot:
 def is_fresh(before: Snapshot, output_root: str | Path, path: str) -> bool:
     """Whether `path` is new or changed since the snapshot (the claim's own test)."""
     try:
-        return before.get(Path(os.path.relpath(path, output_root)).as_posix()) != _key(os.lstat(path))
+        return before.get(Path(os.path.relpath(path, output_root)).as_posix()) != _key(path, os.lstat(path))
     except OSError:
         return False
 
@@ -71,7 +74,7 @@ def entry_record(output_root: str | Path, path: str) -> dict[str, Any]:
     """One product as the outputs record lists it."""
     rel = Path(os.path.relpath(path, output_root)).as_posix()
     try:
-        ino, size, mtime_ns, ctime_ns = _key(os.lstat(path))
+        ino, size, mtime_ns, ctime_ns = _key(path, os.lstat(path))
     except OSError:
         return {"path": rel, "size": None, "inode": None, "mtime_ns": None, "ctime_ns": None}
     return {"path": rel, "size": size, "inode": ino, "mtime_ns": mtime_ns, "ctime_ns": ctime_ns}
@@ -107,11 +110,11 @@ def claim(spec: Any, output_root: str | Path, before: Snapshot | None = None,
     """Every file or directory under `output_root` a declared pattern matches,
     split into what this run produced and what an earlier run left.
 
-    A pattern with ``/`` is matched as a relative path (topfd's
+    A pattern with ``/`` is matched as a relative path (e.g.
     ``*_file/*_ms1.msalign``); a directory a pattern names is a product too.
     Sorted, de-duplicated, `.run/` skipped. With no `before` snapshot every
     match is fresh. A `reuse_ok` file stands only when its stem is one of
-    `reuse_stems` (the stems of this run's inputs: PbfGen's `x.pbf` for input `x.raw`);
+    `reuse_stems` (the stems of this run's inputs: e.g. `x.pbf` for input `x.raw`);
     another input's cache is not this run's product. Sync: call through asyncio.to_thread.
     """
     root = Path(output_root)
@@ -134,7 +137,7 @@ def claim(spec: Any, output_root: str | Path, before: Snapshot | None = None,
     for path in sorted(found):
         rel = Path(os.path.relpath(path, root)).as_posix()
         try:
-            same = before.get(rel) == _key(os.lstat(path))
+            same = before.get(rel) == _key(path, os.lstat(path))
         except OSError:
             same = False
         if path in built:
@@ -152,8 +155,9 @@ def claim(spec: Any, output_root: str | Path, before: Snapshot | None = None,
 
 def alt_patterns(spec: Any, params: dict[str, Any]) -> tuple[str, ...]:
     """The params-dependent `required_any` alternatives of a spec (`required_alt_when`)."""
-    hook = spec.hook("required_alt_when")
-    return tuple(hook(params)) if hook else ()
+    from . import checks
+
+    return checks.required_alt_patterns(spec, params)
 
 
 def digests(output_root: str | Path, patterns: tuple[str, ...]) -> dict[str, str]:
@@ -225,6 +229,12 @@ def _hits(claimed: tuple[str, ...], output_root: str | Path, pattern: str) -> li
     return [c for c in claimed if _hit(_rel(c, output_root), pattern)]
 
 
+def match_output_decl(spec: Any, path: str, output_root: str | Path) -> Any | None:
+    """First declared output matching ``path`` under ``output_root``, or None."""
+    rel = _rel(path, output_root)
+    return next((d for d in _decls(spec) if _hit(rel, d.pattern)), None)
+
+
 def required_products(spec: Any, claimed: tuple[str, ...],
                       output_root: str | Path) -> tuple[str, ...]:
     """The claimed paths a declaration marked ``required`` matches.
@@ -249,7 +259,7 @@ def required_problems(spec: Any, claimed: tuple[str, ...],
     tool writes that file empty on purpose. A
     ``required_any`` group counts as ONE requirement, met by any of its
     patterns with a non-empty file. A tool whose products move between run
-    shapes cannot say this with the per-declaration flag: philosopher-report
+    shapes cannot say this with the per-declaration flag: a grouped report tool
     writes its tables at the top level, or under ``<experiment>/`` when
     ``experiments`` is set, and ``_hit`` matches segment-wise, so requiring either
     pattern fails the other shape. Marking them all optional instead left that
@@ -309,7 +319,7 @@ def _ordinary_nonzero(spec: Any, exit_code: int, signal_as_exit_code: bool = Fal
     java-launched and sandboxed runs). Everything else stays acceptable.
 
     Known limits, none of them tellable from the exit status alone:
-    - MSPathFinderT / ProMex / PbfGen end with a hash of their error message
+    - Some .NET tools end with a hash of their error message
       (`spec.exit_code_is_hash`): any value is a plain failure for them, so the
       crash range is not excluded; a real crash of theirs is accepted when the
       products exist. Real baselines: 193 under Wine, 2203263403 on Windows.
@@ -393,7 +403,7 @@ def judge(spec: Any, exit_code: int, claimed: tuple[str, ...],
 # Failures that come from the runtime a tool runs on, not from its inputs or
 # parameters, with what the log shows and what to do instead. Without the note
 # the agent reads only "exit code 3" and retries with other parameters. A tool's
-# own runtime failures are declared in its tool.yaml (`success.known_failures`);
+# own runtime failures are declared in its meta.yml (`exit.known_failures`);
 # these hold for any tool.
 _ANY_TOOL_FAILURES: tuple[tuple[re.Pattern[str], str], ...] = (
     # A rename or move refused because another program holds the file for a

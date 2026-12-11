@@ -4,7 +4,7 @@ The canvas wires a child node's inputs in TypeScript
 (``agent-chat-ui/.../lib/input-derivation.ts``): given a parent node's
 output files and the child's tool, it picks which output becomes the
 PRIMARY input, which parent outputs are auxiliary EXTERNAL inputs (e.g.
-TopPIC's ``_ms2.feature``), and which EXTERNAL inputs the user must supply
+a paired ``_ms2.feature``), and which EXTERNAL inputs the user must supply
 (e.g. a FASTA database).
 
 That logic only existed in the frontend, so the agent's ``create_draft``

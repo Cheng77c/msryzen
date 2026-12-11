@@ -126,7 +126,7 @@ async def test_malformed_tool_name_returns_no_card(
 async def test_real_cards_are_reachable() -> None:
     """Smoke test: the four cards we ship are loadable in production."""
     tool = _get_tool(_make_minimal_adapter(), "load_skill")
-    for tool_name in ("toppic", "topfd", "flashdeconv", "mspathfindert"):
+    for tool_name in ("tool:toppic", "tool:topfd", "flashdeconv", "mspathfindert"):
         out = await tool.coroutine(name=tool_name)
         assert "SKILL_NOT_FOUND" not in out, (
             f"card for {tool_name} not reachable in default base_dir"

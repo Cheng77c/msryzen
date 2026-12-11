@@ -106,16 +106,15 @@ export function ParamsFormField({
           id={id}
           type="number"
           step={integer ? 1 : "any"}
+          min={field.minimum}
+          max={field.maximum}
           inputMode={integer ? "numeric" : "decimal"}
           value={raw}
           placeholder={hasDefault ? defaultText : undefined}
           disabled={disabled}
           onChange={(e) => {
             const txt = e.target.value;
-            if (
-              txt === "" ||
-              (txt.length === 1 && !isDigit(txt) && txt !== "-")
-            ) {
+            if (txt === "" || (txt.length === 1 && !isDigit(txt) && txt !== "-")) {
               onChange(txt);
               return;
             }

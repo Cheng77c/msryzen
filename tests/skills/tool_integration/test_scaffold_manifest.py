@@ -1,4 +1,4 @@
-"""scaffold_manifest.py drafts a declarative tool.yaml the platform loader accepts (L5S 2.5)."""
+"""scaffold_manifest.py drafts a declarative pack manifest the platform loader accepts (L5S 2.5)."""
 from __future__ import annotations
 
 import json
@@ -6,11 +6,13 @@ import subprocess
 import sys
 from pathlib import Path
 
-from topdown_agent.service import tooldefs
+from topdown_agent.service.packs import loader as pack_loader
+from topdown_agent.service.packs import schema as pack_schema
 
 SCRIPT = Path(__file__).resolve().parents[3] / "topdown_agent/skills/tool-integration/scripts/scaffold_manifest.py"
 INI = Path(__file__).resolve().parent / "fixtures" / "DecoyDemo.ini"
-DRAFT = Path(".msryzen/toolpacks/decoy-demo")
+DRAFT = Path(".msryzen/toolpacks/decoy-demo/3.5.0")
+META = DRAFT / "tools/decoy-demo/meta.yml"
 
 
 def _run(ws: Path, *args: str) -> tuple[int, dict]:
@@ -27,7 +29,7 @@ def test_the_draft_lands_in_the_workspace_and_loads_strictly(tmp_path: Path) -> 
     rc, env = _draft(tmp_path)
     assert rc == 0 and env["ok"], env
     assert env["data"]["pack_dir"] == str(DRAFT)
-    spec = tooldefs.load(tmp_path / DRAFT, origin="workspace", strict=True)
+    spec = pack_loader.load_suite(tmp_path / DRAFT, origin="workspace", strict=True)["decoy-demo"]
     assert spec.name == "decoy-demo" and spec.origin == "workspace"
     assert spec.param_defs["shuffle_mode"].default == "off"        # a string, not YAML 1.1 False
     assert spec.param_defs["only_decoy"].default is False
@@ -41,14 +43,14 @@ def test_the_draft_lands_in_the_workspace_and_loads_strictly(tmp_path: Path) -> 
 
 def test_the_draft_has_no_hooks(tmp_path: Path) -> None:
     _draft(tmp_path)
-    assert [p.name for p in (tmp_path / DRAFT).iterdir()] == ["tool.yaml"]
+    assert sorted(p.name for p in (tmp_path / DRAFT).iterdir()) == ["suite.yml", "tools"]
     assert not list(tmp_path.rglob("*.py"))
-    assert "hooks:" not in (tmp_path / DRAFT / "tool.yaml").read_text()
+    assert "hooks:" not in (tmp_path / META).read_text()
 
 
 def test_an_existing_draft_is_kept_unless_forced(tmp_path: Path) -> None:
     _draft(tmp_path)
-    target = tmp_path / DRAFT / "tool.yaml"
+    target = tmp_path / META
     edited = target.read_text() + "# edited by the model\n"
     target.write_text(edited)
     rc, env = _draft(tmp_path)
@@ -58,9 +60,19 @@ def test_an_existing_draft_is_kept_unless_forced(tmp_path: Path) -> None:
     assert rc == 0 and "# edited by the model" not in target.read_text()
 
 
+def _strip_desc(node):
+    if isinstance(node, dict):
+        return {k: _strip_desc(v) for k, v in node.items() if k != "description"}
+    if isinstance(node, list):
+        return [_strip_desc(x) for x in node]
+    return node
+
+
 def test_the_schema_is_the_platform_schema(tmp_path: Path) -> None:
     rc, env = _run(tmp_path, "--schema")
-    assert rc == 0 and env["data"]["schema"] == tooldefs.SCHEMA
+    assert rc == 0
+    assert env["data"]["schema"]["suite"] == pack_schema.suite_json_schema()
+    assert _strip_desc(env["data"]["schema"]["meta"]) == _strip_desc(pack_schema.published_meta_json_schema())
     assert not (tmp_path / ".msryzen").exists()
 
 

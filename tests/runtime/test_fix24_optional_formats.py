@@ -3,7 +3,14 @@ from pathlib import Path
 
 import pytest
 
-from tests.runtime.test_samples_pairing import Rig, _files, _manifest, _run, store  # noqa: F401
+from tests.runtime.test_samples_pairing import (
+    Rig,
+    _files,
+    _manifest,
+    _mzml,
+    _run,
+    store,  # noqa: F401 -- pytest fixture
+)
 from topdown_agent.templates.loader import validate
 from topdown_agent.templates.semantic_preflight import preflight_template
 
@@ -24,7 +31,7 @@ async def test_optional_formats_only_bind_the_current_sample(tmp_path, store, mo
     assert report.valid, report.errors
     result = await _run(tmp_path, store, template, samples, list(files.values()))
     assert result.ok, [(s.step_id, s.error) for s in result.steps]
-    assert sorted(c["texts"] for c in rig.of("msconvert")) == [["<mzML>a</mzML>"], ["<mzML>b</mzML>"]]
+    assert sorted(c["texts"] for c in rig.of("msconvert")) == [[_mzml("a")], [_mzml("b")]]
 
 
 @pytest.mark.parametrize("map_over", [None, "samples"])
@@ -96,7 +103,7 @@ def test_empty_optional_binding_is_refused_before_submission_with_split_hint(tmp
     files = _files(tmp_path, {"a.mzML": "a"})
     samples = _manifest({"a": files["a.mzML"]})
     template = validate({"id": "empty-format", "label": "formats", "description": "formats",
-        "steps": [{"step_id": "upstream", "tool": "topfd"},
+        "steps": [{"step_id": "upstream", "tool": "flashdeconv"},
                   {"step_id": "convert", "tool": "msconvert", "map_over": "samples",
                    "inputs": {"spectra_bruker_d": {"from": "upstream.d"}}}],
         "edges": [{"from": "upstream", "to": "convert"}]})

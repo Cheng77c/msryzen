@@ -5,6 +5,7 @@ import type { GraphPanel } from "@/lib/graph-doc";
 import { noteRev } from "@/lib/tool-registry/registry";
 import { normalizeRunSummary, summaryKey, type RunSummary } from "@/lib/run-summary";
 import { useThreadActivity } from "@/providers/ThreadActivity";
+import { parseVerification, type VerificationSummary } from "../../workbench/lib/verification";
 
 export const DAG_TAB_STATUS_POLL_MS = 1200;
 const TERMINAL_STEP_STATUSES = new Set([
@@ -42,6 +43,8 @@ export type NodeRunInfo = {
   state?: string;
   /** Shard counts of a fanned-out step, as the back end counts them (absent on older back ends). */
   shard_counts?: ShardCounts;
+  /** Layered result verification outcome for completed steps. */
+  verification?: VerificationSummary;
 };
 
 export type ShardCounts = {
@@ -74,6 +77,7 @@ type DagTabStatusResponse = {
     queued?: boolean;
     state?: string;
     shards?: ShardCounts;
+    verification?: unknown;
   }>;
   /** Tool registry revision (absent on older backends). */
   rev?: string;
@@ -148,21 +152,29 @@ function parseTabRunState(run: DagTabStatusResponse["run"]): TabRunState | null 
   };
 }
 
+const parseStepEntry = (
+  node: NonNullable<DagTabStatusResponse["steps"]>[string],
+): NodeRunInfo => {
+  const verification = parseVerification(node.verification);
+  return {
+    node_id: node.node_id ?? null,
+    output_files: node.output_files ?? [],
+    status: node.status,
+    error_code: node.error_code ?? null,
+    error_message: node.error_message ?? null,
+    resolved_inputs: node.resolved_inputs ?? [],
+    ...(node.queued === true ? { queued: true } : {}),
+    ...(typeof node.state === "string" ? { state: node.state } : {}),
+    ...(node.shards && typeof node.shards.total === "number" ? { shard_counts: node.shards } : {}),
+    ...(verification ? { verification } : {}),
+  };
+};
+
 function buildStepMap(steps: DagTabStatusResponse["steps"]): Map<string, NodeRunInfo> {
   const next = new Map<string, NodeRunInfo>();
   for (const [stepId, node] of Object.entries(steps ?? {})) {
     if (!stepId || !node?.status) continue;
-    next.set(stepId, {
-      node_id: node.node_id ?? null,
-      output_files: node.output_files ?? [],
-      status: node.status,
-      error_code: node.error_code ?? null,
-      error_message: node.error_message ?? null,
-      resolved_inputs: node.resolved_inputs ?? [],
-      ...(node.queued === true ? { queued: true } : {}),
-      ...(typeof node.state === "string" ? { state: node.state } : {}),
-      ...(node.shards && typeof node.shards.total === "number" ? { shard_counts: node.shards } : {}),
-    });
+    next.set(stepId, parseStepEntry(node));
   }
   return next;
 }

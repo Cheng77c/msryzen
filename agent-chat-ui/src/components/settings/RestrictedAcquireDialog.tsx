@@ -7,20 +7,18 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { useToolSetupT } from "@/i18n/tool-setup";
 import {
   collectVendorLicenses,
-  isRequestCodeResponse,
   isSafeHttpUrl,
-  type AcademicProfile,
   type CatalogModuleSpec,
-  type RequestCodeResponse,
   type RestrictedAcquireRequest,
   type RestrictedToolCatalogSpec,
   type ToolTaskSnapshot,
 } from "@/lib/tool-registry/setup";
+import { needsGuidedAcquire } from "@/lib/tool-registry/setup-guided";
 import { cn } from "@/lib/utils";
 import {
   DirectOrUrlAcquireForm,
+  GuidedStartForm,
   LocalImportAcquireForm,
-  NesvilabAcquireForm,
 } from "./RestrictedAcquireForms";
 import {
   describeSetupError,
@@ -31,13 +29,10 @@ import {
 type RestrictedAcquireDialogProps = {
   tool: RestrictedToolCatalogSpec;
   modules: readonly CatalogModuleSpec[];
-  academicProfile: AcademicProfile | null;
   pickerContainer?: Element | null;
   onClose: () => void;
-  onAcquire: (
-    name: string,
-    req: RestrictedAcquireRequest,
-  ) => Promise<ToolTaskSnapshot | RequestCodeResponse>;
+  onAcquire: (name: string, req: RestrictedAcquireRequest) => Promise<ToolTaskSnapshot>;
+  onStartGuided: (suites: string[]) => Promise<ToolTaskSnapshot>;
 };
 
 function AcquireErrorAlert({
@@ -142,10 +137,10 @@ function AcquireModeTabs({
 export function RestrictedAcquireDialog({
   tool,
   modules,
-  academicProfile,
   pickerContainer,
   onClose,
   onAcquire,
+  onStartGuided,
 }: RestrictedAcquireDialogProps) {
   const t = useToolSetupT();
   const hasOnlineMode = tool.acquire !== "import";
@@ -169,25 +164,11 @@ export function RestrictedAcquireDialog({
     });
   };
 
-  const handleRequestCode = async (req: RestrictedAcquireRequest): Promise<string | null> => {
+  const runAndClose = async (submit: () => Promise<unknown>): Promise<void> => {
     setBusy(true);
     setError(null);
     try {
-      const res = await onAcquire(tool.name, req);
-      return isRequestCodeResponse(res) ? res.email : "";
-    } catch (err) {
-      setError(describeSetupError(err, t));
-      return null;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleTaskSubmit = async (req: RestrictedAcquireRequest): Promise<void> => {
-    setBusy(true);
-    setError(null);
-    try {
-      await onAcquire(tool.name, req);
+      await submit();
       onClose();
     } catch (err) {
       setError(describeSetupError(err, t));
@@ -195,6 +176,9 @@ export function RestrictedAcquireDialog({
       setBusy(false);
     }
   };
+
+  const handleTaskSubmit = (req: RestrictedAcquireRequest): Promise<void> =>
+    runAndClose(() => onAcquire(tool.name, req));
 
   const fallbackOfficial = isSafeHttpUrl(tool.official_url) ? tool.official_url : null;
 
@@ -223,20 +207,14 @@ export function RestrictedAcquireDialog({
             onCancel={onClose}
           />
         )}
-        {tab === "online" && tool.acquire === "nesvilab_upgrader" && (
-          <NesvilabAcquireForm
-            tool={tool}
-            initialProfile={academicProfile}
+        {tab === "online" && needsGuidedAcquire(tool) && (
+          <GuidedStartForm
             busy={busy}
-            vendorLicenses={vendorLicenses}
-            acceptedVendors={acceptedVendors}
-            onToggleVendor={toggleVendor}
-            onRequestCode={handleRequestCode}
-            onDownload={handleTaskSubmit}
+            onStart={() => void runAndClose(() => onStartGuided([tool.name]))}
             onCancel={onClose}
           />
         )}
-        {tab === "online" && tool.acquire !== "nesvilab_upgrader" && (
+        {tab === "online" && !needsGuidedAcquire(tool) && (
           <DirectOrUrlAcquireForm
             tool={tool}
             mode={tool.acquire === "url_or_import" ? "url" : "direct_license"}

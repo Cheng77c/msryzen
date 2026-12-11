@@ -1,0 +1,19 @@
+pack_schema: 1
+id: tmtintegrator
+version: 6.2.1
+pack_rev: 1
+license:
+  spdx: proprietary
+  redistributable: false
+  notice: Unverified upstream redistribution license; supplied via FragPipe
+platforms:
+  linux-64:
+    source: link
+  win-64:
+    source: link
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - TMT-Integrator*.jar

@@ -35,7 +35,7 @@ async def test_real_process_receives_its_sample_and_shared_fasta(
                 *(str(getattr(item, "path", item)) for item in inputs)]
 
     spec = replace(mixed_spec, origin="builtin", build_command=build_command,
-                   hooks={**mixed_spec.hooks, "validate_inputs": lambda *_: None}, copy_reason="writes_beside_inputs",
+                   copy_reason="writes_beside_inputs",
                    expected_output_patterns=("received.json",),
                    outputs=(OutputDecl("received.json", "file", required=True),), facts={})
     monkeypatch.setitem(TOOL_SPECS, "sage", spec)

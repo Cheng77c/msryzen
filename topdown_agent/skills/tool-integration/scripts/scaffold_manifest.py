@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draft a tool.yaml from an OpenMS TOPP tool's `-write_ini` output.
+"""Draft a tool pack (<suite>/<version>/{suite.yml, tools/<tool>/meta.yml}) from OpenMS `-write_ini` output.
 
 Every TOPP tool can dump its full parameter tree as XML — name, type, default,
 description, required flag, `advanced` flag, and value restrictions. That is a
@@ -34,10 +34,11 @@ and any 40-character overlap with the probe text (PROBE_TEXT_COPIED). The draft 
 (`run.kind: argv`, OpenMS argv convention): a workspace tool never has hooks.py.
 
 Usage (from the workspace root):
-    DecoyDatabase -write_ini t.ini
-    python <skill>/scripts/scaffold_manifest.py --openms-ini t.ini --binary /usr/bin/DecoyDatabase
+    FileInfo -write_ini t.ini
+    python <skill>/scripts/scaffold_manifest.py --openms-ini t.ini --binary /usr/bin/FileInfo
     python <skill>/scripts/scaffold_manifest.py --schema
-Writes .msryzen/toolpacks/<name>/tool.yaml; an existing draft is kept unless --force.
+Writes .msryzen/toolpacks/<suite>/<version>/{suite.yml, tools/<tool>/meta.yml}
+(existing drafts are kept unless --force).
 Prints one JSON envelope.
 """
 from __future__ import annotations
@@ -54,7 +55,7 @@ from _scriptkit.envelope import emit_error, emit_ok
 
 #: Where drafts live, relative to the workspace root (the platform's workspace layout).
 DRAFTS_DIR = Path(".msryzen") / "toolpacks"
-#: The tool.yaml JSON Schema, exported from the platform's tooldefs/schema.py.
+#: The tool-pack JSON Schema, exported from the platform's packs/schema.py.
 SCHEMA_FILE = Path(__file__).resolve().parents[1] / "schema.json"
 _NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
 
@@ -180,7 +181,24 @@ def _param_lines(p: dict) -> list[str]:
     return out
 
 
-def _header_lines(name: str, kebab: str, version: str, binary: str) -> list[str]:
+def _suite_lines(kebab: str, version: str) -> list[str]:
+    return [
+        "pack_schema: 1",
+        f"id: {kebab}",
+        f"version: {_q(version)}",
+        "pack_rev: 1",
+        "license:",
+        '  spdx: "proprietary"   # TODO(human): set SPDX identifier if open-source',
+        "  redistributable: false",
+        "platforms:",
+        "  linux-64:",
+        "    source: link",
+        "  win-64:",
+        "    source: link",
+    ]
+
+
+def _header_lines(name: str, kebab: str, binary: str) -> list[str]:
     return [
         f"# {name}",
         "#",
@@ -193,9 +211,7 @@ def _header_lines(name: str, kebab: str, version: str, binary: str) -> list[str]
         "#",
         "# Fields the INI cannot supply carry an explicit TODO(human) marker — the",
         "# count of those markers IS the measured human cost of this integration.",
-        "schema_version: 2",
-        f"name: {kebab}",
-        f"version: {_q(version)}",
+        f"id: {kebab}",
         f"label: {_q(name)}",
         f"summary: {_q(PLACEHOLDER + ' say in your own words what ' + name + ' does')}",
         "family: []   # TODO(human): catalogue tags, e.g. [bottom-up, database]",
@@ -214,18 +230,22 @@ def _slot_lines(slot: dict) -> list[str]:
     return out
 
 
-def draft(ini: Path, binary: str, tool_name: str | None = None) -> tuple[str, str]:
-    """(tool name, tool.yaml text) for the TOPP tool whose `-write_ini` output is `ini`."""
+def _extract_version(top: ET.Element) -> str:
+    version = (top.findtext(".//ITEM[@name='version']") or "").strip()
+    if not version:
+        el = top.find("ITEM[@name='version']")
+        version = (el.get("value") or "").strip() if el is not None else ""
+    return version or "1.0"
+
+
+def draft(ini: Path, binary: str, tool_name: str | None = None) -> tuple[str, str, str, str]:
+    """(tool name, version, suite.yml text, meta.yml text) for a TOPP tool's `-write_ini` output."""
     root = ET.parse(ini).getroot()
     top = root.find("NODE")
     if top is None:
         raise ValueError(f"{ini}: no top-level NODE")
     name = tool_name or top.get("name", ini.stem)
-    kebab = _kebab(name)
-    version = (top.findtext(".//ITEM[@name='version']") or "").strip()
-    if not version:
-        el = top.find("ITEM[@name='version']")
-        version = el.get("value", "unknown") if el is not None else "unknown"
+    kebab, version = _kebab(name), _extract_version(top)
 
     params: list[dict] = []
     slots: list[dict] = []
@@ -238,41 +258,42 @@ def draft(ini: Path, binary: str, tool_name: str | None = None) -> tuple[str, st
     exts = sorted({e for s in ins for e in _exts(s)})
     out_ext = next((e for s in outs for e in _exts(s)), exts[0] if exts else ".out")
 
-    L = _header_lines(name, kebab, version, binary)
-    if exts:
-        L.append(f"supported_input_extensions: [{', '.join(_q(e) for e in exts)}]")
-    else:
-        L.append("supported_input_extensions: []   # TODO(human): the INI declared no input-file formats")
-    L.append("# TODO(human): `type: file` accepts anything; name the artifact type of each slot.")
-    L.append("inputs:")
+    suite_text = "\n".join(_suite_lines(kebab, version)) + "\n"
+    L = _header_lines(name, kebab, binary)
+    L.append(
+        f"supported_input_extensions: [{', '.join(_q(e) for e in exts)}]"
+        if exts else "supported_input_extensions: []   # TODO(human): the INI declared no input-file formats"
+    )
+    L += ["# TODO(human): `type: file` accepts anything; name the artifact type of each slot.", "inputs:"]
     for s in ins or [_DEFAULT_SLOT]:
         L.append(f"  - {{role: {s['name'].replace(':', '__')}, type: file, "
                  f"extensions: [{', '.join(_q(e) for e in _exts(s))}]"
                  + (", multiple: true" if s.get("list") else "") + "}")
-    L.append("# TODO(human): the INI names the output as a user-chosen path, not a pattern.")
-    L.append("# The glob has to come from a real run.")
-    L.append("outputs:")
-    L.append('  - {pattern: "*", type: file}')
-    L.append("")
-    L.append(f"# {len(params)} parameters, {len(primaries)} core by policy.")
-    L.append("# OpenMS argv convention is `-name value`; nested sections flatten to")
-    L.append("# `-Section:name` (the param is named `Section__name`), shown per param as `[flag: ...]`.")
-    L.append("params:")
-    L += [ln for p in params for ln in _param_lines(p)]
-    L.append("")
-    L.append("# OpenMS booleans are bare switches (`-only_decoy`, never `-only_decoy false`):")
-    L.append("# param_style openms writes them that way.")
-    L.append("run:")
-    L.append("  kind: argv")
-    L.append("  argv:")
-    L.append("    param_style: openms")
-    L.append("    inputs:")
-    L += [ln for slot in ins or [_DEFAULT_SLOT] for ln in _slot_lines(slot)]
-    flag = "-" + (outs[0]["name"] if outs else "out")
-    L.append("    output:")
-    L.append(f"      flag: {_q(flag)}")
-    L.append(f"      name: {_q('{stem}_' + kebab.replace('-', '_') + '_out' + out_ext)}")
-    return kebab, "\n".join(L) + "\n"
+    L += [
+        "# TODO(human): the INI names the output as a user-chosen path, not a pattern.",
+        "# The glob has to come from a real run.",
+        "outputs:",
+        '  - {pattern: "*", type: file}',
+        "",
+        f"# {len(params)} parameters, {len(primaries)} core by policy.",
+        "# OpenMS argv convention is `-name value`; nested sections flatten to",
+        "# `-Section:name` (the param is named `Section__name`), shown per param as `[flag: ...]`.",
+        "params:",
+        *[ln for p in params for ln in _param_lines(p)],
+        "",
+        "# OpenMS booleans are bare switches (`-only_decoy`, never `-only_decoy false`):",
+        "# param_style openms writes them that way.",
+        "run:",
+        "  kind: argv",
+        "  argv:",
+        "    param_style: openms",
+        "    inputs:",
+        *[ln for slot in ins or [_DEFAULT_SLOT] for ln in _slot_lines(slot)],
+        "    output:",
+        f"      flag: {_q('-' + (outs[0]['name'] if outs else 'out'))}",
+        f"      name: {_q('{stem}_' + kebab.replace('-', '_') + '_out' + out_ext)}",
+    ]
+    return kebab, version, suite_text, "\n".join(L) + "\n"
 
 
 def _schema() -> int:
@@ -281,38 +302,49 @@ def _schema() -> int:
     except (OSError, ValueError) as exc:
         return emit_error("SCHEMA_UNREADABLE", f"cannot read {SCHEMA_FILE}: {exc}",
                           "report this to the platform maintainers; the skill is incomplete")
-    return emit_ok({"schema": schema}, next="write the spec, then run with --openms-ini")
+    return emit_ok({"schema": schema}, next="write suite.yml and tools/<name>/meta.yml, or run with --openms-ini")
 
 
 def _write_draft(ini: Path, binary: str, name_override: str | None, force: bool) -> int:
     try:
-        name, text = draft(ini, binary, name_override)
+        name, version, suite_text, meta_text = draft(ini, binary, name_override)
     except (OSError, ET.ParseError, ValueError) as exc:
         return emit_error("INI_PARSE_FAILED", f"cannot read {ini} as a TOPP -write_ini file: {exc}",
                           "rerun `<tool> -write_ini <file>` and pass that file", field="openms_ini")
     if not _NAME_RE.match(name):
         return emit_error("INVALID_NAME", f"tool name {name!r} must match {_NAME_RE.pattern}",
                           "pass --name with a name that becomes kebab-case", field="name",
-                          example="--name DecoyDatabase")
-    pack = DRAFTS_DIR / name
-    target = pack / "tool.yaml"
-    if target.exists() and not force:
-        return emit_error("PACK_EXISTS", f"{target} already exists; it may hold edits made since it was drafted",
+                          example="--name FileInfo")
+    legacy_dir = DRAFTS_DIR / name
+    if (legacy_dir / "tool.yaml").exists():
+        return emit_error(
+            "LEGACY_PACK_FORMAT",
+            f"legacy tool.yaml exists under {legacy_dir}; delete the old pack before scaffolding a new pack",
+            f"remove {legacy_dir} and rerun scaffold_manifest.py",
+            field="name",
+        )
+    suite_dir = DRAFTS_DIR / name / version
+    suite_file = suite_dir / "suite.yml"
+    meta_file = suite_dir / "tools" / name / "meta.yml"
+    if (suite_file.exists() or meta_file.exists()) and not force:
+        return emit_error("PACK_EXISTS", f"{suite_dir} already exists; it may hold edits made since it was drafted",
                           "edit the existing draft, or rerun with --force to replace it", field="name")
-    pack.mkdir(parents=True, exist_ok=True)
-    target.write_text(text, encoding="utf-8")
+    meta_file.parent.mkdir(parents=True, exist_ok=True)
+    suite_file.write_text(suite_text, encoding="utf-8")
+    meta_file.write_text(meta_text, encoding="utf-8")
+    combined_lines = [*suite_text.splitlines(), *meta_text.splitlines()]
     todo = [{"field": ln.split(":", 1)[0].strip("# -") or "?", "reason": ln.split("TODO(human):", 1)[1].strip()}
-            for ln in text.splitlines() if "TODO(human):" in ln]
-    n_prose = sum(PLACEHOLDER in ln for ln in text.splitlines() if not ln.lstrip().startswith("#"))
+            for ln in combined_lines if "TODO(human):" in ln]
+    n_prose = sum(PLACEHOLDER in ln for ln in meta_text.splitlines() if not ln.lstrip().startswith("#"))
     todo.append({"field": "summary, params[].description",
                  "reason": f"{n_prose} {PLACEHOLDER} placeholders: write them in your own words"})
     lint_script = Path(__file__).resolve().with_name("lint_pack.py")
     return emit_ok(
-        {"pack_dir": str(pack), "files_written": [str(target)], "todo": todo},
+        {"pack_dir": str(suite_dir), "files_written": [str(suite_file), str(meta_file)], "todo": todo},
         next=(
-            f"rewrite the {PLACEHOLDER} placeholders and TODO(human) fields in {target}, "
-            f"run `python3 {lint_script} {pack}` until zero lint errors remain, "
-            f"then call register_toolpack(action='check', path='{pack}')"
+            f"rewrite the {PLACEHOLDER} placeholders and TODO(human) fields in {meta_file} and {suite_file}, "
+            f"run `python3 {lint_script} {suite_dir}` until zero lint errors remain, "
+            f"then call register_toolpack(action='check', path='{suite_dir}')"
         ),
     )
 
@@ -321,7 +353,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     mode = ap.add_mutually_exclusive_group(required=True)
     mode.add_argument("--openms-ini", type=Path, help="the tool's `-write_ini` output")
-    mode.add_argument("--schema", action="store_true", help="print the tool.yaml JSON Schema, write nothing")
+    mode.add_argument(
+        "--schema", action="store_true",
+        help="print the <suite>/<version>/{suite.yml, tools/<tool>/meta.yml} JSON Schema, write nothing",
+    )
     ap.add_argument("--binary", help="the program, as the tool sandbox will run it")
     ap.add_argument("--name", help="tool name in the INI's spelling (default: the INI's own)")
     ap.add_argument("--force", action="store_true", help="overwrite an existing draft")

@@ -1,0 +1,107 @@
+id: proteinprophet
+label: ProteinProphet
+summary: Protein inference
+family:
+- bottom-up
+- validation
+suggests_next:
+- abacus
+binary:
+  under:
+    root: fragpipe
+    path: philosopher/philosopher
+  shares_program_with: philosopher
+supported_input_extensions:
+- .pepXML
+- .pep.xml
+inputs:
+- role: psms
+  extensions:
+  - .pepXML
+  - .pep.xml
+  name_contains:
+  - filelist
+  multiple: true
+  type: pepxml.interact
+  exists: none
+input_rules:
+  count:
+    min: 1
+    message: proteinprophet requires at least one .pep.xml input
+  reject_unmatched:
+    message: proteinprophet inputs must be .pep.xml or a filelist, got {name}
+outputs:
+- pattern: '*.prot.xml'
+  type: protxml
+  required: true
+params:
+- name: max_ppm_diff
+  type: int
+  default: 2000000
+  description: Max peptide mass difference (ppm) for protein grouping (--maxppmdiff). FragPipe baseline uses 2000000 (effectively
+    disabled — group only on sequence).
+- name: min_prob
+  type: float
+  default: 0.05
+  core: true
+  min: 0
+  max: 1
+  description: Minimum peptide probability to include (--minprob)
+- name: output_prefix
+  type: str
+  default: combined
+  description: Output filename prefix (--output); produces <prefix>.prot.xml. FragPipe baseline uses 'combined'.
+- name: iprophet
+  type: bool
+  default: false
+  core: true
+  description: Tell proteinprophet input is from iProphet (--iprophet)
+- name: no_nsp
+  type: bool
+  default: false
+  description: Disable NSP model (--nonsp)
+- name: subgroups
+  type: bool
+  default: false
+  description: Enable subgroups (--subgroups; baseline omits → no groups)
+- name: unmapped
+  type: bool
+  default: false
+  description: Report UNMAPPED proteins (--unmapped)
+resources:
+  progress:
+    patterns:
+    - regex: level=info msg="(?P<message>[^"]*Done[^"]*)"
+      status: completed
+      max_log_line: 200
+    - regex: level=info msg="(?P<message>[^"]*(?:ProteinProphet|Inference|Computing|Writing)[^"]*)"
+      max_log_line: 200
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      psms:
+        suffixes:
+        - .pep.xml
+        - .pepxml
+        name_contains:
+        - filelist
+        required: true
+    prepare:
+    - init_workspace
+    steps:
+    - args:
+      - binary
+      - const:proteinprophet
+      - flag:--maxppmdiff=int:max_ppm_diff
+      - flag:--minprob=float:min_prob
+      - flag:--output=str:output_prefix
+      - switch:--iprophet=iprophet
+      - switch:--nonsp=no_nsp
+      - switch:--subgroups=subgroups
+      - switch:--unmapped=unmapped
+      - inputs:psms
+    chain: none
+dag:
+  multi_parent: optional

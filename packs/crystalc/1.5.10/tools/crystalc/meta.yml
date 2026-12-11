@@ -1,0 +1,177 @@
+id: crystalc
+label: Crystal-C
+summary: Remove false matches caused by isotope misassignment
+family:
+- bottom-up
+- rescoring
+suggests_next:
+- peptideprophet
+binary:
+  under:
+    root: fragpipe
+    path: fragpipe-24.0/tools/original-crystalc-1.5.10.jar
+  java_launched: true
+supported_input_extensions:
+- .pepXML
+- .fas
+- .fasta
+- .mzML
+inputs:
+- role: psms
+  extensions:
+  - .pepXML
+  match_extensions:
+  - .pep.xml
+  # count min 0: presence is judged by input_rules.groups, so {missing_roles} lists only their labels.
+  count:
+    min: 0
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: pepxml
+- role: database
+  extensions:
+  - .fas
+  - .fasta
+  match_extensions:
+  - .fa
+  count:
+    min: 0
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: fasta
+- role: spectra
+  extensions:
+  - .mzML
+  match_extensions:
+  - .mzXML
+  count:
+    min: 0
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  type: mzml
+input_rules:
+  groups:
+  - roles: [psms]
+    id: pepXML (from msfragger)
+    count:
+      min: 1
+      id: inputs.required
+      message: crystalc requires {missing_roles} among inputs, got {all_names}
+  - roles: [database]
+    id: fasta (decoy DB from philosopher-database)
+    count:
+      min: 1
+      id: inputs.required
+      message: crystalc requires {missing_roles} among inputs, got {all_names}
+  - roles: [spectra]
+    id: mzML (from msconvert)
+    count:
+      min: 1
+      id: inputs.required
+      message: crystalc requires {missing_roles} among inputs, got {all_names}
+  - roles: [psms]
+    count:
+      max: 1
+      id: inputs.single_run
+      message: 'crystalc is single-run: expected exactly one pepXML and one mzML after sharding, got pepXML={count_psms}
+        mzML={count_spectra}. Add map_over to the crystalc step for multi-run workflows.'
+  - roles: [spectra]
+    count:
+      max: 1
+      id: inputs.single_run
+      message: 'crystalc is single-run: expected exactly one pepXML and one mzML after sharding, got pepXML={count_psms}
+        mzML={count_spectra}. Add map_over to the crystalc step for multi-run workflows.'
+outputs:
+- pattern: '*_c.pepXML'
+  type: pepxml
+  required: true
+params:
+- name: ram_gb
+  type: int
+  core: true
+  min: 1
+  description: JVM heap size (-Xmx<N>G)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Worker threads
+- name: precursor_charge_min
+  type: int
+  default: 1
+  min: 1
+  description: Lower precursor charge bound for chimeric detection
+- name: precursor_charge_max
+  type: int
+  default: 6
+  min: 1
+  description: Upper precursor charge bound
+- name: isotope_number
+  type: int
+  default: 3
+  core: true
+  min: 1
+  description: Number of theoretical isotope peaks to consider
+- name: precursor_mass_ppm
+  type: float
+  default: 20.0
+  core: true
+  min: 0
+  description: Precursor mass tolerance in ppm
+- name: precursor_isolation_window
+  type: float
+  default: 0.7
+  core: true
+  min: 0
+  description: Precursor isolation window (m/z)
+- name: correct_isotope_error
+  type: bool
+  default: false
+  core: true
+  description: Update precursor neutral mass with monoisotopic mass when isotope error detected
+- name: raw_file_extension
+  type: str
+  default: mzML
+  description: Spectra file extension (mzML / mzXML)
+- name: grppr_jar_path
+  type: file
+  default:
+    root: fragpipe
+    path: crystal-c/grppr-0.3.23.jar
+  description: Path to grppr jar (CrystalC's required classpath sibling)
+run:
+  form: wrapper
+  script: scripts/run.py
+  mount_roots:
+  - root: fragpipe
+    path: fragpipe-24.0/tools/batmass-io-1.36.5.jar
+  - root: fragpipe
+    path: crystal-c/grppr-0.3.23.jar
+  - root: fragpipe
+    path: msfragger/ext/thermo
+resources:
+  jvm_heap:
+    base_mb: 0
+    floor_mb: 8192
+    min_mb: 4096
+    scale_with_host: true
+    round_to_gb: true
+    param: ram_gb
+    param_unit: gb
+  progress:
+    patterns:
+    - regex: Done
+      status: completed
+      max_message_len: 120
+      max_log_line: 200
+    - regex: (?:%|Processing)
+      status: running
+      max_message_len: 120
+      max_log_line: 200
+exit:
+  accept_nonzero_if_outputs: true

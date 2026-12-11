@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import fcntl
 import hashlib
 import json
 import logging
@@ -18,6 +17,8 @@ from topdown_agent.common.atomic import write_json_atomic
 from topdown_agent.common.jsonio import StateFileCorrupt, dumps, read_json
 from topdown_agent.common.timeutil import utcnow
 from topdown_agent.path_bounds import PathBoundsError, str_within
+from topdown_agent.platform_layer import fd as fd_helpers
+from topdown_agent.platform_layer import file_lock
 from topdown_agent.workspace import layout
 from topdown_agent.workspace.paths import resolve_host
 
@@ -62,7 +63,9 @@ def _load_entry(line: str) -> WrittenEntry:
 
 
 def _regular_file(path: Path, flags: int) -> int:
-    fd = os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    fd = fd_helpers.open_nofollow(
+        path, flags | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0), 0o600,
+    )
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OSError("State file is not regular")
@@ -152,12 +155,8 @@ def _load_or_reset_fingerprints(path: Path) -> dict[str, dict[str, str | int | N
 def _locked_state_dir(parent: Path, *, create: bool = True) -> Iterator[Path]:
     if create:
         parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+    with file_lock.locked_directory(parent, nofollow=True):
         yield parent / layout.READ_FINGERPRINTS_NAME
-    finally:
-        os.close(fd)
 
 
 def _matches_stat(st: os.stat_result, saved: dict[str, str | int | None]) -> bool:

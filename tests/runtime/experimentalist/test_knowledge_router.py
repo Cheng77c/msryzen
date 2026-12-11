@@ -34,8 +34,8 @@ def test_hypothesize_gets_mechanism_not_actions():
 def test_gap_gets_action_guidance():
     out = KnowledgeRouter().for_stage("gap")
     assert "### 诊断与协议" in out
-    assert "[toppic]" in out
-    assert "[topfd]" in out
+    assert "[tool:toppic]" in out
+    assert "[tool:topfd]" in out
     assert "优先在反卷积侧验证" in out
     assert "优先配对核查反卷积" in out
 
@@ -44,7 +44,7 @@ def test_design_gets_ptm_card():
     out = KnowledgeRouter().for_stage("design")
     # ptm card content (scenario decision tree) + toppic protocol pitfalls routed to design
     assert "ptm_strategy" in out or "scenario" in out
-    assert "[toppic] ### 诊断与协议" in out
+    assert "[tool:toppic] ### 诊断与协议" in out
     assert "### 指标" not in out
 
 

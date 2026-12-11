@@ -2,7 +2,7 @@
 
 What it gives, and what it refuses to give:
 
-* **metrics** — result counts normalised to one definition each (tool.yaml ``compare.metrics``,
+* **metrics** — result counts normalised to one definition each (meta.yml ``compare.metrics``,
   a new tool declares its rows). A difference is given only when every member's number has the
   same basis: same scope, same cut (FDR / E-value), same method, a fact read in full, a fact
   whose products are still as they were. Otherwise the numbers stand side by side with
@@ -12,7 +12,7 @@ What it gives, and what it refuses to give:
   parameters and per-node output paths are listed under ``ignored_params``, not dropped.
   Unknown is ``None`` + ``PARAMS_UNKNOWN``, never "same".
 * **overlap** — how many identifications two members share, by a key per product type
-  (tool.yaml ``compare.overlap``). Counts must add up: shared + only-one = that member's total,
+  (meta.yml ``compare.overlap``). Counts must add up: shared + only-one = that member's total,
   and the total is the member's metric. If they do not (or the table is too big to read: more than
   ``OVERLAP_ROW_CAP`` rows) the item is ``complete: false`` and carries no counts.
 
@@ -70,7 +70,7 @@ class CompareError(Exception):
 
 @dataclass(frozen=True)
 class Metric:
-    """One row of a tool.yaml ``compare.metrics``."""
+    """One row of a meta.yml ``compare.metrics``."""
     metric: str            # normalised name
     level: str
     fact: str              # key in the node's facts
@@ -602,7 +602,7 @@ def _metrics_for(align_key: str, per: dict[str, _Ref], base_key: str, tool: str 
                                                        "STEP_MISSING", "SHARDED_NO_BATCH")
                for c in cells.values()):
             continue
-        # a TopPIC fact is the FDR metric or the E-value one by what its table says; the lead
+        # A top-down search fact is the FDR metric or the E-value one by what its table says; the lead
         # is the baseline's (else the first) number, a member that differs is SCOPE_DIFFERS
         lead = next((cells[k] for k in (base_key, *cells) if cells[k].get("value") is not None), None)
         if row.scopes and (lead is None or lead.get("scope") not in row.scopes):

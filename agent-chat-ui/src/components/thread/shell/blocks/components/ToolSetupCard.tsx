@@ -6,6 +6,7 @@ import { FolderSearch, RefreshCw, Wrench } from "lucide-react";
 import { toast } from "sonner";
 import { v4 as uuidv4 } from "uuid";
 
+import { GuidedTasksSection } from "@/components/settings/GuidedTaskPanel";
 import { RestrictedAcquireDialog } from "@/components/settings/RestrictedAcquireDialog";
 import { ScanDirectoryDialog } from "@/components/settings/ScanDirectoryDialog";
 import { ToolsTaskProgressBanner } from "@/components/settings/ToolsTaskProgressBanner";
@@ -19,10 +20,8 @@ import { isParamsReviewInterrupt } from "@/lib/params-review-interrupt";
 import { registryCache } from "@/lib/tool-registry/registry";
 import {
   collectVendorLicenses,
-  type AcademicProfile,
   type AddScanDirResponse,
   type CatalogModuleSpec,
-  type RequestCodeResponse,
   type RestrictedAcquireRequest,
   type RestrictedToolCatalogSpec,
   type ScanDirRequest,
@@ -208,7 +207,6 @@ function CardBody(props: CardBodyProps) {
 
 type CardModalsProps = {
   catalog: ToolsCatalog;
-  academicProfile: AcademicProfile | null;
   vendorConfirm: VendorConfirmState | null;
   acceptedVendors: ReadonlySet<string>;
   busyVendor: boolean;
@@ -219,10 +217,8 @@ type CardModalsProps = {
   onConfirmVendor: () => void;
   onCloseRestricted: () => void;
   onCloseScan: () => void;
-  onAcquire: (
-    name: string,
-    req: RestrictedAcquireRequest,
-  ) => Promise<ToolTaskSnapshot | RequestCodeResponse>;
+  onAcquire: (name: string, req: RestrictedAcquireRequest) => Promise<ToolTaskSnapshot>;
+  onStartGuided: (suites: string[]) => Promise<ToolTaskSnapshot>;
   onAdopt: (name: string, req: AdoptRestrictedRequest) => Promise<AdoptRestrictedResponse>;
   onScan: (req: ScanDirRequest) => Promise<ScanDirResponse>;
   onAddCustomScanDir: (path: string) => Promise<AddScanDirResponse>;
@@ -232,7 +228,6 @@ type CardModalsProps = {
 function CardModals(props: CardModalsProps) {
   const {
     catalog,
-    academicProfile,
     vendorConfirm,
     acceptedVendors,
     busyVendor,
@@ -244,6 +239,7 @@ function CardModals(props: CardModalsProps) {
     onCloseRestricted,
     onCloseScan,
     onAcquire,
+    onStartGuided,
     onAdopt,
     onScan,
     onAddCustomScanDir,
@@ -266,9 +262,9 @@ function CardModals(props: CardModalsProps) {
         <RestrictedAcquireDialog
           tool={activeRestricted}
           modules={catalog.modules}
-          academicProfile={academicProfile}
           onClose={onCloseRestricted}
           onAcquire={onAcquire}
+          onStartGuided={onStartGuided}
         />
       )}
       <ScanDirectoryDialog
@@ -459,9 +455,9 @@ export function ToolSetupCard(props: ToolSetupCardProps) {
         onOpenScan={() => setScanOpen(true)}
         onContinue={handleContinue}
       />
+      <GuidedTasksSection tasks={setup.tasks} onResume={setup.resumeGuidedTask} onCancel={setup.cancelTask} />
       <CardModals
         catalog={setup.catalog}
-        academicProfile={setup.academicProfile}
         vendorConfirm={vendorConfirm}
         acceptedVendors={acceptedVendors}
         busyVendor={Boolean(busyModule)}
@@ -475,6 +471,7 @@ export function ToolSetupCard(props: ToolSetupCardProps) {
         onCloseRestricted={() => setActiveRestricted(null)}
         onCloseScan={() => setScanOpen(false)}
         onAcquire={setup.acquireRestricted}
+        onStartGuided={setup.startGuidedBatch}
         onAdopt={setup.adoptRestricted}
         onScan={setup.scanDirectory}
         onAddCustomScanDir={setup.addCustomScanDir}

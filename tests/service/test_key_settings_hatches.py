@@ -8,8 +8,8 @@ from topdown_agent.agent.tools._shared import key_run_parameters
 from topdown_agent.runtime import param_record
 from topdown_agent.runtime.models import NodeFact
 from topdown_agent.service import registry
+from topdown_agent.service.packs.fields import EscapeHatch
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs.fields import EscapeHatch
 
 _NOTE = "已由扩展参数覆盖，见运行参数"
 

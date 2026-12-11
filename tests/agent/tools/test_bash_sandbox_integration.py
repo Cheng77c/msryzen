@@ -170,6 +170,21 @@ async def test_deny_target_whose_first_segment_is_a_file(tmp_path):
     assert claude.read_text() == "not a directory\n"
 
 
+def _orphan_probe_budget(base_s: float) -> tuple[int, float, int]:
+    timeout_s = min(15, max(2, int(base_s * 2) + 1))
+    poll_s = min(20.0, max(10.0, base_s * 4.0 + 5.0))
+    sleep_s = max(60, int((timeout_s + poll_s) * 2) + 10)
+    return timeout_s, poll_s, sleep_s
+
+
+def test_orphan_probe_budget_bounds_timeout_and_keeps_sleep_longer():
+    for base_s in (0.1, 2.0, 9.0, 30.0):
+        timeout_s, poll_s, sleep_s = _orphan_probe_budget(base_s)
+        assert timeout_s <= 15
+        assert poll_s <= 20.0
+        assert timeout_s + poll_s <= sleep_s * 0.5
+
+
 @pytest.mark.asyncio
 async def test_a_timed_out_command_leaves_no_orphan(tmp_path):
     """The timeout killed bwrap, but a background child kept running with
@@ -179,11 +194,16 @@ async def test_a_timed_out_command_leaves_no_orphan(tmp_path):
     import os
     import time
     import uuid
+    t0 = time.monotonic()
+    warm = await run_sandboxed("true", workspace=str(tmp_path), timeout_s=30)
+    base_s = time.monotonic() - t0
+    assert "[Command succeeded with exit code 0]" in warm, warm
+    timeout_s, poll_s, sleep_s = _orphan_probe_budget(base_s)
     token = f"tl-orphan-{uuid.uuid4().hex[:12]}"
-    out = await run_sandboxed(f"(exec -a {token} sleep 60) & wait",
-                              workspace=str(tmp_path), timeout_s=2)
+    out = await run_sandboxed(f"(exec -a {token} sleep {sleep_s}) & wait",
+                              workspace=str(tmp_path), timeout_s=timeout_s)
     assert "timed out" in out
-    deadline = time.time() + 10
+    deadline = time.time() + poll_s
     while time.time() < deadline and _pids_with_token(token):
         await asyncio.sleep(0.2)
     left = _pids_with_token(token)

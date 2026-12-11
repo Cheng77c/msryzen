@@ -32,7 +32,7 @@ def _write_status_safely(output_root: Path, workspace_root: str | Path | None, s
         _logger.warning("status record not written for %s", output_root, exc_info=True)
 
 # Split on \r\n, \n, or bare \r so that carriage-return-only progress lines
-# (common in tools like TopFD) are treated as line separators.
+# (common in console progress tools) are treated as line separators.
 _LINE_SEP_RE = re.compile(rb"\r\n|\n|\r")
 
 # ANSI CSI escape sequences (cursor hide/show "[?25l", erase-line "[K", colors).
@@ -44,8 +44,8 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 _PIPE_DRAIN_SECONDS = 2.0
 
 #: A step whose process tree spent at least this share of one core over a
-#: silent stall window is computing, not hung: MaxQuant's retention-time
-#: alignment runs one task for over 30 minutes writing and printing nothing,
+#: silent stall window is computing, not hung: retention-time alignment in
+#: large cohorts can run one task for over 30 minutes writing and printing nothing,
 #: and a multi-hour cohort run would be killed as stalled without this guard.
 #: The bar is a share of the window, not any CPU at all: a hung JVM still
 #: spends a little on its GC and compiler threads, well under 1% of a core.
@@ -61,10 +61,10 @@ def _computing(cpu_spent: float, window_s: float) -> bool:
 _FINAL_READS = 50
 
 
-def _entry_mtime(dfd: int, entry: os.DirEntry[str]) -> float:
+def _entry_mtime(dfd: int, entry: os.DirEntry[str], beneath_mod: Any) -> float:
     try:
-        st = os.stat(entry.name, dir_fd=dfd, follow_symlinks=False)
-    except OSError:
+        st = beneath_mod.stat_entry(dfd, entry.name, follow=False)
+    except (OSError, beneath_mod.BeneathPathError):
         return 0.0
     return 0.0 if entry.is_dir(follow_symlinks=False) else st.st_mtime
 
@@ -85,7 +85,7 @@ def _newest_output_mtime(output_root: Path) -> float:
             output_root, skip_names=frozenset({run_records.RUN_SUBDIR}),
         ):
             for entry in entries:
-                newest = max(newest, _entry_mtime(dfd, entry))
+                newest = max(newest, _entry_mtime(dfd, entry, beneath_io))
     except (FileNotFoundError, beneath_io.BeneathPathError, OSError):
         return newest
     return newest
@@ -223,7 +223,7 @@ async def pump(ctx: RunContext, step: stepplan.Run, limits: Any) -> tuple[str, f
         last_activity_mono = time.monotonic()
         last_activity_wall = time.time()
         # A prepare step's lines go to the log like the tool's: notes it prints
-        # (DIA-Umpire's renumbering, philosopher-report's name-prefix match) are
+        # (e.g. scan renumbering, report name-prefix match) are
         # read from the log tail by the agent, and were dropped here before.
         _read_buf += chunk
         parts = _LINE_SEP_RE.split(_read_buf)

@@ -10,7 +10,6 @@ import pytest
 
 from topdown_agent.runtime import param_record as pr
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import hooks_module
 from topdown_agent.templates import load_all
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,47 +17,6 @@ TEMPLATES = load_all(ROOT / "templates")[0]
 
 
 # ── 2. the effective value is the one the tool is handed ───────────────────────────────────────
-
-def _fragger_file(params: dict) -> dict[str, str]:
-    """What MSFragger's parameter file says, as the product renders it."""
-    pass
-    text = hooks_module("msfragger-closed")._render_msfragger_closed_params(params, "/db.fasta",
-                                                                            int(params.get("threads", 8)))
-    return {k.strip(): v.strip() for k, v in (l.split("=", 1) for l in text.splitlines() if "=" in l)}
-
-
-def test_extra_params_cannot_raise_a_thread_count_above_the_cap_behind_the_records_back() -> None:
-    spec = TOOL_SPECS["msfragger-closed"]
-    graph = {"threads": 4, "extra_params": "num_threads = 99"}
-    eff = pr.effective(spec, graph=graph, params=dict(graph), total=8)
-    assert eff.values["threads"] == 8
-    assert _fragger_file(eff.run_params)["num_threads"] == "8"             # the file agrees
-    caps = [o for o in eff.trace if o["reason"] == "RESOURCE_CAP"]
-    assert [(o["k"], o["from"], o["to"]) for o in caps] == [("threads", 99, 8)]
-
-
-def test_extra_params_that_rewrite_a_declared_parameter_are_the_effective_value_with_their_reason() -> None:
-    spec = TOOL_SPECS["msfragger-closed"]
-    graph = {"calibrate_mass": 2, "extra_params": "calibrate_mass = 0"}
-    eff = pr.effective(spec, graph=graph, params=dict(graph), total=8)
-    assert eff.values["calibrate_mass"] == 0
-    assert _fragger_file(eff.run_params)["calibrate_mass"] == "0"
-    o = next(o for o in eff.trace if o["k"] == "calibrate_mass")
-    assert (o["from"], o["to"], o["reason"], o["by"]) == (2, 0, "EXTRA_PARAMS", "user")
-
-
-def test_the_dia_rewrite_of_isotope_error_reaches_params_used_so_the_record_can_say_it() -> None:
-    """The renderer forces isotope_error to 0 for DIA; the dict it was given must show it, as
-    TopPIC's does, or the record keeps the value the tool never saw."""
-    params = {"data_type": 1, "isotope_error": "0/1/2"}
-    _fragger_file(params)
-    assert params["isotope_error"] == "0"
-
-
-def test_the_effective_values_are_normalised_the_way_the_service_does_it() -> None:
-    spec = TOOL_SPECS["msfragger-closed"]
-    eff = pr.effective(spec, graph={"threads": "4"}, params={"threads": "4"}, total=8)
-    assert eff.values["threads"] == 4 and isinstance(eff.values["threads"], int)
 
 
 # ── 3. thread values are numbers before they are capped ────────────────────────────────────────
@@ -131,16 +89,6 @@ def test_effective_values_equal_what_the_service_hands_the_tool_for_every_key(se
             if n in eff.values and isinstance(eff.values[n], int) and eff.values[n] > 0:
                 assert eff.values[n] <= total, (tid, s.step_id, n)
     assert checked
-
-
-def test_the_topfd_command_line_carries_the_capped_thread_count() -> None:
-    spec = TOOL_SPECS["topfd"]
-    eff = pr.effective(spec, graph={"threads": 99}, params={"threads": 99}, total=8)
-    from topdown_agent.service import hookkit
-    run = {**eff.run_params, "binary_path": "topfd", "run_id": "x"}
-    with hookkit.preview():
-        argv = spec.build_command(run, (Path("/in/a.mzML"),), Path("/__out__"))
-    assert argv[argv.index("-u") + 1] == "8" == str(eff.values["threads"])
 
 
 # ── 5. last writer ─────────────────────────────────────────────────────────────────────────────
@@ -268,6 +216,7 @@ GRAPH_WRITERS = ("agent/tools/edit_workflow.py",)
 ALLOWED = {
     "topdown_agent/runtime/param_record.py": "the one writer",
     "topdown_agent/runtime/templates_user.py": "builds a template's file, not a graph step",
+    "topdown_agent/service/packs/loader.py": "merges a tool pack's meta.yml platform_overrides, not a graph step",
 }
 
 

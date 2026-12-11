@@ -10,7 +10,7 @@
 library(MSstatsPTM)
 
 # Converters are <Tool>toMSstatsPTMFormat and return a list with $PTM and $PROTEIN.
-# MaxQtoMSstatsPTMFormat reads the MaxQuant 'evidence.txt' (NOT the Phospho (STY)Sites
+# MaxQtoMSstatsPTMFormat reads the tool:maxquant 'evidence.txt' (NOT the Phospho (STY)Sites
 # table -- the pandas multiplicity-expansion above is a SEPARATE workflow); the FASTA maps
 # peptides back to site coordinates. Supply BOTH the enriched evidence and the global
 # proteinGroups; without the protein dataset there is nothing to adjust against.

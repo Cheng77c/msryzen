@@ -4,7 +4,7 @@ Existing violations are recorded in ``registry_lint_baseline.json`` (each with t
 task that will clear it). The baseline can only shrink:
   * a violation that is not in the baseline        -> red ("new violation");
   * a baseline entry whose violation is gone       -> red ("remove it from the baseline").
-Scope: origin == "builtin" (every tool under service/tooldefs/).
+Scope: origin == "builtin" (every builtin tool under packs/).
 Prototype: /share/jubao/c2-logs/core-plan/lane6/lint_proto.py
 """
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from topdown_agent.service import artifact_types, registry
+from topdown_agent.service import artifact_types, input_rules_checks, registry
 
 _BASELINE_PATH = Path(__file__).with_name("registry_lint_baseline.json")
 
@@ -63,7 +63,7 @@ def _l3(s):
             if "/" not in p and fnmatch.fnmatchcase("sample" + e, p)]
 
 
-@rule("L4", "slot/output types must exist in schemas/artifact-types.yaml or typing and wiring silently degrade")
+@rule("L4", "slot/output types must exist in packs/_formats/types.yaml or typing and wiring silently degrade")
 def _l4(s):
     t = [r.type for r in s.inputs] + [o.type for o in s.outputs]
     return [f"unknown type {x}" for x in sorted(set(t)) if x not in _TYPES and x != "file"]
@@ -71,7 +71,11 @@ def _l4(s):
 
 @rule("L5", "a tool whose input slots are all optional can be submitted with no input and fail late")
 def _l5(s):
-    return [] if any(r.required for r in s.inputs) else ["all input slots optional"]
+    # Multi-format tools declare format-specific slots optional and require the group
+    # via input_rules.groups (or legacy required_groups); binding and preflight enforce both.
+    if any(r.required for r in s.inputs) or input_rules_checks.declared_required_groups(s):
+        return []
+    return ["all input slots optional"]
 
 
 @rule("L6", "an unbounded primary numeric param lets the UI/agent submit nonsense that preflight cannot catch")
@@ -100,7 +104,7 @@ def _l9(s):
 
 
 @rule("L11", "expected_output_patterns must equal the OutputDecl patterns, or two sources of truth drift "
-              "(tool.yaml states outputs only; test_toolpacks_loader checks it cannot state both)")
+              "(meta.yml states outputs only; test_pack_builder_contracts checks it cannot state both)")
 def _l11(s):
     a, b = set(s.expected_output_patterns), {o.pattern for o in s.outputs}
     if a - b:
@@ -210,3 +214,12 @@ def test_l3_flags_a_staged_input_that_would_satisfy_a_required_pattern() -> None
     staged = dataclasses.replace(ms, staged_input_indexes=(0,))
     got = RULES["L3"][1](staged)
     assert any("*.mzML matches input sample.mzML" in v for v in got)
+
+
+def test_l5_flags_tool_with_no_required_slot_or_group() -> None:
+    # A multi-format tool passes L5 via its declared required input group; removing both
+    # required slots and declared required groups must still trigger L5.
+    topfd = _TOOLS["topfd"]
+    assert RULES["L5"][1](topfd) == []
+    unrequired = dataclasses.replace(topfd, required_groups=(), pack=None)
+    assert RULES["L5"][1](unrequired) == ["all input slots optional"]

@@ -144,10 +144,12 @@ def test_a_program_in_a_standard_place_is_found_and_used_without_a_prompt(tmp_pa
     assert svc.locate(TOOL_SPECS["msfragger-closed"]) == (jar, TOOL_SPECS["msfragger-closed"].launcher)
 
 
-def test_a_program_in_an_odd_place_works_once_the_user_points_at_it(tmp_path):
+def test_a_program_in_an_odd_place_works_once_the_user_points_at_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("STUDIO_SANDBOX_EXEC_PREFIXES", json.dumps([str(tmp_path / "apps")]))
     svc = _slim(set())
     _detect(tmp_path)                                           # finds nothing
     exe = _program(tmp_path, "weird-place/topfd", b"#!/bin/sh\nexit 0\n")
+    _program(tmp_path, "weird-place/toppic", b"#!/bin/sh\necho 'Version: 1.8.1'\n")
     assert _st(svc, "topfd").state == "missing"
     real, why = tool_supply.validate_path(TOOL_SPECS["topfd"], exe)
     assert why is None and real == os.path.realpath(exe)
@@ -273,7 +275,7 @@ def test_the_scan_result_is_cached_and_a_damaged_cache_is_ignored(tmp_path):
     assert json.loads(cache.read_text())["candidates"]
     tool_supply._reset_for_tests()                                 # a fresh process: the background load reads the cache
     tool_supply.load_cache()
-    assert any(c["tool"] == "toppic" for c in tool_supply.snapshot().candidates)
+    assert any(c["tool"] == "toppic-suite" for c in tool_supply.snapshot().candidates)
     tool_supply._reset_for_tests()
     cache.write_text("{not json")
     tool_supply.load_cache()

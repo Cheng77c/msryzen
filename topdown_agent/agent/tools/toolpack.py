@@ -26,24 +26,14 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import yaml
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
 
 from topdown_agent import path_bounds
-from topdown_agent.agent.tools._shared import (
-    Field,
-    StableStructuredTool,
-    ToolArgsSchema,
-    _json,
-    _make_envelope,
-    error_envelope,
-    exception_to_error,
-    own_message,
-    tool_error,
-)
+from topdown_agent.agent.tools._shared import _make_envelope, error_envelope, own_message
 from topdown_agent.agent.tools.file_ops import _resolve_workspace
 from topdown_agent.agent.tools import toolpack_check
 from topdown_agent.runtime import node_origin, run_records
@@ -62,30 +52,6 @@ from topdown_agent.service.specs import TOOL_SPECS
 _log = logging.getLogger(__name__)
 _NEXT_DEMO = "Tell the user that tool registration is not available in demo mode."
 _NEXT_PATH = "Name a tool pack folder inside this conversation's workspace, usually toolpacks/<name>."
-
-class RegisterToolpackSchema(ToolArgsSchema):
-    path: str = Field(
-        description="The tool pack folder inside this conversation's workspace, "
-                    "usually .msryzen/toolpacks/<name> (relative to the workspace root).",
-    )
-    action: Literal["register", "reopen", "check"] = Field(
-        default="register",
-        description=(
-            "'register' (default) validates and installs a workspace draft; "
-            "'check' validates and smoke-runs a draft without installing or deleting it; "
-            "'reopen' moves a pack previously registered by this session or user "
-            "back into .msryzen/toolpacks/<name> for editing and re-testing."
-        ),
-    )
-    replace: bool = Field(
-        default=False,
-        description=(
-            "When true with action='register', atomically overwrite a pack with the same name "
-            "already registered in this session or user scope after passing all validation, "
-            "smoke/start-up checks, and approval. Cannot overwrite built-in or bundled tools."
-        ),
-    )
-
 
 class DraftPathError(ValueError):
     """The path names no folder this tool may register."""
@@ -169,20 +135,27 @@ def _refusal(found: user_packs.Inspection) -> dict:
             "TOOLPACK_NAME_TAKEN",
             f"A tool named {found.spec.name!r} is already registered, so nothing was registered.",
             "Give the pack another name (folder name and manifest name) and check it again before retrying.", data=data)
-    if "the folder has no tool.yaml" in combined:
+    if any(toolpacks.LEGACY_PACK_FORMAT in e for e in combined):
+        return error_envelope(
+            toolpacks.LEGACY_PACK_FORMAT,
+            "This pack uses the legacy tool.yaml format, which is no longer supported.",
+            "Rebuild the pack in the <suite>/<version>/{suite.yml, tools/<tool>/meta.yml} layout, then retry.",
+            data=data,
+        )
+    if "the folder has no suite.yml" in combined:
         if sandbox_subagent.current_scope() is not None:
             return error_envelope(
                 "TOOLPACK_INVALID",
-                "The draft folder has no tool.yaml yet, so check cannot pass.",
-                "Write tool.yaml in the draft directory first, then re-run "
-                "register_toolpack(action='check', path=...).",
+                "The draft folder has no suite.yml yet, so check cannot pass.",
+                "Write <version>/suite.yml and <version>/tools/<name>/meta.yml in the draft directory first, "
+                "then re-run register_toolpack(action='check', path=...).",
                 data=data,
             )
         return error_envelope(
             "TOOLPACK_INVALID",
-            "The folder has no tool.yaml, so nothing was registered.",
+            "The folder has no suite.yml, so nothing was registered.",
             "Resume task(profile='integrate_tool', tool_name=...) within the 3-delegation limit to finish "
-            "drafting tool.yaml and pass check before calling register_toolpack.", data=data)
+            "drafting suite.yml and meta.yml and pass check before calling register_toolpack.", data=data)
     return error_envelope(
         "TOOLPACK_INVALID", "The tool pack did not pass inspection, so nothing was registered.",
         "Fix the problems in data.errors, check the pack with find_tools, then retry.", data=data)
@@ -371,7 +344,8 @@ async def _find_matching_draft_trial(
     found: user_packs.Inspection,
 ) -> tuple[str | None, dict[str, Any] | None]:
     """Return ``(current_digest, trial_evidence)`` if *draft*'s exact bytes passed a trial workflow run."""
-    current_digest = await bounded_walk.to_thread(pack_verification.digest_tree, draft)
+    suite_dir = (await bounded_walk.to_thread(toolpacks.resolve_suite_dir, draft))[0] or draft
+    current_digest = await bounded_walk.to_thread(pack_verification.digest_tree, suite_dir)
     if not current_digest or found.spec is None:
         return current_digest, None
     thread_id = str((config or {}).get("configurable", {}).get("thread_id") or "")
@@ -543,20 +517,23 @@ async def _active_run_error(
 
 
 def _reopen_metadata(installed_dir: Path, name: str) -> dict[str, Any]:
-    """Read summary metadata from an installed pack for approval cards, never failing on invalid YAML."""
+    """Read summary metadata from an installed suite pack for approval cards, never failing on invalid YAML."""
+    tool_dir = installed_dir / "tools" / name
     meta: dict[str, Any] = {
         "name": name, "label": name, "version": "", "family": [],
         "params_count": 0, "inputs": [], "outputs": [],
-        "has_example": (installed_dir / "example" / "example.yaml").is_file(),
+        "has_example": (tool_dir / "example" / "example.yaml").is_file(),
     }
     try:
-        raw = yaml.safe_load((installed_dir / "tool.yaml").read_text(encoding="utf-8"))
-    except Exception:
+        suite_raw = yaml.safe_load((installed_dir / toolpacks.SUITE_FILENAME).read_text(encoding="utf-8"))
+        if isinstance(suite_raw, dict):
+            meta["version"] = str(suite_raw.get("version") or "")
+        raw = yaml.safe_load((tool_dir / toolpacks.META_FILENAME).read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001 — approval card preview must not crash on broken YAML
         return meta
     if not isinstance(raw, dict):
         return meta
     meta["label"] = str(raw.get("label") or name)
-    meta["version"] = str(raw.get("version") or "")
     if isinstance(raw.get("family"), list):
         meta["family"] = [str(x) for x in raw["family"]]
     if isinstance(raw.get("params"), list):
@@ -569,8 +546,8 @@ def _reopen_metadata(installed_dir: Path, name: str) -> dict[str, Any]:
             for i in cmd["inputs"] if isinstance(i, dict)
         ]
     if isinstance(raw.get("outputs"), list):
-        meta["outputs"] = [str(o.get("pattern") or "") for o in raw["outputs"]
-                           if isinstance(o, dict) and o.get("pattern")]
+        meta["outputs"] = [str(o.get("pattern") or o.get("glob") or "") for o in raw["outputs"]
+                           if isinstance(o, dict) and (o.get("pattern") or o.get("glob"))]
     return meta
 
 
@@ -578,9 +555,11 @@ async def check_reopen(
     adapter: Any, config: RunnableConfig | None, raw: str,
 ) -> tuple[Path, Path, str, str, Path | None, dict[str, Any]] | dict:
     """Validate ownership and preconditions for ``action='reopen'`` without modifying files."""
+    from topdown_agent.service.packs import user_scan
+
     ws = await _resolve_workspace(adapter, config)
     try:
-        dest, rel, name = await bounded_walk.to_thread(_reopen_target, ws.root, raw)
+        _, _, name = await bounded_walk.to_thread(_reopen_target, ws.root, raw)
         root = await asyncio.to_thread(_session_registry, config, Path(ws.root))
     except DraftPathError as exc:
         return error_envelope("PATH_OUT_OF_SCOPE", own_message(exc), _NEXT_PATH, field="path")
@@ -593,22 +572,29 @@ async def check_reopen(
                               "Only a pack registered by this session or user can be reopened; name one of those.",
                               field="path")
     packs_dir = tool_settings.user_packs_dir(root)
-    installed = packs_dir / name
-    if (not installed.is_dir() or path_bounds.is_link_or_junction(installed)
+    u_tools, _, _ = await bounded_walk.to_thread(toolpacks.scan_packs_root, packs_dir, origin="user")
+    installed = toolpacks.pack_suite_dir(u_tools.get(name))
+    if (installed is None or path_bounds.is_link_or_junction(installed)
             or not path_bounds.is_within(packs_dir, installed)):
         return error_envelope("TOOLPACK_NOT_FOUND",
                               f"No registered tool pack named {name!r} was found in this session or user scope.",
                               "Check the pack name with find_tools, then send the call again.", field="path")
-    if dest.exists() or path_bounds.is_link_or_junction(dest):
+    try:
+        suite_dest, dest, rel = await bounded_walk.to_thread(toolpack_check.reopen_suite_dest, ws.root, installed)
+    except DraftPathError as exc:
+        return error_envelope("PATH_OUT_OF_SCOPE", own_message(exc), _NEXT_PATH, field="path")
+    if user_scan.is_legacy_pack_dir(suite_dest):
+        return error_envelope(toolpacks.LEGACY_PACK_FORMAT, user_scan.legacy_reinstall_error(suite_dest)[1],
+                              f"Delete the legacy workspace folder {suite_dest} before reopening.", field="path")
+    if ex := await bounded_walk.to_thread(toolpack_check.existing_suite_draft, suite_dest, dest, rel):
         return error_envelope(
-            "TOOLPACK_DRAFT_EXISTS", f"A workspace folder already exists at {rel}.",
+            "TOOLPACK_DRAFT_EXISTS", f"A workspace folder already exists at {ex}.",
             f"Complete edits there, trial-run via run_workflow(action='start', ..., draft_tools=['{name}'], wait=true) "
-            f"and call register_toolpack(path='{rel}', replace=True), or remove/rename {rel} before reopening.")
-    in_use = await _active_run_error(adapter, config, name, root)
-    if in_use is not None:
-        return in_use
-    meta = await bounded_walk.to_thread(_reopen_metadata, installed, name)
-    return installed, dest, rel, name, root, meta
+            f"and call register_toolpack(path='{ex}', replace=True), or remove/rename {ex} before reopening.")
+    for tname in sorted({name, *toolpacks._suite_tool_names(installed)}):
+        if (in_use := await _active_run_error(adapter, config, tname, root)) is not None:
+            return in_use
+    return installed, dest, rel, name, root, await bounded_walk.to_thread(_reopen_metadata, installed, name)
 
 
 def _delete_tree(path: Path) -> None:
@@ -616,9 +602,15 @@ def _delete_tree(path: Path) -> None:
 
 
 def _remove_draft(draft: Path) -> str | None:
-    """Delete the draft folder; the error when any of it is left behind."""
+    """Delete the draft folder (pruning an empty suite parent); return error if left behind."""
     try:
         _delete_tree(draft)
+        parent, parts = draft.parent, Path(toolpacks.WORKSPACE_SUBDIR).parts
+        if parent.parent.parts[-len(parts):] == parts:
+            try:
+                parent.rmdir()
+            except OSError:
+                pass
     except OSError as exc:
         return own_message(exc) or type(exc).__name__
     finally:
@@ -627,12 +619,7 @@ def _remove_draft(draft: Path) -> str | None:
 
 
 def _products_line(smoke: dict[str, Any]) -> str:
-    """What the example run produced, in numbers.
-
-    The verdict alone hides the case this whole check exists for: a run that
-    completed, wrote every required product, and processed nothing. The numbers
-    are stated next to the verdict so "it passed" cannot stand on its own.
-    """
+    """Summarize smoke run output products and processed counts."""
     facts = smoke.get("facts") or {}
     bits = []
     for p in facts.get("products") or []:
@@ -690,11 +677,10 @@ async def _reopen(adapter: Any, config: RunnableConfig | None, path: str) -> dic
     if isinstance(checked, dict):
         return checked
     installed, dest, rel, name, root, meta = checked
-    packs_dir = tool_settings.user_packs_dir(root)
 
     def _copy_stage() -> None:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        staging = dest.parent / f".{name}.reopen-{uuid.uuid4().hex[:8]}"
+        staging = dest.parent / f".{dest.name}.reopen-{uuid.uuid4().hex[:8]}"
         try:
             shutil.copytree(installed.resolve(), staging, symlinks=True)
             os.rename(staging, dest)
@@ -704,11 +690,11 @@ async def _reopen(adapter: Any, config: RunnableConfig | None, path: str) -> dic
 
     await bounded_walk.to_thread(_copy_stage)
     try:
-        await asyncio.to_thread(user_packs.remove, name, root=root)
+        await asyncio.to_thread(user_packs.remove, name, root=root, target_dir=installed)
     except Exception as exc:
         # Roll back the workspace copy only when the installed pack could not be removed from registry.
-        if (packs_dir / name).exists():
-            await bounded_walk.to_thread(shutil.rmtree, dest, True)
+        if installed.exists():
+            await bounded_walk.to_thread(_remove_draft, dest)
             tool_status.invalidate()
             _log.error("reopen of %s could not remove the registered copy", name, exc_info=exc)
             return error_envelope(
@@ -764,26 +750,17 @@ async def _register(
     trial_verified = False
     if not smoke["ran"] and not failed_start and trial_evidence is not None:
         pack_name = str(tool.get("name") or (_found.spec.name if _found.spec else ""))
-        installed_dir = tool_settings.user_packs_dir(root) / pack_name
-        installed_digest = await bounded_walk.to_thread(pack_verification.digest_tree, installed_dir)
-        if installed_digest and installed_digest == trial_evidence["draft_digest"]:
+        installed_dir = reg.installed_dir
+        installed_digest = (await bounded_walk.to_thread(pack_verification.digest_tree, installed_dir)
+                            if installed_dir is not None else None)
+        if installed_dir is not None and installed_digest and installed_digest == trial_evidence["draft_digest"]:
             await asyncio.to_thread(
-                pack_verification.record,
-                pack_name,
-                state="passed",
-                digest=installed_digest,
+                pack_verification.record, pack_name, state="passed", digest=installed_digest,
                 install_path=str(installed_dir),
-                reasons=(f"verified by draft trial run {trial_evidence['job_group_id']}",),
-                root=root,
-            )
+                reasons=(f"verified by draft trial run {trial_evidence['job_group_id']}",), root=root)
             trial_verified = True
     error = await bounded_walk.to_thread(_remove_draft, draft)
-    # Registering and verifying are separate accounts. The lead sentence used to
-    # promise global availability outright and let the verification state arrive
-    # two sentences later — and the lead sentence is the one the model repeats to
-    # the user. A pack that ran no example is installed and reachable, and
-    # nothing about its behaviour was checked; both halves belong in the same
-    # breath, or the first half travels alone.
+    # State both registration scope and verification status in the lead sentence.
     reach = (f"Registered {tool.get('label')} ({tool.get('name')}) for this conversation"
              if root else f"Registered {tool.get('label')} ({tool.get('name')}) as a global tool: "
              f"it is available in every conversation")
@@ -819,43 +796,7 @@ async def _register(
 
 
 def build_toolpack_tools(adapter: Any) -> list[BaseTool]:
-    """Build the `register_toolpack` tool."""
+    """Build the `register_toolpack` tool (its actions live in toolpack_onboard)."""
+    from topdown_agent.agent.tools.toolpack_onboard import build_register_toolpack_tool
 
-    async def register_toolpack(
-        path: str,
-        action: Literal["register", "reopen", "check"] = "register",
-        replace: bool = False,
-        config: RunnableConfig = None,
-    ) -> str:
-        try:
-            if action == "reopen" and replace:
-                out = tool_error("INVALID_ARGS", "replace=true cannot be combined with action='reopen'.",
-                                 "Send action='reopen' without replace, or action='register' with replace=true.",
-                                 field="replace")
-            elif action == "reopen":
-                out = _json(await _reopen(adapter, config, path))
-            elif action == "check":
-                out = _json(await toolpack_check.check_toolpack(adapter, config, path, replace=replace))
-            else:
-                out = _json(await _register(adapter, config, path, replace=replace))
-        except Exception as exc:
-            out = exception_to_error(exc, "register_toolpack", {"path": path})
-        return out
-
-    return [
-        StableStructuredTool.from_function(
-            coroutine=register_toolpack,
-            name="register_toolpack",
-            description=(
-                "Check, register, or reopen a tool pack drafted in this conversation's workspace "
-                "(.msryzen/toolpacks/<name>). Use action='check' to validate and smoke-run without installing "
-                "or deleting the draft; call action='register' (default) after passing validation and test runs "
-                "(pass replace=true to overwrite an existing user/session pack with same name); or action='reopen' "
-                "to move a registered pack back into the workspace for rework. Register and reopen require "
-                "user approval on an approval card first. "
-                "To integrate a new tool or rework a draft, load the `tool-integration` skill first and delegate "
-                "via `task(profile='integrate_tool', ...)`."
-            ),
-            args_schema=RegisterToolpackSchema,
-        )
-    ]
+    return [build_register_toolpack_tool(adapter)]

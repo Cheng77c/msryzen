@@ -6,7 +6,7 @@ Builds and manages DIA spectral libraries, which are tables of peptide query par
 ## Prerequisites
 ```bash
 pip install koinapy ms2pip deeplc pandas numpy scipy
-# CLI: EncyclopeDIA (Java), EasyPQP/FragPipe for DDA libraries, OpenMS for OpenSwathDecoyGenerator
+# CLI: EncyclopeDIA (Java), tool:easypqp/FragPipe for DDA libraries, OpenMS for OpenSwathDecoyGenerator
 # Predicted intensities/RT/CCS also served from Koina (koina.wilhelmlab.org)
 ```
 
@@ -14,7 +14,7 @@ pip install koinapy ms2pip deeplc pandas numpy scipy
 Tell your AI agent what you want to do:
 - "Generate a predicted library with Prosit via Koina for my protein list"
 - "Calibrate my predicted iRT to the observed retention times in my run"
-- "Convert my Spectronaut library to DIA-NN format"
+- "Convert my Spectronaut library to tool:diann format"
 - "Merge two libraries without dropping distinct charge states"
 - "Build an empirically-corrected predicted library for my non-model organism"
 
@@ -39,10 +39,10 @@ Tell your AI agent what you want to do:
 
 > "Build an empirically-corrected predicted library by searching one GPF-DIA pass"
 
-> "Build a DDA library from my FragPipe search results with EasyPQP"
+> "Build a DDA library from my FragPipe search results with tool:easypqp"
 
 ### Format Conversion
-> "Convert my library to DIA-NN tsv format and check the RT units"
+> "Convert my library to tool:diann tsv format and check the RT units"
 
 > "Export my library for OpenSWATH and generate decoys with OpenSwathDecoyGenerator"
 
@@ -66,8 +66,8 @@ Tell your AI agent what you want to do:
 - Fragment relative intensities transfer across instruments at matched NCE; predicted RT/CCS do not -- always calibrate them.
 - Do not reuse NCE=30 from a tutorial; scan and pick the best NCE for the instrument and method.
 - Retain about 6 fragments per precursor; more invites interference.
-- OpenSWATH needs decoys in the library; DIA-NN and Spectronaut generate their own, so do not supply both.
-- SpectraST is legacy; prefer EasyPQP/FragPipe for DDA-based libraries.
+- OpenSWATH needs decoys in the library; tool:diann and Spectronaut generate their own, so do not supply both.
+- SpectraST is legacy; prefer tool:easypqp/FragPipe for DDA-based libraries.
 
 ## Related Skills
 

@@ -1,7 +1,6 @@
-// Typed client for restricted host-tool adoption and batch Nesvilab code requests.
+// Typed client for restricted host-tool adoption.
 
-import type { AcademicProfile } from "./setup";
-import { BATCH_CODE_MS, WRITE_MS, requestJson } from "./setup-http";
+import { WRITE_MS, requestJson } from "./setup-http";
 
 export type AdoptRestrictedRequest = {
   path: string;
@@ -36,27 +35,6 @@ export type AdoptDetectedResponse = {
   skipped: AdoptSkippedRow[];
 };
 
-export type BatchNesvilabCodesRequest = {
-  tools: string[];
-  profile: AcademicProfile;
-  accepted_agreements: Record<string, string[]>;
-  save_profile?: boolean;
-};
-
-export type BatchNesvilabToolResult = {
-  tool: string;
-  ok: boolean;
-  message: string;
-  error_code?: string;
-  next_step?: string | null;
-};
-
-export type BatchNesvilabCodesResponse = {
-  ok: boolean;
-  email: string;
-  results: BatchNesvilabToolResult[];
-};
-
 export const adoptRestrictedTool = (
   name: string,
   req: AdoptRestrictedRequest,
@@ -70,12 +48,4 @@ export const adoptDetectedRestrictedTools = (tools?: string[]): Promise<AdoptDet
   requestJson<AdoptDetectedResponse>("POST", "/restricted/adopt-detected", {
     body: tools ? { tools } : {},
     timeoutMs: WRITE_MS,
-  });
-
-export const requestNesvilabBatchCodes = (
-  req: BatchNesvilabCodesRequest,
-): Promise<BatchNesvilabCodesResponse> =>
-  requestJson<BatchNesvilabCodesResponse>("POST", "/restricted/nesvilab/request-codes", {
-    body: req,
-    timeoutMs: BATCH_CODE_MS,
   });

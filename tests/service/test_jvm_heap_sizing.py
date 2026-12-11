@@ -146,16 +146,19 @@ def test_normalization_must_not_fill_ram_gb():
 
 def test_msfragger_heap_scales_with_machine_through_the_real_param_path(tmp_path):
     """128 GB 机型上 MSFragger 的 -Xmx 不能是 16G——这是作业 23148194 的 OOM 直因。"""
-    from pathlib import Path
     from unittest.mock import patch
 
+    from topdown_agent.service.executors import script as wrapper_exec
+
+    mz = tmp_path / "x.mzML"
+    mz.write_text("<mzML/>", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
     params = _normalized("msfragger-closed", {})
-    params.update(binary_path="/opt/f.jar", database_path="/opt/db.fas")  # 执行器注入，不走归一化
+    params.update(binary_path="/opt/f.jar", database_path="/opt/db.fas", _workspace_root=str(tmp_path))
     with patch("topdown_agent.service.limits._usable_mem_bytes",
                return_value=128 * GIB):
-        cmd = _spec("msfragger-closed").build_command(
-            params, (Path("/tmp/x.mzML"),), tmp_path
-        )
+        cmd = wrapper_exec.dry_run(_spec("msfragger-closed"), params, (mz,), out).inner_argv
     xmx = next(t for t in cmd if t.startswith("-Xmx"))
     heap = int(xmx.removeprefix("-Xmx").rstrip("Gg"))
     assert heap >= 64, f"128 GB 机型上堆只有 {heap} GiB（作业 23148194 就是这样 OOM 的）"
@@ -163,16 +166,19 @@ def test_msfragger_heap_scales_with_machine_through_the_real_param_path(tmp_path
 
 def test_explicit_ram_gb_still_wins(tmp_path):
     """用户显式设定必须优先于机型自适应——不能把人为设的小堆偷偷放大。"""
-    from pathlib import Path
     from unittest.mock import patch
 
+    from topdown_agent.service.executors import script as wrapper_exec
+
+    mz = tmp_path / "x.mzML"
+    mz.write_text("<mzML/>", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
     params = _normalized("msfragger-closed", {"ram_gb": 24})
-    params.update(binary_path="/opt/f.jar", database_path="/opt/db.fas")
+    params.update(binary_path="/opt/f.jar", database_path="/opt/db.fas", _workspace_root=str(tmp_path))
     with patch("topdown_agent.service.limits._usable_mem_bytes",
                return_value=128 * GIB):
-        cmd = _spec("msfragger-closed").build_command(
-            params, (Path("/tmp/x.mzML"),), tmp_path
-        )
+        cmd = wrapper_exec.dry_run(_spec("msfragger-closed"), params, (mz,), out).inner_argv
     assert "-Xmx24G" in cmd
 
 
@@ -187,36 +193,42 @@ def test_build_command_does_not_mutate_params(tmp_path):
     build 的路径)，第一次算出的堆会固化给后续调用——8 GiB 机器上因此拿到过
     89 GiB 的堆。堆大小必须每次按当时机型重算。
     """
-    from pathlib import Path
     from unittest.mock import patch
 
+    from topdown_agent.service.executors import script as wrapper_exec
+
+    mz = tmp_path / "x.mzML"
+    mz.write_text("<mzML/>", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
     params = _normalized("msfragger-closed", {})
-    params.update(binary_path="/opt/f.jar", database_path="/opt/db.fas")
+    params.update(binary_path="/opt/f.jar", database_path="/opt/db.fas", _workspace_root=str(tmp_path))
     before = dict(params)
 
     with patch("topdown_agent.service.limits._usable_mem_bytes",
                return_value=128 * GIB):
-        _spec("msfragger-closed").build_command(
-            params, (Path("/tmp/x.mzML"),), tmp_path
-        )
+        wrapper_exec.dry_run(_spec("msfragger-closed"), params, (mz,), out)
 
     assert params == before, "build_command 改写了调用方的 params"
 
 
 def test_heap_is_recomputed_per_machine_not_cached(tmp_path):
     """同一个 params 先后在两种机型上 build，堆必须各自按机型算。"""
-    from pathlib import Path
     from unittest.mock import patch
 
+    from topdown_agent.service.executors import script as wrapper_exec
+
+    mz = tmp_path / "x.mzML"
+    mz.write_text("<mzML/>", encoding="utf-8")
     params = _normalized("msfragger-closed", {})
-    params.update(binary_path="/opt/f.jar", database_path="/opt/db.fas")
+    params.update(binary_path="/opt/f.jar", database_path="/opt/db.fas", _workspace_root=str(tmp_path))
 
     def heap(mem_gib):
+        out = tmp_path / f"out_{mem_gib}"
+        out.mkdir(exist_ok=True)
         with patch("topdown_agent.service.limits._usable_mem_bytes",
                    return_value=mem_gib * GIB):
-            cmd = _spec("msfragger-closed").build_command(
-                params, (Path("/tmp/x.mzML"),), tmp_path
-            )
+            cmd = wrapper_exec.dry_run(_spec("msfragger-closed"), params, (mz,), out).inner_argv
         x = next(t for t in cmd if t.startswith("-Xmx"))
         return int(x.removeprefix("-Xmx").rstrip("Gg"))
 

@@ -1,15 +1,15 @@
 """Which tool's knobs a cycle may change — block-coordinate search over the pipeline.
 
-A joint sweep tunes two stages whose changes cost very different amounts: a TopPIC
-knob re-runs one search, a TopFD knob re-runs the deconvolution and then the
-search. Moving both in one plan also makes the result unattributable. So a cycle
-varies one block (one tool's knobs) with the other held at the incumbent, and the
-schedule decides which block:
+A joint sweep tunes two stages whose changes cost very different amounts: a
+search-engine knob re-runs one search, while a deconvolution knob re-runs the
+deconvolution and then the search. Moving both in one plan also makes the result
+unattributable. So a cycle varies one block (one tool's knobs) with the other
+held at the incumbent, and the schedule decides which block:
 
-- It starts downstream (TopPIC). Changing it is cheap and leaves the expensive
-  upstream artifact untouched — the "lazy upstream" policy of modular pipeline
-  optimisation, where the costly early stage moves only when the cheap late
-  stage has stopped paying.
+- It starts downstream (search stage). Changing it is cheap and leaves the
+  expensive upstream artifact untouched — the "lazy upstream" policy of modular
+  pipeline optimisation, where the costly early stage moves only when the cheap
+  late stage has stopped paying.
 - It leaves a block after `patience` cycles without a new incumbent, or after
   `quota` cycles in a row, and moves to the other block.
 - A block whose visit ended without any improvement is fruitless; two fruitless
@@ -25,12 +25,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from .tool_roles import DECONV_TOOL, VISIT_ORDER
+
 PATIENCE = 2
 QUOTA = 4
 FRUITLESS_LIMIT = 2
 
 #: Order in which blocks are visited: downstream (cheap) first.
-_VISIT_ORDER = ("toppic", "topfd")
+_VISIT_ORDER = VISIT_ORDER
 
 
 def _init(tools: tuple[str, ...]) -> dict[str, Any]:
@@ -49,15 +51,15 @@ def configure_initial_order(
     upstream_first: bool = False,
     reason: str = "",
 ) -> dict[str, Any]:
-    """Initialize scheduler if unset, optionally starting at the upstream `topfd` block."""
+    """Initialize scheduler if unset, optionally starting at the upstream deconvolution block."""
     s = state.scheduler
     if s and set(s.get("order", [])) == set(tools):
         return s
     s = _init(tools)
-    if upstream_first and "topfd" in s["order"]:
-        s["block"] = "topfd"
+    if upstream_first and DECONV_TOOL in s["order"]:
+        s["block"] = DECONV_TOOL
         s["upstream_first"] = True
-        msg = f"start topfd first: {reason}" if reason else "start topfd first"
+        msg = f"start {DECONV_TOOL} first: {reason}" if reason else f"start {DECONV_TOOL} first"
         s["log"].append({"cycle": getattr(state, "cycle_id", 0), "event": msg})
     state.scheduler = s
     return s

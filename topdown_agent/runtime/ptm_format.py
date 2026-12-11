@@ -1,4 +1,4 @@
-"""TopPIC 1.8.1 modification rows shared by both recommendation routes.
+"""Top-down search engine 1.8.1 modification rows shared by both recommendation routes.
 
 Reader structure: v1.8.1 common/base/{mod_util,ptm_util}.cpp. Only the
 canonical numeric subset is verified; other numeric spellings remain uncertain.
@@ -101,7 +101,10 @@ def modification_problems(text: str) -> list[tuple[int, str]]:
 def parse_modifications(text: str, *, version: str = TOPPIC_VERSION) -> list[dict]:
     """Return verified canonical rows, distinguishing structure from uncertainty."""
     if version != TOPPIC_VERSION:
-        raise PTMVerificationIncomplete(f"TopPIC {version} 的修饰表规则未完整核实；已核实版本为 {TOPPIC_VERSION}")
+        from topdown_agent.runtime.experimentalist import tool_roles
+        raise PTMVerificationIncomplete(
+            f"{tool_roles.SEARCH_LABEL} {version} 的修饰表规则未完整核实；已核实版本为 {TOPPIC_VERSION}",
+        )
     problems, incomplete = _modification_checks(text)
     if problems:
         n, why = problems[0]

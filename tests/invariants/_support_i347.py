@@ -11,13 +11,17 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import os
+import shlex
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
 
-from topdown_agent.service import claiming, runner, toolsandbox
+import yaml
+
+from topdown_agent.platform_layer import proc
+from topdown_agent.service import claiming, packs, runner, toolsandbox
 from topdown_agent.service.execution import launch
 from topdown_agent.service.models import ToolServiceConfig
 from topdown_agent.service.specs import TOOL_SPECS
@@ -25,12 +29,31 @@ from topdown_agent.service.stepplan import StepPlan
 from topdown_agent.service.stepplan import run as step
 
 
+def _sandbox_temp_root() -> str | None:
+    """Return a resolved writable temp directory outside /dev (excluding /dev/shm)."""
+    shm = os.path.realpath("/dev/shm")
+    for cand in (tempfile.gettempdir(), "/tmp", "/var/tmp"):
+        if not cand or not os.path.isdir(cand) or not os.access(cand, os.W_OK):
+            continue
+        real = os.path.realpath(cand)
+        if real in ("/dev", shm) or real.startswith(("/dev/", shm + os.sep)):
+            continue
+        return real
+    return None
+
+
 @contextlib.contextmanager
-def scratch(prefix: str):
-    """A directory on tmpfs when there is one (the runner fsyncs its records: on a network or
-    overlay disk that is most of a run's time), removed by exact path afterwards."""
-    root = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
-    path = tempfile.mkdtemp(prefix=f"inv-{prefix}-", dir=root)
+def scratch(prefix: str, *, sandbox_safe: bool = False):
+    """A temporary directory removed by exact path afterwards.
+
+    Uses tmpfs (/dev/shm) for fsync-heavy DB fixtures unless ``sandbox_safe=True``,
+    which picks a resolved directory outside /dev so bwrap output-root validation accepts it.
+    """
+    if sandbox_safe:
+        root = _sandbox_temp_root()
+    else:
+        root = "/dev/shm" if os.path.isdir("/dev/shm") and os.access("/dev/shm", os.W_OK) else None
+    path = os.path.realpath(tempfile.mkdtemp(prefix=f"inv-{prefix}-", dir=root))
     try:
         yield Path(path)
     finally:
@@ -85,16 +108,74 @@ def writes_code(out: Path, files: list[str], *, text: str = PRODUCT_TEXT) -> str
     )
 
 
+def sh_writes(out: Path, files: list[str], *, text: str = PRODUCT_TEXT) -> str:
+    """POSIX shell snippet that writes `files` (relative to `out`) with `text`."""
+    lines: list[str] = []
+    dirs = sorted({str((out / rel).parent) for rel in files})
+    if dirs:
+        lines.append("mkdir -p " + " ".join(shlex.quote(d) for d in dirs))
+    for rel in files:
+        dest = shlex.quote(str(out / rel))
+        lines.append(f"printf %s {shlex.quote(text)} > {dest}" if text else f": > {dest}")
+    return "\n".join(lines) + "\n"
+
+
 def stub_spec(spec: Any, code: str):
     """The real spec whose program is replaced by `python -c code`."""
     plan = StepPlan((step([sys.executable, "-c", code]),))
     return dataclasses.replace(spec, build_command=lambda params, inputs, out: plan)
 
 
+def sh_spec(spec: Any, argv: list[str]):
+    """The real spec whose program is replaced by a lightweight POSIX command."""
+    plan = StepPlan((step(argv),))
+    return dataclasses.replace(spec, build_command=lambda params, inputs, out: plan)
+
+
 def no_sandbox(monkeypatch) -> None:
-    """Toolpack tools would start under bwrap with a binary that is not there; the stub is
-    not the tool, so the sandbox choice is irrelevant to the verdict."""
+    """Toolpack and wrapper tools would start under bwrap with a binary that is not there;
+    the stub is not the tool, so the sandbox choice is irrelevant to the verdict."""
     monkeypatch.setattr(toolsandbox, "should_sandbox", lambda spec: (False, "invariant stub"))
+    monkeypatch.setattr(toolsandbox, "script_sandbox_status", lambda: (False, "invariant stub"))
+
+
+def synthetic_wrapper_spec(root: Path, *, tool_id: str = "synthetic-wrapper") -> Any:
+    """Build and load a synthetic builtin ``run.form: wrapper`` ToolSpec under ``root``."""
+    packs_root = root / "packs"
+    suite_id = f"{tool_id}-suite"
+    suite_dir = packs_root / suite_id / "1.0.0"
+    tool_dir = suite_dir / "tools" / tool_id
+    (tool_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    suite_doc = {
+        "pack_schema": 1,
+        "id": suite_id,
+        "version": "1.0.0",
+        "pack_rev": 1,
+        "license": {"spdx": "MIT", "redistributable": True},
+        "platforms": {"linux-64": {"source": "link"}, "win-64": {"source": "link"}},
+        "requires_types": ["_formats>=1"],
+    }
+    meta_doc = {
+        "id": tool_id,
+        "label": "Synthetic Wrapper",
+        "summary": "Synthetic wrapper-form tool for invariant fixture verification",
+        "family": ["top-down", "convert"],
+        "binary": {"program": "python3"},
+        "supported_input_extensions": [".mzML"],
+        "inputs": [{"role": "spectra", "type": "mzml", "extensions": [".mzML"]}],
+        "outputs": [{"pattern": "out.tsv", "type": "file", "required": True}],
+        "params": [
+            {"name": "threads", "type": "int", "default": 1, "core": True, "min": 1, "description": "Threads"},
+        ],
+        "run": {"form": "wrapper", "script": "scripts/run.py"},
+    }
+    (suite_dir / "suite.yml").write_text(yaml.safe_dump(suite_doc, sort_keys=False), encoding="utf-8")
+    (tool_dir / "meta.yml").write_text(yaml.safe_dump(meta_doc, sort_keys=False), encoding="utf-8")
+    (tool_dir / "scripts" / "run.py").write_text("print('placeholder')\n", encoding="utf-8")
+    loaded = packs.load_suite(suite_dir, origin="builtin", strict=True, platform="linux-64", packs_root=packs_root)
+    spec = loaded[tool_id]
+    assert toolsandbox.is_wrapper_pack(spec), f"expected wrapper pack for {tool_id}"
+    return spec
 
 
 UNKNOWN_EXIT_MARK = "INV_UNKNOWN_EXIT"      # in the stub's source: the exit code is hidden for this run
@@ -133,25 +214,22 @@ async def run(spec: Any, out: Path, code: str, run_id: str = "r1"):
         stub_spec(spec, code), (), out, {"binary_path": "python", "run_id": run_id}, cfg())
 
 
-async def run_many(jobs: dict, workers: int = 12) -> dict:
-    """Run `{key: (spec, out, code[, files already in out])}` concurrently (bounded); each value is the ToolResult or
-    the exception that run raised, so one broken stub fails only its own test."""
-    import asyncio
-    sem = asyncio.Semaphore(workers)
-    results: dict = {}
-
-    async def one(key, spec, out, code, pre=()):
-        async with sem:
-            try:
-                for rel in pre:                      # left by an earlier run: there before the program starts
-                    (out / rel).parent.mkdir(parents=True, exist_ok=True)
-                    (out / rel).write_text(PRODUCT_TEXT)
-                results[key] = await run(spec, out, code)
-            except BaseException as exc:  # noqa: BLE001
-                results[key] = exc
-
-    await asyncio.gather(*(one(k, *v) for k, v in jobs.items()))
-    return results
+async def run_sh(
+    spec: Any, out: Path, argv: list[str], *, pre: list[str] | tuple[str, ...] = (), run_id: str = "r1",
+    supervised: bool = False,
+):
+    out.mkdir(parents=True, exist_ok=True)
+    for rel in pre:
+        (out / rel).parent.mkdir(parents=True, exist_ok=True)
+        (out / rel).write_text(PRODUCT_TEXT)
+    orig = proc._supervised_platform
+    if not supervised:
+        proc._supervised_platform = lambda: False
+    try:
+        return await runner.run_tool_process(
+            sh_spec(spec, argv), (), out, {"binary_path": argv[0], "run_id": run_id}, cfg())
+    finally:
+        proc._supervised_platform = orig
 
 
 # ── I7: graph-document writers ───────────────────────────────────────────────

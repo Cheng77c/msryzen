@@ -1,10 +1,7 @@
-"""API tests for restricted tool host adopt, adopt-detected, mismatch dedup, and batch Nesvilab codes."""
+"""API tests for restricted tool host adopt, adopt-detected and mismatch dedup."""
 from __future__ import annotations
 
 import hashlib
-import io
-import threading
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +36,31 @@ def _reset_caches() -> Any:
     tool_status.invalidate()
 
 
+@pytest.fixture
+def unmanaged_restricted_catalog(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a managed release the repo ships no restricted catalog, so inject one for the scan fallback."""
+    from topdown_agent.api import tools_setup
+    from topdown_agent.launcher import manifest as manifest_mod
+
+    table = {
+        "msfragger": {
+            "version": "4.4", "acquire": "nesvilab_upgrader", "accepted_sha256": ["0" * 64],
+            "requires": ["java21"], "license_url": "https://example.org/msfragger/LICENSE.pdf",
+            "official_url": "https://example.org/msfragger/", "endpoint": "https://example.org/upgrader/",
+            "download_id": "Release 4.4$zip", "allowed_download_hosts": ["example.org"],
+            "agreements": [{"id": "academic", "field": "transfer", "value": "academic",
+                            "label": "Academic License", "url": "https://example.org/msfragger/LICENSE.pdf"}],
+        },
+        "diann": {
+            "version": "1.8.1.8", "acquire": "import", "accepted_sha256": ["1" * 64], "requires": [],
+            "license_url": "https://example.org/diann/LICENSE.txt", "official_url": "https://example.org/diann",
+        },
+    }
+    specs = manifest_mod._parse_restricted_section(table)
+    monkeypatch.setattr(dv, "fallback_restricted_specs", lambda: specs)
+    monkeypatch.setattr(tools_setup, "fallback_restricted_specs", lambda: specs)
+
+
 class _FixedSource:
     def __init__(self, *, common_dirs: list[str] | None = None) -> None:
         self._common_dirs = common_dirs or []
@@ -54,26 +76,6 @@ class _FixedSource:
 
     def common_dirs(self) -> list[str]:
         return list(self._common_dirs)
-
-
-@dataclass
-class _FakeResponse:
-    status: int = 200
-    body: bytes = b""
-    headers: dict[str, str] = field(default_factory=dict)
-    _stream: io.BytesIO = field(init=False)
-
-    def __post_init__(self) -> None:
-        self._stream = io.BytesIO(self.body)
-
-    def read(self, size: int = -1) -> bytes:
-        return self._stream.read(size)
-
-    def __enter__(self) -> _FakeResponse:
-        return self
-
-    def __exit__(self, *_args: object) -> None:
-        self._stream.close()
 
 
 def _seed_java_stub(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -284,6 +286,7 @@ def test_adopt_verified_and_custom_version_in_managed_mode(
 
 def test_adopt_works_in_unmanaged_runtime_without_managed_release(
     api_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    unmanaged_restricted_catalog: None,
 ) -> None:
     _seed_java_stub(tmp_path, monkeypatch)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "unmanaged-data"))
@@ -399,175 +402,18 @@ def test_adopt_detected_adopts_only_verified_and_skips_mismatches(
     assert api_client.post("/api/tools/restricted/adopt-detected", json={"tools": ["nope"]}).status_code == 404
 
 
-_VALID_PROFILE = {
-    "first_name": "Ada",
-    "last_name": "Lovelace",
-    "email": "ada@example.org",
-    "institution": "State University",
-}
-
-
-def test_batch_nesvilab_request_codes_prevalidates_without_network(
-    api_client: TestClient, multi_nesvilab_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import topdown_agent.api.tools_setup as tools_setup_mod
-
-    paths: LauncherPaths = multi_nesvilab_env["paths"]
-    net_calls: list[str] = []
-
-    def _forbid_http(req: Any, _timeout: float) -> Any:
-        net_calls.append(req.full_url)
-        raise AssertionError("network must not be called on pre-validation failure")
-
-    monkeypatch.setattr(tools_setup_mod, "_default_resolver", lambda: (lambda _h, _p: ("93.184.216.34",)))
-    monkeypatch.setattr(tools_setup_mod, "_default_http_opener", lambda: _forbid_http)
-
-    assert api_client.post(
-        "/api/tools/restricted/nesvilab/request-codes",
-        json={"tools": [], "profile": _VALID_PROFILE, "accepted_agreements": {}, "save_profile": True},
-    ).status_code == 422
-    assert api_client.post(
-        "/api/tools/restricted/nesvilab/request-codes",
-        json={"tools": ["unknown_tool"], "profile": _VALID_PROFILE, "accepted_agreements": {}},
-    ).status_code == 404
-    r_mode = api_client.post(
-        "/api/tools/restricted/nesvilab/request-codes",
-        json={"tools": ["maxquant"], "profile": _VALID_PROFILE, "accepted_agreements": {}},
-    )
-    assert r_mode.status_code == 422 and r_mode.json()["error_code"] == "UNSUPPORTED_ACQUIRE_MODE"
-    r_ag = api_client.post(
-        "/api/tools/restricted/nesvilab/request-codes",
-        json={
-            "tools": ["msfragger", "ionquant"],
-            "profile": _VALID_PROFILE,
-            "accepted_agreements": {"msfragger": ["academic"], "ionquant": ["academic"]},
-            "save_profile": True,
-        },
-    )
-    assert r_ag.status_code == 422 and r_ag.json()["error_code"] == "AGREEMENTS_NOT_ACCEPTED"
-    assert net_calls == []
-    assert not (paths.state_dir / "academic-profile.json").exists()
-
-
-def test_batch_nesvilab_request_codes_runs_concurrently_and_reports_partial_errors(
-    api_client: TestClient, multi_nesvilab_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import topdown_agent.api.tools_setup as tools_setup_mod
-
-    paths: LauncherPaths = multi_nesvilab_env["paths"]
-    monkeypatch.setattr(tools_setup_mod, "_default_resolver", lambda: (lambda _h, _p: ("93.184.216.34",)))
-
-    # Concurrent execution verified via Barrier(3): all 3 tools must be in-flight at once!
-    barrier = threading.Barrier(3, timeout=3.0)
-    seen_urls: list[str] = []
-    lock = threading.Lock()
-
-    def _concurrent_opener(req: Any, _timeout: float) -> _FakeResponse:
-        with lock:
-            seen_urls.append(req.full_url)
-        barrier.wait()
-        return _FakeResponse(status=200, body=b"Verification code sent.")
-
-    monkeypatch.setattr(tools_setup_mod, "_default_http_opener", lambda: _concurrent_opener)
-    ok_resp = api_client.post(
-        "/api/tools/restricted/nesvilab/request-codes",
-        json={
-            "tools": ["msfragger", "ionquant", "diatracer", "msfragger"],
-            "profile": _VALID_PROFILE,
-            "accepted_agreements": {
-                "msfragger": ["academic", "thermo_raw"],
-                "ionquant": ["academic"],
-                "diatracer": ["academic"],
-            },
-            "save_profile": True,
-        },
-    )
-    assert ok_resp.status_code == 200, ok_resp.text
-    ok_body = ok_resp.json()
-    assert ok_body["ok"] is True and ok_body["email"] == "ada@example.org"
-    assert [r["tool"] for r in ok_body["results"]] == ["msfragger", "ionquant", "diatracer"]
-    assert all(r["ok"] is True for r in ok_body["results"]) and len(seen_urls) == 3
-    assert (paths.state_dir / "academic-profile.json").is_file()
-
-    def _partial_opener(req: Any, _timeout: float) -> _FakeResponse:
-        if "/ionquant/" in req.full_url:
-            return _FakeResponse(status=200, body=b"Please use an institutional email address.")
-        return _FakeResponse(status=200, body=b"Verification code sent.")
-
-    monkeypatch.setattr(tools_setup_mod, "_default_http_opener", lambda: _partial_opener)
-    partial = api_client.post(
-        "/api/tools/restricted/nesvilab/request-codes",
-        json={
-            "tools": ["msfragger", "ionquant"],
-            "profile": _VALID_PROFILE,
-            "accepted_agreements": {"msfragger": ["academic", "thermo_raw"], "ionquant": ["academic"]},
-        },
-    )
-    assert partial.status_code == 200, partial.text
-    pbody = partial.json()
-    assert pbody["ok"] is False
-    by_tool = {r["tool"]: r for r in pbody["results"]}
-    assert by_tool["msfragger"]["ok"] is True
-    assert by_tool["ionquant"]["ok"] is False
-    assert by_tool["ionquant"]["error_code"] == "INSTITUTIONAL_EMAIL_REQUIRED" and "next_step" in by_tool["ionquant"]
-
-
-def test_batch_nesvilab_requires_managed_runtime_and_endpoints_avoid_event_loop_io(
+def test_adopt_endpoints_avoid_event_loop_io(
     api_client: TestClient, multi_nesvilab_env: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from blockbuster import blockbuster_ctx
 
-    import topdown_agent.api.tools_setup as tools_setup_mod
-
     _seed_java_stub(tmp_path, monkeypatch)
-    monkeypatch.setattr(tools_setup_mod, "_default_resolver", lambda: (lambda _h, _p: ("93.184.216.34",)))
-    monkeypatch.setattr(
-        tools_setup_mod,
-        "_default_http_opener",
-        lambda: (lambda _req, _t: _FakeResponse(status=200, body=b"Verification code sent.")),
-    )
-
     jar = tmp_path / "MSFragger-4.4.jar"
     jar.write_bytes(multi_nesvilab_env["msf_jar"])
 
     with blockbuster_ctx():
         assert api_client.post("/api/tools/restricted/adopt-detected").status_code == 200
         assert api_client.post("/api/tools/restricted/msfragger/adopt", json={"path": str(jar)}).status_code == 200
-        assert api_client.post(
-            "/api/tools/restricted/nesvilab/request-codes",
-            json={
-                "tools": ["ionquant"],
-                "profile": {
-                    "first_name": "Ada",
-                    "last_name": "Lovelace",
-                    "email": "ada@example.org",
-                    "institution": "State University",
-                },
-                "accepted_agreements": {"ionquant": ["academic"]},
-            },
-        ).status_code == 200
-
-    # Unmanaged runtime returns 503 for batch nesvilab request-codes.
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "no-data"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "no-state"))
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "no-run"))
-    monkeypatch.delenv("STUDIO_STATE_DIR", raising=False)
-    monkeypatch.delenv("MSRYZEN_DATA_DIR", raising=False)
-    unmanaged = api_client.post(
-        "/api/tools/restricted/nesvilab/request-codes",
-        json={
-            "tools": ["ionquant"],
-            "profile": {
-                "first_name": "Ada",
-                "last_name": "Lovelace",
-                "email": "ada@example.org",
-                "institution": "State University",
-            },
-            "accepted_agreements": {"ionquant": ["academic"]},
-        },
-    )
-    assert unmanaged.status_code == 503
-    assert unmanaged.json()["error_code"] == "MANAGED_INSTALL_UNAVAILABLE"
 
 
 def test_adopt_rejects_proc_self_root_intermediate_symlink_and_world_writable_grandparent(
@@ -658,6 +504,7 @@ def test_adopt_unlisted_restricted_tool_fails_closed_on_filename_check() -> None
 
 def test_adopt_and_discovery_reject_non_executable_native_binaries_and_prefer_dll_over_exe(
     api_client: TestClient, managed_env: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    unmanaged_restricted_catalog: None,
 ) -> None:
     # Unmanaged fallback catalog includes diann; verify 0o644 native binary is rejected, 0o755 accepted.
     diann_bin = tmp_path / "diann-2.0"
@@ -701,29 +548,9 @@ def test_adopt_and_discovery_reject_non_executable_native_binaries_and_prefer_dl
     assert r_exec.status_code == 200, r_exec.text
 
 
-def test_batch_nesvilab_profile_save_error_returns_500_and_adopt_is_nonblocking(
+def test_adopt_is_nonblocking(
     api_client: TestClient, multi_nesvilab_env: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from topdown_agent.launcher import academic_profile
-    from topdown_agent.launcher.paths import LauncherError
-
-    def _boom(_state_dir: Path, _profile: Any) -> None:
-        raise LauncherError("simulated profile write failure")
-
-    monkeypatch.setattr(academic_profile, "save_academic_profile", _boom)
-    r_err = api_client.post(
-        "/api/tools/restricted/nesvilab/request-codes",
-        json={
-            "tools": ["ionquant"],
-            "profile": _VALID_PROFILE,
-            "accepted_agreements": {"ionquant": ["academic"]},
-            "save_profile": True,
-        },
-    )
-    assert r_err.status_code == 500, r_err.text
-    assert r_err.json()["ok"] is False
-    assert r_err.json()["error_code"] == "PROFILE_WRITE_ERROR"
-
     # Adopt must trigger async detection rather than blocking synchronously on tool_supply.detect().
     triggered: list[bool] = []
 

@@ -227,7 +227,9 @@ class WineStepPaths:
 
 def wine_path_limit(spec: Any) -> int | None:
     """Return the Wine Z: character cap for ``spec``, or None for non-Wine tools."""
-    if spec is None or getattr(spec, "launcher", None) != "wine":
+    from topdown_agent import platform_layer
+
+    if platform_layer.IS_WINDOWS or spec is None or getattr(spec, "launcher", None) != "wine":
         return None
     wine_cfg = getattr(spec, "wine", None)
     if isinstance(wine_cfg, Mapping) and wine_cfg.get("path_limit") is not None:

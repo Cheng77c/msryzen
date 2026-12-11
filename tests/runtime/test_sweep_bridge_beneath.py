@@ -5,7 +5,6 @@ import asyncio
 import contextlib
 import contextvars
 import dataclasses
-import fcntl
 import json
 import logging
 import os
@@ -23,6 +22,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import pytest_asyncio
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX beneath_io/fcntl test")
 import yaml
 
 from tests.helpers.state import make_job_store, seed_thread, state_db_file, state_env
@@ -296,7 +297,6 @@ async def _run_bwrap_sh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ws: Pat
     spec = ToolSpec(
         name="msconvert", default_binary="/bin/sh", version="1", supported_input_extensions=(), param_defs={},
         expected_output_patterns=(), build_command=lambda _p, _i, _o: ["/bin/sh", "-c", sh_cmd],
-        hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda *_a: None},
     )
     cfg = ToolServiceConfig(heartbeat_interval=0.05, log_flush_interval=0.05, kill_grace_seconds=1.0)
     out = await runner.run_tool_process(
@@ -430,6 +430,8 @@ def test_terminate_runner_verifies_pid_leader_and_matching_config(
         _stop_procs(helper, other_runner, no_cfg_runner, plain_proc, same_runner)
 
 def _assert_fd_flock_blocks(qdir: Path) -> None:
+    import fcntl
+
     with open(qdir / "queue.lock", "a+b") as held:
         fcntl.flock(held.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:

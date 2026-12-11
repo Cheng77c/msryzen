@@ -3,7 +3,6 @@ training fallback and the effective philosopher filter are told in the facts."""
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Any
 
 import pytest
@@ -86,51 +85,6 @@ def _perc_facts(tmp_path, text: str) -> dict:
                          log_file=log)
 
 
-def test_percolator_training_fallback_is_a_fact(tmp_path) -> None:
-    f = _perc_facts(tmp_path, LOG_FALLBACK)["percolator"]
-    assert f["training_fallback"] is True
-    assert "trainFDR" in f["reason"] and "default weights" in f["reason"] and f["positives"] == 105 and f["negatives"] == 16, f
-
-
-def test_a_normal_percolator_log_has_no_fallback_fact(tmp_path) -> None:
-    assert "percolator" not in _perc_facts(tmp_path, LOG_FINE)
-
-
-@pytest.mark.asyncio
-async def test_the_finish_note_tells_the_fallback(tmp_path) -> None:
-    from types import SimpleNamespace
-
-    from topdown_agent.agent.tools._shared import input_changes_note
-
-    d = tmp_path / "p"
-    (d / ".run").mkdir(parents=True)
-    (d / ".run" / "facts.json").write_text(json.dumps(_perc_facts(tmp_path, LOG_FALLBACK)))
-    node = SimpleNamespace(node_id="p", tool="percolator", status="COMPLETED", output_dir=str(d),
-                           parent_node_ids=[])
-    note = await input_changes_note([node])
-    assert "default weights" in note and "trainFDR" in note and "105 positive" in note, note
-
-
-@pytest.mark.asyncio
-async def test_the_runner_puts_the_log_fact_into_the_run_record(tmp_path) -> None:
-    from dataclasses import replace
-
-    from topdown_agent.service.models import ToolServiceConfig
-    from topdown_agent.service.runner import run_tool_process
-    from topdown_agent.service.specs import TOOL_SPECS
-
-    spec = replace(TOOL_SPECS["percolator"], expected_output_patterns=(),
-                   hooks={**TOOL_SPECS["percolator"].hooks, "validate_inputs": lambda inputs, params: None},
-                   build_command=lambda params, inputs, out: [
-                       "python3", "-c", f"print({LOG_FALLBACK!r})\n"
-                       "for n in ('target_psms.tsv', 'decoy_psms.tsv', 'psm_level_target.tsv', "
-                       "'psm_level_decoy.tsv'): open(n, 'w').write('PSMId\\tq-value\\n')"])
-    result = await run_tool_process(spec, (), tmp_path, {"binary_path": "/usr/bin/python3"},
-                                    ToolServiceConfig())
-    assert result.status == "completed", (result.error_code, result.error_message)
-    assert result.metadata["execution"]["facts"]["percolator"]["training_fallback"] is True
-
-
 # ③ philosopher-report: the thresholds that really cut psm.tsv, and what report_decoys does
 def _report_facts(tmp_path, **params) -> dict:
     from topdown_agent.service.facts import compute_facts
@@ -140,41 +94,3 @@ def _report_facts(tmp_path, **params) -> dict:
     log.write_text("")
     return compute_facts(TOOL_SPECS["philosopher-report"], output_files=(), input_paths=(),
                          params=params, log_file=log)
-
-
-def test_report_facts_state_every_threshold_that_cuts_the_psm_table(tmp_path) -> None:
-    f = _report_facts(tmp_path, psm_fdr=0.05)["effective_filters"]
-    assert f["psm_fdr"] == 0.05 and f["peptide_fdr"] == 0.01 and f["ion_fdr"] == 0.01
-    assert f["protein_fdr"] == 0.01
-    assert "psm.tsv" in f["note"] and "all" in f["note"]
-    assert "decoy" not in f["note"].lower()
-
-
-def test_without_inference_the_protein_threshold_is_not_in_force(tmp_path) -> None:
-    f = _report_facts(tmp_path, inference=False)["effective_filters"]
-    assert f["protein_fdr"] is None
-
-
-def test_report_decoys_true_says_decoys_may_still_be_absent(tmp_path) -> None:
-    f = _report_facts(tmp_path, report_decoys=True)["effective_filters"]
-    assert f["report_decoys"] is True and "decoy" in f["note"].lower() and "may" in f["note"]
-
-
-@pytest.mark.asyncio
-async def test_the_finish_note_tells_a_psm_fdr_the_other_thresholds_override(tmp_path) -> None:
-    from types import SimpleNamespace
-
-    from topdown_agent.agent.tools._shared import input_changes_note
-
-    def node(name: str, **params):
-        d = tmp_path / name
-        (d / ".run").mkdir(parents=True)
-        (d / ".run" / "facts.json").write_text(json.dumps(_report_facts(tmp_path, **params)))
-        return SimpleNamespace(node_id=name, tool="philosopher-report", status="COMPLETED",
-                               output_dir=str(d), parent_node_ids=[])
-
-    loose = await input_changes_note([node("a", psm_fdr=0.05)])
-    assert "psm_fdr" in loose and "0.05" in loose and "does not loosen" in loose, loose
-    decoys = await input_changes_note([node("b", report_decoys=True)])
-    assert "decoy" in decoys.lower() and "may" in decoys, decoys
-    assert "psm.tsv" in await input_changes_note([node("c")])

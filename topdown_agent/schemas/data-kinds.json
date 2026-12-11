@@ -10,7 +10,8 @@
     {"kind": "fasta", "extensions": [".fasta", ".fa", ".fas"], "role": "fasta", "spectra": false, "directory": false, "description": "Protein sequence database"},
     {"kind": "annotation_tsv", "extensions": [".tsv", ".txt"], "role": "annotation", "spectra": false, "directory": false, "description": "Sample annotation table"},
     {"kind": "csv", "extensions": [".csv"], "role": null, "spectra": false, "directory": false, "description": "Comma-separated table"},
-    {"kind": "msalign", "extensions": [".msalign"], "role": null, "spectra": false, "directory": false, "description": "TopFD msalign spectra"},
-    {"kind": "feature", "extensions": [".feature"], "role": null, "spectra": false, "directory": false, "description": "TopFD feature table"}
+    {"kind": "msalign", "extensions": [".msalign"], "role": null, "spectra": false, "directory": false, "description": "Deconvolved msalign spectra"},
+    {"kind": "feature", "extensions": [".feature"], "role": null, "spectra": false, "directory": false, "description": "Deconvolved feature table"},
+    {"kind": "vcf", "extensions": [".vcf"], "role": null, "spectra": false, "directory": false, "description": "Variant Call Format table"}
   ]
 }

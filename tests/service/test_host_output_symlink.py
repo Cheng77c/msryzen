@@ -10,10 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 from tests.helpers.state import make_thread_store, seed_thread, state_env
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.platform_layer import supervisor
 from topdown_agent.runtime.models import InputSpec, InputType
 from topdown_agent.service import (
@@ -31,11 +30,11 @@ from topdown_agent.service import (
 )
 from topdown_agent.service.execution import engine
 from topdown_agent.service.models import ToolServiceConfig
+from topdown_agent.service.packs.schema import PackMeta
 from topdown_agent.service.specs import InputRole, OutputDecl, ToolSpec
 from topdown_agent.service.toolsandbox_mounts import ProgramLocationRefused
 
 needs_bwrap = pytest.mark.skipif(not toolsandbox.available(), reason="bubblewrap not installed")
-_NO_HOOKS = {"parse_progress": lambda *_a: None, "validate_inputs": lambda *_a: None}
 _LEAKED = ("SECRET_HIST_LINE", "SECRET_API_KEY", "OTHER_SESS", ".bash_history", "api.key", "theirs")
 
 
@@ -54,40 +53,46 @@ def _setup_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Pat
 
 
 def _write_user_pack(name: str, script_body: str, *, required_out: str | None = None) -> tuple[Path, Path]:
-    pack_dir = tool_settings.user_packs_dir() / name
-    exe = pack_dir / "bin" / "tool"
-    exe.parent.mkdir(parents=True, exist_ok=True)
-    exe.write_text(script_body, encoding="utf-8")
-    exe.chmod(0o755)
     outputs = [{"pattern": required_out, "type": "tsv", "required": True}] if required_out else []
-    write_tool_yaml(pack_dir, yaml.safe_dump({
+    pack_dir = write_pack_from_legacy(tool_settings.user_packs_dir(), {
         "schema_version": 1, "name": name, "version": "1", "label": name, "summary": "probe",
         "family": ["utility"], "default_binary": "bin/tool", "supported_input_extensions": [".txt"],
         "expected_output_patterns": [required_out] if required_out else [], "outputs": outputs,
         "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
         "command": {"param_style": "openms", "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
                     "output": {"flag": "-out", "name": required_out or "out.tsv"}},
-    }, sort_keys=False))
+    })
+    exe = pack_dir / "tools" / name / "bin" / "tool"
+    exe.parent.mkdir(parents=True, exist_ok=True)
+    exe.write_text(script_body, encoding="utf-8")
+    exe.chmod(0o755)
     return pack_dir, exe
 
 
 def _spec(
     name: str = "msconvert", exe: Path | str = sys.executable, *, outputs: tuple[OutputDecl, ...] = (),
     failure_sources: tuple[str, ...] = (), inputs: tuple[InputRole, ...] = (), staged: tuple[int, ...] = (),
-    exts: tuple[str, ...] = (), origin: str = "builtin", build_command=None, hooks=None,
+    exts: tuple[str, ...] = (), origin: str = "builtin", build_command=None,
+    pack: PackMeta | None = None,
 ) -> ToolSpec:
     return ToolSpec(
         name=name, default_binary=str(exe), version="1", supported_input_extensions=exts, param_defs={},
         expected_output_patterns=tuple(o.pattern for o in outputs), outputs=outputs,
         failure_sources=failure_sources, inputs=inputs, staged_input_indexes=staged, origin=origin,
         build_command=build_command or (lambda _p, _i, _o: [sys.executable, "-c", "print('hi')"]),
-        hooks=hooks or _NO_HOOKS,
+        pack=pack,
     )
 
 
 def _user_spec(name: str, exe: Path, **kw) -> ToolSpec:
+    pack_dir = exe.parents[3]
+    pack = PackMeta(
+        suite_id=name, suite_version=pack_dir.name, pack_rev=1, pack_schema=1,
+        pack_key=f"{name}@{pack_dir.name}", suite_dir=pack_dir, tool_dir=pack_dir / "tools" / name,
+        suite={}, meta={},
+    )
     return _spec(name, exe, exts=kw.pop("exts", (".txt",)), origin="user",
-                 build_command=lambda _p, _i, _o: [str(exe)], **kw)
+                 build_command=lambda _p, _i, _o: [str(exe)], pack=pack, **kw)
 
 
 def _cfg() -> ToolServiceConfig:
@@ -605,7 +610,14 @@ async def test_host_output_read_refuses_symlinks_to_uploads_and_ext_and_passes_w
     seen_ws: list[object] = []
     monkeypatch.setattr(failure_words, "tool_words",
                         lambda *_a, workspace_root=None, **_k: seen_ws.append(workspace_root) or "")
-    spec_v = _spec(hooks={**_NO_HOOKS, "verify_run": lambda *_a: "bad"})
+    spec_v = _spec()
+    from topdown_agent.service.result_checks import l4
+    monkeypatch.setattr(l4, "has_l4_checks", lambda _s: True)
+
+    async def _fake_l4(_ctx, _files):
+        return None, ["bad"]
+
+    monkeypatch.setattr(judge, "_run_l4_in_judge", _fake_l4)
     fake_ctx = SimpleNamespace(
         cfg=SimpleNamespace(spec=spec_v, output_root=out, tool_name="t", run_id="r1"),
         runtime_params={"_workspace_root": str(mine)}, log_tail=(), fresh_file=(), execution={},

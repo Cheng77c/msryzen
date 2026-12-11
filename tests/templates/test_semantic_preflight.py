@@ -167,10 +167,11 @@ def test_site_level_ubiquitin_quant_requires_localization() -> None:
     template = _template(
         [
             {"step_id": "report", "tool": "philosopher-report"},
+            {"step_id": "isoquant", "tool": "ionquant"},
             {"step_id": "quant", "tool": "tmtintegrator",
              "params": {"mod_tag": "K(114.0429)"}},
         ],
-        [{"from": "report", "to": "quant"}],
+        [{"from": "report", "to": "isoquant"}, {"from": "isoquant", "to": "quant"}],
     )
     assert "SITE_QUANT_REQUIRES_LOCALIZATION" in _codes(
         preflight_template(template)
@@ -181,9 +182,10 @@ def test_submit_checks_dataset_label_and_annotation() -> None:
     template = _template(
         [
             {"step_id": "report", "tool": "philosopher-report"},
+            {"step_id": "isoquant", "tool": "ionquant"},
             {"step_id": "quant", "tool": "tmtintegrator"},
         ],
-        [{"from": "report", "to": "quant"}],
+        [{"from": "report", "to": "isoquant"}, {"from": "isoquant", "to": "quant"}],
     )
     report = preflight_template(
         template,
@@ -863,18 +865,18 @@ def test_j5_a_builtin_rule_counts_a_user_pack_ancestor_by_its_capability() -> No
 
 
 def test_j5_a_capability_changes_no_origin_or_trust_field(tmp_path) -> None:
-    import shutil
-    import yaml
-    from topdown_agent.service import tooldefs
+    from tests.helpers.user_pack import clone_pack_fixture
+    from topdown_agent.service import packs
 
-    src = Path(__file__).resolve().parents[1] / "service" / "_toolpack_fixtures" / "demotool"
-    dst = tmp_path / "demotool"
-    shutil.copytree(src, dst)
-    data = yaml.safe_load((dst / "tool.yaml").read_text())
-    plain = tooldefs.load(dst, origin="user", strict=False)
-    data["capabilities"] = ["spectra_producer", "decoy_database_producer"]
-    (dst / "tool.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
-    capable = tooldefs.load(dst, origin="user", strict=False)
+    src = Path(__file__).resolve().parents[1] / "service" / "_toolpack_fixtures" / "demotool" / "9.9.9"
+    plain_suite = clone_pack_fixture(src, tmp_path / "plain")
+    plain = packs.load_suite(plain_suite, origin="user", strict=False)["demotool"]
+    cap_suite = clone_pack_fixture(
+        src,
+        tmp_path / "cap",
+        lambda d: d.update(capabilities=["spectra_producer", "decoy_database_producer"]),
+    )
+    capable = packs.load_suite(cap_suite, origin="user", strict=False)["demotool"]
     assert capable.capabilities == ("spectra_producer", "decoy_database_producer")
     for field in ("origin", "network", "launcher", "runtime", "default_binary", "registry_root"):
         assert getattr(capable, field) == getattr(plain, field), field
@@ -891,7 +893,10 @@ def test_j5_a_user_pack_declaring_samples_gets_the_manifest_derivation() -> None
 def test_j5_a_user_pack_decoy_producer_is_the_runs_database_step() -> None:
     from topdown_agent.templates.semantic_preflight import fasta_database_steps
 
-    pack = _user_pack("msfragger-closed", "my-decoys", ("decoy_database_producer",))
+    pack = replace(
+        _user_pack("msfragger-closed", "my-decoys", ("decoy_database_producer",)),
+        outputs=TOOL_SPECS["philosopher-database"].outputs,
+    )
     template, specs = _with(pack,
         [{"step_id": "db", "tool": pack.name, "params": {"database_path": "/x/a.fasta"}},
          {"step_id": "search", "tool": "msfragger-closed", "params": {"database_path": "/x/b.fasta"}}],
@@ -900,7 +905,7 @@ def test_j5_a_user_pack_decoy_producer_is_the_runs_database_step() -> None:
     assert "MULTIPLE_DATABASES" not in _codes(preflight_template(template, specs=specs))
 
 
-# ── P1-4: single-step rules are tool.yaml validate[] entries, run for any tool ──────────────
+# ── P1-4: single-step rules are meta.yml validate[] entries, run for any tool ───────────────
 
 def _labelquant_pack():
     return _user_pack("labelquant", "my-quant", ("isobaric_quant_psm",))
@@ -926,7 +931,7 @@ def test_p1_4_the_rules_are_declared_not_hooks() -> None:
     assert declared >= {("msfragger-closed", "LABILE_Y_ION_CONTRADICTION"),
                         ("ionquant", "MISSING_ANNOTATION"), ("tmtintegrator", "MISSING_ANNOTATION"),
                         ("labelquant", "LABELQUANT_PLEX_MISSING")}
-    assert TOOL_SPECS["ionquant"].preflight is None and TOOL_SPECS["labelquant"].preflight is None
+    assert not hasattr(TOOL_SPECS["ionquant"], "preflight") and not hasattr(TOOL_SPECS["labelquant"], "preflight")
 
 
 def test_p1_4_ionquant_missing_annotation_reads_in_english() -> None:
@@ -940,7 +945,7 @@ def test_p1_4_ionquant_missing_annotation_reads_in_english() -> None:
 
 
 def test_p1_6_an_artifact_filter_follows_the_slot_types_extensions() -> None:
-    """A slot that lists no extensions takes those of its artifact type (artifact-types.yaml):
+    """A slot that lists no extensions takes those of its artifact type (packs/_formats/types.yaml):
     MSFragger's database slot takes a .fasta product, DIA-NN's library slot a .tsv one."""
     report = preflight_template(_search_with({
         "spectra": {"from": "workflow.raw"}, "database": {"from": "database.fasta"}}))
@@ -951,6 +956,6 @@ def test_p1_6_an_artifact_filter_follows_the_slot_types_extensions() -> None:
 def test_p2_2_a_preflight_hook_sees_no_tool_names() -> None:
     from dataclasses import fields
 
-    from topdown_agent.service.tooldefs.graph import StepView
+    from topdown_agent.service.packs.graph import StepView
 
     assert "tool" not in {f.name for f in fields(StepView)}

@@ -1,12 +1,15 @@
 """Input support belongs to an adapter/version, separately from program availability."""
 import codecs
 import csv
+import errno
 import io
+import os
 from pathlib import Path
 import re
 import shlex
 from typing import Any
 
+from . import beneath_read
 from .hookkit import DIANN_LIB_FRAGMENT_MZ_COLS
 
 DIANN_LIBRARY_EXTENSIONS = (".tsv", ".csv", ".txt", ".xls", ".speclib")
@@ -39,8 +42,14 @@ def diann_library_paths(params: dict) -> list[Path]:
     return list(dict.fromkeys(paths))
 
 
+def _dia_engine_label() -> str:
+    from topdown_agent.service.role_labels import dia_engine_label
+
+    return dia_engine_label()
+
+
 def reads_diann_library(spec: Any) -> bool:
-    """Whether one of the tool's params names a DIA-NN spectral library (``file_format``)."""
+    """Whether one of the tool's params names a DIA spectral library (``file_format``)."""
     return any(fp.format == "diann_library" for fp in getattr(spec, "file_params", ()))
 
 
@@ -60,7 +69,7 @@ def input_compatibility(spec: Any, version: str | None = None) -> dict:
             "conversion_tool": "convert_library",
             "conversion_units": ["minutes", "seconds", "irt"],
             "conversion_unit_evidence": "Use schema/field metadata or cite producer documentation/acquisition checks in rt_basis; omit rt_unit when metadata declares it. Conversion preserves RT values without rescaling: physical minutes/seconds require all RT rows to be nonnegative; when no unit is declared, the refusal reports measured minimum, maximum and negative share of a sample; more than 1% sampled negative values physically exclude seconds or minutes and allow declaring rt_unit='irt' citing those sampled negative statistics (and any available calibration/producer notes) in rt_basis while noting missing metadata, whereas sporadic (<=1%) negative outliers or nonnegative values alone require upstream cleaning or external producer/calibration documentation.",
-            "conversion_validation": "Wait for the conversion with convert_library(action='status', output_path=NEW_TSV, wait_s=600), which returns as soon as the task finishes, or do other work meanwhile and check later. Continue once status is converted. engine_read_verified=false: conversion verifies data only. Set the DIA-NN workflow step library_path=NEW_TSV with edit_workflow, then run_workflow(action='start', scope='single', step_id=DIANN_STEP_ID, datasets=AUTHORIZED_SPECTRA, wait=true). Confirm a positive loaded precursor count in the node log and successful terminal execution.",
+            "conversion_validation": f"Wait for the conversion with convert_library(action='status', output_path=NEW_TSV, wait_s=600), which returns as soon as the task finishes, or do other work meanwhile and check later. Continue once status is converted. engine_read_verified=false: conversion verifies data only. Set the {_dia_engine_label()} workflow step library_path=NEW_TSV with edit_workflow, then run_workflow(action='start', scope='single', step_id=DIANN_STEP_ID, datasets=AUTHORIZED_SPECTRA, wait=true). Confirm a positive loaded precursor count in the node log and successful terminal execution.",
         }
     return out
 
@@ -112,19 +121,34 @@ def _text_library(head: bytes, complete: bool) -> None:
         raise ValueError("first data row has a different column count from the header")
 
 
-def validate_diann_library_format(path: Path, version: str = "1.8.2-beta8") -> str | None:
+def _unconfirmed_note(version: str, name: str, detail: object) -> str:
+    return (
+        f"{_dia_engine_label()} {version}: library format is not confirmed for '{name}': "
+        f"{detail}. The engine determines compatibility."
+    )
+
+
+def validate_diann_library_format(
+    path: Path,
+    version: str = "1.8.2-beta8",
+    *,
+    workspace_root: str | os.PathLike[str] | None = None,
+) -> str | None:
     """Observe a bounded sample and return an advisory, never a format refusal."""
-    try:
-        if not path.exists():
+    fd, err, kind, eno = beneath_read.open_regular_fd_ex(path, workspace_root=workspace_root)
+    if fd is None:
+        if kind == "io_error" and eno == errno.ENOENT:
             return None  # A template may refer to an output not made yet.
-        with path.open("rb") as stream:
+        return _unconfirmed_note(version, path.name, err or "unreadable file")
+    try:
+        with os.fdopen(fd, "rb") as stream:
             head = stream.read(_TEXT_SAMPLE_BYTES)
             size = stream.seek(0, 2)
             parquet_error = _parquet_metadata(stream, head, size)
     except OSError as exc:
-        return f"DIA-NN {version}: library format is not confirmed for '{path.name}': {exc}. The engine determines compatibility."
+        return _unconfirmed_note(version, path.name, exc)
     if parquet_error is None:
-        observed = f"DIA-NN {version}: Parquet metadata was read from '{path.name}'. "
+        observed = f"{_dia_engine_label()} {version}: Parquet metadata was read from '{path.name}'. "
         if declares_no_parquet(version):
             return (
                 CONVERSION_FIRST + "Convert with " + CONVERSION_CALL + "; then verify conversion data and set the workflow library_path to the TSV. "
@@ -136,17 +160,18 @@ def validate_diann_library_format(path: Path, version: str = "1.8.2-beta8") -> s
         _text_library(head, size <= len(head))
     except (UnicodeError, csv.Error, ValueError) as exc:
         return (
-            f"DIA-NN {version}: library format is not confirmed for '{path.name}' by the bounded sample "
+            f"{_dia_engine_label()} {version}: library format is not confirmed for '{path.name}' by the bounded sample "
             f"(Parquet metadata: {parquet_error}; text table: {exc}). "
             "This does not establish that the input is unreadable; the engine determines compatibility.")
     return None
 
 
 def diann_library_warnings(inputs: tuple[Path, ...], params: dict, version: str) -> tuple[str, ...]:
+    ws_root = params.get("_workspace_root") if isinstance(params, dict) else None
     try:
         paths = diann_library_paths(params)
     except ValueError:
         paths = [Path(str(params["library_path"]))] if params.get("library_path") else []
     paths.extend(p for p in inputs if p.suffix.lower() == ".tsv" and "library" in p.name.lower())
     return tuple(note for path in dict.fromkeys(paths)
-                 if (note := validate_diann_library_format(path, version)))
+                 if (note := validate_diann_library_format(path, version, workspace_root=ws_root)))

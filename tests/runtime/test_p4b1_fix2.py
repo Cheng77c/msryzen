@@ -183,7 +183,7 @@ async def test_a_bound_upstream_path_is_an_input_and_not_a_drift(store, tmp_path
 async def test_a_path_the_user_set_by_hand_is_a_parameter_difference(store, tmp_path, monkeypatch):
     hand = tmp_path / "hand" / "hand.fasta"
     hand.parent.mkdir()
-    hand.write_text(">sp|P2|Y\nMKVL\n")
+    hand.write_text(">sp|P2|Y\nMKVL\n>rev_sp|P2|Y\nLVKM\n")
     await _two_tabs(tmp_path, store, monkeypatch, {"search": {"database_path": str(hand)}})
     out = await compare.compare(store, THREAD, tab_ids=["tab_a", "tab_b"], write=False)
     s = next(x for x in out["steps"] if x["align_key"] == "search")

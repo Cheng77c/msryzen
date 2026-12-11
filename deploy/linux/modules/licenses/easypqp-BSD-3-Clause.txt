@@ -1,7 +1,0 @@
-EasyPQP 0.1.59 — BSD-3-Clause License
-Upstream: https://github.com/grosenberger/easypqp
-
-Copyright (c) George Rosenberger and contributors.
-Redistribution and use in source and binary forms, with or without
-modification, are permitted under the terms of the 3-Clause BSD License.
-Full text: https://opensource.org/licenses/BSD-3-Clause

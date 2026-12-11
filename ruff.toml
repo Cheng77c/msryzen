@@ -23,7 +23,16 @@ max-args = 6                           # Q4
 [lint.per-file-ignores]
 "tests/**" = ["C901", "PLR0913", "B011", "TID251"]
 "topdown_agent/config/settings.py" = ["TID251"]
+"topdown_agent/platform_layer/**" = ["TID251"]
 
 [lint.flake8-tidy-imports.banned-api]
 "os.getenv".msg = "Read config via topdown_agent.config.settings"
 "os.environ".msg = "Read config via topdown_agent.config.settings"
+"fcntl".msg = "Use topdown_agent.platform_layer instead (CLAUDE W8)"
+"resource".msg = "Use topdown_agent.platform_layer instead (CLAUDE W8)"
+"termios".msg = "Use topdown_agent.platform_layer instead (CLAUDE W8)"
+"pty".msg = "Use topdown_agent.platform_layer instead (CLAUDE W8)"
+"pwd".msg = "Use topdown_agent.platform_layer instead (CLAUDE W8)"
+"grp".msg = "Use topdown_agent.platform_layer instead (CLAUDE W8)"
+"msvcrt".msg = "Use topdown_agent.platform_layer instead (CLAUDE W8)"
+"winreg".msg = "Use topdown_agent.platform_layer instead (CLAUDE W8)"

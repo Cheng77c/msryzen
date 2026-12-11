@@ -12,8 +12,8 @@ not, 0..max phosphorylations (limited by S/T/Y), 0..max oxidations (limited by
 M). Each feature of each feature table is matched against them — monoisotopic
 masses within --ppm, allowing ±isotope-errors peaks of 1.00335 Da (Q-TOF
 monoisotopic calls on large proteins are often off by one or two), or average
-masses within --da. Feature tables from FLASHDeconv (.tsv / .feature), TopFD
-(.feature) and ProMex (.ms1ft / _ms1ft.csv) are read by their column names.
+masses within --da. Feature tables from tool:flashdeconv (.tsv / .feature), tool:topfd
+(.feature) and tool:promex (.ms1ft / _ms1ft.csv) are read by their column names.
 
 Outputs
   --out      one row per (feature, proteoform) match, best match first

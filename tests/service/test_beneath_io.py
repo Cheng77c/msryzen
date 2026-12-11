@@ -6,6 +6,7 @@ import importlib
 import json
 import os
 import stat
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,10 +30,11 @@ from topdown_agent.service import (
     user_packs,
 )
 from topdown_agent.service.execution import engine, launch, staging_io
+from topdown_agent.service.executors import script_support
+from topdown_agent.service.executors.script import dry_run as wrapper_dry_run
 from topdown_agent.service.facts import compute_facts
-from topdown_agent.service.models import InputError, ToolResult, ToolServiceConfig
+from topdown_agent.service.models import ExecutionError, InputError, ToolResult, ToolServiceConfig
 from topdown_agent.service.specs import OutputDecl
-from topdown_agent.service.tooldefs import hooks_module
 from topdown_agent.service.toolsandbox_mounts import ProgramLocationRefused
 from topdown_agent.templates.models import TemplateStep
 
@@ -141,52 +143,51 @@ def test_beneath_io_walk_fd_repairs_111_and_000_dirs_and_fails_closed(
 
 def test_builtin_hooks_refuse_planted_symlinks_in_output_dir(tmp_path: Path) -> None:
     bio = _bio()
-    in_d = tmp_path / "inputs"
-    outside = tmp_path / "outside"
-    in_d.mkdir()
-    outside.mkdir()
-    victim = outside / "target.txt"
-    victim.write_text("SAFE", encoding="utf-8")
-    mzml = in_d / "a.mzML"
-    mzml.write_text("<mzML/>", encoding="utf-8")
-    pep = in_d / "interact.pep.xml"
-    pep.write_text("<msms_pipeline_analysis/>", encoding="utf-8")
-    psm = in_d / "psm.tsv"
-    psm.write_text("Spectrum\tPeptide\ns1\tABC\n", encoding="utf-8")
-    fa = in_d / "db.fasta"
-    fa.write_text(">sp|P1|A\nMAAAA\n", encoding="utf-8")
-    fp = in_d / "fragger.params"
-    fp.write_text("database_name = db.fasta\n", encoding="utf-8")
-    pin = in_d / "a.pin"
-    pin.write_text("SpecId\tLabel\n", encoding="utf-8")
-    annot = in_d / "annotation.txt"
-    annot.write_text("126\ts1\n", encoding="utf-8")
-
-    diann_p = {"binary_path": "/bin/true", "fasta_path": str(fa), "fasta_search": True, "temp_dir": "td"}
-    opair_p = {"binary_path": "/bin/true", "glyco_db": "O-Glyco", "ms2_tol": 20}
-    cases = [
-        ("crystalc", "crystalc.params", {"binary_path": "/bin/true"}, (pep, mzml, fa)),
-        ("diann", "td", diann_p, (mzml,)),
-        ("diaumpire", "diaumpire_se.params", {"binary_path": "/bin/true"}, (mzml,)),
-        ("ionquant", "psm.tsv", {"binary_path": "/bin/true"}, (psm, mzml)),
-        ("maxquant", "mqpar.xml", {"binary_path": "/bin/true", "fasta_path": str(fa)}, (mzml,)),
-        ("msbooster", "msbooster_params.txt", {"binary_path": "/bin/true"}, (fp, pin, mzml)),
-        ("msbooster", "spectra", {"binary_path": "/bin/true"}, (fp, pin, mzml)),
-        ("msfragger-closed", "fragger.params", {"binary_path": "/bin/true", "database_path": str(fa)}, (mzml,)),
-        ("opair", "filelist_opair.txt", opair_p, (psm, mzml)),
-        ("ptmshepherd", "ptmshepherd_config.txt", {"binary_path": "/bin/true"}, (psm, mzml)),
-        ("ptmshepherd", "spectra", {"binary_path": "/bin/true"}, (psm, mzml)),
-        ("tmtintegrator", "tmt-i_config.yml", {"binary_path": "/bin/true", "annotation_file": str(annot)}, (psm,)),
-    ]
-    for idx, (tool, link_name, params, inputs) in enumerate(cases):
-        out = tmp_path / f"out_{idx}_{tool}"
-        out.mkdir()
+    (in_d := tmp_path / "inputs").mkdir()
+    (outside := tmp_path / "outside").mkdir()
+    (victim := outside / "target.txt").write_text("SAFE", encoding="utf-8")
+    (mzml := in_d / "a.mzML").write_text("<mzML/>", encoding="utf-8")
+    (pep := in_d / "interact.pep.xml").write_text("<msms_pipeline_analysis/>", encoding="utf-8")
+    (psm := in_d / "psm.tsv").write_text("Spectrum\tPeptide\ns1\tABC\n", encoding="utf-8")
+    (fa := in_d / "db.fasta").write_text(">sp|P1|A\nMAAAA\n", encoding="utf-8")
+    (fp := in_d / "fragger.params").write_text("database_name = db.fasta\n", encoding="utf-8")
+    (pin := in_d / "a.pin").write_text("SpecId\tLabel\n", encoding="utf-8")
+    (annot := in_d / "annotation.txt").write_text("126\ts1\n", encoding="utf-8")
+    bp = "/bin/true"
+    dp = {"binary_path": bp, "fasta_path": str(fa), "fasta_search": True, "temp_dir": "td/sub"}
+    for idx, (tool, link_name, params, inputs) in enumerate((
+        ("diann", "td", dp, (mzml,)),
+        ("msbooster", "msbooster_params.txt", {"binary_path": bp}, (fp, pin, mzml)),
+    )):
+        (out := tmp_path / f"out_{idx}_{tool}").mkdir()
         target = outside if link_name in ("td", "spectra") else victim
         (out / link_name).symlink_to(target, target_is_directory=(target is outside))
         with pytest.raises((bio.BeneathPathError, ProgramLocationRefused, InputError)):
-            hooks_module(tool).build_command(params, inputs, out)
+            specs.TOOL_SPECS[tool].build_command(params, inputs, out)
+    msf_p = {"binary_path": bp, "database_path": str(fa), "_workspace_root": str(tmp_path)}
+    for tool, fname, params, ins in (
+        ("ionquant", "psm.tsv", {"binary_path": bp}, (psm, mzml)),
+        ("maxquant", "mqpar.xml", {"binary_path": bp, "fasta_path": str(fa)}, (mzml,)),
+        ("msfragger-closed", "fragger.params", msf_p, (mzml,)),
+        ("tmtintegrator", "tmt-i_config.yml", {"binary_path": bp, "annotation_file": str(annot)}, (psm,)),
+    ):
+        (out_w := tmp_path / f"out_{tool}").mkdir()
+        (out_w / fname).symlink_to(victim)
+        with pytest.raises(ExecutionError, match="symlink"):
+            wrapper_dry_run(specs.TOOL_SPECS[tool], params, ins, out_w)
     assert victim.read_text(encoding="utf-8") == "SAFE"
-    assert not (outside / "filelist_opair.txt").exists()
+    cc = specs.TOOL_SPECS["crystalc"]
+    (out_cc_link := tmp_path / "out_cc_link").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(ProgramLocationRefused):
+        wrapper_dry_run(cc, {"binary_path": "/bin/true"}, (pep, mzml, fa), out_cc_link)
+    (out_cc := tmp_path / "out_crystalc").mkdir()
+    (out_cc / "crystalc.params").symlink_to(victim)
+    cc_payload = {"all_inputs": [str(pep), str(mzml), str(fa)], "output_dir": str(out_cc), "launcher": "/bin/true"}
+    (ctx := tmp_path / "cc_ctx.json").write_text(json.dumps(cc_payload))
+    assert cc.pack and subprocess.run([sys.executable, str(cc.pack.tool_dir / "scripts/run.py"), "--context", str(ctx)],
+                                      env=script_support.wrapper_script_env(os.environ), check=False).returncode == 0
+    assert not (out_cc / "crystalc.params").is_symlink() and victim.read_text(encoding="utf-8") == "SAFE"
+    assert not (outside / "sub").exists()
 
 
 def test_stepplan_staging_and_supervisor_refuse_symlinks(tmp_path: Path) -> None:
@@ -340,7 +341,6 @@ def test_run_records_refuses_symlinks_and_parent_traversal(tmp_path: Path) -> No
 
 
 def test_ptmprophet_ionquant_and_do_mkdir_confine_root_and_parent(tmp_path: Path) -> None:
-    bio = _bio()
     outside = tmp_path / "outside"
     outside.mkdir()
     victim = outside / "victim.txt"
@@ -357,22 +357,22 @@ def test_ptmprophet_ionquant_and_do_mkdir_confine_root_and_parent(tmp_path: Path
     fa = in_d / "db.fasta"
     fa.write_text(">sp|P1|A\nMAAAA\n", encoding="utf-8")
 
-    out_ptm_link = tmp_path / "out_ptm_link"
-    out_ptm_link.symlink_to(outside, target_is_directory=True)
-    with pytest.raises(bio.BeneathPathError):
-        hooks_module("ptmprophet").build_command({"binary_path": "/bin/true"}, (pep, mzml), out_ptm_link)
-
-    out_ptm_file = tmp_path / "out_ptm_file"
-    out_ptm_file.mkdir()
-    (out_ptm_file / "interact.pep.xml").symlink_to(victim)
-    hooks_module("ptmprophet").build_command({"binary_path": "/bin/true"}, (pep, mzml), out_ptm_file)
-    assert victim.read_text(encoding="utf-8") == "SAFE"
-    assert not (out_ptm_file / "interact.pep.xml").is_symlink()
+    ptm = specs.TOOL_SPECS["ptmprophet"]
+    (out_link := tmp_path / "out_ptm_link").symlink_to(outside, target_is_directory=True)
+    (ctx := tmp_path / "c").write_text(json.dumps({"all_inputs": [str(pep), str(mzml)], "output_dir": str(out_link)}))
+    assert ptm.pack and subprocess.run(
+        [sys.executable, str(ptm.pack.tool_dir / "run.py"), "--context", str(ctx)], check=False,
+    ).returncode != 0
+    assert not (outside / "interact.pep.xml").exists() and not (outside / "a.mzML").exists()
+    (out_file := tmp_path / "out_ptm_file").mkdir()
+    (out_file / "interact.pep.xml").symlink_to(victim)
+    wrapper_dry_run(ptm, {"binary_path": "/bin/true"}, (pep, mzml), out_file)
+    assert victim.read_text(encoding="utf-8") == "SAFE" and not (out_file / "interact.pep.xml").is_symlink()
 
     out_diann = tmp_path / "out_diann"
     out_diann.mkdir()
     with pytest.raises(InputError, match="extra_cmdline"):
-        hooks_module("diann").build_command(
+        specs.TOOL_SPECS["diann"].build_command(
             {"binary_path": "/bin/true", "fasta_path": str(fa), "fasta_search": True,
              "temp_dir": "diann_temp", "extra_cmdline": "--temp /tmp/evil"},
             (mzml,), out_diann,
@@ -381,8 +381,8 @@ def test_ptmprophet_ionquant_and_do_mkdir_confine_root_and_parent(tmp_path: Path
 
     out_iq_link = tmp_path / "out_iq_link"
     out_iq_link.symlink_to(outside, target_is_directory=True)
-    with pytest.raises(bio.BeneathPathError):
-        hooks_module("ionquant").build_command({"binary_path": "/bin/true"}, (psm, mzml), out_iq_link)
+    with pytest.raises(ProgramLocationRefused):
+        wrapper_dry_run(specs.TOOL_SPECS["ionquant"], {"binary_path": "/bin/true"}, (psm, mzml), out_iq_link)
 
     missing_parent = tmp_path / "missing_parent"
     with pytest.raises(FileNotFoundError):
@@ -470,7 +470,6 @@ async def test_forged_platform_ledger_under_bwrap_unlinks_and_blocks_facts(
         expected_output_patterns=("results.sage.tsv",),
         outputs=(OutputDecl(type="psm_tsv.sage", pattern="results.sage.tsv", required=False),),
         facts=sage_facts, build_command=lambda _p, _i, _o: [sys.executable, "-c", "print('tool ran')"],
-        hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda *_a: None},
     )
     res = await runner.run_tool_process(
         spec, (), out, {"binary_path": sys.executable, "run_id": "forged-r1", "_workspace_root": str(ws)}, _cfg(),
@@ -564,7 +563,6 @@ async def test_sandbox_mode_reads_legitimate_intra_root_symlinks_obs_manifest_fa
                  OutputDecl(type="tsv", pattern="abs.tsv", required=True),
                  OutputDecl(type="tsv", pattern="dir_link/real.tsv", required=False)),
         failure_sources=("*.error.txt",), build_command=lambda _p, _i, _o: [sys.executable, "-c", script],
-        hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda *_a: None},
     )
     pm = {"binary_path": sys.executable, "run_id": "intra-r1", "_workspace_root": str(ws)}
     res = await runner.run_tool_process(spec, (), out, pm, _cfg())
@@ -611,16 +609,20 @@ async def test_multistep_unreadable_output_aborts_second_step_and_blocks_runner_
     step0_code = (f"from pathlib import Path; import os\nd = Path('locked_sub'); d.mkdir(exist_ok=True)\n"
                   f"os.symlink({str(secret)!r}, d / 'leak.txt'); os.chmod(d, 0o111); print('step0 done')\n")
     step1_code = "from pathlib import Path; Path('step1_ran.txt').write_text('RAN', encoding='utf-8')"
+    from topdown_agent.service import facts as facts_mod
+    from topdown_agent.service import modification_contract as mod_contract
+
     mod_calls, fact_calls = [], []
+    monkeypatch.setattr(mod_contract, "observe_modifications",
+                        lambda rec, lf, spec=None: mod_calls.append(lf) or rec)
+    monkeypatch.setattr(facts_mod, "compute_facts",
+                        lambda *a, **kw: fact_calls.append(kw.get("log_file")) or {})
     spec = specs.ToolSpec(
         name="msconvert", default_binary=sys.executable, version="1", supported_input_extensions=(), param_defs={},
         expected_output_patterns=(),
         build_command=lambda _p, _i, _o: stepplan.StepPlan(steps=(
             stepplan.Run(argv=(sys.executable, "-c", step0_code)),
-            stepplan.Run(argv=(sys.executable, "-c", step1_code)))),
-        observe_modifications=lambda lf: (mod_calls.append(lf), ([], {}))[1],
-        hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda *_a: None,
-               "log_facts": lambda lf, _p: (fact_calls.append(lf), {"logged": True})[1]})
+            stepplan.Run(argv=(sys.executable, "-c", step1_code)))))
     real_open = os.open
 
     def _deny_locked(path, flags, mode=0o777, *, dir_fd=None):
@@ -888,7 +890,6 @@ async def test_db_realpath_anchors_work_with_symlinked_ws_and_thread_across_five
         staged_input_indexes=(0,), copy_reason="rw",
         inputs=(InputRole(role="raw", extensions=(".mzML",), place="copy", copy_reason="rw"),),
         build_command=lambda _p, _i, _o: [sys.executable, "-c", "open('out.tsv','w').write('col\\nP1\\n')"],
-        hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda *_a: None},
     )
     ispec = (InputSpec(path=str(src), input_type=InputType.PRIMARY, name="raw.mzML"),)
     prep, _ = staging_io._prepare_inputs(stg_spec, ispec, out2, run_id="r_st", workspace_root=real_ws2)

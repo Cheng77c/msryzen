@@ -19,14 +19,13 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 from tests import _trust_doubles
 from tests._links import symlink_or_skip
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.service import toolsandbox
 from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.service.toolpacks import ToolpackError, load_workspace_pack
-from tests.service._toolyaml import write_tool_yaml
 
 BASE = {
     "schema_version": 1,
@@ -54,13 +53,12 @@ def _confirmed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _pack(ws: Path, data=None, *, name="ws-demo", files: dict[str, str] | None = None,
           under: str = ".msryzen/toolpacks") -> Path:
-    d = ws / under / name
-    d.mkdir(parents=True, exist_ok=True)
-    write_tool_yaml(d, yaml.safe_dump({**(data or BASE), "name": name},
-                                                    sort_keys=False))
-    for rel, text in (files or {}).items():
-        (d / rel).write_text(text)
-    return d
+    return write_pack_from_legacy(
+        ws / under,
+        {**(data or BASE), "name": name},
+        suite=name,
+        files=files,
+    )
 
 
 class TestItLoads:
@@ -95,8 +93,9 @@ class TestItCannotBecomeAWayIn:
         """scripts/ is where Python may live, not a place hooks.py becomes safe
         (design §10.3: refused anywhere in a workspace pack)."""
         d = _pack(tmp_path)
-        (d / "scripts").mkdir()
-        (d / "scripts" / "hooks.py").write_text("x = 1\n")
+        tdir = d / "tools" / "ws-demo"
+        (tdir / "scripts").mkdir()
+        (tdir / "scripts" / "hooks.py").write_text("x = 1\n")
         with pytest.raises(ToolpackError, match="hooks.py"):
             load_workspace_pack(tmp_path, "ws-demo")
 
@@ -105,8 +104,9 @@ class TestItCannotBecomeAWayIn:
         the sandbox. Loading the pack must not execute a line of it."""
         marker = tmp_path / "imported"
         d = _pack(tmp_path)
-        (d / "scripts").mkdir()
-        (d / "scripts" / "qc.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
+        tdir = d / "tools" / "ws-demo"
+        (tdir / "scripts").mkdir()
+        (tdir / "scripts" / "qc.py").write_text(f"open({str(marker)!r}, 'w').close()\n")
         spec = load_workspace_pack(tmp_path, "ws-demo")
         assert spec.name == "ws-demo"
         assert not marker.exists()

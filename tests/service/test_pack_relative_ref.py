@@ -14,14 +14,15 @@ import shutil
 from pathlib import Path
 
 import pytest
-import yaml
 
-from tests.service._toolyaml import load_pack, write_tool_yaml
+from tests.helpers.user_pack import write_user_pack
 from topdown_agent.service import registry, toolpacks, user_packs
 from topdown_agent.service.declarative import DeclarationError
 from topdown_agent.service.executors import steps
+from topdown_agent.service.packs import loader as pack_loader
 
-FIXTURE = Path(__file__).parent / "_pack_ref_fixtures" / "msgfplus_round7" / "tool.yaml"
+FIXTURE_SUITE = Path(__file__).parent / "_pack_ref_fixtures" / "msgfplus_round7" / "2024.03.26"
+FIXTURE = FIXTURE_SUITE / "tools" / "msgfplus" / "meta.yml"
 SKILL = (Path(__file__).resolve().parents[2] / "topdown_agent" / "skills"
          / "tool-integration" / "SUBAGENT.md")
 ABS_JAR = ("const:/share/jubao/reviewer-demo-ws-mini/bu_selfgrow/.msryzen/toolpacks/msgfplus"
@@ -29,12 +30,17 @@ ABS_JAR = ("const:/share/jubao/reviewer-demo-ws-mini/bu_selfgrow/.msryzen/toolpa
 
 
 def _draft(root: Path, manifest_text: str | None = None) -> Path:
-    """`<root>/.msryzen/toolpacks/msgfplus` holding the round-7 manifest and a stand-in jar."""
-    d = root / ".msryzen" / "toolpacks" / "msgfplus"
-    (d / "bin").mkdir(parents=True)
-    (d / "bin" / "MSGFPlus.jar").write_bytes(b"PK\x03\x04stand-in")
-    (d / "tool.yaml").write_text(manifest_text or FIXTURE.read_text(encoding="utf-8"), encoding="utf-8")
-    return d
+    """`<root>/.msryzen/toolpacks/msgfplus/<ver>` holding the round-7 pack and a stand-in jar."""
+    dst = root / ".msryzen" / "toolpacks" / "msgfplus" / "2024.03.26"
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(FIXTURE_SUITE, dst)
+    if manifest_text is not None:
+        (dst / "tools" / "msgfplus" / "meta.yml").write_text(manifest_text, encoding="utf-8")
+    jar = dst / "tools" / "msgfplus" / "bin" / "MSGFPlus.jar"
+    jar.parent.mkdir(parents=True, exist_ok=True)
+    jar.write_bytes(b"PK\x03\x04stand-in")
+    return dst
 
 
 def _errors(d: Path) -> list[str]:
@@ -72,18 +78,35 @@ def test_a_program_installed_on_the_machine_is_not_refused(tmp_path: Path) -> No
 
 def test_a_config_value_naming_the_draft_is_refused(tmp_path: Path) -> None:
     ws = tmp_path / "ws"
-    d = tmp_path / "ws" / ".msryzen" / "toolpacks" / "cfgtool"
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({
-        "schema_version": 1, "name": "cfgtool", "version": "1", "label": "C", "summary": "s",
-        "family": ["utility"], "default_binary": "/bin/true",
-        "supported_input_extensions": [".fasta"], "expected_output_patterns": ["*.out"],
-        "params": [{"name": "t", "type": "int", "default": 1, "primary": True, "description": "t"}],
-        "command": {"inputs": [{"role": "db", "flag": "-in", "extensions": [".fasta"]}],
-                    "output": {"flag": "-out", "name": "{stem}.out"},
-                    "config": {"filename": "c.json", "flag": "-c", "fields": [
-                        {"key": "lib", "from": f"const:{ws}/toolpacks/cfgtool/lib.dat"}]}},
-    }, sort_keys=False))
+    d = write_user_pack(
+        ws / ".msryzen" / "toolpacks",
+        "cfgtool",
+        "1",
+        tools={
+            "cfgtool": {
+                "label": "C",
+                "summary": "s",
+                "family": ["utility"],
+                "binary": "/bin/true",
+                "supported_input_extensions": [".fasta"],
+                "inputs": [{"role": "db", "type": "fasta", "extensions": [".fasta"]}],
+                "outputs": [{"pattern": "*.out", "type": "file", "required": True}],
+                "params": [{"name": "t", "type": "int", "default": 1, "core": True, "description": "t"}],
+                "run": {
+                    "kind": "argv",
+                    "argv": {
+                        "inputs": [{"role": "db", "flag": "-in", "extensions": [".fasta"]}],
+                        "output": {"flag": "-out", "name": "{stem}.out"},
+                    },
+                    "config": {
+                        "filename": "c.json",
+                        "flag": "-c",
+                        "fields": [{"key": "lib", "from": f"const:{ws}/toolpacks/cfgtool/lib.dat"}],
+                    },
+                },
+            },
+        },
+    )
     [problem] = [e for e in _errors(d) if "lib.dat" in e]
     assert "pack:" in problem
 
@@ -101,17 +124,17 @@ def test_pack_expands_to_the_directory_the_pack_is_loaded_from(tmp_path: Path) -
     ins = (tmp_path / "s.mzML", tmp_path / "db.fasta")
 
     def jar_of(directory: Path) -> Path:
-        _name, spec, _core = load_pack(directory, origin="user")
+        spec = pack_loader.load_suite(directory, origin="user", strict=False)["msgfplus"]
         argv = spec.build_command(params, ins, tmp_path / "out")
         return Path(argv[argv.index("-jar") + 1])
 
-    assert jar_of(draft) == (draft / "bin" / "MSGFPlus.jar").resolve()
-    registered = tmp_path / "registry" / "msgfplus"
+    assert jar_of(draft) == (draft / "tools" / "msgfplus" / "bin" / "MSGFPlus.jar").resolve()
+    registered = tmp_path / "registry" / "msgfplus" / "2024.03.26"
     shutil.copytree(draft, registered)
     shutil.rmtree(draft)
 
     jar = jar_of(registered)
-    assert jar == (registered / "bin" / "MSGFPlus.jar").resolve()
+    assert jar == (registered / "tools" / "msgfplus" / "bin" / "MSGFPlus.jar").resolve()
     assert jar.is_file() and not draft.exists()
 
 
@@ -122,7 +145,7 @@ def test_pack_expands_to_the_directory_the_pack_is_loaded_from(tmp_path: Path) -
     ("pack:", "names no file"),
 ])
 def test_a_pack_reference_must_be_an_existing_file_inside_the_pack(tmp_path, piece, match) -> None:
-    d = _draft(tmp_path)
+    d = _draft(tmp_path) / "tools" / "msgfplus"
     with pytest.raises(DeclarationError, match=match):
         steps.build_callbacks(d, "demo", {"kind": "steps", "steps": [{"args": ["binary", piece]}]})
 
@@ -136,9 +159,9 @@ def test_an_in_tree_adapter_cannot_use_pack() -> None:
 def test_java_is_still_checked_against_a_pack_reference(tmp_path: Path) -> None:
     text = FIXTURE.read_text(encoding="utf-8").replace(ABS_JAR, "pack:bin/note.txt")
     d = _draft(tmp_path / "ws", text)
-    (d / "bin" / "note.txt").write_text("x")
+    (d / "tools" / "msgfplus" / "bin" / "note.txt").write_text("x")
     with pytest.raises(toolpacks.ToolpackError, match=r"\.jar"):
-        load_pack(d, origin="user")
+        pack_loader.load_suite(d, origin="user", strict=False)
 
 
 class TestSkillCard:
@@ -157,14 +180,28 @@ class TestSkillCard:
 
     def test_the_piece_table_lists_pack(self, body: str) -> None:
         assert "`pack:` 只用于 `steps.args` 与 `config.fields`" in body
-        assert "全看 `--schema` 与 `check` 报错" in body
+        assert "全看 `scaffold` 骨架与 `check` 报错" in body
         assert "pack:" in steps._HEADS or "pack" in steps._HEADS
 
 
 def test_a_config_field_can_name_a_pack_file(tmp_path: Path) -> None:
     from topdown_agent.service import declarative
-    d = _draft(tmp_path)
+    d = _draft(tmp_path) / "tools" / "msgfplus"
     got = declarative._resolve_from("pack:bin/MSGFPlus.jar", {}, {}, tmp_path, d)
     assert got == str((d / "bin" / "MSGFPlus.jar").resolve())
     with pytest.raises(DeclarationError, match="inside the toolpack"):
         declarative._resolve_from("pack:../x", {}, {}, tmp_path, d)
+
+
+def test_windows_backslash_and_case_draft_paths_are_detected(tmp_path: Path) -> None:
+    inside = "/.msryzen/toolpacks/msgfplus/"
+    win_draft = r"C:\Users\Demo\.MSRYZEN\TOOLPACKS\msgfplus\BIN\MSGFPlus.jar"
+    assert toolpacks._is_draft_path(win_draft, inside, (), windows=True) is True
+    assert toolpacks._is_draft_path(ABS_JAR.removeprefix("const:"), inside, (), windows=True) is True
+    assert toolpacks._is_draft_path(r"C:\Tools\msgfplus\MSGFPlus.jar", inside, (), windows=True) is False
+    # Draft-scoped check via carrier_problems on workspace draft still refuses local/POSIX refs.
+    ws = tmp_path / "ws"
+    d = _draft(ws)
+    posix_data = {"adapter": {"steps": [{"args": ["binary", ABS_JAR]}]}}
+    posix_errs = [en for _zh, en in toolpacks.carrier_problems(d, posix_data) if "pack:" in en]
+    assert len(posix_errs) == 1 and "MSGFPlus.jar" in posix_errs[0]

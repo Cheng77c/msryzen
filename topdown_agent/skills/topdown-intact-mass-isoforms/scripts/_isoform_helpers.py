@@ -413,7 +413,7 @@ def _write_match_outputs(
         "sample", "feature_row", "observed_mass", "intensity", "apex_rt", "rank",
         "ambiguous_with", "gene", "accession", "form", "theoretical_mass", "isotope_offset", "error_ppm",
     ]
-    with open(out_path, "w", newline="") as fh:
+    with open(out_path, "w", encoding="utf-8", newline="") as fh:
         w = csv.DictWriter(fh, fieldnames=cols, delimiter="\t")
         w.writeheader()
         w.writerows(rows)
@@ -424,7 +424,7 @@ def _write_match_outputs(
         entry_tot[(sample, acc)] += v
         if ph:
             entry_ph[(sample, acc)] += v
-    with open(summary_path, "w", newline="") as fh:
+    with open(summary_path, "w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh, delimiter="\t")
         w.writerow(["sample", "gene", "accession", "form", "phospho", "intensity",
                     "share_of_gene", "phospho_share_of_entry"])

@@ -19,7 +19,7 @@ from pydantic import ValidationError
 
 from tests.agent.test_run_wake import _Client
 from tests.helpers.state import make_job_store, seed_thread, state_env
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent import wake_delivery
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools import build_agent_tools
@@ -805,11 +805,9 @@ async def test_a_finished_answer_without_reuse_says_nothing_about_it(
     assert env["status"] == "COMPLETED" and "rerun" not in env["message"], env["message"]
 
 
-def _receipt_pack(root: Path, name: str) -> None:
+def _receipt_pack(root: Path, name: str) -> Path:
     """Write a loadable pack for the registry used by receipt tests."""
-    pack = root / 'toolpacks' / name
-    pack.mkdir(parents=True)
-    write_tool_yaml(pack, json.dumps({
+    return write_pack_from_legacy(root / 'toolpacks', {
         'schema_version': 1, 'name': name, 'version': '1.0',
         'default_binary': '/bin/true',
         'supported_input_extensions': ['.fasta'],
@@ -819,7 +817,7 @@ def _receipt_pack(root: Path, name: str) -> None:
         'command': {'param_style': 'openms',
                     'inputs': [{'role': 'database', 'flag': '-in', 'extensions': ['.fasta']}],
                     'output': {'flag': '-out', 'name': '{stem}_out.fasta'}},
-    }))
+    })
 
 
 def _isolate_receipt_registry(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
@@ -983,10 +981,12 @@ async def test_failure_receipt_uses_origin_selected_before_registry_changes(
 
         async def finished():
             if selected_origin == 'workspace':
-                write_tool_yaml(tmp_path / '.msryzen' / 'toolpacks' / name, 'name: incomplete\n')
+                (tmp_path / '.msryzen' / 'toolpacks' / name / '1.0' / 'tools' / name / 'meta.yml').write_text(
+                    'id: incomplete\n', encoding='utf-8',
+                )
                 assert name in registry.view(tmp_path).invalid
             else:
-                (registry_root / 'toolpacks' / name).rename(tmp_path / 'retired-pack')
+                (registry_root / 'toolpacks' / name / '1.0').rename(tmp_path / 'retired-pack')
                 _receipt_pack(tmp_path / '.msryzen', name)
                 assert registry.view(tmp_path).tools[name].origin == 'workspace'
             return _workflow_ref(failed_at='deconv', status='FAILED', error='run failed')

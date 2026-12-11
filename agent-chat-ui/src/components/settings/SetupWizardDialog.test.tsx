@@ -21,7 +21,7 @@ const MANAGED_CATALOG: ToolsCatalog = {
       { id: "dotnet8", ready: false, path: null, version: null, source: null },
     ],
     open_tools: [
-      { tool: "topfd", path: "/usr/local/bin/topfd", version: "1.7.0", source: "installed" },
+      { tool: "toppic-suite", label: "TopFD / TopPIC", path: "/usr/local/bin/topfd", version: "1.7.0", source: "installed" },
       { tool: "philosopher", path: "/opt/fragpipe/philosopher", version: "5.1.0", source: "installed" },
     ],
     restricted_candidates: [
@@ -291,7 +291,6 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
       <SetupWizardDialog
         open
         catalog={MANAGED_CATALOG}
-        academicProfile={null}
         modelUsable={false}
         tasks={[]}
         onOpenModelSettings={vi.fn()}
@@ -299,7 +298,6 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
         onAcquireRestricted={vi.fn()}
         onAdoptRestricted={onAdoptRestricted}
         onAdoptDetectedRestricted={onAdoptDetectedRestricted}
-        onRequestNesvilabBatchCodes={vi.fn()}
         onScanDirectory={vi.fn()}
         onAddCustomScanDir={onAddCustomScanDir}
         onRemoveCustomScanDir={onRemoveCustomScanDir}
@@ -324,7 +322,7 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
     fireEvent.click(screen.getByTestId("host-discovery-toggle"));
     expect(screen.getByTestId("host-discovery-drawer")).toBeInTheDocument();
     expect(screen.getByTestId("discovery-runtime-java21")).toBeInTheDocument();
-    expect(screen.getByTestId("discovery-open-tool-topfd")).toBeInTheDocument();
+    expect(screen.getByTestId("discovery-open-tool-toppic-suite")).toBeInTheDocument();
     expect(screen.getByTestId("discovery-restricted-msfragger")).toBeInTheDocument();
     expect(screen.queryByTestId("scan-link-in-place")).toBeNull();
     expect(screen.getByTestId("discovery-use-local-diann")).toBeInTheDocument();
@@ -373,7 +371,7 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
     await waitFor(() => expect(onCompleteWizard).toHaveBeenCalledTimes(1));
   });
 
-  it("hides host_usable restricted tools on Step 3, renders unified NesvilabBatchCard for missing Nesvilab tools, and shows 2-way exit for mismatched non-Nesvilab tool", async () => {
+  it("hides host_usable restricted tools on Step 3, renders unified GuidedBatchCard for missing Nesvilab tools, and shows 2-way exit for mismatched non-Nesvilab tool", async () => {
     const onAdoptRestricted = vi.fn().mockResolvedValue({
       ok: true,
       tool: "diann",
@@ -388,12 +386,6 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
       <SetupWizardDialog
         open
         catalog={MANAGED_CATALOG}
-        academicProfile={{
-          first_name: "Ada",
-          last_name: "Lovelace",
-          email: "ada@example.org",
-          institution: "Example Lab",
-        }}
         modelUsable
         tasks={[]}
         onOpenModelSettings={vi.fn()}
@@ -401,7 +393,6 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
         onAcquireRestricted={vi.fn()}
         onAdoptRestricted={onAdoptRestricted}
         onAdoptDetectedRestricted={vi.fn().mockResolvedValue({ ok: true, adopted: [], skipped: [] })}
-        onRequestNesvilabBatchCodes={vi.fn()}
         onScanDirectory={vi.fn()}
         onCompleteWizard={vi.fn().mockResolvedValue(undefined)}
         onClose={vi.fn()}
@@ -422,12 +413,12 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
 
     fireEvent.click(screen.getByTestId("wizard-next"));
 
-    // Step 3: MSFragger is host_usable -> NOT listed in NesvilabBatchCard or missing rows!
+    // Step 3: MSFragger is host_usable -> NOT listed in GuidedBatchCard or missing rows!
     expect(screen.getByTestId("wizard-step-3")).toBeInTheDocument();
     expect(screen.getByTestId("wizard-auto-reused-note")).toHaveTextContent("MSFragger");
-    expect(screen.getByTestId("nesvilab-batch-card")).toBeInTheDocument();
-    expect(screen.getByTestId("nesvilab-batch-tool-ionquant")).toBeInTheDocument();
-    expect(screen.queryByTestId("nesvilab-batch-tool-msfragger")).toBeNull();
+    expect(screen.getByTestId("guided-batch-card")).toBeInTheDocument();
+    expect(screen.getByTestId("guided-batch-tool-ionquant")).toBeInTheDocument();
+    expect(screen.queryByTestId("guided-batch-tool-msfragger")).toBeNull();
 
     // Non-Nesvilab DIA-NN with host_mismatch_path shows 2-way exit right on Step 3.
     expect(screen.getByTestId("wizard-missing-restricted-diann")).toBeInTheDocument();
@@ -445,7 +436,6 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
       <SetupWizardDialog
         open
         catalog={MANAGED_CATALOG}
-        academicProfile={null}
         modelUsable
         tasks={[]}
         onOpenModelSettings={vi.fn()}
@@ -500,7 +490,6 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
       <SetupWizardDialog
         open
         catalog={unmanaged}
-        academicProfile={null}
         modelUsable={false}
         tasks={[]}
         onOpenModelSettings={vi.fn()}
@@ -525,59 +514,29 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
 
     fireEvent.click(screen.getByTestId("wizard-next"));
 
-    // Step 3: no 503 install buttons or NesvilabBatchCard, local version adopt still available, and NOT falsely all-ready.
+    // Step 3: no 503 install buttons or GuidedBatchCard, local version adopt still available, and NOT falsely all-ready.
     expect(screen.getByTestId("wizard-step-3")).toBeInTheDocument();
     expect(screen.queryByTestId("wizard-start-install")).toBeNull();
-    expect(screen.queryByTestId("nesvilab-batch-card")).toBeNull();
+    expect(screen.queryByTestId("guided-batch-card")).toBeNull();
     expect(screen.queryByTestId("wizard-all-ready")).toBeNull();
     expect(screen.getByTestId("wizard-use-local-diann")).toBeInTheDocument();
   });
 
-  it("releases batchBusy deadlock if NesvilabBatchCard unmounts mid-download when catalog marks tool installed", async () => {
-    const onRequestBatchCodes = vi.fn().mockResolvedValue({
-      ok: true,
-      email: "ada@example.org",
-      results: [{ tool: "ionquant", ok: true, message: "Sent" }],
-    });
-    const onAcquireRestricted = vi.fn().mockResolvedValue({
-      task_id: "t-iq-1",
-      kind: "restricted_acquire",
-      targets: ["ionquant"],
-      status: "running",
-      stage: "downloading",
-      downloaded_bytes: 0,
-      total_bytes: 100,
-      message: "Downloading",
-      error_code: null,
-      next_step: null,
-      official_url: null,
-      license_url: null,
-      result: null,
-      created_at: "",
-      updated_at: "",
-      finished_at: null,
-    });
-    const waitForTask = vi.fn(() => new Promise<never>(() => {}));
+  it("releases batchBusy if the guided card unmounts while a guided task is opening and the catalog marks the tool installed", async () => {
+    const onStartGuided = vi.fn(() => new Promise<never>(() => {}));
     const onCompleteWizard = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();
 
     const props = {
       open: true,
       catalog: MANAGED_CATALOG,
-      academicProfile: {
-        first_name: "Ada",
-        last_name: "Lovelace",
-        email: "ada@example.org",
-        institution: "Example Lab",
-      },
       modelUsable: true,
       tasks: [],
       onOpenModelSettings: vi.fn(),
       onInstallModules: vi.fn(),
-      onAcquireRestricted,
-      onRequestNesvilabBatchCodes: onRequestBatchCodes,
+      onAcquireRestricted: vi.fn(),
+      guided: { onStartGuided, onResumeGuided: vi.fn(), onCancelTask: vi.fn() },
       onScanDirectory: vi.fn(),
-      waitForTask,
       onCompleteWizard,
       onClose,
     };
@@ -588,19 +547,10 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
     fireEvent.click(screen.getByTestId("wizard-scenario-bottomup-fragpipe"));
     fireEvent.click(screen.getByTestId("wizard-next"));
 
-    for (const box of screen
-      .getByTestId("nesvilab-batch-agreements")
-      .querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
-      fireEvent.click(box);
-    }
-    fireEvent.click(screen.getByTestId("nesvilab-batch-request-codes"));
-    fireEvent.change(await screen.findByTestId("nesvilab-batch-code-ionquant"), { target: { value: "CODE-1" } });
-    fireEvent.click(screen.getByTestId("nesvilab-batch-download-all"));
-
-    await waitFor(() => expect(waitForTask).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId("guided-start"));
+    await waitFor(() => expect(onStartGuided).toHaveBeenCalledWith(["ionquant"]));
     expect((screen.getByTestId("wizard-enter-workbench") as HTMLButtonElement).disabled).toBe(true);
 
-    // Catalog updates to mark ionquant installed while waitForTask is still pending -> NesvilabBatchCard unmounts.
     const updatedCatalog: ToolsCatalog = {
       ...MANAGED_CATALOG,
       restricted: MANAGED_CATALOG.restricted.map((r) =>
@@ -609,11 +559,9 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
     };
     view.rerender(<SetupWizardDialog {...props} catalog={updatedCatalog} />);
 
-    await waitFor(() => expect(screen.queryByTestId("nesvilab-batch-card")).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId("guided-batch-card")).toBeNull());
     const enterBtn = screen.getByTestId("wizard-enter-workbench") as HTMLButtonElement;
     expect(enterBtn.disabled).toBe(false);
-
-    // Managed non-linked download must NOT be mislabeled as host auto-reused.
     expect(screen.getByTestId("wizard-auto-reused-note")).not.toHaveTextContent("IonQuant");
 
     fireEvent.click(enterBtn);
@@ -628,7 +576,6 @@ describe("SetupWizardDialog (3-step simplified flow)", () => {
       <SetupWizardDialog
         open
         catalog={{ ...MANAGED_CATALOG, modules: [] }}
-        academicProfile={null}
         modelUsable
         tasks={[]}
         onOpenModelSettings={vi.fn()}

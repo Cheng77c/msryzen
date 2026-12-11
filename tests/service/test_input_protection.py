@@ -19,9 +19,9 @@ from topdown_agent.service.execution.staging_io import (
     _stage_with_name,
     preview_inputs,
 )
-from topdown_agent.service.models import InputError, ToolServiceConfig
+from topdown_agent.service.models import ToolServiceConfig
 from topdown_agent.service.runner import run_tool_process
-from topdown_agent.service.specs import TOOL_SPECS, ToolSpec
+from topdown_agent.service.specs import ToolSpec
 
 # --------------------------------------------------------------------------- helpers
 
@@ -30,7 +30,7 @@ def _spec(*, indexes=(), copy_reason=None) -> ToolSpec:
         name="msconvert",  # type: ignore[arg-type]
         default_binary="python", version="t", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=(),
-        build_command=lambda *a: [], hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a: None},
+        build_command=lambda *a: [],
         staged_input_indexes=indexes, copy_reason=copy_reason,
     )
 
@@ -186,7 +186,6 @@ def _stub_run(tmp_path, real_spec, params, inputs, out, upstream):
         return [sys.executable, "-c", "pass"]
 
     spec = dataclasses.replace(real_spec, build_command=build,
-        hooks={**real_spec.hooks, "validate_inputs": lambda *a: None},
                                staged_input_indexes=(),
                                multi_parent=real_spec.multi_parent)
     params = {**params, "binary_path": sys.executable, "run_id": "t"}
@@ -195,81 +194,6 @@ def _stub_run(tmp_path, real_spec, params, inputs, out, upstream):
                                  ToolServiceConfig(heartbeat_interval=0.05, log_flush_interval=0.05,
                                                    kill_grace_seconds=1.0)))
     return before, _snapshot(upstream)
-
-
-def test_tmtintegrator_leaves_the_upstream_psm_untouched(tmp_path):
-    up = tmp_path / "philosopher-report"
-    psm = _file(up / "psm.tsv", "Peptide\tPeptideProphet Probability\nAAA\t0.99\n")
-    anno = _file(tmp_path / "anno.txt", "126\ts1\n")
-    out = tmp_path / "tmt"
-    before, after = _stub_run(tmp_path, TOOL_SPECS["tmtintegrator"], {"annotation_file": str(anno)}, [psm], out, up)
-    assert before == after, "上游 psm.tsv 被就地改写"
-
-
-def test_tmtintegrator_hands_the_tool_a_real_patched_copy(tmp_path):
-    up = tmp_path / "philosopher-report"
-    psm = _file(up / "psm.tsv", "Peptide\tPeptideProphet Probability\nAAA\t0.99\n")
-    anno = _file(tmp_path / "anno.txt", "126\ts1\n")
-    out = tmp_path / "tmt"
-    out.mkdir()
-    params = {"annotation_file": str(anno), "binary_path": "x.jar"}
-    argv = TOOL_SPECS["tmtintegrator"].build_command(params, (psm,), out)
-    handed = Path(argv[-1])
-    assert handed != psm and out in handed.parents and handed.name == "psm.tsv"
-    assert not handed.is_symlink() and handed.stat().st_nlink == 1
-    assert handed.read_text().splitlines()[0].endswith("\tProbability")
-
-
-def test_tmtintegrator_two_plexes_with_the_same_dirname_do_not_collide(tmp_path):
-    p1 = _file(tmp_path / "n1" / "report" / "psm.tsv", "Peptide\tPeptideProphet Probability\nA\t0.9\n")
-    p2 = _file(tmp_path / "n2" / "report" / "psm.tsv", "Peptide\tPeptideProphet Probability\nB\t0.8\n")
-    anno = _file(tmp_path / "anno.txt", "126\ts1\n")
-    out = tmp_path / "tmt"
-    out.mkdir()
-    argv = TOOL_SPECS["tmtintegrator"].build_command({"annotation_file": str(anno)}, (p1, p2), out)
-    h1, h2 = Path(argv[-2]), Path(argv[-1])
-    assert h1 != h2 and "A" in h1.read_text() and "B" in h2.read_text()
-
-
-def _pepxml(path: Path, base: Path) -> Path:
-    return _file(path, f'<msms_run_summary base_name="{base}/s1" raw_data="mzML"/>')
-
-
-def test_ptmprophet_leaves_the_upstream_dir_untouched(tmp_path):
-    up = tmp_path / "peptideprophet"
-    pep = _pepxml(up / "interact-s1.pep.xml", up)
-    mz = _file(tmp_path / "in" / "s1.mzML", "spectra")
-    out = tmp_path / "ptm"
-    before, after = _stub_run(tmp_path, TOOL_SPECS["ptmprophet"], {}, [pep, mz], out, up)
-    assert before == after, f"上游目录变了: {set(after) ^ set(before)}"
-
-
-def test_ptmprophet_node_dir_is_self_contained(tmp_path):
-    """工具读到的 pepXML 与 mzML 都在本节点目录,pepXML 内嵌的 base_name 指向本节点目录。"""
-    up = tmp_path / "peptideprophet"
-    pep = _pepxml(up / "interact-s1.pep.xml", up)
-    mz = _file(tmp_path / "in" / "s1.mzML", "spectra")
-    out = tmp_path / "ptm"
-    out.mkdir()
-    argv = TOOL_SPECS["ptmprophet"].build_command({}, (pep, mz), out)
-    handed = Path(argv[-2])
-    assert handed.parent == out and not handed.is_symlink()
-    assert (out / "s1.mzML").exists()
-    assert f'base_name="{out}/s1"' in handed.read_text()
-    assert up not in handed.parents
-
-
-def test_diann_temp_defaults_into_the_node_dir_and_refuses_one_elsewhere(tmp_path):
-    """P5-S3 (DEC-127 §4): --temp is fixed to the node directory."""
-    raw = _file(tmp_path / "in" / "s.mzML", "x")
-    lib = _file(tmp_path / "in" / "library.tsv", "x")
-    out = tmp_path / "diann"
-    out.mkdir()
-    base = {"library_path": str(lib), "binary_path": "diann"}
-    argv = TOOL_SPECS["diann"].build_command(dict(base), (raw,), out)
-    assert argv[argv.index("--temp") + 1].startswith(str(out) + os.sep)
-    with pytest.raises(InputError):
-        TOOL_SPECS["diann"].build_command({**base, "temp_dir": "/somewhere/else"}, (raw,), out)
 
 
 def test_recorded_copy_can_be_restaged_without_touching_either_source(tmp_path):

@@ -1,6 +1,6 @@
 """Directory names under a run, kept short for Windows (DEC-042 a, a2).
 
-A Windows path may be 259 characters (msconvert: 250) and the product's own
+A Windows path may be 259 characters (some converters cap at 250) and the product's own
 segments counted against it: runs live directly under `.msryzen/runs/<run_id>/`
 (what follows is named here).
 

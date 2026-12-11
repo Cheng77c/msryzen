@@ -50,7 +50,9 @@ def _clear_stale_results_beneath(
         raise toolsandbox_mounts.ProgramLocationRefused("output target refused: symlink in .run") from exc
     keep_name = run_records.result_record_path(out_real, keep_run_id).name
     try:
-        for entry in list(os.scandir(rfd)):
+        with beneath_io.scandir_fd(rfd) as it:
+            entries = list(it)
+        for entry in entries:
             if not (entry.name.startswith("result-") and entry.name.endswith(".json")):
                 continue
             if entry.name == keep_name:
@@ -214,6 +216,55 @@ async def _judge_inputs(spec: ToolSpec, result: ToolResult, src_before: dict[str
                    output_files=(), metadata=metadata)
 
 
+def _collect_facts_and_l4(
+    spec: ToolSpec,
+    result: ToolResult,
+    input_specs: tuple[InputSpec, ...],
+    params: dict[str, Any],
+    log_file: Path,
+    run_id: str,
+) -> tuple[dict[str, Any], Any]:
+    from .facts import compute_facts
+    from .result_checks import l4
+
+    has_l4 = l4.has_l4_checks(spec)
+    eff_params = (
+        dict(result.params_used)
+        if isinstance(result.params_used, dict)
+        else {k: v for k, v in params.items() if k not in {"binary_path", "run_id"} and not k.startswith("_")}
+    )
+    ws_raw = params.get("_workspace_root")
+    with toolsandbox_host.host_read_scope(output_root=result.output_dir, workspace_root=ws_raw):
+        l4_outcome = l4.current_l4_outcome()
+        if l4_outcome is None and has_l4:
+            l4_outcome = l4.run_l4_checks(
+                l4.L4Input(
+                    spec=spec,
+                    output_root=Path(result.output_dir),
+                    output_files=result.output_files,
+                    log_file=log_file,
+                    params=eff_params,
+                    workspace_root=Path(ws_raw) if ws_raw else None,
+                ),
+            )
+        cached = (
+            l4.current_computed_facts(output_files=result.output_files, run_id=run_id or None)
+            if result.status == "completed" else None
+        )
+        if cached is not None:
+            return cached, l4_outcome
+        with l4.precomputed_l4_scope(l4_outcome):
+            facts_doc = compute_facts(
+                spec,
+                output_files=result.output_files,
+                input_paths=tuple(s.path for s in input_specs),
+                params=eff_params,
+                run_id=run_id or None,
+                log_file=log_file if has_l4 else None,
+            )
+    return facts_doc, l4_outcome
+
+
 async def _collect_execution_artifacts(
     spec: ToolSpec,
     result: ToolResult,
@@ -222,8 +273,8 @@ async def _collect_execution_artifacts(
     execution: dict[str, Any],
     run_id: str,
 ) -> dict[str, Any]:
-    from .facts import compute_facts
     from .modification_contract import observe_modifications
+    from .result_checks import status as rc_status
 
     log_file = Path(result.log_file) if result.log_file else Path(result.output_dir) / f"{spec.name}_stdout.log"
     output_blocked = result.error_code == "TOOL_LOCATION_REFUSED" or bool(execution.get("output_unreadable"))
@@ -249,21 +300,59 @@ async def _collect_execution_artifacts(
     execution["observation"] = observation
     if run_id:
         execution["manifest"] = f"{run_records.RUN_SUBDIR}/{run_records.manifest_name(run_id)}"
+    if output_blocked or result.status != "completed":
+        execution.pop("verification", None)
     if output_blocked:
         execution["facts"] = {"schema": 2, "facts_status": "skipped:output_refused"}
     else:
-        def _facts_confined() -> dict[str, Any]:
-            with toolsandbox_host.host_read_scope(
-                output_root=result.output_dir, workspace_root=params.get("_workspace_root"),
-            ):
-                return compute_facts(
-                    spec, output_files=result.output_files, input_paths=tuple(s.path for s in input_specs),
-                    params=dict(result.params_used or params), run_id=run_id or None,
-                    log_file=log_file if spec.hook("log_facts") is not None else None,
+        facts_doc, l4_outcome = await asyncio.to_thread(
+            _collect_facts_and_l4, spec, result, input_specs, params, log_file, run_id,
+        )
+        execution["facts"] = facts_doc
+        if l4_outcome is not None and l4_outcome.results:
+            execution["l4_checks"] = rc_status.serialize_l4_results(l4_outcome.results)
+            if result.status == "completed" and isinstance(execution.get("verification"), dict):
+                execution["verification"] = rc_status.apply_l4_to_verification(
+                    execution["verification"], l4_outcome.results,
                 )
-
-        execution["facts"] = await asyncio.to_thread(_facts_confined)
     return observation
+
+
+async def _snapshot_workspace_draft(spec: ToolSpec, params: dict[str, Any]) -> tuple[Path | None, str | None]:
+    from . import pack_verification, toolpacks
+
+    ws_root_param = params.get("_workspace_root") if spec.origin == "workspace" else None
+    if not ws_root_param:
+        return None, None
+    candidate_draft = toolpacks.pack_suite_dir(spec)
+    if candidate_draft is None or not candidate_draft.is_dir():
+        return None, None
+    return candidate_draft, await _inventory_thread(pack_verification.digest_tree, candidate_draft)
+
+
+async def _prepare_pre_step(
+    cfg: engine.RunConfig, params: dict[str, Any], execution: dict[str, Any], run_id: str,
+) -> tuple[bool, Any, Path | None, str | None, ToolResult | None]:
+    from .modification_contract import modification_configuration
+
+    try:
+        if (out_err := await engine._refuse_invalid_output(
+                cfg.spec, cfg.output_root, params, cfg.extra_ro, execution=execution)) is not None:
+            return False, None, None, None, out_err
+        execution["modifications"] = await asyncio.to_thread(
+            modification_configuration, cfg.spec, params, workspace=cfg.output_root)
+        if run_id:
+            await asyncio.to_thread(
+                _clear_stale_results_beneath, cfg.output_root, run_id, params.get("_workspace_root"))
+        _start_node_env_safe(cfg.spec, params, cfg.output_root, cfg.config)
+        readonly_products = await asyncio.to_thread(tool_settings.read_readonly_products_for, cfg.spec)
+        src_before = await _inventory_thread(
+            lambda: input_integrity.snapshot([str(Path(s.path)) for s in cfg.input_specs], own_dir=cfg.output_root))
+        await _inventory_thread(input_integrity.release_products, cfg.output_root)
+        draft_dir, draft_digest_before = await _snapshot_workspace_draft(cfg.spec, params)
+        return readonly_products, src_before, draft_dir, draft_digest_before, None
+    except asyncio.CancelledError:
+        return False, None, None, None, await engine._cancel_before_launch(cfg, None, params, execution)
 
 
 @bounded_walk.inventory_session
@@ -287,7 +376,8 @@ async def run_tool_process(
     duration. `observation.collect` never raises, and neither does
     `compute_facts` (the result facts of §10.2).
     """
-    from . import pack_verification, toolpacks
+    from . import pack_verification
+    from .result_checks import l4
     # The program and the inputs as given: argv only shows the staged copies,
     # which the runner removes (provenance, design §10.5).
     run_id = str(params.get("run_id") or "")
@@ -297,57 +387,41 @@ async def run_tool_process(
         "tool_origin": spec.origin,
         "run_id": run_id,
     }
-    if (out_err := await engine._refuse_invalid_output(
-            spec, Path(output_dir), params, extra_ro, execution=execution)) is not None:
-        return out_err
-    from .modification_contract import modification_configuration
-    execution["modifications"] = await asyncio.to_thread(
-        modification_configuration, spec, params, workspace=Path(output_dir))
+    pre_cfg = engine.RunConfig(
+        spec=spec, input_specs=input_specs, output_root=Path(output_dir),
+        config=config, extra_ro=extra_ro, on_progress=on_progress,
+    )
+    readonly_products, src_before, draft_dir, draft_digest_before, early = await _prepare_pre_step(
+        pre_cfg, params, execution, run_id,
+    )
+    if early is not None:
+        return early
     # X9: ``receipt`` is (token, gate). The token is committed to the registration row
     # before the gate opens and no program starts before then; the result record
     # carries an HMAC under it, which a tool in .run/ cannot make.
     receipt_token, receipt_gate = receipt if receipt is not None else (None, None)
-    if run_id:
-        # A reused node directory still holds earlier runs' result records.
-        await asyncio.to_thread(_clear_stale_results_beneath, output_dir, run_id, params.get("_workspace_root"))
-    # P5-E1: the environment mirror is written on its own thread; nothing here waits for it.
-    _start_node_env_safe(spec, params, output_dir, config)
-    readonly_products = await asyncio.to_thread(tool_settings.read_readonly_products_for, spec)
-    # Every input as it is before anything is staged; compared once the run has
-    # ended, however it ended (all tools, the bundled ones too).
-    src_before = await _inventory_thread(
-        lambda: input_integrity.snapshot([str(Path(s.path)) for s in input_specs], own_dir=output_dir))
-    # A rerun in this directory: give back the write bits the read-only layer took last time.
-    await _inventory_thread(input_integrity.release_products, output_dir)
-    draft_dir: Path | None = None
-    draft_digest_before: str | None = None
-    ws_root_param = params.get("_workspace_root") if spec.origin == "workspace" else None
-    if ws_root_param:
-        candidate_draft = toolpacks.workspace_pack_dir(str(ws_root_param), spec.name)
-        if candidate_draft.is_dir():
-            draft_dir = candidate_draft
-            draft_digest_before = await _inventory_thread(pack_verification.digest_tree, candidate_draft)
-    with (beneath_io.anchor_scope(params.get("_workspace_root")),
-          staging.run_scope(output_dir, [s.path for s in input_specs], run_id, execution)):
-        result = await engine.run_step(
-            spec, input_specs, output_dir, params, config, execution,
-            cancel_requested=cancel_requested, on_progress=on_progress,
-            extra_ro=extra_ro, on_identity=on_identity, receipt_gate=receipt_gate,
-            src_before=src_before,
-        )
-    if draft_dir is not None and draft_digest_before is not None:
-        draft_digest_after = await _inventory_thread(pack_verification.digest_tree, draft_dir)
-        if draft_digest_after == draft_digest_before:
-            execution["draft_digest"] = draft_digest_before
-        else:
-            execution["draft_digest"] = None
-            execution["draft_modified_during_run"] = True
-    result = await _judge_inputs(spec, result, src_before, execution, output_dir)
-    if result.status == "completed" and readonly_products:
-        # Products stay read-only until the session is deleted.
-        execution["readonly"] = await _inventory_thread(
-            input_integrity.harden_products, output_dir, result.output_files, run_id)
-    observation = await _collect_execution_artifacts(spec, result, input_specs, params, execution, run_id)
+    with l4.l4_carry_scope():
+        with (beneath_io.anchor_scope(params.get("_workspace_root")),
+              staging.run_scope(output_dir, [s.path for s in input_specs], run_id, execution)):
+            result = await engine.run_step(
+                spec, input_specs, output_dir, params, config, execution,
+                cancel_requested=cancel_requested, on_progress=on_progress,
+                extra_ro=extra_ro, on_identity=on_identity, receipt_gate=receipt_gate,
+                src_before=src_before,
+            )
+        if draft_dir is not None and draft_digest_before is not None:
+            draft_digest_after = await _inventory_thread(pack_verification.digest_tree, draft_dir)
+            if draft_digest_after == draft_digest_before:
+                execution["draft_digest"] = draft_digest_before
+            else:
+                execution["draft_digest"] = None
+                execution["draft_modified_during_run"] = True
+        result = await _judge_inputs(spec, result, src_before, execution, output_dir)
+        if result.status == "completed" and readonly_products:
+            # Products stay read-only until the session is deleted.
+            execution["readonly"] = await _inventory_thread(
+                input_integrity.harden_products, output_dir, result.output_files, run_id)
+        observation = await _collect_execution_artifacts(spec, result, input_specs, params, execution, run_id)
     final = replace(result, metadata={**result.metadata, "execution": execution})
     # The whole plan has run and the verdict, facts and analysis are all in:
     # this is the evidence that the run finished (DEC-012c §1, DEC-012d §13).

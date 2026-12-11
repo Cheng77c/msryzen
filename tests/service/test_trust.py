@@ -268,7 +268,7 @@ class TestDiscovery:
         src = tool_discovery.PosixSource()
         src.path_dirs = lambda: [str(Path(exe).parent)]          # type: ignore[method-assign]
         src.common_dirs = lambda: []                              # type: ignore[method-assign]
-        extra = (*tool_discovery.KNOWN_TOOLS, tool_discovery.KnownTool("newtool", "New", ("newtool.exe",), "new"))
+        extra = (*tool_discovery.known_probes(), tool_discovery.ProbeSpec("newtool", "New", ("newtool.exe",), ("new",)))
         assert [c.tool for c in tool_discovery.discover(src, extra)] == ["newtool"]
 
 

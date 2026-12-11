@@ -23,7 +23,6 @@ def _spec(script: str, *, accept: bool = False) -> ToolSpec:
         param_defs={},
         expected_output_patterns=("*.out", "*.log2"),
         build_command=lambda params, inputs, out: ["python3", "-c", script],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
         accept_nonzero_exit_if_output_valid=accept,
         outputs=(OutputDecl("*.out", required=True), OutputDecl("*.log2")),
     )

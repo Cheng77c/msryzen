@@ -22,7 +22,6 @@ def _spec(**kw) -> ToolSpec:
         name="lifecycle-tool", default_binary="/bin/true", version="test",
         supported_input_extensions=(".mzML", ".d"), param_defs={}, expected_output_patterns=(),
         build_command=lambda params, inputs, out: ["/bin/true"],
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda inputs, params: None},
         staged_input_indexes=(0, 1, 2), copy_reason="resolves_links",
     )
     base.update(kw)

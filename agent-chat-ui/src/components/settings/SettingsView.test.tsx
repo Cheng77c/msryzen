@@ -67,7 +67,6 @@ describe("设置全屏视图", () => {
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
       "模型",
       "工具管理",
-      "已装工具",
       "技能",
       "记忆",
       "预设与模板",
@@ -192,45 +191,42 @@ describe("设置全屏视图", () => {
     );
   });
 
-  it("hides installed-programs nav tab in Linux sandbox mode and falls back to tools", async () => {
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.endsWith("/api/tools/supply/state")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({
-            complete: true,
-            detected: true,
-            detect_only: [],
-            platform: "linux",
-            sandbox_profile: "sandbox",
-          }),
-        } as Response;
-      }
-      if (url.endsWith("/api/tool-trust/programs")) {
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ candidates: [], records: [], platform: "linux", sandbox_profile: "sandbox" }),
-        } as Response;
-      }
-      if (/\/api\/tools(\?|$)/.test(url)) {
-        return { ok: true, status: 200, json: async () => ({ rev: "r1", tools: [SAGE], invalid: [] }) } as Response;
-      }
-      return { ok: true, status: 200, json: async () => ({}) } as Response;
-    });
-    vi.stubGlobal("fetch", fetchMock);
+  it.each(["desktop", "sandbox"] as const)(
+    "hides installed-programs nav tab regardless of %s profile",
+    async (profile) => {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith("/api/tools/supply/state")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              complete: true,
+              detected: true,
+              detect_only: [],
+              platform: "linux",
+              sandbox_profile: profile,
+            }),
+          } as Response;
+        }
+        if (/\/api\/tools(\?|$)/.test(url)) {
+          return { ok: true, status: 200, json: async () => ({ rev: "r1", tools: [SAGE], invalid: [] }) } as Response;
+        }
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      });
+      vi.stubGlobal("fetch", fetchMock);
 
-    render(
-      <NuqsTestingAdapter searchParams="?threadId=t1">
-        <SettingsView open onOpenChange={() => {}} initialSection="installed" />
-      </NuqsTestingAdapter>,
-    );
+      render(
+        <NuqsTestingAdapter searchParams="?threadId=t1">
+          <SettingsView open onOpenChange={() => {}} />
+        </NuqsTestingAdapter>,
+      );
 
-    const view = await screen.findByRole("dialog", { name: "设置" });
-    await waitFor(() => expect(within(view).queryByTestId("settings-nav-installed")).toBeNull());
-    expect(within(view).getByTestId("settings-nav-tools")).toHaveAttribute("aria-current", "page");
-    expect(await within(view).findByTestId("tool-row-sage")).toBeInTheDocument();
-  });
+      const view = await screen.findByRole("dialog", { name: "设置" });
+      await waitFor(() => expect(within(view).queryByTestId("settings-nav-installed")).toBeNull());
+      expect(within(view).queryByRole("button", { name: "已装工具" })).toBeNull();
+      expect(within(view).getByTestId("settings-nav-tools")).toHaveAttribute("aria-current", "page");
+      expect(await within(view).findByTestId("tool-row-sage")).toBeInTheDocument();
+    },
+  );
 });

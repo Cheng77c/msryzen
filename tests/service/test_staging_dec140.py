@@ -198,7 +198,6 @@ async def test_copy_mode_stages_all_inputs_before_tool_rewrites(tmp_path, monkey
     spec = ToolSpec(name='dec140', default_binary=sys.executable, version='test',
                     supported_input_extensions=('.txt', '.fasta'), param_defs={}, expected_output_patterns=(),
                     build_command=command,
-                        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a: None},
                         copy_reason='modifies_inputs',
                         origin='user')
     ins = tuple(InputSpec(path=str(p), input_type=InputType.PRIMARY if i == 0 else InputType.EXTERNAL,

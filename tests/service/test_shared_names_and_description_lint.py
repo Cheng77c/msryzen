@@ -11,10 +11,7 @@ import yaml
 from topdown_agent.service.models import ParamDef
 from topdown_agent.service.specs import TOOL_SPECS, ToolSpec
 
-SHARED_NAMES_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "topdown_agent" / "service" / "tooldefs" / "_shared_names.yaml"
-)
+SHARED_NAMES_PATH = Path(__file__).resolve().parent / "_shared_names.yaml"
 
 # Directive phrases prohibited by design §8.4 unless explicitly allowlisted as
 # technical data/flag contracts (not agent-workflow prompts).

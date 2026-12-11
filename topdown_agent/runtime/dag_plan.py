@@ -66,22 +66,25 @@ _TYPED_LABELS = {
 }
 
 
-_FORMAT_SELECTS_OUTPUT = frozenset({"msconvert"})
+def _selects_output_by_format(spec: Any) -> bool:
+    """True when the tool's `output_format` parameter selects a single declared output."""
+    return "format_converter" in (getattr(spec, "capabilities", ()) or ())
 
 
 def _declared_outputs(step: Any, specs: Any) -> list[Any]:
     """The output declarations a step would actually write.
 
-    msconvert writes the one format `output_format` asks for, not every pattern
-    the tool declares. Simulating all of them let a downstream slot be filled by
-    a format the step never writes (C18). The parameter's default stands in when
-    the step does not set it; a value that matches no declared pattern leaves
-    them all, since nothing says better. Only msconvert: another tool's
-    `output_format` (MSFragger's) names a combination of files, not one pattern.
+    A `format_converter` writes the one format `output_format` asks for, not
+    every pattern the tool declares. Simulating all of them let a downstream
+    slot be filled by a format the step never writes. The parameter's default
+    stands in when the step does not set it; a value that matches no declared
+    pattern leaves them all, since nothing says better. Restricted to
+    `format_converter`: other tools' `output_format` may name a combination of
+    files rather than one pattern.
     """
     spec = specs.get(step.tool)
     decls = list(getattr(spec, "outputs", ()) or ())
-    if step.tool not in _FORMAT_SELECTS_OUTPUT:
+    if not _selects_output_by_format(spec):
         return decls
     definition = (getattr(spec, "param_defs", None) or {}).get("output_format")
     fmt = (step.params or {}).get("output_format") if getattr(step, "params", None) else None
@@ -533,7 +536,7 @@ def _many_files(spec: Any, fits: Sequence[Any]) -> str | None:
 
     * "split": one input becomes several files of one type: a `?`/`[` pattern, or a
       `required_any` group holding several patterns of that type that differ only in a
-      number (DIA-Umpire's `*_Q1/2/3.mzML`; flashdeconv's `*_spec1..4.tsv` are four
+      number (e.g. pseudo-DDA `*_Q1/2/3.mzML`; multi-table `*_spec1..4.tsv` are four
       different tables and are not in a `required_any` group).
     * "per_run": the tool takes several spectra files at once (a `multiple` slot of a
       spectra type) and names a product after each run: a file name that STARTS with `*`
@@ -593,8 +596,8 @@ def _type_connect_warnings(src_step: Any, dst_step: Any, specs: Any,
     why = _many_files(src, fits)
     # The source STEP can multiply its own products too: a map_over runs it once per shard,
     # and the runner fans a single-file tool out per input; each run writes its own product.
-    # A bare `tsv`/`file` match says nothing about which table it is (flashdeconv's `*.tsv`
-    # against Percolator's `pin_tsv` slot), so it does not count.
+    # A bare `tsv`/`file` match says nothing about which table it is (e.g. a generic `*.tsv`
+    # against a rescorer's `pin_tsv` slot), so it does not count.
     if why is None and (_field(src_step, "map_over") or _fans_out_itself(src)) and any(
             o.pattern.rsplit("/", 1)[-1].startswith("*") and "/" not in o.pattern
             and o.type not in ("tsv", "file") for o in fits):
@@ -657,7 +660,7 @@ def shadowed_edge_warnings(src_step: Any, dst_step: Any, specs: Any) -> list[dic
     outputs = _declared_outputs(SimpleNamespace(tool=src_tool, params=params), specs)
     fmt_def = (getattr(src, "param_defs", {}) or {}).get("output_format")
     choices = getattr(fmt_def, "enum_values", ()) or ()
-    if src_tool in _FORMAT_SELECTS_OUTPUT and choices and (params.get("output_format", fmt_def.default) not in choices or len(outputs) != 1):
+    if _selects_output_by_format(src) and choices and (params.get("output_format", fmt_def.default) not in choices or len(outputs) != 1):
         outputs = []
     found: list[dict[str, Any]] = []
     for role, source in _explicit_bindings(dst_step):

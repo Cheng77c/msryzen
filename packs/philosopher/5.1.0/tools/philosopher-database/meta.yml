@@ -1,0 +1,145 @@
+id: philosopher-database
+label: Philosopher database
+summary: Add decoy and contaminant sequences to a target database
+family:
+- bottom-up
+- database
+suggests_next:
+- msfragger-closed
+- philosopher-report
+- peptideprophet
+- crystalc
+capabilities:
+- decoy_database_producer
+- decoy_prefix_reader
+binary:
+  under:
+    root: fragpipe
+    path: philosopher/philosopher
+  shares_program_with: philosopher
+supported_input_extensions:
+- .fasta
+- .fa
+inputs:
+- role: database
+  extensions:
+  - .fasta
+  - .fa
+  match_extensions:
+  - .fas
+  type: fasta
+  exists:
+    mode: path
+    message: 'target fasta does not exist: {path}'
+  checks:
+  - id: fasta.no_decoys
+    when:
+      add_contam:
+        truthy: true
+    message: "target fasta '{name}' already contains decoy sequences (prefix {prefixes}, {ratio}); philosopher-database would add duplicate decoys. next_step: (1) remove the decoy-generating step and use existing decoys (note: removing this step also drops add_contam contaminant sequences; handle separately), or (2) switch to a target-only FASTA."
+  - id: fasta.no_decoys
+    when:
+      add_contam:
+        truthy: false
+    message: "target fasta '{name}' already contains decoy sequences (prefix {prefixes}, {ratio}); philosopher-database would add duplicate decoys. next_step: (1) remove the decoy-generating step and use existing decoys, or (2) switch to a target-only FASTA."
+  derive:
+    name: input_0
+    match:
+    - - .fasta
+      - .fa
+    missing: feature
+input_rules:
+  count:
+    exact: 1
+    message: philosopher-database takes exactly one .fasta input, got {count}
+  reject_unmatched:
+    message: philosopher-database input must be .fasta/.fa/.fas, got {name}
+positional_roles:
+- database
+outputs:
+- pattern: '*-decoys-*.fas'
+  type: fasta.target_decoy
+  required: true
+params:
+- name: decoy_prefix
+  type: str
+  default: rev_
+  core: true
+  description: Decoy sequence prefix; must match MSFragger's decoy_prefix
+- name: add_contam
+  type: bool
+  default: true
+  core: true
+  description: Append the common-contaminants set (cRAP-style) to the target FASTA
+- name: contam_prefix
+  type: bool
+  default: false
+  description: Mark contaminant sequences with a prefix tag
+- name: enzyme
+  type: enum
+  default: trypsin
+  core: true
+  enum_values:
+  - trypsin
+  - lys_c
+  - lys_n
+  - glu_c
+  - chymotrypsin
+  description: Enzyme for in-silico digestion (affects sequence classification only)
+- name: isoform
+  type: bool
+  default: false
+  description: Include isoform sequences from UniProt
+- name: reviewed
+  type: bool
+  default: false
+  description: Use only reviewed Swiss-Prot entries (ignored when --custom is the source)
+- name: add_sequences
+  type: str
+  default: ''
+  description: Path to an extra UniProt-format FASTA whose sequences are appended (--add), e.g. spike-ins or a mutant panel
+- name: proteome_id
+  type: str
+  default: ''
+  description: UniProt proteome ID to download instead of using a local FASTA (--id), e.g. `UP000005640`. Requires network
+    access from the sandbox
+facts:
+  fasta:
+    output_type: fasta.target_decoy
+    tag: param:decoy_prefix
+resources:
+  progress:
+    patterns:
+    - regex: level=info msg="(?P<message>[^"]*Done[^"]*)"
+      status: completed
+      max_log_line: 200
+    - regex: level=info msg="(?P<message>[^"]*(?:Creating workspace|Generating the target-decoy|Creating file)[^"]*)"
+      max_log_line: 200
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      fasta:
+        suffixes:
+        - .fasta
+        - .fa
+        - .fas
+        required: true
+    prepare:
+    - init_workspace
+    steps:
+    - args:
+      - binary
+      - const:database
+      - const:--custom
+      - input:fasta
+      - flag:--prefix=str:decoy_prefix
+      - flag:--enzyme=str:enzyme
+      - opt:--add=str:add_sequences
+      - opt:--id=str:proteome_id
+      - switch:--contam=add_contam
+      - switch:--contamprefix=contam_prefix
+      - switch:--isoform=isoform
+      - switch:--reviewed=reviewed
+    chain: none

@@ -33,10 +33,11 @@ from typing import Any
 
 import yaml
 
+from topdown_agent import platform_layer
 from topdown_agent.path_bounds import is_within
 from topdown_agent.platform_layer import foreign_absolute, fs
 
-from . import claiming
+from . import claiming, toolpacks
 from .models import ValidationError
 
 
@@ -69,19 +70,30 @@ class Availability:
 #: Measured across every source before this went in: none of the 32 in-tree
 #: specs, none of the repo's toolpacks. A pack that legitimately runs through
 #: an interpreter names the interpreter and its script with `script:`, which
-#: the checker can see. (The `bash -c` that easypqp and the philosopher
-#: adapters build lives in build_command — the product writes it, not the
+#: the checker can see. (Any `bash -c` that a tool wrapper or step plan
+#: builds lives in the executor — the product writes it, not the
 #: manifest, and it is not affected.)
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash", "ksh", "csh", "tcsh", "fish"})
 
 
 def _find(command: str) -> Path | None:
     """A path as given, or a bare name looked up on PATH."""
-    if os.sep in command:
+    if os.sep in command or (os.altsep is not None and os.altsep in command):
         p = Path(command)
         return p if p.exists() else None
-    found = shutil.which(command)
+    found = toolpacks.resolve_bare_program(command)
     return Path(found) if found else None
+
+
+def effective_launcher(cfg_launcher: str | None, spec_launcher: str | None) -> str | None:
+    """Resolve launcher clearing explicit '', dropping POSIX wine on Windows, and binding bare Windows Python."""
+    if cfg_launcher is not None:
+        launcher = cfg_launcher or None
+    elif platform_layer.IS_WINDOWS and os.path.basename(str(spec_launcher or "")).lower() in ("wine", "wine64"):
+        launcher = None
+    else:
+        launcher = spec_launcher
+    return toolpacks.bind_bare_program(launcher) if launcher else None
 
 
 def check_environment(binary: str, launcher: str | None) -> Availability:
@@ -210,7 +222,7 @@ def _data_rows(path: Path) -> tuple[int | None, str | None]:
     except UnicodeDecodeError:
         return None, "not UTF-8 text"
     rows, header_seen = 0, False
-    with path.open("r", errors="ignore") as fh:
+    with path.open("r", encoding="utf-8", errors="ignore") as fh:
         for i, line in enumerate(fh):
             if i > _MAX_LINES:
                 break
@@ -425,7 +437,8 @@ def _input_slot_param_guidance(key: str, val: str, detail: str) -> str:
     return (
         f"Example param {key}={val!r} {detail}: files passed in params are not mounted "
         "into the tool sandbox and cannot be read by the tool. "
-        "Declare it as an input slot in tool.yaml (`inputs` and `run.argv.inputs` / `run.steps.inputs`) "
+        "Declare it as an input slot in <suite>/<version>/tools/<tool>/meta.yml "
+        "(`inputs` and `run.argv.inputs` / `run.steps.inputs`) "
         "instead of a param; for config-file tools, set `config_only: true` on the input slot and bind "
         "the template field with `from: input:<role>`. "
         "Place the file (or a minimal subset) inside example/ and list its path relative to example/ "

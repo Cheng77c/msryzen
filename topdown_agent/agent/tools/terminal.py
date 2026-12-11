@@ -37,7 +37,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-import struct
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -61,6 +60,7 @@ from topdown_agent.agent.tools._shared import (
 )
 from topdown_agent.agent.tools.file_ops import _resolve_workspace
 from topdown_agent.path_bounds import PathBoundsError, check_ident
+from topdown_agent.platform_layer import process_ops
 from topdown_agent.service import kernel_host, sandbox
 from topdown_agent.workspace import WorkspaceNotSelectedError
 
@@ -179,19 +179,7 @@ _registry_lock = asyncio.Lock()
 def _make_pty() -> tuple[int, int]:
     # POSIX only, imported here so the module imports on Windows — where the
     # tool is not registered at all (agent/tools/__init__.py).
-    import fcntl
-    import pty
-    import termios
-
-    master, slave = pty.openpty()
-    try:
-        fcntl.ioctl(slave, termios.TIOCSWINSZ,
-                    struct.pack("HHHH", WINSIZE_ROWS, WINSIZE_COLS, 0, 0))
-    except BaseException:
-        os.close(master)
-        os.close(slave)
-        raise
-    return master, slave
+    return process_ops.open_pty(rows=WINSIZE_ROWS, cols=WINSIZE_COLS)
 
 
 async def _create_with_cancel_cleanup(coroutine, cleanup):
@@ -248,7 +236,8 @@ async def _spawn(command: str, workspace: str, thread_id: str | None = None) -> 
         proc = await _create_with_cancel_cleanup(
             asyncio.create_subprocess_exec(
                 *spawn_argv, env=spawn_env, stdin=slave, stdout=slave, stderr=slave,
-                start_new_session=True, pass_fds=tuple(getattr(mount_points, "fds", {}).values())),
+                **process_ops.new_session_kwargs(),
+                pass_fds=tuple(getattr(mount_points, "fds", {}).values())),
             kernel_host.kill_process_tree,
         )
         sandbox.close_demo_mount_fds(mount_points)

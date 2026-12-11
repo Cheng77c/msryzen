@@ -104,8 +104,18 @@ function tool(name: string, exts: string[], extra: Partial<RegistryTool> = {}): 
 }
 
 const TOOLS = [
-  tool("msconvert", [".raw", ".mzML"]),
-  tool("msfragger-closed", [".mzML"]),
+  tool("msconvert", [".raw", ".mzML"], {
+    declared_inputs: [
+      { role: "spectra", type: "raw", extensions: [".raw"], required: false, from: "nearest", as: null },
+      { role: "spectra_mzml", type: "mzml", extensions: [".mzML"], required: false, from: "nearest", as: null },
+    ],
+  }),
+  tool("msfragger-closed", [".mzML"], {
+    declared_inputs: [
+      { role: "spectra", type: "mzml", extensions: [".mzML"], required: false, from: "nearest", as: null },
+      { role: "database", type: "fasta", extensions: [], required: true, from: "nearest", as: "param:database_path" },
+    ],
+  }),
   tool("percolator", [".pin"]),
   tool("tmtintegrator", [".tsv"], {
     declared_inputs: [{ role: "annotation", type: "annotation_tsv", required: true }],

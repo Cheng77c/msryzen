@@ -56,32 +56,54 @@ def _param(name: str):
 
 ALL = [_param(n) for n in S.tool_names()]
 ALL_ACCEPT = ALL
+SUPERVISED_TOOL = S.tool_names()[0]
+
+
+def _case_argv(case: str, out: Path, files: list[str]) -> tuple[list[str], tuple[str, ...]]:
+    if case == "nothing":
+        return ["/bin/true"], ()
+    if case == "stale":
+        return ["/bin/true"], tuple(files)
+    if case == "empty":
+        return ["/bin/sh", "-c", S.sh_writes(out, files, text="")], ()
+    if case == "control":
+        return ["/bin/sh", "-c", S.sh_writes(out, files)], ()
+    if case == "unknown-exit":
+        return ["/bin/sh", "-c", f"# {S.UNKNOWN_EXIT_MARK}\n" + S.sh_writes(out, files)], ()
+    if case == "vanished":
+        return ["/bin/sh", "-c", S.sh_writes(out, files) + "kill -9 $$\n"], ()
+    raise KeyError(case)
+
+
+class _Verdicts:
+    """Lazily execute each (tool, case) on demand so xdist workers never duplicate the full matrix."""
+
+    def __init__(self, base: Path) -> None:
+        self._base = base
+        self._cache: dict[tuple[str, str], object] = {}
+
+    def __getitem__(self, key: tuple[str, str]):
+        if key not in self._cache:
+            name, case = key
+            spec = TOOL_SPECS[name]
+            files = S.required_files(spec) or ["whatever.txt"]
+            out = self._base / name / case
+            argv, pre = _case_argv(case, out, files)
+            supervised = (case == "vanished" and name == SUPERVISED_TOOL)
+            self._cache[key] = asyncio.run(S.run_sh(spec, out, argv, pre=pre, supervised=supervised))
+        return self._cache[key]
 
 
 @pytest.fixture(scope="module")
 def verdicts():
-    """Every (tool, case) run once, concurrently, through the real runner; the tests below read them."""
+    """Shared module environment for per-(tool, case) runner verdict checks."""
     mp = pytest.MonkeyPatch()
     S.no_sandbox(mp)
     S.unknown_exit_codes(mp)
-    scratch = S.scratch("i03")
+    scratch = S.scratch("i03", sandbox_safe=True)
     base = scratch.__enter__()
-    jobs = {}
-    for name in S.tool_names():
-        spec = TOOL_SPECS[name]
-        files = S.required_files(spec) or ["whatever.txt"]
-        d = lambda case: base / name / case          # noqa: E731
-        w = lambda case, **kw: S.writes_code(d(case), files, **kw)   # noqa: E731
-        jobs[name, "nothing"] = (spec, d("nothing"), "pass")
-        jobs[name, "empty"] = (spec, d("empty"), w("empty", text=""))
-        jobs[name, "stale"] = (spec, d("stale"), "pass", files)
-        jobs[name, "control"] = (spec, d("control"), w("control"))
-        jobs[name, "unknown-exit"] = (spec, d("unknown-exit"),
-                                      f"# {S.UNKNOWN_EXIT_MARK}\n" + w("unknown-exit"))
-        jobs[name, "vanished"] = (spec, d("vanished"), w("vanished")
-                                  + "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n")  # our own stub child
     try:
-        yield asyncio.run(S.run_many(jobs))
+        yield _Verdicts(base)
     finally:
         mp.undo()
         scratch.__exit__(None, None, None)
@@ -158,6 +180,44 @@ def test_products_written_then_the_process_vanishes_is_not_completed(name: str, 
     res = _res(verdicts, name, "vanished")
     assert res.exit_code == -signal.SIGKILL, _verdict(res)
     assert res.status == "failed", _verdict(res)
+
+
+def test_wrapper_pack_fixture_control_completed_and_vanished_sigkill() -> None:
+    """A ``run.form: wrapper`` tool uses a sandbox-allowed output root and matches I3 verdicts."""
+    from topdown_agent.service import toolsandbox
+
+    with S.scratch("i03-wrap", sandbox_safe=True) as base:
+        assert not base.is_relative_to(Path("/dev")), f"scratch root must stay outside /dev: {base}"
+        spec = S.synthetic_wrapper_spec(base / "pkg")
+        files = S.required_files(spec)
+
+        # Verify the scratch location itself is accepted by the real bwrap sandbox when available.
+        if toolsandbox.script_sandbox_status()[0]:
+            sbx_out = base / "sandboxed" / "control"
+            sbx_argv, sbx_pre = _case_argv("control", sbx_out, files)
+            sbx_res = asyncio.run(S.run_sh(spec, sbx_out, sbx_argv, pre=sbx_pre))
+            assert sbx_res.status == "completed", _verdict(sbx_res)
+
+        mp = pytest.MonkeyPatch()
+        S.no_sandbox(mp)
+        S.unknown_exit_codes(mp)
+        try:
+            def run_case(case: str):
+                out = base / spec.name / case
+                argv, pre = _case_argv(case, out, files)
+                return asyncio.run(S.run_sh(spec, out, argv, pre=pre))
+
+            ctrl = run_case("control")
+            assert ctrl.status == "completed", _verdict(ctrl)
+            for case in ("nothing", "empty", "stale"):
+                res = run_case(case)
+                assert res.status == "failed", f"{case}: {_verdict(res)}"
+            unk = run_case("unknown-exit")
+            assert unk.exit_code is None and unk.status == "failed", _verdict(unk)
+            van = run_case("vanished")
+            assert van.exit_code == -signal.SIGKILL and van.status == "failed", _verdict(van)
+        finally:
+            mp.undo()
 
 
 # ── recovery, every tool ─────────────────────────────────────────────────────

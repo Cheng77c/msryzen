@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,22 @@ class ThreadStore:
 
     def __init__(self, database: Database) -> None:
         self._database = database
+        self._claim_locks: dict[str, tuple[asyncio.Lock, int]] = {}
+
+    @asynccontextmanager
+    async def _claim_guard(self, thread_id: str) -> AsyncIterator[None]:
+        entry = self._claim_locks.get(thread_id)
+        lock = asyncio.Lock() if entry is None else entry[0]
+        self._claim_locks[thread_id] = (lock, 1 if entry is None else entry[1] + 1)
+        try:
+            async with lock:
+                yield
+        finally:
+            cur_lock, cur_waiters = self._claim_locks[thread_id]
+            if cur_waiters <= 1:
+                self._claim_locks.pop(thread_id, None)
+            else:
+                self._claim_locks[thread_id] = (cur_lock, cur_waiters - 1)
 
     @property
     def database(self) -> Database:
@@ -128,6 +145,16 @@ class ThreadStore:
         was registered.
         """
         resolved = await asyncio.to_thread(_resolved_dir, workspace_root)
+        # Serialize concurrent claims for the same thread outside DB transactions (L8 §5.3).
+        async with self._claim_guard(thread_id):
+            return await self._claim_with_cleanup(
+                thread_id, resolved, validate, mark_demo, max_demo_workspaces, cleanup,
+            )
+
+    async def _claim_with_cleanup(
+        self, thread_id: str, resolved: str, validate: Any, mark_demo: bool,
+        max_demo_workspaces: int | None, cleanup: Any,
+    ) -> ThreadRecord | None:
         try:
             record = await self._claim(thread_id, resolved, validate, mark_demo, max_demo_workspaces)
         except BaseException:

@@ -5,14 +5,16 @@ import asyncio
 import logging
 import os
 import sqlite3
+import sys
 from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
+from topdown_agent.db.bootstrap import sqlite_uri_path
 from topdown_agent.db.connection import Database
-from topdown_agent.path_bounds import str_within
+from topdown_agent.path_bounds import is_within, resolve_windows_path, str_within
 from topdown_agent.repos.threads import locate, root_paths
 from topdown_agent.service.bounded_walk import WalkLimits
 from topdown_agent.workspace import (
@@ -176,10 +178,37 @@ def _write_access(ctx: PathContext, lexical: Path, host: Path, purpose: Purpose)
             raise WorkspaceError(f"Write denied: '{shown}' is a protected product directory.")
 
 
+def _resolve_direct(candidate: Path) -> Path:
+    if sys.platform == "win32" and os.name == "nt":
+        return resolve_windows_path(candidate)
+    return candidate.resolve()
+
+
+def _resolve_stepwise(candidate: Path) -> Path:
+    """Resolve symlinks before collapsing '..' so <symlink>/.. escapes stay exposed on Windows."""
+    parts = candidate.parts
+    if candidate.is_absolute():
+        cur: Path = Path(parts[0])
+        rest = parts[1:]
+    elif candidate.drive or candidate.root:
+        cur = Path(os.path.abspath(candidate.anchor))
+        rest = parts[1:]
+    else:
+        cur = Path.cwd()
+        rest = parts
+    for part in rest:
+        if part in ("", "."):
+            continue
+        cur = _resolve_direct(cur).parent if part == ".." else cur / part
+    return _resolve_direct(cur)
+
+
 def resolve_host(candidate: Path) -> Path:
     """Return the real path without authorizing it. The caller owns blocking IO and access checks."""
     try:
-        return candidate.resolve()
+        if os.name == "nt" and ".." in candidate.parts:
+            return _resolve_stepwise(candidate)
+        return _resolve_direct(candidate)
     except (OSError, RuntimeError, ValueError) as exc:
         raise PathResolutionError("PATH_OUT_OF_SCOPE", "The path cannot be resolved.") from exc
 
@@ -267,6 +296,11 @@ def is_registered_read_path(host: str | Path, roots: Iterable[str | Path]) -> bo
     return any(str_within(str(root), target) for root in roots)
 
 
+def is_within_root(root: str | Path, candidate: str | Path) -> bool:
+    """Whether *candidate* resolves to *root* or a path beneath it."""
+    return is_within(root, candidate)
+
+
 def workspace_registered_roots(workspace_root: str | Path, *, database: str | Path | None = None) -> tuple[str, ...]:
     """Return *workspace_root* and its registered external roots from the state database, if present."""
     from topdown_agent.service import sandbox
@@ -281,7 +315,9 @@ def workspace_registered_roots(workspace_root: str | Path, *, database: str | Pa
     if db_path is None or not db_path.is_file():
         return (ws_real,)
     try:
-        with closing(sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True, timeout=2)) as conn:
+        with closing(sqlite3.connect(
+            f"{sqlite_uri_path(db_path.resolve()).as_uri()}?mode=ro", uri=True, timeout=2,
+        )) as conn:
             rows = conn.execute(
                 "SELECT r2.abs_path FROM roots r1 JOIN roots r2 ON r2.workspace_id = r1.root_id "
                 "WHERE r1.kind = 'workspace' AND r1.abs_path IN (?, ?) AND r2.kind = 'external'",

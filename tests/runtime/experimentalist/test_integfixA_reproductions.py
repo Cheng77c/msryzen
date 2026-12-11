@@ -151,8 +151,10 @@ async def test_submission_acknowledged_first_runs_first(tmp_path, monkeypatch):
                   'budget': {'max_cpu_hours': 10, 'max_wall_clock_hours': 10, 'max_disk_gb': 1}}
         (tmp_path / f'{name}.yaml').write_text(json.dumps(config), encoding='utf-8')
     def args(name):
+        from topdown_agent.db.bootstrap import SCHEMA_VERSION
+
         return SimpleNamespace(config=tmp_path / f'{name}.yaml', outputs=tmp_path / 'runs',
-                               db=tmp_path / 'state' / 'db-v1' / 'jobs.db', backend=None, max_cycles=1,
+                               db=tmp_path / 'state' / f'db-v{SCHEMA_VERSION}' / 'jobs.db', backend=None, max_cycles=1,
                                thread='thread')
     first = asyncio.create_task(cli.cmd_start(args('first')))
     await asyncio.wait_for(first_inserted.wait(), 1)

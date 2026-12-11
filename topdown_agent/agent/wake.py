@@ -27,6 +27,30 @@ _SYSTEM_EVENT_KINDS = frozenset({
     "goal_continue",
     "goal_closing",
 })
+# Notices for a tool acquisition task (D8-5); the facts that follow name the task and its targets.
+TOOL_ACQUIRE_WAKE_TEMPLATES: dict[str, dict[str, str]] = {
+    "tool_acquire_completed": {
+        "zh": "工具获取任务已完成，程序已校验并安装。",
+        "en": "The tool acquisition task has completed; the program was verified and installed.",
+    },
+    "tool_acquire_failed": {
+        "zh": "工具获取任务未完成，未安装任何内容。原因与下一步见以下数据。",
+        "en": "The tool acquisition task did not complete and nothing was installed. "
+              "The reason and next step are in the data below.",
+    },
+    "tool_acquire_awaiting_user": {
+        "zh": "工具获取任务正在等待用户操作（如下载文件、接受许可或指定程序路径）。请向用户说明所需步骤。",
+        "en": "The tool acquisition task is waiting for the user (for example to download a file, accept "
+              "a license or name the program's path). Tell the user what is needed.",
+    },
+}
+
+
+def tool_acquire_notice(event: str, lang: str) -> str:
+    """The fixed notice line for a tool acquisition event in the thread's language."""
+    return TOOL_ACQUIRE_WAKE_TEMPLATES[event]["zh" if str(lang or "").lower().startswith("zh") else "en"]
+
+
 _EVENT_TO_KIND = {
     "final": "run_wake",
     "needs_decision": "run_needs_decision",
@@ -36,13 +60,26 @@ _EVENT_TO_KIND = {
     "progress": "run_wake",
     "samples_confirmed": "run_wake",
     "resumed": "run_wake",
+    "tool_acquire_completed": "run_wake",
+    "tool_acquire_failed": "run_wake",
+    "tool_acquire_awaiting_user": "run_wake",
 }
-_VALID_JOB_KINDS = frozenset({"workflow", "bash", "conversion", "autosearch", "subagent"})
+_VALID_JOB_KINDS = frozenset({"workflow", "bash", "conversion", "autosearch", "subagent", "tool_acquire"})
 _FACT_KEYS = (
     "name",
     "job_id",
     "task_id",
+    "tool_task_id",
     "status",
+    "stage",
+    "targets",
+    "recoverable",
+    "awaiting_reason",
+    "awaiting_payload",
+    "interrupted_stage",
+    "next_step",
+    "official_url",
+    "license_url",
     "error_code",
     "error_message",
     "reason",
@@ -58,6 +95,7 @@ _FACT_KEYS = (
     "output_dir",
     "result_path",
     "verify_warnings",
+    "verification",
     "failed_checks",
     "offered",
     "warnings",
@@ -176,7 +214,7 @@ def build_system_event(plan: WakePlan, facts: Mapping[str, Any]) -> dict[str, An
     raw_name = facts.get("name")
     raw_count = facts.get("count")
     count = raw_count if isinstance(raw_count, int) and raw_count >= 1 else 1
-    job_id = facts.get("job_id") or facts.get("run_id")
+    job_id = facts.get("job_id") or facts.get("run_id") or facts.get("tool_task_id") or facts.get("task_id")
     status = facts.get("status")
     payload: dict[str, Any] = {
         "v": SYSTEM_EVENT_VERSION,
@@ -196,9 +234,12 @@ def build_system_event(plan: WakePlan, facts: Mapping[str, Any]) -> dict[str, An
     return payload
 
 
-def _render_payload(facts: Mapping[str, Any]) -> str:
+def _render_payload(facts: Mapping[str, Any], lang: str = "en") -> str:
     if isinstance(raw_env := facts.get("envelope_json"), str):
         return raw_env
+    if (ev := str(facts.get("event") or "")) in TOOL_ACQUIRE_WAKE_TEMPLATES:
+        data = {k: facts[k] for k in _FACT_KEYS if k in facts and facts[k] is not None}
+        return f"{tool_acquire_notice(ev, lang)}\n{json.dumps(data, ensure_ascii=False)}"
     if "result" in facts or "newer_result" in facts:
         lines = [
             f"Task ID: {facts.get('task_id') or facts.get('job_id') or 'unknown'}. "
@@ -339,7 +380,7 @@ def render_wake_message(
         obj_block := objective_block(objective, acceptance, lang=lang, user_message_index=msg_idx)
     ):
         data_parts.append(f"{_objective_heading(lang)}\n{obj_block}")
-    payload = _render_payload(facts)
+    payload = _render_payload(facts, lang)
     if payload:
         data_parts.append(payload)
     content = parts[0] + "\n" + "\n\n".join(data_parts)

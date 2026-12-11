@@ -7,6 +7,7 @@ value is relative to the workspace root.
 from __future__ import annotations
 
 import os
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
@@ -17,7 +18,9 @@ from topdown_agent.path_bounds import PathBoundsError, check_ident, is_within
 
 #: The deployment workspace when STUDIO_WORKSPACE is unset; read through
 #: ``config.settings.DEFAULT_WORKSPACE_ROOT``, the one default.
-DEFAULT_WORKSPACE_ROOT = "/tmp/topdown_workspace"
+DEFAULT_WORKSPACE_ROOT = (
+    str(Path(tempfile.gettempdir()) / "topdown_workspace") if os.name == "nt" else "/tmp/topdown_workspace"
+)
 #: Where the product keeps its own state inside a workspace (CLAUDE D14).
 PRODUCT_DIR = ".msryzen"
 STATE_DIR = f"{PRODUCT_DIR}/state"

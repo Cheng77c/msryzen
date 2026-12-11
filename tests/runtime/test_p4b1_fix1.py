@@ -195,7 +195,10 @@ async def test_write_files_refuses_a_conversation_being_deleted_and_builds_nothi
 
 # ── 7. an input bound from upstream is not a setting (the real runner) ──────
 
-DB_STUB = 'import sys, pathlib\npathlib.Path(sys.argv[1], "x-decoys-db.fas").write_text(">sp|P1|X\\nMKV\\n")\n'
+DB_STUB = (
+    'import sys, pathlib\n'
+    'pathlib.Path(sys.argv[1], "x-decoys-db.fas").write_text(">sp|P1|X\\nMKV\\n>rev_sp|P1|X\\nVKM\\n")\n'
+)
 SEARCH_STUB = ('import sys, pathlib\nfor p in sys.argv[2:]:\n    pass\n'
                'pathlib.Path(sys.argv[1], "s.pepXML").write_text("<x/>")\n')
 
@@ -204,7 +207,7 @@ def _stub(real, script: str):
     def build(params, inputs, output_root):
         real.build_command(params, inputs, output_root)             # the real builder runs first
         return [sys.executable, "-c", script, str(output_root)] + [str(getattr(i, "path", i)) for i in inputs]
-    return dataclasses.replace(real, build_command=build, hooks={**real.hooks, "validate_inputs": lambda *a: None})
+    return dataclasses.replace(real, build_command=build)
 
 
 async def _two_tabs_each_run_their_own_upstream(tmp_path: Path, store: JobStore, monkeypatch):

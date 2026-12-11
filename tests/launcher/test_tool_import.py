@@ -846,3 +846,21 @@ class TestRestrictedLinkMode:
                 paths,
                 ToolsImportOptions(source=str(iq_file), accept_license=True, expected_tool="msfragger"),
             )
+
+
+def test_format_restricted_license_prompt_reads_frozen_pack_license_for_diann_and_maxquant() -> None:
+    from topdown_agent.launcher.manifest import RestrictedToolSpec
+
+    for tool_id, display in (("diann", "DIA-NN"), ("maxquant", "MaxQuant")):
+        spec = RestrictedToolSpec(
+            name=tool_id,
+            version="1.0",
+            acquire="import",
+            accepted_sha256=(),
+            requires=(),
+            official_url=f"https://example.org/{tool_id}",
+            license_url=f"https://example.org/{tool_id}/license",
+        )
+        prompt = tool_import.format_restricted_license_prompt(spec)
+        assert f"{display} license — third-party terms apply; redistribution prohibited" in prompt
+        assert "Restricted third-party software license (see license URL)" not in prompt

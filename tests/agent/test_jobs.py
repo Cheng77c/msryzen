@@ -133,7 +133,9 @@ class TestPreflight:
         result = await adapter.preflight("toppic", [], params, thread_id="jobs-thread")
 
         assert result.valid
-        svc.validate.assert_awaited_once_with("toppic", [], {**params, "variable_ptm_file_name": str(mods)})
+        svc.validate.assert_awaited_once_with(
+            "toppic", [], {**params, "variable_ptm_file_name": str(mods)}, workspace=adapter._workspace_root,
+        )
         assert params["variable_ptm_file_name"] == "mods.txt"
 
     @pytest.mark.asyncio
@@ -149,7 +151,9 @@ class TestPreflight:
         params = {"variable_ptm_file_name": "../external/mods.txt"}
         result = await adapter.preflight("toppic", ["../external/input.msalign"], params, thread_id="jobs-thread")
         assert result.valid
-        svc.validate.assert_awaited_once_with("toppic", [str(spectra)], {"variable_ptm_file_name": str(mods)})
+        svc.validate.assert_awaited_once_with(
+            "toppic", [str(spectra)], {"variable_ptm_file_name": str(mods)}, workspace=adapter._workspace_root,
+        )
         assert (await adapter.path_context("jobs-thread")).roots == before
 
     @pytest.mark.asyncio

@@ -67,7 +67,9 @@ def read_legacy_database(path: Path) -> Iterator[sqlite3.Connection]:
                 raise
             path = copy
             options = "mode=ro"
-        conn = stack.enter_context(closing(sqlite3.connect(f"{path.as_uri()}?{options}", uri=True)))
+        conn = stack.enter_context(
+            closing(sqlite3.connect(f"{bootstrap.sqlite_uri_path(path).as_uri()}?{options}", uri=True)),
+        )
         yield conn
 
 

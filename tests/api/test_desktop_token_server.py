@@ -406,6 +406,12 @@ def test_good_token_full_round_trip(launches):
 
 def test_tokens_never_reach_the_server_log(launches):
     cur: Launch = launches["current"]
+    # Fire our own rejected and accepted requests so this test does not depend on
+    # earlier tests running in the same xdist worker.
+    for cred in (None, WRONG, OLD):
+        r = _fire(cur, "POST", "/threads", {}, cred=cred, kind="simple")
+        assert r.status_code == 401
+    cur.good("GET", "/ok")
     text = cur.log.read_text(errors="replace")
     assert "desktop token: rejected" in text  # the refusals above were logged…
     assert NEW not in text and OLD not in text and WRONG not in text  # …without the token

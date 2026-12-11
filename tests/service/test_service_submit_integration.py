@@ -65,7 +65,6 @@ def _make_spec(
         param_defs=param_defs or {},
         expected_output_patterns=(),
         build_command=build_command,
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda inputs, params: None},
     )
 
 
@@ -265,7 +264,6 @@ async def test_submit_stages_real_input(
         param_defs={},
         expected_output_patterns=(),
         build_command=build,
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda inputs, params: None},
         staged_input_indexes=(0,),
     )
     _inject_spec(monkeypatch, spec)

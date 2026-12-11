@@ -12,15 +12,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
-from topdown_agent.service import declarative
+from tests.helpers.tool_dirs import tool_dir
+from tests.helpers.user_pack import write_pack_from_legacy
+from topdown_agent.service import checks, declarative, packs
 from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.service.toolpacks import ToolpackError
-from tests.service._toolyaml import load_pack, write_tool_yaml
-from topdown_agent.service import checks
 
-PACK = Path(__file__).resolve().parents[2] / "topdown_agent/service/tooldefs/decoy-database"
+PACK = tool_dir("decoy-database")
 
 BASE = {
     "schema_version": 1,
@@ -39,13 +38,15 @@ BASE = {
 }
 
 
-def _write(tmp_path, data, *, hooks: str | None = None):
-    d = tmp_path / data["name"]
-    d.mkdir(parents=True, exist_ok=True)
-    write_tool_yaml(d, yaml.safe_dump(data, sort_keys=False))
-    if hooks is not None:
-        (d / "hooks.py").write_text(hooks)
-    return d
+def _write(tmp_path: Path, data: dict, *, hooks: str | None = None) -> Path:
+    tool_files = {"hooks.py": hooks} if hooks is not None else None
+    return write_pack_from_legacy(tmp_path / "packs", data, tool_files=tool_files, fill_empty_params=False)
+
+
+def _load(suite_dir: Path, *, origin: str = "user", strict: bool = False):
+    specs = packs.load_suite(suite_dir, origin=origin, strict=strict)
+    spec = next(iter(specs.values()))
+    return spec.name, spec, tuple(n for n, p in spec.param_defs.items() if p.primary)
 
 
 class TestTheRealPackShipsNoCode:
@@ -61,7 +62,7 @@ class TestTheRealPackShipsNoCode:
 
 class TestLoading:
     def test_a_declaration_registers_without_hooks(self, tmp_path):
-        name, spec, core = load_pack(_write(tmp_path, BASE))
+        name, spec, core = _load(_write(tmp_path, BASE))
         assert name == "demo-decl" and callable(spec.build_command)
         assert core == ("threads",)
 
@@ -69,36 +70,36 @@ class TestLoading:
         """Otherwise import order would decide which one actually runs."""
         d = _write(tmp_path, BASE, hooks="def build_command(*a): pass\n")
         with pytest.raises(ToolpackError, match="must not contain hooks.py"):
-            load_pack(d)
+            _load(d)
 
     def test_declaring_neither_is_refused(self, tmp_path):
         data = {**BASE}
         data.pop("command")
-        with pytest.raises(ToolpackError, match="run.kind hooks needs hooks.py"):
-            load_pack(_write(tmp_path, data))
+        with pytest.raises(ToolpackError, match="hooks"):
+            _load(_write(tmp_path, data))
 
     def test_an_unknown_check_id_fails_at_load(self, tmp_path):
         """A typo must not silently become 'no contract'."""
         data = {**BASE, "command": {**BASE["command"],
                                     "contract": {"checks": [{"id": "fasta.no_such_check"}]}}}
         with pytest.raises(ToolpackError, match="unknown contract check"):
-            load_pack(_write(tmp_path, data))
+            _load(_write(tmp_path, data))
 
     def test_an_unknown_param_style_fails_at_load(self, tmp_path):
         data = {**BASE, "command": {**BASE["command"], "param_style": "shell"}}
         with pytest.raises(ToolpackError, match="param_style"):
-            load_pack(_write(tmp_path, data))
+            _load(_write(tmp_path, data))
 
     def test_an_unsafe_flag_is_refused(self, tmp_path):
         data = {**BASE, "command": {**BASE["command"],
                 "inputs": [{"role": "db", "flag": "-in; rm -rf /", "extensions": [".fasta"]}]}}
         with pytest.raises(ToolpackError, match="unsafe"):
-            load_pack(_write(tmp_path, data))
+            _load(_write(tmp_path, data))
 
 
 class TestArgvIsAssembled:
     def _spec(self, tmp_path, data=None):
-        _, spec, _ = load_pack(_write(tmp_path, data or BASE))
+        _, spec, _ = _load(_write(tmp_path, data or BASE))
         return spec
 
     def test_a_false_bool_emits_nothing(self, tmp_path):
@@ -233,7 +234,7 @@ class TestShapesComerExposed:
     """
 
     def _spec(self, tmp_path, data):
-        _, spec, _ = load_pack(_write(tmp_path, data))
+        _, spec, _ = _load(_write(tmp_path, data))
         return spec
 
     def test_a_flag_can_be_attached_to_its_value(self, tmp_path):
@@ -445,9 +446,9 @@ class TestEmptyFlagIsExplained:
         data = {**BASE, "command": {**BASE["command"],
                 "inputs": [{"role": "db", "flag": "", "extensions": [".fasta"]}]}}
         with pytest.raises(ToolpackError, match="omits the `flag` field"):
-            load_pack(_write(tmp_path, data))
+            _load(_write(tmp_path, data))
 
     def test_omitting_the_flag_is_accepted(self, tmp_path):
         data = {**BASE, "command": {**BASE["command"],
                 "inputs": [{"role": "db", "extensions": [".fasta"]}]}}
-        load_pack(_write(tmp_path, data))
+        _load(_write(tmp_path, data))

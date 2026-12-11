@@ -111,7 +111,7 @@ def _open_parent_and_leaf(
 
 def _assert_not_symlink(parent_fd: int, name: str, *, require_dir: bool = False) -> None:
     """Refuse symlink or non-directory child before confined directory mutation."""
-    st = os.stat(name, dir_fd=parent_fd, follow_symlinks=False)
+    st = beneath_io.stat_entry(parent_fd, name, follow=False)
     if stat.S_ISLNK(st.st_mode):
         raise beneath_io.BeneathPathError("path refused: symlink target")
     if require_dir and not stat.S_ISDIR(st.st_mode):
@@ -132,7 +132,7 @@ def rename_dir(
         dst_pfd, dst_leaf = _open_parent_and_leaf(dst_root, dst_rel)
         with suppress(FileNotFoundError):
             _assert_not_symlink(dst_pfd, dst_leaf)
-        os.rename(src_leaf, dst_leaf, src_dir_fd=src_pfd, dst_dir_fd=dst_pfd)
+        beneath_io.rename_child(src_pfd, src_leaf, dst_pfd, dst_leaf)
     finally:
         os.close(src_pfd)
         if dst_pfd >= 0:
@@ -141,14 +141,7 @@ def rename_dir(
 
 def _rmdir_child(parent_fd: int, name: str, *, repair_dir_perms: bool) -> None:
     """Remove empty subdirectory *name* under *parent_fd*, repairing perms if allowed."""
-    try:
-        os.rmdir(name, dir_fd=parent_fd)
-    except PermissionError:
-        if not repair_dir_perms:
-            raise
-        st = os.fstat(parent_fd)
-        os.fchmod(parent_fd, stat.S_IMODE(st.st_mode) | stat.S_IWUSR | stat.S_IXUSR)
-        os.rmdir(name, dir_fd=parent_fd)
+    beneath_io.rmdir_child(parent_fd, name, repair_dir_perm=repair_dir_perms)
 
 
 def _unlink_non_dirs(target_fd: int, *, repair_dir_perms: bool) -> list[tuple[str, str]]:

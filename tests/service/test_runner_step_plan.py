@@ -58,7 +58,6 @@ def _spec(plan_for) -> ToolSpec:
         name="msconvert",  # a real ToolName literal; irrelevant to the runner
         default_binary=PY, version="0", supported_input_extensions=(), param_defs={},
         expected_output_patterns=(), build_command=lambda p, i, out: plan_for(out),
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda i, p: None},
     )
 
 

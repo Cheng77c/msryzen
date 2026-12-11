@@ -72,7 +72,7 @@ def test_the_background_detection_loads_the_cache_and_merges_without_the_queries
             raise OSError("gone")
 
     tool_supply.detect(source=Boom())                           # incomplete: merges what the cache had
-    assert any(c["tool"] == "toppic" for c in tool_supply.snapshot().candidates)
+    assert any(c["tool"] == "toppic-suite" for c in tool_supply.snapshot().candidates)
 
 
 def test_detect_returns_before_the_merge_and_the_cache_write_finish(tmp_path, monkeypatch):

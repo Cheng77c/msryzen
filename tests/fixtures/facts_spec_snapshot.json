@@ -1,0 +1,381 @@
+{
+  "abacus": {
+    "proteins": {
+      "kind": "table_rows",
+      "output_type": "combined_tsv",
+      "pattern": "combined_protein.tsv"
+    },
+    "peptides": {
+      "kind": "table_rows",
+      "output_type": "combined_tsv",
+      "pattern": "combined_peptide.tsv"
+    }
+  },
+  "crystalc": {
+    "psm": {
+      "kind": "xml_tag",
+      "output_type": "pepxml",
+      "tag": "<spectrum_query",
+      "scope": "all_hits"
+    }
+  },
+  "decoy-database": {
+    "fasta": {
+      "output_type": "fasta.target_decoy",
+      "tag": "param:decoy_string",
+      "position": "param:decoy_string_position"
+    }
+  },
+  "diann": {
+    "precursors": {
+      "kind": "table_rows",
+      "output_type": "diann_report"
+    },
+    "protein_groups": {
+      "kind": "table_rows",
+      "output_type": "diann_pg_matrix"
+    }
+  },
+  "diatracer": {
+    "spectra": {
+      "kind": "mzml_spectra",
+      "output_type": "mzml"
+    }
+  },
+  "diaumpire": {
+    "spectra": {
+      "kind": "mzml_spectra",
+      "output_type": "mzml"
+    }
+  },
+  "easypqp": {
+    "transitions": {
+      "kind": "table_rows",
+      "output_type": "speclib_tsv"
+    }
+  },
+  "flashdeconv": {
+    "spectra": {
+      "output_type": "msalign.ms2"
+    },
+    "features": {
+      "output_type": "feature.ms1"
+    },
+    "source_spectra": {
+      "kind": "input_spectra"
+    }
+  },
+  "freequant": {
+    "psm": {
+      "kind": "table_rows",
+      "output_type": "psm_tsv.quant",
+      "nonzero_column": "Intensity"
+    }
+  },
+  "ionquant": {
+    "ions": {
+      "kind": "table_rows",
+      "output_type": [
+        "ion_tsv",
+        "combined_tsv"
+      ],
+      "pattern": "*ion.tsv",
+      "by_role": true,
+      "primary_role": "combined_ion.tsv"
+    },
+    "proteins": {
+      "kind": "table_samples",
+      "output_type": [
+        "combined_tsv",
+        "protein_tsv"
+      ],
+      "pattern": "*protein.tsv",
+      "suffixes": [
+        " MaxLFQ Intensity",
+        " Intensity"
+      ],
+      "count_unquantified": false
+    }
+  },
+  "iprophet": {
+    "psm": {
+      "kind": "xml_tag",
+      "output_type": "pepxml.interact",
+      "tag": "<spectrum_query",
+      "scope": "all_hits"
+    }
+  },
+  "labelquant": {
+    "psm": {
+      "kind": "table_rows",
+      "output_type": "psm_tsv.quant",
+      "columns": [
+        "126",
+        "127N",
+        "127C",
+        "128N",
+        "128C",
+        "129N",
+        "129C",
+        "130N",
+        "130C",
+        "131",
+        "131N",
+        "131C",
+        "132N",
+        "132C",
+        "133N",
+        "133C",
+        "134N",
+        "134C",
+        "135N",
+        "113",
+        "114",
+        "115",
+        "116",
+        "117",
+        "118",
+        "119",
+        "121"
+      ]
+    }
+  },
+  "maxquant": {
+    "protein_groups": {
+      "kind": "table_rows",
+      "output_type": "maxquant_txt",
+      "pattern": "combined/txt/proteinGroups.txt"
+    },
+    "peptides": {
+      "kind": "table_rows",
+      "output_type": "maxquant_txt",
+      "pattern": "combined/txt/evidence.txt"
+    }
+  },
+  "msbooster": {
+    "psm": {
+      "kind": "table_rows",
+      "output_type": "pin"
+    }
+  },
+  "msconvert": {
+    "spectra": {
+      "kind": "mzml_spectra",
+      "output_type": [
+        "mzml",
+        "mzxml"
+      ]
+    }
+  },
+  "msfragger-closed": {
+    "psm": {
+      "kind": "xml_tag",
+      "output_type": "pepxml",
+      "tag": "<spectrum_query",
+      "scope": "all_hits"
+    },
+    "input_spectra": {
+      "kind": "input_spectra"
+    }
+  },
+  "mspathfindert": {
+    "identifications": {
+      "output_type": "ic_tsv",
+      "parser": "ic_tsv",
+      "pattern": "*_IcTarget.tsv",
+      "basis": "MSPathFinderT target 表（*_IcTarget.tsv）的数据行数（每行一条谱图匹配，不含表头与空行）；蛋白数为各表蛋白登录号的并集"
+    }
+  },
+  "opair": {
+    "psm": {
+      "kind": "table_rows",
+      "output_type": "psm_tsv"
+    }
+  },
+  "pbfgen": {
+    "outputs": {
+      "kind": "file_stats",
+      "output_type": "pbf"
+    },
+    "source_spectra": {
+      "kind": "input_spectra"
+    }
+  },
+  "peptideprophet": {
+    "psm": {
+      "kind": "xml_tag",
+      "output_type": "pepxml.interact",
+      "tag": "<spectrum_query",
+      "scope": "all_hits"
+    }
+  },
+  "percolator": {
+    "psm": {
+      "kind": "table_rows",
+      "output_type": "percolator_tsv",
+      "pattern": "target_psms.tsv",
+      "pattern_unless": [
+        "only_psms",
+        "psm_level_target.tsv"
+      ],
+      "scope": "all_hits"
+    },
+    "psm_fdr": {
+      "kind": "psm",
+      "output_type": "percolator_tsv",
+      "pattern": "target_psms.tsv",
+      "pattern_unless": [
+        "only_psms",
+        "psm_level_target.tsv"
+      ],
+      "q_column": "q-value",
+      "protein_column": "proteinIds",
+      "q_threshold": 0.01,
+      "fdr_param": "test_fdr",
+      "decoy": {
+        "by": "none"
+      },
+      "scope": "fdr_filtered",
+      "method": "percolator"
+    },
+    "peptide_fdr": {
+      "kind": "psm",
+      "output_type": "percolator_tsv",
+      "pattern": "target_psms.tsv",
+      "q_column": "q-value",
+      "only_if_param": [
+        "only_psms",
+        false
+      ],
+      "protein_column": "proteinIds",
+      "q_threshold": 0.01,
+      "fdr_param": "test_fdr",
+      "decoy": {
+        "by": "none"
+      },
+      "scope": "fdr_filtered",
+      "method": "percolator",
+      "basis": "肽段级表（每肽段一行，不是谱图匹配数）：target_psms.tsv；rows 为全部行，target_at_q 为 q 不超过阈值的肽段数"
+    }
+  },
+  "percolator-to-pepxml": {
+    "psm": {
+      "kind": "xml_tag",
+      "output_type": "pepxml.interact",
+      "tag": "<spectrum_query",
+      "scope": "all_hits"
+    }
+  },
+  "philosopher-database": {
+    "fasta": {
+      "output_type": "fasta.target_decoy",
+      "tag": "param:decoy_prefix"
+    }
+  },
+  "philosopher-report": {
+    "psm": {
+      "kind": "table_rows",
+      "output_type": "psm_tsv",
+      "scope": "fdr_filtered",
+      "fdr_param": "psm_fdr",
+      "method": "philosopher filter"
+    },
+    "peptides": {
+      "kind": "table_rows",
+      "output_type": "peptide_tsv",
+      "scope": "fdr_filtered",
+      "fdr_param": "peptide_fdr"
+    },
+    "proteins": {
+      "kind": "table_rows",
+      "output_type": "protein_tsv",
+      "protein_reports": true,
+      "scope": "fdr_filtered",
+      "fdr_param": "protein_fdr",
+      "when_param": "inference",
+      "else_scope": "psm_peptide_fdr_only"
+    }
+  },
+  "promex": {
+    "features": {
+      "output_type": "ms1ft"
+    }
+  },
+  "proteinprophet": {
+    "proteins": {
+      "kind": "xml_tag",
+      "output_type": "protxml",
+      "tag": "<protein "
+    }
+  },
+  "ptmprophet": {
+    "psm": {
+      "kind": "xml_tag",
+      "output_type": "pepxml.mod",
+      "tag": "<spectrum_query",
+      "scope": "all_hits"
+    }
+  },
+  "ptmshepherd": {
+    "reports": {
+      "kind": "table_rows",
+      "output_type": "ptmshepherd_tsv"
+    }
+  },
+  "sage": {
+    "psm": {
+      "output_type": "psm_tsv.sage",
+      "label_column": "label",
+      "decoy_values": [
+        "-1"
+      ],
+      "q_column": "spectrum_q"
+    },
+    "input_spectra": {
+      "kind": "input_spectra"
+    }
+  },
+  "tmtintegrator": {
+    "abundance": {
+      "kind": "table_rows",
+      "output_type": "tmt_abundance_tsv"
+    },
+    "channels": {
+      "kind": "table_columns",
+      "output_type": "tmt_abundance_tsv",
+      "pattern": "abundance_protein_*.tsv",
+      "after_column": "ReferenceIntensity"
+    }
+  },
+  "topfd": {
+    "spectra": {
+      "output_type": "msalign.ms2"
+    },
+    "features": {
+      "output_type": "feature.ms1"
+    },
+    "source_spectra": {
+      "kind": "input_spectra"
+    }
+  },
+  "toppic": {
+    "identifications": {
+      "output_type": "prsm_tsv",
+      "parser": "toppic_tsv",
+      "pattern": "*_toppic_prsm.tsv",
+      "cutoff_from_preamble": true,
+      "basis": "TopPIC PrSM 表（*_toppic_prsm.tsv）的数据行数（每行一条谱图匹配 PrSM，不含表头与空行）；蛋白数为各表蛋白登录号的并集"
+    },
+    "proteoforms": {
+      "output_type": "proteoform_tsv",
+      "parser": "toppic_tsv",
+      "pattern": "*_toppic_proteoform_single.tsv",
+      "cutoff_from_preamble": true,
+      "cutoff_level": "Proteoform",
+      "basis": "TopPIC 单蛋白形式表（*_toppic_proteoform_single.tsv）的数据行数（每行一个蛋白形式，不含表头与空行）；蛋白数为各表蛋白登录号的并集"
+    },
+    "input_spectra": {
+      "kind": "input_spectra"
+    }
+  }
+}

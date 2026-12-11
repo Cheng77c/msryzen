@@ -94,6 +94,10 @@ def _plan_tmtintegrator(argv, params, inputs, out):
 
 def _plan_ptmprophet(argv, params, inputs, out):
     pep = _tokens(argv, ".pep.xml")
+    if not pep:
+        from topdown_agent.service.executors.script import dry_run
+        res = dry_run(TOOL_SPECS["ptmprophet"], params, inputs, out)
+        pep = _tokens(res.inner_argv, ".pep.xml")
     return {"overwrite": pep[:1], "sidecar": [p + ".tmp" for p in pep[:1]]
             + [p.replace(".pep.xml", ".mod.pep.xml") for p in pep[:1]]}
 
@@ -107,7 +111,9 @@ def _plan_diann(argv, params, inputs, out):
 
 
 def _plan_diaumpire(argv, params, inputs, out):
-    mz = _tokens(argv, ".mzml", ".mzxml")
+    mz = _tokens(argv, ".mzml", ".mzxml") or [
+        str(p) for p in inputs if str(p).lower().endswith((".mzml", ".mzxml"))
+    ]
     side = []
     for m in mz:
         stem = m.rsplit(".", 1)[0]
@@ -118,6 +124,9 @@ def _plan_diaumpire(argv, params, inputs, out):
 
 def _plan_ptmshepherd(argv, params, inputs, out):
     cfg = out / "ptmshepherd_config.txt"
+    if not cfg.exists():
+        from topdown_agent.service.executors.script import dry_run
+        dry_run(TOOL_SPECS["ptmshepherd"], params, inputs, out)
     ds = [ln for ln in cfg.read_text().splitlines() if ln.startswith("dataset")][0].split()
     psm = ds[3]  # `dataset = <id> <psm> <mzml dir>`
     return {"overwrite": [psm], "sidecar": [psm + ".anno.tmp"]}
@@ -125,10 +134,15 @@ def _plan_ptmshepherd(argv, params, inputs, out):
 
 def _plan_msfragger_closed(argv, params, inputs, out):
     # MSFragger indexes the database beside it and writes pepXML/pin beside each mzML.
-    cfg = next(a for a in argv if a.endswith(".params"))
-    db = [ln.split("=", 1)[1].strip() for ln in open(cfg) if ln.startswith("database_name")][0]
+    cfg = out / "fragger.params"
+    inner_argv = argv
+    if not cfg.exists():
+        from topdown_agent.service.executors.script import dry_run
+        res = dry_run(TOOL_SPECS["msfragger-closed"], params, inputs, out)
+        inner_argv = list(res.inner_argv)
+    db = [ln.split("=", 1)[1].strip() for ln in cfg.read_text().splitlines() if ln.startswith("database_name")][0]
     side = [db + ".1.pepindex", db + ".2.pepindex"]
-    for m in _tokens(argv, ".mzml", ".mzxml"):
+    for m in _tokens(inner_argv, ".mzml", ".mzxml"):
         stem = m.rsplit(".", 1)[0]
         side += [stem + ".pepXML", stem + ".pin"]
     return {"sidecar": side}

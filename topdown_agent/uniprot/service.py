@@ -16,6 +16,7 @@ from urllib3.util.retry import Retry
 from unipressed.dataset.search import SearchRequest as _SearchRequest
 
 from topdown_agent.common.atomic import commit_atomic
+from topdown_agent.platform_layer import fd as fd_helpers
 from topdown_agent.uniprot.clients import get_client, validate_database
 from topdown_agent.uniprot.exceptions import UniProtUpstreamError
 from topdown_agent.uniprot.pagination import decode_cursor, paginate_results
@@ -134,53 +135,12 @@ def _check_approved_output(guard) -> None:
 
 def _windows_open_temp(path: Path):
     """Open a uniquely named temporary file with delete sharing and access."""
-    import ctypes
-    import msvcrt
-    from ctypes import wintypes
-
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    create = kernel.CreateFileW
-    create.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
-                       wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
-    create.restype = wintypes.HANDLE
-    handle = create(str(path), 0x40000000 | 0x00010000, 0x7, None, 1, 0x80, None)
-    if handle == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        fd = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
-    except BaseException:
-        try:
-            _windows_mark_delete(handle)
-        finally:
-            kernel.CloseHandle(wintypes.HANDLE(handle))
-        raise
-    try:
-        return os.fdopen(fd, "wb")
-    except BaseException:
-        try:
-            _windows_mark_delete(msvcrt.get_osfhandle(fd))
-        finally:
-            os.close(fd)
-        raise
-
-
-def _windows_mark_delete(handle) -> None:
-    import ctypes
-    from ctypes import wintypes
-
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    dispose = kernel.SetFileInformationByHandle
-    dispose.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
-    dispose.restype = wintypes.BOOL
-    delete = ctypes.c_ubyte(1)
-    if not dispose(handle, 4, ctypes.byref(delete), ctypes.sizeof(delete)):
-        raise ctypes.WinError(ctypes.get_last_error())
+    return fd_helpers.windows_open_temp(path)
 
 
 def _windows_discard_temp(target) -> None:
     """Delete the opened temporary object even if its parent was moved."""
-    import msvcrt
-    _windows_mark_delete(msvcrt.get_osfhandle(target.fileno()))
+    fd_helpers.windows_discard_temp(target)
 
 
 def download_fasta(query: str, output_path: Path, database: str = "uniprotkb",

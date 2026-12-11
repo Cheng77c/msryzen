@@ -90,7 +90,7 @@ INPUTS: dict[str, list[str]] = {
     "ptmshepherd": ["psm.tsv", "sample.mzML"],
     "freequant": ["psm.tsv", "sample.mzML"],
     "labelquant": ["psm.tsv", "sample.mzML"],
-    "msfragger-closed": ["sample.mzML", "db.fasta"],
+    "msfragger-closed": ["sample.mzML"],
     "sage": ["sample.mzML", "db.fasta"],
 }
 PARAMS: dict[str, dict] = {
@@ -192,8 +192,7 @@ def stubbed_spec(real: ToolSpec, stub_argv: Callable[[list[str], dict, tuple[Pat
             return list(BENIGN_ARGV)
         return stub_argv(argv, params, inputs, output_root)
 
-    return dataclasses.replace(real, build_command=build,
-        hooks={**real.hooks, "validate_inputs": lambda *a: None}), probe
+    return dataclasses.replace(real, build_command=build), probe
 
 
 def input_specs(paths) -> tuple[InputSpec, ...]:

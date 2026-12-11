@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import math
+import os
 import re
+import stat
 from pathlib import Path
 from typing import Any
 
-from topdown_agent.agent.tools._shared import _make_envelope, model_display_path
+from topdown_agent.agent.tools._shared import _make_envelope, model_display_path, tool_error
+from topdown_agent.path_bounds import is_within, is_within_nofollow
+from topdown_agent.service import beneath_io
 
 _UUID_RE = re.compile(
     r"\b(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{32})\b",
@@ -164,11 +168,38 @@ def _report_summary(results: dict | None, finalized: bool, status: dict[str, Any
             "comparable_to_full": comparable, "caveats": caveats}
 
 
+def _attach_v2_report_fields(
+    out: dict[str, Any],
+    status: dict[str, Any],
+    res: dict[str, Any],
+    ev_fallback: dict[str, Any] | None = None,
+) -> None:
+    if (harness := res.get("harness") or status.get("harness")) is not None:
+        out["harness"] = harness
+    if (prog := res.get("program_name") or status.get("program_name")) is not None:
+        out["program_name"] = prog
+    if (elites := res.get("elites") if isinstance(res.get("elites"), dict) else status.get("elites")) is not None:
+        out["elites"] = elites
+    if (phase := res.get("phase") or status.get("phase")) is not None:
+        out["phase"] = phase
+    if (completed := res.get("completed_phases") or status.get("completed_phases")) is not None:
+        out["completed_phases"] = completed
+    ev_summary = res.get("evidence_summary")
+    if not isinstance(ev_summary, dict) and isinstance(ev_fallback, dict):
+        ev_summary = {
+            "total": ev_fallback.get("total_count", ev_fallback.get("count", 0)),
+            "by_kind": ev_fallback.get("by_kind", {}),
+            "top": (ev_fallback.get("evidence") or [])[:10],
+        }
+    if isinstance(ev_summary, dict):
+        out["evidence_summary"] = ev_summary
+
+
 def _concise_report(
     run_id: str, status: dict[str, Any], results: dict | None,
     finalized: bool, summary: dict[str, Any],
 ) -> dict[str, Any]:
-    """Return compact state, best result values, and verification summary for concise reports."""
+    """Return compact state, best result values, v2 elites/evidence, and verification summary."""
     res = results if isinstance(results, dict) else {}
     ver = res.get("verification") if isinstance(res.get("verification"), dict) else {}
     fin = res.get("final") if isinstance(res.get("final"), dict) else {}
@@ -196,6 +227,7 @@ def _concise_report(
         out["best_metric_values"] = res["best_metric_values"]
     if (best := res.get("best_params") or res.get("best_config")) is not None:
         out["best_params"] = best
+    _attach_v2_report_fields(out, status, res)
     return out
 
 
@@ -244,6 +276,10 @@ async def _detailed_report_payload(
         "summary": _report_summary(results, finalized, status),
         "candidate_modifications": candidates, "hypotheses_summary": hyp_summary, "hypotheses_count": len(hyps),
     }
+    res_dict = results if isinstance(results, dict) else {}
+    is_v2 = res_dict.get("harness") == "v2" or status.get("harness") == "v2"
+    ev_fallback = await sm.get_evidence(run_id) if is_v2 else None
+    _attach_v2_report_fields(report_data, status, res_dict, ev_fallback=ev_fallback)
     drop_missing_trial_paths(report_data)
     comparison_paths = autosearch_comparison_paths(report_data)
     if comparison_paths is not None:
@@ -284,4 +320,126 @@ def _concise_trace(kind: str, data: dict[str, Any]) -> dict[str, Any]:
             "expected_direction": h.get("expected_direction"),
             "latest_verdict": verdicts[-1].get("verdict") if verdicts else None,
         }}
+    if kind == "evidence":
+        return {
+            "program_name": data.get("program_name"),
+            "kind_filter": data.get("kind_filter"),
+            "count": data.get("count", 0),
+            "total_count": data.get("total_count", 0),
+            "by_kind": data.get("by_kind", {}),
+            "evidence": (data.get("evidence") or [])[:20],
+        }
+    if kind == "world_state":
+        ws = data.get("world_state") or {}
+        return {"world_state": {
+            "run_id": ws.get("run_id"),
+            "program_name": ws.get("program_name"),
+            "phase": ws.get("phase"),
+            "cycle": ws.get("cycle"),
+            "completed_phases": ws.get("completed_phases") or [],
+            "baseline_id": ws.get("baseline_id"),
+            "incumbent_id": ws.get("incumbent_id"),
+            "elites": (ws.get("archive") or {}).get("elites") or {},
+            "evidence_count": ws.get("evidence_count", len(ws.get("evidence") or ())),
+            "trial_count": len(ws.get("trials") or ()),
+        }}
     return data
+
+
+async def _fetch_trace_payload(
+    sm: Any, run_id: str, kind: str, ref: str | None, response_format: str, next_run_id: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Fetch trace payload for inspect_autosearch(view='trace') with fail-closed validation."""
+    if kind == "cycles":
+        return {"cycles": await sm.list_cycles(run_id)}, None
+    if kind == "cycle":
+        if ref is None or not str(ref).isdigit():
+            return None, tool_error(
+                "INVALID_ARGUMENT", "kind='cycle' needs ref set to a cycle_id (an integer).",
+                "Take a cycle_id from kind='cycles' and pass it as ref.", field="ref",
+            )
+        cid = int(ref)
+        return {"cycle_id": cid, "stages": await sm.list_cycle_stages(run_id, cid)}, None
+    if kind == "hypothesis":
+        if ref is None:
+            return None, tool_error(
+                "INVALID_ARGUMENT", "kind='hypothesis' needs ref set to a hypothesis_id.",
+                "Take a hypothesis_id from view='report' and pass it as ref.", field="ref",
+            )
+        detail = await sm.get_hypothesis_detail(run_id, str(ref))
+        if detail is None:
+            return None, tool_error(
+                "NOT_FOUND", f"hypothesis not found: {ref}",
+                "Take a hypothesis_id from view='report' and pass it as ref.", field="ref",
+            )
+        return {"hypothesis": detail}, None
+    if kind == "evidence":
+        ev = await sm.get_evidence(run_id, kind=ref or None)
+        return (ev, None) if ev is not None else (
+            None, tool_error("NOT_FOUND", f"AutoSearch run not found: {run_id}", next_run_id, field="run_id"),
+        )
+    if kind == "world_state":
+        ws = await sm.get_world_state(run_id)
+        return ({"world_state": ws}, None) if ws is not None else (
+            None, tool_error("NOT_FOUND", f"WorldState not found: {run_id}", next_run_id, field="run_id"),
+        )
+    return {"log_tail": await sm.read_log_tail(run_id, 15 if response_format == "concise" else 50)}, None
+
+
+def _resolve_confined_variant_table(raw_path: str, ws_root: Path) -> str:
+    """Resolve and validate *raw_path* strictly inside *ws_root* without registering external roots."""
+    raw_s = raw_path.strip()
+    if not raw_s or "\x00" in raw_s or ".." in Path(raw_s).parts:
+        raise ValueError(f"variant_table_path escapes workspace: {raw_path!r}")
+    cand = Path(raw_s) if os.path.isabs(raw_s) else (ws_root / raw_s)
+    if not is_within_nofollow(ws_root, cand) or not is_within(ws_root, cand):
+        raise ValueError(f"variant_table_path must reside inside the workspace: {raw_path!r}")
+    rel = beneath_io.rel_from_path(ws_root, cand)
+    try:
+        st = beneath_io.call_with_anchor(ws_root, beneath_io.stat_entry, ws_root, rel, follow=False)
+    except (FileNotFoundError, OSError, beneath_io.BeneathPathError) as exc:
+        raise ValueError(f"variant_table_path is unreadable or escapes workspace: {raw_path!r}") from exc
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"variant_table_path must be a regular file inside the workspace: {raw_path!r}")
+    return str(ws_root / rel)
+
+
+def _validate_v2_tool_args(
+    v2_args: dict[str, Any],
+    fixed_params: dict[str, dict[str, Any]] | None,
+    inputs: dict[str, Any],
+    ctx: Any,
+) -> None:
+    """Fail-closed validation for v2 program/pipeline/template/phases and confined pipeline paths."""
+    if all(v2_args.get(k) is None for k in ("program_name", "pipeline", "template", "phases")):
+        return
+    from topdown_agent.runtime.experimentalist.config import (
+        bind_fact_registered_roots,
+        input_read_scope,
+        validate_input_read_path,
+    )
+    from topdown_agent.runtime.search_harness.custom_phases import resolve_v2_scenario_fields
+    from topdown_agent.runtime.search_harness.pipeline_builder import validate_v2_pipeline_and_fixed
+    from topdown_agent.service import toolsandbox_host
+
+    payload = {k: v for k, v in v2_args.items() if v is not None}
+    _prog, _har, _obj, pipe_doc, tpl_name, _ph = resolve_v2_scenario_fields(payload)
+    raw_inputs = tuple(str(inputs[k]) for k in ("mzml_path", "dataset_path", "fasta_path") if inputs.get(k))
+    reg_roots = tuple(ctx.roots.values()) if getattr(ctx, "roots", None) else ()
+    allowed_roots = (ctx.root, *(Path(r) for r in reg_roots))
+
+    def _confined_path(raw_path: Path | str, *, field: str = "input") -> Path:
+        checked = validate_input_read_path(raw_path, field=field)
+        raw_s = os.fspath(checked)
+        if not any(is_within_nofollow(root, raw_s) and is_within(root, raw_s) for root in allowed_roots):
+            raise ValueError(f"{field} refused: path escapes workspace ({raw_s})")
+        return checked
+
+    with (
+        toolsandbox_host.host_read_scope(workspace_root=ctx.root),
+        bind_fact_registered_roots(reg_roots or None),
+        input_read_scope(ctx.root, registered_roots=reg_roots or None),
+    ):
+        validate_v2_pipeline_and_fixed(
+            pipe_doc, fixed_params or {}, raw_inputs, _confined_path, template_name=tpl_name,
+        )

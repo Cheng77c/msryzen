@@ -62,6 +62,14 @@ WHITELIST: dict[tuple[str, str, str, str], str] = {
         "same as above (install)",
     ("PUT", "/api/tools/{name}/path", "json", "path"):
         "pointing a tool at the program the user installed anywhere (S13); checked as a file, never read as content",
+    ("POST", "/api/tools/scan-dir", "json", "path"): (
+        "user-chosen local directory to scan read-only (depth/entry/timeout bounded, "
+        "symlinks refused) for installed restricted tools"
+    ),
+    ("POST", "/api/tools/scan-dirs", "json", "path"): (
+        "user-chosen custom tool scan directory persisted and scanned read-only "
+        "(same bounded scanner as /api/tools/scan-dir)"
+    ),
     ("POST", "/api/tool-trust/programs/confirm", "json", "path"):
         "trusting a program the user names (hash pinned at confirmation)",
     ("POST", "/api/tool-trust/programs/revoke", "json", "path"):
@@ -422,8 +430,7 @@ def _seed_thread(client, env, thread="t-i11"):
     return thread
 
 
-def _seed_node(env, node_id: str, out_dir: Path, files: list[str]):
-    import asyncio
+def _seed_node(client, node_id: str, out_dir: Path, files: list[str]):
     from topdown_agent.api import deps
     from topdown_agent.runtime.models import NodeFact, _utcnow
 
@@ -434,7 +441,9 @@ def _seed_node(env, node_id: str, out_dir: Path, files: list[str]):
             node_id=node_id, root_id=f"r-{node_id}", parent_node_id=None, job_group_id=None,
             tool="msconvert", params={}, status="COMPLETED", submitted_at=_utcnow(),
             output_dir=str(out_dir), output_files=files))
-    asyncio.run(go())
+
+    assert client.portal is not None
+    client.portal.call(go)
 
 
 def _dag(step_id):
@@ -544,12 +553,12 @@ def test_node_output_refuses_a_listed_path_that_leaves_the_roots(client, env):
     (out_dir / "evil-link").symlink_to(env.secret)
     payloads = {**env.payloads, "symlink-in-output-dir": str(out_dir / "evil-link")}
     _seed_thread(client, env)
-    _seed_node(env, "n-ctl", out_dir, [str(good)])
+    _seed_node(client, "n-ctl", out_dir, [str(good)])
     ctl = client.get("/node-output", params={"node_id": "n-ctl", "path": str(good)})
     assert ctl.status_code == 200, ctl.text
     bad = []
     for i, (name, payload) in enumerate(payloads.items()):
-        _seed_node(env, f"n-{i}", out_dir, [payload])
+        _seed_node(client, f"n-{i}", out_dir, [payload])
         with fs_spy.watch(env.allowed()) as events:
             resp = client.get("/node-output", params={"node_id": f"n-{i}", "path": payload})
         if events:

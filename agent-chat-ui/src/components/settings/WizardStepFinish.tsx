@@ -8,26 +8,25 @@ import { useToolSetupT } from "@/i18n/tool-setup";
 import {
   formatBytes,
   isTaskActive,
-  type AcademicProfile,
   type CatalogModuleSpec,
-  type RequestCodeResponse,
   type ResolvedVendorLicense,
-  type RestrictedAcquireRequest,
   type RestrictedToolCatalogSpec,
   type ToolTaskSnapshot,
 } from "@/lib/tool-registry/setup";
-import type {
-  AdoptRestrictedRequest,
-  AdoptRestrictedResponse,
-  BatchNesvilabCodesRequest,
-  BatchNesvilabCodesResponse,
-} from "@/lib/tool-registry/setup-adopt";
-import { NesvilabBatchCard } from "./NesvilabBatchCard";
+import type { AdoptRestrictedRequest, AdoptRestrictedResponse } from "@/lib/tool-registry/setup-adopt";
+import { needsGuidedAcquire } from "@/lib/tool-registry/setup-guided";
+import { GuidedBatchCard, type GuidedBatchActions } from "./GuidedBatchCard";
 import { StatusPill } from "./shared";
 import { VendorLicenseChecklist } from "./VendorLicenseChecklist";
 import { STAGE_LABEL_KEY, STRATEGY_ACTION_KEY, describeSetupError, displayToolName } from "./tool-setup-helpers";
 
-function Step3TasksCard({ tasks }: { tasks: readonly ToolTaskSnapshot[] }) {
+function Step3TasksCard({
+  tasks,
+  suiteLabels,
+}: {
+  tasks: readonly ToolTaskSnapshot[];
+  suiteLabels?: Readonly<Record<string, string>>;
+}) {
   const t = useToolSetupT();
   const visibleTasks = tasks.filter((task) => isTaskActive(task) || task.status === "failed");
   if (visibleTasks.length === 0) return null;
@@ -36,7 +35,7 @@ function Step3TasksCard({ tasks }: { tasks: readonly ToolTaskSnapshot[] }) {
       <div className="font-medium text-foreground">{t("setup.wizard.step4.tasksHeading")}</div>
       {visibleTasks.map((task) => (
         <div key={task.task_id} className="flex flex-wrap items-center justify-between gap-2 text-fg-muted">
-          <span>{task.targets.map((n) => displayToolName(n, t)).join(", ")}</span>
+          <span>{task.targets.map((n) => displayToolName(n, t, suiteLabels)).join(", ")}</span>
           <span>{t(STAGE_LABEL_KEY[task.stage] ?? "setup.task.stage.queued")}</span>
         </div>
       ))}
@@ -46,6 +45,7 @@ function Step3TasksCard({ tasks }: { tasks: readonly ToolTaskSnapshot[] }) {
 
 function MissingModulesCard(props: {
   pendingModules: readonly CatalogModuleSpec[];
+  suiteLabels?: Readonly<Record<string, string>>;
   vendorLicenses: readonly ResolvedVendorLicense[];
   acceptedVendors: ReadonlySet<string>;
   installing: boolean;
@@ -53,7 +53,7 @@ function MissingModulesCard(props: {
   onToggleVendor: (id: string, checked: boolean) => void;
   onStartInstall: () => void;
 }) {
-  const { pendingModules, vendorLicenses, acceptedVendors, installing, submitted, onToggleVendor, onStartInstall } = props;
+  const { pendingModules, suiteLabels, vendorLicenses, acceptedVendors, installing, submitted, onToggleVendor, onStartInstall } = props;
   const t = useToolSetupT();
   const allVendorsAccepted = vendorLicenses.every((v) => acceptedVendors.has(v.id));
   const canStartInstall = allVendorsAccepted && !installing && !submitted;
@@ -69,7 +69,7 @@ function MissingModulesCard(props: {
             key={mod.name}
             className="rounded-md border border-line bg-surface-2 px-2 py-0.5 text-[12px] text-foreground"
           >
-            {displayToolName(mod.name, t)} ({formatBytes(mod.size_bytes)})
+            {displayToolName(mod.name, t, suiteLabels)} ({formatBytes(mod.size_bytes)})
           </span>
         ))}
       </div>
@@ -169,8 +169,7 @@ function MissingOtherRestrictedList(props: {
 
 export type WizardStepFinishProps = {
   managedAvailable: boolean;
-  modules: readonly CatalogModuleSpec[];
-  academicProfile: AcademicProfile | null;
+  suiteLabels?: Readonly<Record<string, string>>;
   pendingModules: readonly CatalogModuleSpec[];
   vendorLicenses: readonly ResolvedVendorLicense[];
   acceptedVendors: ReadonlySet<string>;
@@ -185,12 +184,7 @@ export type WizardStepFinishProps = {
   onToggleVendor: (id: string, checked: boolean) => void;
   onOpenRestricted: (spec: RestrictedToolCatalogSpec) => void;
   onAdoptRestricted?: (name: string, req: AdoptRestrictedRequest) => Promise<AdoptRestrictedResponse>;
-  onRequestNesvilabBatchCodes: (req: BatchNesvilabCodesRequest) => Promise<BatchNesvilabCodesResponse>;
-  onAcquireRestricted: (
-    name: string,
-    req: RestrictedAcquireRequest,
-  ) => Promise<ToolTaskSnapshot | RequestCodeResponse>;
-  waitForTask?: (taskId: string, signal?: AbortSignal) => Promise<ToolTaskSnapshot>;
+  guided: GuidedBatchActions;
   onBatchBusyChange: (busy: boolean) => void;
   onStartInstall: () => void;
   onEnterWorkbench: () => void;
@@ -198,45 +192,35 @@ export type WizardStepFinishProps = {
 };
 
 function MissingRestrictedSection(props: {
-  missingNesvilab: readonly RestrictedToolCatalogSpec[];
+  missingGuided: readonly RestrictedToolCatalogSpec[];
   missingOther: readonly RestrictedToolCatalogSpec[];
   managedAvailable: boolean;
-  modules: readonly CatalogModuleSpec[];
-  academicProfile: AcademicProfile | null;
+  tasks: readonly ToolTaskSnapshot[];
   adoptingTool: string | null;
-  onRequestNesvilabBatchCodes: (req: BatchNesvilabCodesRequest) => Promise<BatchNesvilabCodesResponse>;
-  onAcquireRestricted: (
-    name: string,
-    req: RestrictedAcquireRequest,
-  ) => Promise<ToolTaskSnapshot | RequestCodeResponse>;
+  guided: GuidedBatchActions;
   onAdoptRestricted?: (name: string, req: AdoptRestrictedRequest) => Promise<AdoptRestrictedResponse>;
-  waitForTask?: (taskId: string, signal?: AbortSignal) => Promise<ToolTaskSnapshot>;
   onBatchBusyChange: (busy: boolean) => void;
   onUseLocal?: (tool: RestrictedToolCatalogSpec) => void;
   onOpenRestricted: (spec: RestrictedToolCatalogSpec) => void;
 }) {
   const {
-    missingNesvilab, missingOther, managedAvailable, modules, academicProfile, adoptingTool,
-    onRequestNesvilabBatchCodes, onAcquireRestricted, onAdoptRestricted, waitForTask,
+    missingGuided, missingOther, managedAvailable, tasks, adoptingTool, guided, onAdoptRestricted,
     onBatchBusyChange, onUseLocal, onOpenRestricted,
   } = props;
   const t = useToolSetupT();
-  if (missingNesvilab.length === 0 && missingOther.length === 0) return null;
+  if (missingGuided.length === 0 && missingOther.length === 0) return null;
 
   return (
     <div className="space-y-3">
       <div className="text-[13px] font-semibold text-foreground">
         {t("setup.wizard.step3.missingRestrictedHeading")}
       </div>
-      {missingNesvilab.length > 0 && (
-        <NesvilabBatchCard
-          tools={missingNesvilab}
-          modules={modules}
-          academicProfile={academicProfile}
-          onRequestBatchCodes={onRequestNesvilabBatchCodes}
-          onAcquireRestricted={onAcquireRestricted}
+      {missingGuided.length > 0 && (
+        <GuidedBatchCard
+          tools={missingGuided}
+          tasks={tasks}
+          {...guided}
           onAdoptRestricted={onAdoptRestricted}
-          waitForTask={waitForTask}
           onBusyChange={onBatchBusyChange}
         />
       )}
@@ -254,13 +238,13 @@ function MissingRestrictedSection(props: {
 function splitMissingRestricted(
   tools: readonly RestrictedToolCatalogSpec[],
   managedAvailable: boolean,
-): { nesvilab: RestrictedToolCatalogSpec[]; other: RestrictedToolCatalogSpec[] } {
+): { guided: RestrictedToolCatalogSpec[]; other: RestrictedToolCatalogSpec[] } {
   if (!managedAvailable) {
-    return { nesvilab: [], other: tools.filter((r) => Boolean(r.host_mismatch_path)) };
+    return { guided: [], other: tools.filter((r) => Boolean(r.host_mismatch_path)) };
   }
   return {
-    nesvilab: tools.filter((r) => r.acquire === "nesvilab_upgrader"),
-    other: tools.filter((r) => r.acquire !== "nesvilab_upgrader"),
+    guided: tools.filter(needsGuidedAcquire),
+    other: tools.filter((r) => !needsGuidedAcquire(r)),
   };
 }
 
@@ -308,18 +292,18 @@ function Step3Footer(props: {
 
 export function WizardStepFinish(props: WizardStepFinishProps) {
   const {
-    managedAvailable, modules, academicProfile, pendingModules, vendorLicenses,
+    managedAvailable, suiteLabels, pendingModules, vendorLicenses,
     acceptedVendors, missingRestrictedTools, hostReusedTools, tasks,
     installing, submitted, completing, batchBusy, error,
-    onToggleVendor, onOpenRestricted, onAdoptRestricted, onRequestNesvilabBatchCodes,
-    onAcquireRestricted, waitForTask, onBatchBusyChange, onStartInstall, onEnterWorkbench, onBack,
+    onToggleVendor, onOpenRestricted, onAdoptRestricted, guided,
+    onBatchBusyChange, onStartInstall, onEnterWorkbench, onBack,
   } = props;
   const t = useToolSetupT();
   const [adoptingTool, setAdoptingTool] = useState<string | null>(null);
   const [adoptError, setAdoptError] = useState<string | null>(null);
 
   const hasModules = managedAvailable && pendingModules.length > 0;
-  const { nesvilab: missingNesvilab, other: missingOther } = splitMissingRestricted(
+  const { guided: missingGuided, other: missingOther } = splitMissingRestricted(
     missingRestrictedTools,
     managedAvailable,
   );
@@ -369,6 +353,7 @@ export function WizardStepFinish(props: WizardStepFinishProps) {
       {hasModules && (
         <MissingModulesCard
           pendingModules={pendingModules}
+          suiteLabels={suiteLabels}
           vendorLicenses={vendorLicenses}
           acceptedVendors={acceptedVendors}
           installing={installing}
@@ -379,22 +364,19 @@ export function WizardStepFinish(props: WizardStepFinishProps) {
       )}
 
       <MissingRestrictedSection
-        missingNesvilab={missingNesvilab}
+        missingGuided={missingGuided}
         missingOther={missingOther}
         managedAvailable={managedAvailable}
-        modules={modules}
-        academicProfile={academicProfile}
+        tasks={tasks}
         adoptingTool={adoptingTool}
-        onRequestNesvilabBatchCodes={onRequestNesvilabBatchCodes}
-        onAcquireRestricted={onAcquireRestricted}
+        guided={guided}
         onAdoptRestricted={onAdoptRestricted}
-        waitForTask={waitForTask}
         onBatchBusyChange={onBatchBusyChange}
         onUseLocal={onAdoptRestricted ? (tool) => void handleUseLocal(tool) : undefined}
         onOpenRestricted={onOpenRestricted}
       />
 
-      <Step3TasksCard tasks={tasks} />
+      <Step3TasksCard tasks={tasks} suiteLabels={suiteLabels} />
 
       <Step3Footer
         visibleError={error ?? adoptError}

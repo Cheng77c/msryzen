@@ -313,7 +313,7 @@ def test_an_import_with_one_bad_line_writes_nothing_and_names_the_line() -> None
 
 @pytest.mark.parametrize("exp", ["对照组", "a b", "_x", "a/b", "x."])
 def test_experiment_is_ascii_like_the_downstream_name_rule(exp: str) -> None:
-    from topdown_agent.service.specs import _EXPERIMENT_NAME
+    from topdown_agent.runtime.samples import _EXPERIMENT_NAME
     assert not _EXPERIMENT_NAME.fullmatch(exp) or exp == "x."   # "x." is the one the downstream accepts
     assert "EXPERIMENT_INVALID" in codes([row("a.raw", sample_key="S1", experiment=exp)])
 

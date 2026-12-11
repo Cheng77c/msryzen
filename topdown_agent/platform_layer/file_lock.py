@@ -24,8 +24,9 @@ import errno
 import os
 import threading
 import time
+from collections.abc import Iterator
 from pathlib import Path
-from typing import IO, Iterator
+from typing import IO
 
 from . import IS_WINDOWS
 
@@ -47,34 +48,114 @@ def _thread_lock(path: Path) -> threading.Lock:
         return _thread_locks.setdefault(key, threading.Lock())
 
 
-def _try_lock(fh: IO[bytes]) -> bool:
-    """One non-blocking attempt. False when another holder has it."""
-    if IS_WINDOWS:
-        import msvcrt
-        fh.seek(0)
+def _lock_fd_windows(fd: int, *, blocking: bool) -> bool:
+    import msvcrt
+
+    pos = os.lseek(fd, 0, os.SEEK_CUR)
+    try:
+        os.lseek(fd, 0, os.SEEK_SET)
+        mode = msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK
         try:
-            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(fd, mode, 1)
         except OSError as exc:
-            if exc.errno in (errno.EACCES, errno.EDEADLK):
+            if not blocking and exc.errno in (errno.EACCES, errno.EDEADLK):
                 return False
             raise
         return True
-    import fcntl
+    finally:
+        os.lseek(fd, pos, os.SEEK_SET)
+
+
+def _unlock_fd_windows(fd: int) -> None:
+    import msvcrt
+
+    pos = os.lseek(fd, 0, os.SEEK_CUR)
     try:
-        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    finally:
+        os.lseek(fd, pos, os.SEEK_SET)
+
+
+def lock_fd(fd: int, *, blocking: bool = True) -> bool:
+    """Acquire an exclusive OS lock on an open descriptor."""
+    if IS_WINDOWS:
+        return _lock_fd_windows(fd, blocking=blocking)
+    import fcntl
+
+    mode = fcntl.LOCK_EX if blocking else (fcntl.LOCK_EX | fcntl.LOCK_NB)
+    try:
+        fcntl.flock(fd, mode)
     except BlockingIOError:
-        return False
+        if not blocking:
+            return False
+        raise
     return True
 
 
-def _unlock(fh: IO[bytes]) -> None:
+def unlock_fd(fd: int) -> None:
+    """Release an OS lock previously acquired on ``fd``."""
     if IS_WINDOWS:
-        import msvcrt
-        fh.seek(0)
-        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        _unlock_fd_windows(fd)
         return
     import fcntl
-    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+    fcntl.flock(fd, fcntl.LOCK_UN)
+
+
+def lock_handle(fh: IO[bytes], *, blocking: bool = True) -> bool:
+    """Acquire an exclusive OS lock on a binary file handle."""
+    return lock_fd(fh.fileno(), blocking=blocking)
+
+
+def unlock_handle(fh: IO[bytes]) -> None:
+    """Release an OS lock on a binary file handle."""
+    unlock_fd(fh.fileno())
+
+
+def _resolve_dir_path(path: Path) -> Path:
+    if os.name == "nt":
+        from topdown_agent.path_bounds import resolve_windows_path
+
+        return resolve_windows_path(path)
+    return Path(os.path.realpath(path))
+
+
+def _windows_dir_lock_path(directory: str | Path, *, nofollow: bool) -> Path:
+    from topdown_agent.path_bounds import is_link_or_junction
+
+    raw_path = Path(os.path.abspath(os.fspath(directory)))
+    if nofollow and is_link_or_junction(raw_path):
+        raise OSError(errno.ELOOP, "directory is a symlink or junction", os.fspath(raw_path))
+    if not raw_path.exists():
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), os.fspath(raw_path))
+    if not raw_path.is_dir():
+        raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR), os.fspath(raw_path))
+    dir_path = raw_path if nofollow else _resolve_dir_path(raw_path)
+    if dir_path.parent == dir_path or not dir_path.name:
+        raise OSError(errno.EINVAL, "cannot lock filesystem root directory", os.fspath(dir_path))
+    parent = _resolve_dir_path(dir_path.parent) if nofollow else dir_path.parent
+    lock_path = parent / f".{dir_path.name}.lock"
+    if is_link_or_junction(lock_path):
+        raise OSError(errno.ELOOP, "lock file is a symlink or junction", os.fspath(lock_path))
+    return lock_path
+
+
+@contextlib.contextmanager
+def locked_directory(directory: str | Path, *, nofollow: bool = False) -> Iterator[int | None]:
+    """Hold an exclusive lock for ``directory``, yielding its POSIX fd or None on Windows."""
+    if IS_WINDOWS:
+        lock_path = _windows_dir_lock_path(directory, nofollow=nofollow)
+        with exclusive(lock_path):
+            yield None
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | (os.O_NOFOLLOW if nofollow else 0)
+    fd = os.open(directory, flags)
+    try:
+        lock_fd(fd, blocking=True)
+        yield fd
+    finally:
+        os.close(fd)
 
 
 @contextlib.contextmanager
@@ -92,7 +173,7 @@ def exclusive(lock_path: str | Path, *, timeout: float | None = None) -> Iterato
         raise LockTimeout(f"{lock_path}: still locked by another thread after {timeout:g}s")
     try:
         with open(lock_path, "a+b") as fh:
-            while not _try_lock(fh):
+            while not lock_handle(fh, blocking=False):
                 if time.monotonic() >= deadline:
                     raise LockTimeout(
                         f"{lock_path}: still locked by another process after {timeout:g}s")
@@ -100,6 +181,6 @@ def exclusive(lock_path: str | Path, *, timeout: float | None = None) -> Iterato
             try:
                 yield
             finally:
-                _unlock(fh)
+                unlock_handle(fh)
     finally:
         tlock.release()

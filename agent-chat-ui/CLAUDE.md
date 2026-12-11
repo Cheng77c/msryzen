@@ -5,7 +5,7 @@
 - `src/components/` — UI components (PascalCase `.tsx`, e.g., chat column, workbench panel, approval cards)
 - `src/hooks/` — custom hooks (`use-*.ts` kebab-case)
 - `src/lib/` & `src/i18n/` — API clients, state helpers, zh/en i18n dictionaries
-- `src/app/api/` — Next.js proxy routes; `src/generated/` — synced tool schemas (`scripts/sync-tool-schemas.mjs`)
+- `src/app/api/` — Next.js proxy routes; `src/generated/` — synced data-kinds & contracts (`scripts/sync-tool-schemas.mjs`; tool parameter schemas load live from `/api/tools/{name}`)
 
 ## Rules
 - **Never infer backend state (TS-7)**: Runtime state (`running`, `waiting_approval`, `waiting_background`, `ended`), wakeups, background jobs, and stop markers come **solely** from `GET /thread-activity`. Never derive running state from message lists or local timers; never call `runs.list` from the browser.

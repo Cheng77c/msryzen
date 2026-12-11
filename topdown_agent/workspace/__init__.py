@@ -91,7 +91,7 @@ def _closest_in_same_dir(root: Path, user_path: str | Path) -> str:
     close = difflib.get_close_matches(name, sorted(names), n=_CLOSE_NAMES_MAX, cutoff=0.5)
     if not close:
         return ""
-    where = os.path.relpath(parent, Path(root).resolve())
+    where = Path(parent).relative_to(Path(root).resolve()).as_posix()
     return f"; closest existing files in {where}/: {', '.join(close)}"
 
 
@@ -123,7 +123,7 @@ def missing_path_hint(root: Path, user_path: str | Path, with_root: bool = True)
             dirnames[:] = []
         visited += len(filenames)
         if name and name in filenames:
-            found.append(str((Path(dirpath) / name).relative_to(root)))
+            found.append((Path(dirpath) / name).relative_to(root).as_posix())
             if len(found) >= 5:
                 break
         if visited > 20000:

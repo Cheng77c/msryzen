@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatClock, formatSmart } from "@/lib/time";
 import type { JobNodeState } from "@/providers/Stream";
-import { registryCache } from "../../../lib/tool-registry/registry";
+import { lookupToolLabel } from "../../../lib/tool-registry/registry";
 
 export function formatDuration(seconds: number): string {
   if (seconds >= 3600) {
@@ -64,16 +64,6 @@ export function useElapsedTime(
   return elapsed;
 }
 
-export const TOOL_LABELS: Record<string, string> = {
-  msconvert: "MSConvert",
-  topfd: "TopFD",
-  toppic: "TopPIC",
-  flashdeconv: "FlashDeconv",
-  pbfgen: "PbfGen",
-  promex: "ProMex",
-  mspathfindert: "MSPathFinderT",
-};
-
 export const TERMINAL = new Set([
   "COMPLETED",
   "FAILED",
@@ -119,7 +109,7 @@ export function getStatusVisual(status: string | null | undefined): StatusVisual
 
 function formatToolName(tool: string | null | undefined): string | null {
   if (!tool) return null;
-  return registryCache.byName[tool]?.label ?? TOOL_LABELS[tool.toLowerCase()] ?? tool;
+  return lookupToolLabel(tool) ?? tool;
 }
 
 function parseIsoMillis(iso: string | null | undefined): number | null {

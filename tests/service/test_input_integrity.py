@@ -37,7 +37,6 @@ def _spec(code: str = "pass", *, origin: str = "builtin", **kw) -> ToolSpec:
         default_binary="python", version="t", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=(),
         build_command=build,
-            hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a: None},
             staged_input_indexes=(0,), origin=origin, **kw,
     )
 
@@ -290,7 +289,7 @@ src, out, flag = map(Path, sys.argv[1:4])
 code = "import sys, time; open(%r, 'w').write('1'); time.sleep(5)" % str(flag)
 spec = ToolSpec(name="msconvert", default_binary="python", version="t", supported_input_extensions=(),
     param_defs={}, expected_output_patterns=(), build_command=lambda p, i, o: [sys.executable, "-c", code],
-    hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a: None}, staged_input_indexes=(0,),
+    staged_input_indexes=(0,),
     origin="builtin", copy_reason=sys.argv[4] or None)
 asyncio.run(run_tool_process(spec, (InputSpec(path=str(src), input_type=InputType.PRIMARY, name=src.name),),
     out, {"binary_path": sys.executable, "run_id": "crash"},

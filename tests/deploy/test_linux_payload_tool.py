@@ -388,3 +388,20 @@ class TestBuildPreflightAttacks:
             assert len(entries) >= 10
             assert all(len(e.sha256) == 64 for e in entries)
 
+
+def test_linux_app_stage_archives_runtime_data_dirs() -> None:
+    """inner-build.sh must archive packs/ alongside topdown_agent/ and templates/ so TYPES_PATH resolves."""
+    from topdown_agent.service import artifact_types
+
+    script = (DEPLOY_LINUX / "inner-build.sh").read_text(encoding="utf-8")
+    archive_lines = [
+        line for line in script.splitlines()
+        if "git_repo archive HEAD " in line and "studio_entry.py" in line
+    ]
+    assert len(archive_lines) == 1
+    tokens = archive_lines[0].split("git_repo archive HEAD", 1)[1].replace("\\", " ").split("|")[0].split()
+    assert {"topdown_agent", "templates", "packs"} <= set(tokens)
+    rel = artifact_types.TYPES_PATH.relative_to(REPO)
+    assert rel.parts[0] in tokens
+    assert (REPO / rel).is_file()
+

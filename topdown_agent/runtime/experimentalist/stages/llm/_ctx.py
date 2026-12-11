@@ -8,11 +8,12 @@ from ... import scheduler
 from ...config import TUNED_TOOLS
 from ...objective import DEFAULT_OBJECTIVE, Objective
 from ...search_space import SearchSpace
+from ...tool_roles import SEARCH_TOOL
 
 
 @dataclass(frozen=True, slots=True)
 class SweepContext:
-    mode: str = "toppic"
+    mode: str = SEARCH_TOOL
     fixed_params: dict[str, dict[str, Any]] = field(default_factory=dict)
     validation: str = "none"
     #: `hybrid`: the model proposes alongside the classical proposer.
@@ -23,7 +24,7 @@ class SweepContext:
 
     @property
     def tuned_tools(self) -> tuple[str, ...]:
-        return TUNED_TOOLS.get(self.mode, ("toppic",))
+        return TUNED_TOOLS.get(self.mode, (SEARCH_TOOL,))
 
     @property
     def split(self) -> str:

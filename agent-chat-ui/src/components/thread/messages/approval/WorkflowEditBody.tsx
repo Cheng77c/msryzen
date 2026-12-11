@@ -6,6 +6,7 @@ import type {
   WorkflowEditPreflightIssue,
 } from "@/lib/params-review-interrupt";
 import { cn } from "@/lib/utils";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 import { formatToolLabel } from "./tool-labels";
 
 type WorkflowEditBodyProps = {
@@ -251,6 +252,7 @@ function WorkflowOpsList(props: WorkflowOpsListProps) {
 export function WorkflowEditBody(props: WorkflowEditBodyProps) {
   const { info } = props;
   const t = useT();
+  useToolRegistrySnapshot();
   const ops = info?.ops ?? [];
   const errors = info?.preflight?.errors ?? [];
   const warnings = info?.preflight?.warnings ?? [];

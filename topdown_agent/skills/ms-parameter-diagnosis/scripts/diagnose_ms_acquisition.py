@@ -1015,7 +1015,7 @@ def _parse_int_scans(raw_scans: str) -> list[int]:
 
 
 def _parse_msalign_blocks(path: Path) -> dict[str, Any]:
-    """Parse TopFD/FlashDeconv *_ms2.msalign blocks keyed by scan_num and SPECTRUM_ID."""
+    """Parse tool:topfd/tool:flashdeconv *_ms2.msalign blocks keyed by scan_num and SPECTRUM_ID."""
     by_scan: dict[int, dict[str, Any]] = {}
     by_spec_id: dict[int, dict[str, Any]] = {}
     header_params: dict[str, Any] = {}
@@ -1234,7 +1234,7 @@ def _parse_ms1_feature_table(path: Path, mzml_max_rt_s: float) -> list[dict[str,
 
 
 def _parse_toppic_prsm_table(path: Path, default_fdr: float = 0.01) -> dict[str, Any]:
-    """Parse TopPIC *_toppic_prsm*.tsv, supporting parameter block or plain TSV headers."""
+    """Parse tool:toppic *_toppic_prsm*.tsv, supporting parameter block or plain TSV headers."""
     cutoff_type = "FDR"
     cutoff_val = default_fdr
     header_cols: Optional[list[str]] = None
@@ -1399,7 +1399,7 @@ def _validated_q_value(raw: Optional[str]) -> float:
 
 
 def _parse_bottom_up_psm_table(path: Path, fdr_cutoff: float = 0.01) -> dict[int, dict[str, Any]]:
-    """Parse Bottom-Up psm.tsv / report.tsv (FragPipe / Sage / Percolator) keyed by scan number."""
+    """Parse Bottom-Up psm.tsv / report.tsv (tool:sage / tool:percolator) keyed by scan number."""
     by_scan: dict[int, dict[str, Any]] = {}
     with open(path, encoding="utf-8", errors="replace") as fh:
         reader = csv.DictReader(fh, delimiter="\t")
@@ -1729,7 +1729,7 @@ def diagnose_ms_acquisition(
                 if not s.precursor_charge and fr["charge"]:
                     s.precursor_charge = fr["charge"]
 
-        # Recompute PIF if precursor charge was recovered from TopFD tables
+        # Recompute PIF if precursor charge was recovered from tool:topfd tables
         if charge_was_missing and s.precursor_charge and s._ms1_win_mzs:
             ref_mz = s.monoisotopic_mz or s.precursor_mz or s.isolation_target_mz
             s.pif, s.coisolated_peaks = _compute_pif_from_window(
@@ -2070,15 +2070,15 @@ def diagnose_ms_acquisition(
                 "recommended_setting": rec_it,
                 "expected_mechanism": (
                     "Eliminates C-trap/Orbitrap packet under-filling on high-charge intact proteoform precursors, "
-                    "raising fragment S/N above TopFD EnvCNN / isotopic deconvolution threshold."
+                    "raising fragment S/N above tool:topfd EnvCNN / isotopic deconvolution threshold."
                 ),
             })
             if workflow_mode == "top_down":
                 software_remediations.append({
                     "axis": "ion_accumulation",
-                    "target_tool": "TopFD / FlashDeconv",
+                    "target_tool": "tool:topfd / tool:flashdeconv",
                     "parameter": "ms2_sn (MS/MS signal-to-noise ratio) / min_Fragment_EnvCNN",
-                    "recommended_adjustment": "Lower TopFD --ms-two-sn-ratio to 1.0 (default 1.0–3.0) or try FlashDeconv multi-charge harmonic scoring offline",
+                    "recommended_adjustment": "Lower tool:topfd --ms-two-sn-ratio to 1.0 (default 1.0–3.0) or try tool:flashdeconv multi-charge harmonic scoring offline",
                     "rationale": (
                         f"MS2 scans hitting the {cur_it:g} ms IIT ceiling have weaker fragment isotopologues "
                         f"({len(sparse_scans)} sparse/empty MS2 scans); relaxing MS2 S/N recovers borderline fragment envelopes without re-injection."
@@ -2203,10 +2203,10 @@ def diagnose_ms_acquisition(
         if workflow_mode == "top_down":
             software_remediations.append({
                 "axis": "isolation_window",
-                "target_tool": "TopFD & TopPIC",
-                "parameter": "TopFD --prec-window & TopPIC isotope error tolerance",
+                "target_tool": "tool:topfd & tool:toppic",
+                "parameter": "tool:topfd --prec-window & tool:toppic isotope error tolerance",
                 "recommended_adjustment": (
-                    f"Set TopFD --prec-window to match {med_iso_w:g} m/z and ensure TopPIC allows ±1–2 Da precursor isotope adjustment"
+                    f"Set tool:topfd --prec-window to match {med_iso_w:g} m/z and ensure tool:toppic allows ±1–2 Da precursor isotope adjustment"
                 ),
                 "rationale": "Compensates offline for clipped precursor envelopes that shift the apparent monoisotopic peak.",
             })
@@ -2234,9 +2234,9 @@ def diagnose_ms_acquisition(
         if workflow_mode == "top_down":
             software_remediations.append({
                 "axis": "isolation_window",
-                "target_tool": "TopFD",
+                "target_tool": "tool:topfd",
                 "parameter": "Additional feature search for isolation windows",
-                "recommended_adjustment": "Keep TopFD multiplexed isolation-window feature assignment enabled and inspect multi-feature scans in *_ms2.feature",
+                "recommended_adjustment": "Keep tool:topfd multiplexed isolation-window feature assignment enabled and inspect multi-feature scans in *_ms2.feature",
                 "rationale": (
                     f"{multi_feat_scans} MS2 scans co-isolated multiple precursors; multiplexing assigns secondary precursor masses to chimeric MS2 spectra."
                 ),
@@ -2475,15 +2475,15 @@ def diagnose_ms_acquisition(
                 f"±1 Da isotope shift fraction={isotope_error_fraction}."
             ),
             "recommended_setting": f"Set MS1 R={target_ms1_r} and MS2 R={target_ms2_r}",
-            "expected_mechanism": "Resolves C13 isotopologue spacing (1/z Th) at m/z 600–1200 so TopFD resolves high-z fragment envelopes.",
+            "expected_mechanism": "Resolves C13 isotopologue spacing (1/z Th) at m/z 600–1200 so tool:topfd resolves high-z fragment envelopes.",
         })
         if workflow_mode == "top_down":
             software_remediations.append({
                 "axis": "resolution_and_calibration",
-                "target_tool": "FlashDeconv / TopFD",
-                "parameter": "Switch or cross-check with FlashDeconv + TopPIC mass error tolerance",
-                "recommended_adjustment": "Test FlashDeconv (broadband charge-pattern harmonic scoring) and widen TopPIC -e mass error tolerance to 15 ppm offline",
-                "rationale": "Partially unresolved isotopologue envelopes drop out in single-scan TopFD EnvCNN but can still be deconvolved via charge-state harmonics.",
+                "target_tool": "tool:flashdeconv / tool:topfd",
+                "parameter": "Switch or cross-check with tool:flashdeconv + tool:toppic mass error tolerance",
+                "recommended_adjustment": "Test tool:flashdeconv (broadband charge-pattern harmonic scoring) and widen tool:toppic -e mass error tolerance to 15 ppm offline",
+                "rationale": "Partially unresolved isotopologue envelopes drop out in single-scan tool:topfd EnvCNN but can still be deconvolved via charge-state harmonics.",
             })
 
     if calib_drift_problem:
@@ -2503,10 +2503,10 @@ def diagnose_ms_acquisition(
         })
         software_remediations.append({
             "axis": "resolution_and_calibration",
-            "target_tool": "TopPIC" if workflow_mode == "top_down" else "MSFragger / Mass Calibration",
+            "target_tool": "tool:toppic" if workflow_mode == "top_down" else "MSFragger / Mass Calibration",
             "parameter": "Error tolerance for matching masses (-e ppm)",
             "recommended_adjustment": (
-                f"Increase TopPIC mass error tolerance (-e) to {min(30, rec_tol)} ppm (or apply offline mzML m/z lock-mass recalibration by {-med_ppm:+.2f} ppm)"
+                f"Increase tool:toppic mass error tolerance (-e) to {min(30, rec_tol)} ppm (or apply offline mzML m/z lock-mass recalibration by {-med_ppm:+.2f} ppm)"
                 if workflow_mode == "top_down"
                 else f"Enable MSFragger mass calibration (calibrate_mass=2) or widen precursor/fragment ppm tolerance to {min(30, rec_tol)} ppm"
             ),
@@ -2517,9 +2517,9 @@ def diagnose_ms_acquisition(
     elif isotope_error_fraction is not None and isotope_error_fraction >= 0.25 and workflow_mode == "top_down":
         software_remediations.append({
             "axis": "resolution_and_calibration",
-            "target_tool": "TopPIC",
+            "target_tool": "tool:toppic",
             "parameter": "Precursor isotope error adjustment & PrSM cluster tolerance (-p)",
-            "recommended_adjustment": "Ensure TopPIC cluster tolerance (-p) >= 1.2–2.2 Da so ±1.00235 Da monoisotopic shifts merge into unified proteoforms",
+            "recommended_adjustment": "Ensure tool:toppic cluster tolerance (-p) >= 1.2–2.2 Da so ±1.00235 Da monoisotopic shifts merge into unified proteoforms",
             "rationale": f"{isotope_error_fraction * 100:.1f}% of passing PrSMs exhibited ±1 Da monoisotopic precursor peak offsets.",
         })
 
@@ -2672,9 +2672,9 @@ def diagnose_ms_acquisition(
         if workflow_mode == "top_down" and (redundant_ms2_fraction or 0) >= 0.35:
             software_remediations.append({
                 "axis": "dynamic_exclusion_and_sampling",
-                "target_tool": "TopPIC",
+                "target_tool": "tool:toppic",
                 "parameter": "Number of combined spectra (-r) / Feature-grouped spectral averaging",
-                "recommended_adjustment": "Test TopPIC spectral combination or ensure TopFD feature file is enabled (-x / Use TopFD feature file: True)",
+                "recommended_adjustment": "Test tool:toppic spectral combination or ensure tool:topfd feature file is enabled (-x / Use tool:topfd feature file: True)",
                 "rationale": (
                     f"{(redundant_ms2_fraction or 0) * 100:.1f}% of MS2 scans repeatedly sample the same eluting MS1 features; "
                     f"grouping by feature consolidates redundant PrSMs."
@@ -3377,7 +3377,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         description="Offline MS acquisition parameter statistical diagnosis & next-injection optimizer."
     )
     parser.add_argument("--mzml", required=True, help="Path to input .mzML file")
-    parser.add_argument("--run-dir", default=None, help="Directory to auto-discover TopFD/TopPIC or psm.tsv outputs")
+    parser.add_argument("--run-dir", help="Directory to auto-discover tool:topfd/tool:toppic or psm.tsv outputs")
     parser.add_argument("--msalign", default=None, help="Explicit path to *_ms2.msalign")
     parser.add_argument("--ms2-feature", default=None, help="Explicit path to *_ms2.feature")
     parser.add_argument("--ms1-feature", default=None, help="Explicit path to *_ms1.feature")

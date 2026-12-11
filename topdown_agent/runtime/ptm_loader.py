@@ -6,7 +6,7 @@ Two pure-data primitives backed by a single vendored JSON file
 - :func:`lookup_by_mass` — given an observed Δmass (Da), return ranked
   candidate PTM hypotheses within a ppm tolerance window.
 - :func:`suggest_protocol` — given a scenario name, return the recommended
-  TopPIC search-protocol bundle (``num_shift`` / ``fixed_mod`` /
+  top-down search-protocol bundle (``num_shift`` / ``fixed_mod`` /
   ``variable_ptm_*``) plus rationale and caveats.
 
 The dictionary file is cached on (path, mtime_ns) like the knowledge-card
@@ -75,7 +75,7 @@ class PTMHypothesis:
 
 @dataclass
 class PTMProtocolRecommendation:
-    """Recommended TopPIC PTM search protocol for one scenario."""
+    """Recommended top-down PTM search protocol for one scenario."""
 
     scenario: str
     name_cn: str

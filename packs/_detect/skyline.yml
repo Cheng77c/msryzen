@@ -1,0 +1,8 @@
+pack_schema: 1
+id: skyline
+label: Skyline
+probe:
+  files:
+  - SkylineCmd.exe
+  uninstall_names:
+  - skyline

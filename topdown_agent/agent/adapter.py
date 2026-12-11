@@ -35,7 +35,6 @@ from topdown_agent.runtime.models import (
     LineageTree,
     NodeFact,
 )
-from topdown_agent.service.connection_rules import BU_TOOLS
 from topdown_agent.service.models import ToolInfo, ValidationResult
 from topdown_agent.service.service import ToolService
 from topdown_agent.templates.policy import (
@@ -72,11 +71,15 @@ def _safe_seg(s: str, fallback: str) -> str:
 
 def _domain_for(tool: str | None = None, panel: str | None = None) -> str:
     """Resolve bottom-up vs top-down. ``panel`` ('bottom-up'/'top-down') wins
-    when given; else classify by ``tool`` membership in BU_TOOLS. Default 'td'."""
+    when given; else classify by ``tool`` having ``'bottom-up'`` in its spec family. Default 'td'."""
     if panel is not None:
         return "bu" if panel == "bottom-up" else "td"
-    if tool is not None and tool in BU_TOOLS:
-        return "bu"
+    if tool is not None:
+        from topdown_agent.service.specs import TOOL_SPECS
+
+        spec = TOOL_SPECS.get(tool)
+        if spec is not None and "bottom-up" in spec.family:
+            return "bu"
     return "td"
 
 
@@ -265,7 +268,7 @@ def template_to_yaml_dict(tpl) -> dict:
 
     The canvas round-trips whatever it loaded, so a writer that only knows
     step_id/tool/params silently strips a template's execution semantics:
-    a DIA workflow saved from the canvas would come back with its DIA-NN
+    a DIA workflow saved from the canvas would come back with its DIA engine
     reading its predecessor's pseudo spectra again — green, and wrong.
     """
     return {
@@ -563,11 +566,11 @@ class AgentAdapter:
         specs = _all_specs(await asyncio.to_thread(registry.view, None)) if params else {}
         paths = file_param_paths(specs.get(tool_name), params)
         if not (input_files or paths):
-            return [], params
+            return [], params, await self._workspace_root_for(thread_id)
         ctx = await self.path_context(thread_id)
         inputs = [str(await classify_user_path(raw, ctx, purpose="read")) for raw in input_files]
         resolved = {name: str(await classify_user_path(raw, ctx, purpose="read")) for name, raw in paths.items()}
-        return inputs, {**params, **resolved}
+        return inputs, {**params, **resolved}, ctx.root
 
     async def preflight(
         self,
@@ -607,7 +610,7 @@ class AgentAdapter:
         from topdown_agent.workspace import WorkspaceError
 
         try:
-            abs_inputs, params = await self._preflight_inputs(tool_name, input_files, params, thread_id)
+            abs_inputs, params, ws_root = await self._preflight_inputs(tool_name, input_files, params, thread_id)
         except (WorkspaceError, PermissionError) as exc:
             return PreflightResult(
                 valid=False,
@@ -618,7 +621,9 @@ class AgentAdapter:
                 errors=[{"field": "input_files", "code": "PATH_OUT_OF_SCOPE", "message": str(exc)}],
             )
 
-        result: ValidationResult = await self._svc.validate(tool_name, abs_inputs, params)  # type: ignore[arg-type]
+        result: ValidationResult = await self._svc.validate(
+            tool_name, abs_inputs, params, workspace=ws_root,
+        )  # type: ignore[arg-type]: tool_name is validated dynamically by ToolService
         return PreflightResult(
             valid=result.valid,
             normalized_params=result.normalized_params,

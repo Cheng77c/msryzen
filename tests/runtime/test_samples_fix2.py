@@ -13,7 +13,7 @@ import pytest_asyncio
 
 from tests.helpers.state import make_job_store, seed_thread
 from tests.runtime.test_dag_runner import _Edge, _Step, _Template
-from tests.runtime.test_samples_pairing import TH, Rig, _files, _run
+from tests.runtime.test_samples_pairing import TH, Rig, _files, _mzml, _run
 from topdown_agent.runtime import samples as sample_mod
 from topdown_agent.runtime.samples import SampleSet
 from topdown_agent.runtime.sharding import run_stem
@@ -112,7 +112,7 @@ async def test_reused_shards_are_not_trusted_when_the_key_now_names_another_file
     second = await _run(tmp_path, store, t, v2, list(v2.files.values()), reused=reused)
     assert second.ok
     assert {c["shard"]: c["texts"] for c in rig.of("topfd")} == {
-        "A": ["<mzML>data-b</mzML>"], "B": ["<mzML>data-a</mzML>"]}
+        "A": [_mzml("data-b")], "B": [_mzml("data-a")]}
 
 
 @pytest.mark.asyncio

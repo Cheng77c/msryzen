@@ -10,26 +10,26 @@ half B, which never took part in a selection.
 Membership is decided by a salted hash and by size, not by parity: alternating acquisition
 (MS2 types, FAIMS voltages) would otherwise send one kind of scan to each half.
 What is hashed is the spectrum's *group*: the connected component of spectra
-linked by a shared precursor feature in the reference deconvolution. TopFD
-assigns a multiplexed isolation window several features (`1795:292`), and the
-same features appear on other scans in other combinations (`292:1795`,
-`292`); keying on the feature string sent 63 of 497 features of one real run
-to both halves, so half B re-scored precursors half A had selected on. The
-component keeps every scan of every precursor on one side.
+linked by a shared precursor feature in the reference deconvolution. The
+deconvolution engine assigns a multiplexed isolation window several features
+(`1795:292`), and the same features appear on other scans in other combinations
+(`292:1795`, `292`); keying on the feature string sent 63 of 497 features of
+one real run to both halves, so half B re-scored precursors half A had selected
+on. The component keeps every scan of every precursor on one side.
 
-Feature ids change with the TopFD parameters; spectrum ids do not (one block per
-MS/MS scan). The group map is therefore taken once, from the baseline
-deconvolution, and applied to every later one, so trials under different TopFD
-configurations are scored on the same spectra.
+Feature ids change with the deconvolution parameters; spectrum ids do not (one
+block per MS/MS scan). The group map is therefore taken once, from the baseline
+deconvolution, and applied to every later one, so trials under different
+deconvolution configurations are scored on the same spectra.
 
 A split is published whole: both halves and their feature tables are written to
 a scratch directory, a marker naming the salt and grouping is written last, and
 the directory is renamed into place. A split without its marker (a crash in
 between) is rebuilt rather than trusted.
 
-The `_ms2.feature` table is split along with the msalign: TopPIC reads it by
-spectrum id, and a half that keeps the other half's feature rows is a file TopFD
-never produces.
+The `_ms2.feature` table is split along with the msalign: the search engine
+reads it by spectrum id, and a half that keeps the other half's feature rows is
+a file deconvolution never produces.
 """
 from __future__ import annotations
 
@@ -180,7 +180,7 @@ def split_msalign(
 ) -> SplitResult:
     """Write ``out_root/<half>/<msalign.name>`` for both halves.
 
-    File names are kept so TopPIC's own naming still finds the sibling feature
+    File names are kept so search-tool naming still finds the sibling feature
     table (`X_ms2.msalign` -> `X_ms2.feature`). Idempotent: a split already
     published with the same salt and grouping is returned as is.
     """
@@ -295,7 +295,7 @@ def _split_feature(
     root_anchor: Path | None = None,
 ) -> None:
     """Keep the feature rows of this half's spectra. A table without a
-    Spectrum_ID column (not produced by TopFD 1.8) is copied whole."""
+    Spectrum_ID column (not produced by the deconvolution engine) is copied whole."""
     with execute_io.open_customer_input_stream(
         src, out_root=out_root, src_roots=src_roots, binary=True,
     ) as fh:

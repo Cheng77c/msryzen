@@ -1,4 +1,4 @@
-'''Expand MaxQuant Phospho (STY)Sites multiplicity and filter to class I localization.
+'''Expand tool:maxquant Phospho (STY)Sites multiplicity and filter to class I localization.
 
 Self-contained: writes a tiny synthetic site table to a tempdir, processes it, cleans up.
 The point is the multiplicity expansion (Intensity___1/___2/___3, THREE underscores) and

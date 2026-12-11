@@ -14,8 +14,8 @@ from pathlib import Path
 import pytest
 
 from topdown_agent.service import tool_settings, toolsandbox, trust
+from topdown_agent.service.packs import ORIGINS
 from topdown_agent.service.specs import TOOL_SPECS, ToolSpec
-from topdown_agent.service.tooldefs import ORIGINS
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = TOOL_SPECS["topfd"]
@@ -30,7 +30,14 @@ def _sandbox(origin: str) -> bool:
 
 
 def _pack_dir(origin: str, tmp_path: Path) -> str:
-    got = trust.pack_dir_for(_as(origin, registry_root=str(tmp_path / "reg")), tmp_path / "ws")
+    pack = SPEC.pack
+    if origin == "user" and pack is not None:
+        suite_dir = tmp_path / "reg" / "toolpacks" / "toppic-suite" / "1.0"
+        pack = dataclasses.replace(pack, suite_dir=suite_dir, tool_dir=suite_dir / "tools" / SPEC.name)
+    elif origin == "workspace" and pack is not None:
+        suite_dir = tmp_path / "ws" / ".msryzen" / "toolpacks" / "toppic-suite" / "1.0"
+        pack = dataclasses.replace(pack, suite_dir=suite_dir, tool_dir=suite_dir / "tools" / SPEC.name)
+    got = trust.pack_dir_for(_as(origin, registry_root=str(tmp_path / "reg"), pack=pack), tmp_path / "ws")
     return "none" if got is None else ("workspace" if "ws" in got.parts else "registry")
 
 

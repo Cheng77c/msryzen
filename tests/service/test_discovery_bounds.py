@@ -10,7 +10,7 @@ def _tree(tmp_path, monkeypatch):
     for i in range(30):
         (root / f"neutral-{i}.exe").write_bytes(b"neutral program metadata")
     monkeypatch.setattr(tool_discovery, "_MAX_ENTRIES_PER_ROOT", 7)
-    tool = tool_discovery.KnownTool("neutral", "Neutral", ("neutral-*.exe",), "neutral")
+    tool = tool_discovery.ProbeSpec("neutral", "Neutral", ("neutral-*.exe",), ("neutral",))
     return Src(common=[str(root)]), [tool]
 
 

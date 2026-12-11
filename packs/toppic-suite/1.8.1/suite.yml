@@ -1,0 +1,50 @@
+pack_schema: 1
+id: toppic-suite
+version: 1.8.1
+pack_rev: 1
+license:
+  spdx: Apache-2.0
+  redistributable: true
+platforms:
+  linux-64:
+    source: build
+    src:
+      - url: https://github.com/toppic-suite/toppic-suite/archive/refs/tags/v1.8.1.tar.gz
+        sha256: c3e455dab6a25fe6a65a7a8cfa78a2cf432ced4077006d8a0d4003b2a9c96b0f
+        file: toppic-suite-v1.8.1.tar.gz
+      - url: https://archive.apache.org/dist/xerces/c/3/sources/xerces-c-3.2.5.tar.gz
+        sha256: 545cfcce6c4e755207bd1f27e319241e50e37c0c27250f11cda116018f1ef0f5
+        file: xerces-c-3.2.5.tar.gz
+    image: build/Dockerfile
+    recipe: build/linux-64.sh
+    patches:
+      - build/patches/01-allow-spaces-in-exec-dir.patch
+  win-64:
+    source: manual
+    file: toppic-windows-1.8.1.zip
+    sha256: 5a18beed4768491c8719f0ea98778b991880c5124639ca69335bee1cd1429b3e
+requires_types:
+- _formats>=1
+panel: top-down
+companion_executables:
+- topmg
+- topdiff
+- topindex
+- topconvert
+probe:
+  files:
+  - toppic
+  - toppic.exe
+  - topfd
+  - topfd.exe
+  uninstall_names:
+  - toppic|topfd
+  version:
+    cmd:
+    - toppic
+    - --help
+    regex: Version:\s*(\d+(?:\.\d+)+)
+  smoke:
+    args:
+    - --help
+    expect_regex: 1\.8\.1|version|options|decoy|skip-html

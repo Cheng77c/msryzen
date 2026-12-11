@@ -1,0 +1,38 @@
+pack_schema: 1
+id: sage
+version: 0.14.7
+pack_rev: 1
+license:
+  spdx: MIT
+  redistributable: true
+platforms:
+  linux-64:
+    source: fetch
+    file: sage-v0.14.7-x86_64-unknown-linux-musl.tar.gz
+    url: https://github.com/lazear/sage/releases/download/v0.14.7/sage-v0.14.7-x86_64-unknown-linux-musl.tar.gz
+    sha256: 7d7ea76e40a1f300dd2e01a68763a0e192a61f9fa7e6466c43961435861d17fe
+  win-64:
+    source: fetch
+    file: sage-v0.14.7-x86_64-pc-windows-msvc.zip
+    url: https://github.com/lazear/sage/releases/download/v0.14.7/sage-v0.14.7-x86_64-pc-windows-msvc.zip
+    sha256: ffae29b1181b979e89aa82a8ff6ba5f2c7b372d224d8180c08e4b5a25241b8f9
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - sage
+  - sage.exe
+  uninstall_names:
+  - sage
+  version:
+    cmd:
+    - sage
+    - --version
+    regex: sage (\d+(?:\.\d+)+)
+  smoke:
+    args:
+    - --version
+    expect_regex: sage\s+0\.14\.\d+
+  reported_as:
+    0.14.6: 0.14.7

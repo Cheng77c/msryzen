@@ -23,21 +23,53 @@ effort: any failure to read it means "no file names", never an error.
 from __future__ import annotations
 
 import ctypes
+import json
 import logging
 import ntpath
 import os
 import re
+import subprocess
+import sys
+import tempfile
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Iterable
 
 from topdown_agent import platform_layer
+from topdown_agent.platform_layer import sacprobe
 
 logger = logging.getLogger(__name__)
 
 ERROR_CODE = "BLOCKED_BY_SMART_APP_CONTROL"
-POLICY_KEY = r"SYSTEM\CurrentControlSet\Control\CI\Policy"
-POLICY_VALUE = "VerifiedAndReputablePolicyState"   # 0 off, 1 enforced, 2 evaluation
+PREFLIGHT_ERROR_CODE = "SAC_PREFLIGHT_FAILED"
+PREFLIGHT_TIMEOUT_SECONDS = 60.0
+#: Only architecture-mismatch LoadLibraryExW codes are tolerated without a SAC verdict;
+#: any other non-zero code (e.g. 2 file not found, 5 access denied, 32 sharing violation) fails closed.
+ARCH_MISMATCH_ERRORS = frozenset({193, 216})
+COMPANION_EXTENSIONS = (".dll", ".pyd")
+_WRAPPER_EXTENSIONS = (".bat", ".cmd")
+_WRAPPER_MAX_BYTES = 65536
+_DP0_RE = re.compile(r"%~dp0[\\/]?", re.IGNORECASE)
+_WRAPPER_TOKEN_RE = re.compile(
+    r'"([^"\r\n<>|;]+?\.(?:exe|dll|pyd))"|\'([^\'\r\n<>|;]+?\.(?:exe|dll|pyd))\'|([^\s"\'<>|;]+?\.(?:exe|dll|pyd))',
+    re.IGNORECASE,
+)
+_SHARED_DIR_NAMES = frozenset({
+    "downloads", "desktop", "documents", "temp", "tmp", "windows", "system32", "syswow64",
+    "program files", "program files (x86)", "programdata", "users", "home",
+})
+_POSIX_SHARED_DIRS = frozenset({"/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/local/bin", "/tmp", "/var/tmp"})
+_BLOCKED_NEXT_STEP = (
+    "请向软件发布方获取带数字签名的版本，或稍后重试；如确认本机环境允许，可在"
+    "「Windows 安全中心 → 应用和浏览器控制 → 智能应用控制」中调整设置，或在未开启该功能的电脑上运行。"
+)
+_PROBE_ERROR_NEXT_STEP = (
+    "智能应用控制预检未能完成，为保证安全已拒绝本次导入（fail-closed）。"
+    "请检查文件访问权限与「Windows 安全中心 → 智能应用控制」状态后重试。"
+)
+POLICY_KEY = sacprobe.POLICY_KEY
+POLICY_VALUE = sacprobe.POLICY_VALUE   # 0 off, 1 enforced, 2 evaluation
 STATUS_INVALID_IMAGE_HASH = 0xC0000428
 #: What a process that loads a policy-refused file (e.g. an unsigned executable
 #: or DLL) can exit with: STATUS_SYSTEM_INTEGRITY_POLICY_VIOLATION.
@@ -110,15 +142,12 @@ class Diagnosis:
 def policy_state(winreg: Any = None) -> int | None:
     """The registry value: 0 off, 1 enforced, 2 evaluation; None when it cannot be read
     (older Windows, no access). The desktop shell's install preload skips on 0 only (desk-S4D)."""
-    try:
-        if winreg is None:
-            import winreg as _winreg  # type: ignore[import-not-found]
-            winreg = _winreg
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, POLICY_KEY, 0, winreg.KEY_READ) as key:
-            value, _type = winreg.QueryValueEx(key, POLICY_VALUE)
-        return int(value)
-    except Exception:  # noqa: BLE001 — "cannot tell" is an answer
-        return None
+    return sacprobe.registry_state(winreg)
+
+
+def strict_policy_state(winreg: Any = None) -> int:
+    """Strict registry read for fail-closed import preflight; propagates access/format errors."""
+    return sacprobe.registry_state_strict(winreg)
 
 
 def enforced(winreg: Any = None) -> bool:
@@ -342,3 +371,300 @@ def diagnose_spawn(error: BaseException | str, *, program: str,
     return Diagnosis(program, ERROR_APPLICATION_CONTROL_BLOCKED,
                      (os.path.basename(program.replace("\\", "/")),), (program,),
                      ("the process was refused at creation (error 4551, blocked by an Application Control policy)",))
+
+
+# ── on-demand import preflight (reuses platform_layer/sacprobe.py) ────────
+
+
+@dataclass(frozen=True, slots=True)
+class SacPreflightResult:
+    """Outcome of an on-demand Windows Smart App Control preflight over imported binaries."""
+
+    state: int | None
+    skipped: bool
+    files: int
+    blocked: tuple[str, ...] = ()
+    other: tuple[dict[str, Any], ...] = ()
+
+
+class SacPreflightError(RuntimeError):
+    """Fail-closed refusal raised when SAC blocks an imported binary or preflight itself fails."""
+
+    def __init__(
+        self,
+        error_code: str,
+        message: str,
+        *,
+        next_step: str,
+        blocked_paths: tuple[str, ...] = (),
+        state: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.error_code = error_code
+        self.next_step = next_step
+        self.blocked_paths = blocked_paths
+        self.state = state
+
+
+def _read_preflight_state(state_reader: Callable[[], int | None]) -> int:
+    try:
+        state = state_reader()
+    except Exception as exc:  # isolation point: fail-closed when SAC state cannot be checked
+        logger.exception("smart app control preflight: failed to read policy state")
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检无法读取策略状态，已拒绝导入：{exc}",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+        ) from exc
+    if isinstance(state, bool) or state not in (0, 1, 2):
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检读到未知策略状态（{state!r}），已拒绝导入。",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+        )
+    return state
+
+
+def _is_shared_directory(directory: str) -> bool:
+    """True when scanning sibling libraries in ``directory`` would touch unrelated host files."""
+    norm_dir = os.path.normcase(os.path.abspath(directory))
+    if norm_dir == os.path.dirname(norm_dir):
+        return True
+    if norm_dir in _POSIX_SHARED_DIRS:
+        return True
+    home = os.path.normcase(os.path.abspath(os.path.expanduser("~")))
+    if norm_dir == home:
+        return True
+    return os.path.basename(norm_dir).lower() in _SHARED_DIR_NAMES
+
+
+def _companion_binaries(directory: str) -> list[str]:
+    """Immediate sibling .dll/.pyd files in a dedicated tool directory (regular non-symlinks only)."""
+    if not directory or _is_shared_directory(directory) or not os.path.isdir(directory):
+        return []
+    companions: list[str] = []
+    for name in sorted(os.listdir(directory)):
+        if not name.lower().endswith(COMPANION_EXTENSIONS):
+            continue
+        full = os.path.join(directory, name)
+        if not os.path.islink(full) and os.path.isfile(full):
+            companions.append(full)
+    return companions
+
+
+def _wrapper_targets(wrapper_path: str) -> list[str]:
+    """Resolve PE binaries referenced by a .bat/.cmd launcher script."""
+    if not wrapper_path.lower().endswith(_WRAPPER_EXTENSIONS):
+        return []
+    with open(wrapper_path, "rb") as fh:
+        text = fh.read(_WRAPPER_MAX_BYTES).decode("utf-8", errors="replace")
+    base_dir = os.path.dirname(os.path.abspath(wrapper_path))
+    prefix = base_dir if base_dir.endswith(("\\", "/")) else base_dir + os.sep
+    targets: list[str] = []
+    for match in _WRAPPER_TOKEN_RE.finditer(text):
+        token = match.group(1) or match.group(2) or match.group(3)
+        expanded = _DP0_RE.sub(lambda _m: prefix, token).replace("\\", os.sep)
+        cand = expanded if os.path.isabs(expanded) else os.path.normpath(os.path.join(base_dir, expanded))
+        if not os.path.islink(cand) and os.path.isfile(cand):
+            targets.append(cand)
+    return list(dict.fromkeys(targets))
+
+
+def _collect_file_target(path: str) -> list[str]:
+    """Collect a single imported file, any wrapper targets, and dedicated-directory companion libraries."""
+    found: list[str] = []
+    if path.lower().endswith(sacprobe.EXTENSIONS):
+        found.append(path)
+    wrapped = _wrapper_targets(path)
+    found.extend(wrapped)
+    found.extend(_companion_binaries(os.path.dirname(os.path.abspath(path))))
+    for target in wrapped:
+        found.extend(_companion_binaries(os.path.dirname(os.path.abspath(target))))
+    return found
+
+
+def collect_executable_binaries(targets: Iterable[str | os.PathLike[str]]) -> list[str]:
+    """Collect Windows PE executable binaries (.exe/.dll/.pyd) using ``sacprobe`` rules."""
+    found: list[str] = []
+    for raw in targets:
+        path = os.fspath(raw)
+        if os.path.isdir(path):
+            found.extend(sacprobe.candidates([path]))
+        elif os.path.isfile(path):
+            found.extend(_collect_file_target(path))
+        else:
+            raise FileNotFoundError(f"SAC preflight target does not exist: {path}")
+    return list(dict.fromkeys(found))
+
+
+def _map_via_subprocess(paths: list[str], timeout_seconds: float, state: int) -> dict[str, Any]:
+    """Run ``sacprobe.py map`` in an isolated child process so hangs can be killed on timeout."""
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", prefix="sac-preflight-", suffix=".lst", delete=False,
+        ) as fh:
+            tmp_path = fh.name
+            fh.write("\n".join(paths) + "\n")
+        cmd = [sys.executable, "-I", sacprobe.__file__, "map", "--files-from", tmp_path]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_seconds, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检超时（>{timeout_seconds:g} 秒），已终止并拒绝导入。",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+            state=state,
+        ) from exc
+    except Exception as exc:  # isolation point: fail-closed when spawning sacprobe fails
+        logger.exception("smart app control preflight: failed to invoke sacprobe subprocess")
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检执行失败，已拒绝导入：{exc}",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+            state=state,
+        ) from exc
+    finally:
+        if tmp_path is not None:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip()
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检子进程异常退出，已拒绝导入：{detail}",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+            state=state,
+        )
+    try:
+        return json.loads(proc.stdout)
+    except ValueError as exc:
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检输出无法解析，已拒绝导入：{exc}",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+            state=state,
+        ) from exc
+
+
+def _map_via_loader(
+    paths: list[str], loader: Callable[[str], int], timeout_seconds: float, state: int,
+) -> dict[str, Any]:
+    """Run an injected loader with a bounded wall-clock timeout for deterministic tests."""
+    outcome: dict[str, Any] = {}
+    errors: list[Exception] = []
+
+    def _worker() -> None:
+        try:
+            outcome["result"] = sacprobe.map_files(paths, loader)
+        except Exception as exc:  # isolation point: capture injected loader failures on worker thread
+            logger.exception("smart app control preflight: image mapping failed")
+            errors.append(exc)
+
+    thread = threading.Thread(target=_worker, daemon=True)
+    thread.start()
+    thread.join(timeout=timeout_seconds)
+    if thread.is_alive():
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检超时（>{timeout_seconds:g} 秒），已终止并拒绝导入。",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+            state=state,
+        )
+    if errors:
+        logger.error("smart app control preflight: image mapping failed: %r", errors[0])
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检执行失败，已拒绝导入：{errors[0]}",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+            state=state,
+        ) from errors[0]
+    return outcome.get("result")
+
+
+def _validate_map_result(result: Any, expected_count: int, state: int) -> dict[str, Any]:
+    if (
+        not isinstance(result, dict)
+        or result.get("files") != expected_count
+        or not isinstance(result.get("blocked"), list)
+        or not isinstance(result.get("other"), list)
+    ):
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            "Windows 智能应用控制预检返回结果不完整，已拒绝导入。",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+            state=state,
+        )
+    for item in result["other"]:
+        err = item.get("error") if isinstance(item, dict) else None
+        if isinstance(err, bool) or not isinstance(err, int) or err not in ARCH_MISMATCH_ERRORS:
+            target_path = item.get("path") if isinstance(item, dict) else "unknown"
+            raise SacPreflightError(
+                PREFLIGHT_ERROR_CODE,
+                f"Windows 智能应用控制预检未能完成对 {target_path} 的校验（错误码 {err}），已拒绝导入。",
+                next_step=_PROBE_ERROR_NEXT_STEP,
+                state=state,
+            )
+    return result
+
+
+def preflight_import(
+    targets: Iterable[str | os.PathLike[str]],
+    *,
+    label: str | None = None,
+    is_windows: Callable[[], bool] | None = None,
+    state_reader: Callable[[], int | None] | None = None,
+    loader: Callable[[str], int] | None = None,
+    timeout_seconds: float = PREFLIGHT_TIMEOUT_SECONDS,
+) -> SacPreflightResult:
+    """Run on-demand SAC image mapping on Windows when SAC is enforced or in evaluation.
+
+    Non-Windows hosts and Windows hosts with SAC explicitly off (0) skip probing untouched.
+    Unknown/unreadable SAC state, timeouts, unwhitelisted loader errors, and SAC blocks all
+    raise :class:`SacPreflightError` (fail-closed).
+    """
+    if not (is_windows or on_windows)():
+        return SacPreflightResult(state=None, skipped=True, files=0)
+    if isinstance(timeout_seconds, bool) or timeout_seconds <= 0:
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检超时参数无效（{timeout_seconds!r}），已拒绝导入。",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+        )
+    state = _read_preflight_state(state_reader or strict_policy_state)
+    if state == 0:
+        return SacPreflightResult(state=0, skipped=True, files=0)
+    try:
+        paths = collect_executable_binaries(targets)
+    except Exception as exc:  # isolation point: fail-closed when target scan errors
+        logger.exception("smart app control preflight: failed to scan import targets")
+        raise SacPreflightError(
+            PREFLIGHT_ERROR_CODE,
+            f"Windows 智能应用控制预检无法扫描待导入文件，已拒绝导入：{exc}",
+            next_step=_PROBE_ERROR_NEXT_STEP,
+            state=state,
+        ) from exc
+    if not paths:
+        return SacPreflightResult(state=state, skipped=True, files=0)
+    raw = (
+        _map_via_loader(paths, loader, timeout_seconds, state)
+        if loader is not None
+        else _map_via_subprocess(paths, timeout_seconds, state)
+    )
+    result = _validate_map_result(raw, len(paths), state)
+    blocked = result["blocked"]
+    if blocked:
+        blocked_paths = tuple(str(item["path"]) for item in blocked if isinstance(item, dict) and item.get("path"))
+        blocked_files = tuple(dict.fromkeys(os.path.basename(p.replace("\\", "/")) for p in blocked_paths))
+        target_name = label or (blocked_paths[0] if blocked_paths else "导入的工具")
+        raise SacPreflightError(
+            ERROR_CODE,
+            block_message(target_name, blocked_files),
+            next_step=_BLOCKED_NEXT_STEP,
+            blocked_paths=blocked_paths,
+            state=state,
+        )
+    return SacPreflightResult(
+        state=state, skipped=False, files=len(paths), blocked=(), other=tuple(result["other"]),
+    )

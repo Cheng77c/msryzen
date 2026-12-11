@@ -25,7 +25,6 @@ def _runner_spec(build, *, accept=False, outputs=None, **kw) -> ToolSpec:
         name="msconvert",  # a real ToolName; irrelevant to the runner
         default_binary="python", version="test", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=(), build_command=build,
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a, **k: None},
         accept_nonzero_exit_if_output_valid=accept,
         outputs=(OutputDecl("result.txt", required=True),) if outputs is None else outputs, **kw)
 

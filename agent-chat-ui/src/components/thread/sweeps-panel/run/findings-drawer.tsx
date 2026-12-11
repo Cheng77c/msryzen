@@ -9,10 +9,12 @@
 import { useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import type { TrialsView } from "@/lib/sweep-types";
+import type { HarnessEvidenceResponse, TrialsView, WorldStateSnapshot } from "@/lib/sweep-types";
 import { useAutosearchT, type AutosearchKey } from "@/i18n/autosearch";
 import { useSettingsMemoryT } from "@/i18n/settings-memory";
 import { cn } from "@/lib/utils";
+import { EvidenceLedgerPanel } from "./EvidenceLedgerPanel";
+import { resolveFacetedEvidence } from "./harness-helpers";
 import { SaveFindingMemoryDialog } from "./SaveFindingMemoryDialog";
 import { fmtP, fmtSigned, fmtValue, type Finding, type RunView } from "./run-view";
 
@@ -24,6 +26,9 @@ export function FindingsDrawer({
   onOpenChange,
   view,
   trialsView,
+  harnessEvidence,
+  worldState,
+  evidenceLoading,
   loading,
   onJump,
   runId,
@@ -33,6 +38,9 @@ export function FindingsDrawer({
   onOpenChange: (open: boolean) => void;
   view: RunView | null;
   trialsView: TrialsView | null | undefined;
+  harnessEvidence?: HarnessEvidenceResponse | null;
+  worldState?: WorldStateSnapshot | null;
+  evidenceLoading?: boolean;
   loading: boolean;
   /** close the drawer and open this round in the list */
   onJump: (cycleId: number) => void;
@@ -52,6 +60,9 @@ export function FindingsDrawer({
         <FindingsBody
           view={view}
           trialsView={trialsView}
+          harnessEvidence={harnessEvidence}
+          worldState={worldState}
+          evidenceLoading={evidenceLoading}
           loading={loading}
           onJump={onJump}
           runId={runId}
@@ -64,19 +75,32 @@ export function FindingsDrawer({
   );
 }
 
-/** The drawer's content; rendered on its own in tests. */
-export function FindingsBody({
-  view,
-  trialsView,
-  loading,
-  onJump,
-  runId,
-  threadId = null,
-  saved,
-  onSaved,
-}: {
+type FacetedEvidenceSectionProps = {
+  harnessEvidence?: HarnessEvidenceResponse | null;
+  worldState?: WorldStateSnapshot | null;
+  trialsView: TrialsView | null | undefined;
+  evidenceLoading?: boolean;
+};
+
+function FacetedEvidenceSection(props: FacetedEvidenceSectionProps) {
+  const { harnessEvidence, worldState, trialsView, evidenceLoading = false } = props;
+  const resolved = resolveFacetedEvidence(harnessEvidence, worldState, trialsView?.evidence, evidenceLoading);
+  if (!resolved.show) return null;
+  return (
+    <EvidenceLedgerPanel
+      records={resolved.records}
+      countsByKind={resolved.countsByKind}
+      loading={evidenceLoading}
+    />
+  );
+}
+
+type FindingsBodyProps = {
   view: RunView | null;
   trialsView: TrialsView | null | undefined;
+  harnessEvidence?: HarnessEvidenceResponse | null;
+  worldState?: WorldStateSnapshot | null;
+  evidenceLoading?: boolean;
   loading: boolean;
   onJump: (cycleId: number) => void;
   runId?: string;
@@ -84,7 +108,23 @@ export function FindingsBody({
   /** entry ids already saved; kept by the drawer so it survives closing (local when omitted) */
   saved?: ReadonlySet<string>;
   onSaved?: (entryId: string) => void;
-}) {
+};
+
+/** The drawer's content; rendered on its own in tests. */
+export function FindingsBody(props: FindingsBodyProps) {
+  const {
+    view,
+    trialsView,
+    harnessEvidence,
+    worldState,
+    evidenceLoading,
+    loading,
+    onJump,
+    runId,
+    threadId = null,
+    saved,
+    onSaved,
+  } = props;
   const as = useAutosearchT();
   const [tab, setTab] = useState<Group>("high_leverage");
   const [localSaved, setLocalSaved] = useState<ReadonlySet<string>>(new Set());
@@ -186,6 +226,13 @@ export function FindingsBody({
           {shiftText && <p className="text-[12px] leading-relaxed text-fg-muted">{shiftText}</p>}
         </section>
       )}
+
+      <FacetedEvidenceSection
+        harnessEvidence={harnessEvidence}
+        worldState={worldState}
+        trialsView={trialsView}
+        evidenceLoading={evidenceLoading}
+      />
 
       {saving && runId && (
         <SaveFindingMemoryDialog

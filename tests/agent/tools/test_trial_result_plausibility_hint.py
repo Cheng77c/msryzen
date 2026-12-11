@@ -27,7 +27,7 @@ def _mzml(path: Path, ms2: int) -> None:
 
 
 def _script(draft: Path, rows: int, exit_code: int = 0) -> None:
-    (draft / "scripts" / "search.py").write_text(
+    (draft / "tools" / PACK / "scripts" / "search.py").write_text(
         "import pathlib, sys\n"
         "if len(sys.argv) >= 2 and sys.argv[1] in {'--version', '-v'}:\n"
         "    print('v 1.0')\n    raise SystemExit(0)\n"

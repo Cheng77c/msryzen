@@ -59,7 +59,7 @@ import shlex
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from topdown_agent.agent.hooks import (
@@ -137,20 +137,17 @@ def trust_path(root: Path | None = None) -> Path:
     return (root or registry_root()) / TRUST_FILE
 
 
-def _referenced_scripts(command: str) -> tuple[str, ...]:
-    """Absolute paths in *command* that exist as regular files, sorted.
-
-    Deliberately conservative: what it finds gets pinned, what it misses is
-    reported as unpinned rather than assumed safe. `shlex` rather than a regex
-    so a quoted path with a space is one token.
-    """
+def _referenced_scripts(command: str, *, windows: bool | None = None) -> tuple[str, ...]:
+    """Absolute script paths in *command* that exist as regular files, sorted."""
+    is_win = (os.name == "nt") if windows is None else windows
     try:
-        tokens = shlex.split(command)
+        tokens = shlex.split(command, posix=not is_win)
     except ValueError:
         tokens = command.split()
     found = set()
-    for tok in tokens:
-        if not tok.startswith("/"):
+    for raw in tokens:
+        tok = raw[1:-1] if is_win and len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in ("'", '"') else raw
+        if not (PureWindowsPath(tok).is_absolute() if is_win else tok.startswith("/")):
             continue
         try:
             if Path(tok).is_file():

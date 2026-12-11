@@ -8,10 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-import yaml
 
 from tests import _trust_doubles
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent.tools.find_tools import build_find_tools
 from topdown_agent.agent.tools.toolpack import check_draft
 from topdown_agent.service import declarative, registry, user_packs
@@ -46,14 +45,7 @@ def _agent_adapter(ws_root: Path) -> SimpleNamespace:
 
 
 def _write_pack(root: Path, name: str, manifest: dict, files: dict[str, str] | None = None) -> Path:
-    d = root / name
-    d.mkdir(parents=True, exist_ok=True)
-    for rel, content in (files or {}).items():
-        p = d / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
-    return d
+    return write_pack_from_legacy(root, {**manifest, "name": name}, suite=name, tool_files=files)
 
 
 @pytest.mark.asyncio
@@ -106,7 +98,7 @@ async def test_view_invalid_type_still_expands_config_and_template_errors_in_dra
     ws = tmp_path / "ws"
     pack_dir = ws / ".msryzen" / "toolpacks" / "xml-engine-demo"
     shutil.copytree(_FIXTURE_SRC, pack_dir)
-    (pack_dir / "bad_helper.py").unlink()
+    (pack_dir / "1.0" / "bad_helper.py").unlink()
 
     assert "xml-engine-demo" in registry.view(ws).invalid
     draft = registry.draft_view(ws)

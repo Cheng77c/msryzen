@@ -1,28 +1,33 @@
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Literal, Mapping
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
 from topdown_agent.service import staging as _staging
 from topdown_agent.workspace.names import name_key
 
-from . import limits, stepplan
+from . import limits
 from .checks import ParamRule
-from .hookkit import extra_argv as _extra_argv
-from .hookkit import launcher_prefix as _ip_launcher_prefix
 from .hookkit import previewing as _previewing
 from .limits import HeapDecision, size_heap
 from .models import InputError, MultiParentPolicy, ParamDef, ToolInfo, ToolName
 from .stepplan import StepPlan
 
 if TYPE_CHECKING:
-    from .tooldefs.fields import (
-        Analyzer, EscapeHatch, FileParam, KnownFailure, Modifications, ParentInput, Samples, Viewer)
+    from .packs.fields import (
+        Analyzer,
+        EscapeHatch,
+        FileParam,
+        KnownFailure,
+        Modifications,
+        ParentInput,
+        Samples,
+        Viewer,
+    )
+    from .packs.schema import PackMeta
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +37,7 @@ class InputRole:
     `supported_input_extensions` says what a tool can read; it does not say
     that the tool needs *both* a spectrum file and a sequence database, nor
     which is which. A DAG root step therefore had no way to know what to hand a
-    search engine, and dag_runner answered by name: `philosopher-database` got
+    search engine, and dag_runner answered by name: a database builder got
     the FASTA and everything else got the raw files. That works only for tools
     someone edited dag_runner for — the exact thing this channel exists to
     remove.
@@ -63,6 +68,8 @@ class InputRole:
     copy_reason: str | None = None
     # `inputs[].refined_only`: the slot takes only a refinement of its type; the refusal reason.
     refined_only: str = ""
+    # `inputs[].reject_types`: artifact type ids refused by this slot even if they refine its type.
+    reject_types: tuple[str, ...] = ()
     # `inputs[].derive`: which upstream product fills this slot on a canvas node.
     derive: ParentInput | None = None
 
@@ -85,7 +92,7 @@ class OutputDecl:
     # only with evidence that the tool skips rather than rewrites; say where.
     reuse_ok: bool = False
     # A file the spec's builder writes into the output directory before the program starts
-    # (msfragger-closed's fragger.params). The 'before' snapshot is taken after the builder,
+    # (e.g. rendered fragger.params). The 'before' snapshot is taken after the builder,
     # so it looks unchanged; it is still this run's product and downstream steps read it.
     builder_written: bool = False
 
@@ -99,17 +106,13 @@ class ToolSpec:
     param_defs: dict[str, ParamDef]
     expected_output_patterns: tuple[str, ...]
     build_command: Callable[[dict[str, Any], tuple[Path, ...], Path], "list[str] | StepPlan"]
-    # The callables checks/judge/facts/runner/claiming run by name (parse_progress,
-    # validate_inputs, verify_run, verify_params, log_facts, required_alt_when):
-    # a builtin's hooks.py function, else the run executor's own. Read through hook().
-    hooks: Mapping[str, Callable[..., Any]] = field(default_factory=dict)
-    # tool.yaml `progress.patterns`: regexes tried in order on each log line (checks.py).
+    # meta.yml `resources.progress.patterns`: regexes tried in order on each log line (checks.py).
     progress_patterns: tuple[str, ...] = ()
-    # tool.yaml `validate`: rules on parameter values, run after the input validation.
+    # meta.yml `validate`: rules on parameter values, run after the input validation.
     validate_rules: tuple[ParamRule, ...] = ()
     staged_input_indexes: tuple[int, ...] = ()
-    # The tool reads what lies beside its inputs (abacus, freequant, labelquant: each report
-    # directory's `.meta`), so an input is never moved to another directory: two inputs with one
+    # The tool reads what lies beside its inputs (e.g. each report directory's
+    # `.meta`), so an input is never moved to another directory: two inputs with one
     # file name are refused (INPUT_NAME_CLASH) instead of staged apart.
     keeps_input_directories: bool = False
     # The tool rewrites its inputs: always copied.
@@ -120,7 +123,7 @@ class ToolSpec:
     # a template is launched with several raw files.
     auto_fanout_inputs: bool = False
     # Parameters that make the tool combine its inputs into one product
-    # (msconvert's --merge / --outfile): set, the step is not fanned out.
+    # (e.g. --merge / --outfile): set, the step is not fanned out.
     fanout_blocked_by_params: tuple[str, ...] = ()
     # A workflow step reuses the thread's earlier run of this tool on the same,
     # unchanged inputs with the same parameters instead of running it again.
@@ -132,19 +135,19 @@ class ToolSpec:
     # sets one always runs.
     reuse_blocked_by_params: tuple[str, ...] = ()
     # Run once per shard when a direct upstream step was fanned out. For tools
-    # that take one spectrum file (topfd → toppic): without it the step got
+    # that take one spectrum file (deconv → search): without it the step got
     # every shard's output at once and failed its one-input check.
     fanout_with_upstream: bool = False
     # When True, a non-zero exit does not by itself fail the run: if every
     # required output was still produced, the run is treated as completed
     # with a warning carrying the exit code. Used by tools that signal
     # partial-success conditions through stderr + non-zero exit while still
-    # writing usable result files (e.g. MSPathFinderT raises on FDR-merge
-    # failure but already wrote _IcTarget.tsv).
+    # writing usable result files (e.g. raising on FDR-merge failure after
+    # writing _IcTarget.tsv).
     accept_nonzero_exit_if_output_valid: bool = False
     # The program's exit code is a hash of its error message, not a status:
-    # Informed Proteomics tools end `-|message.GetHashCode()|` (monodis of
-    # MSPathFinderT / ProMex / PbfGen), so any 32-bit value can be a plain failure,
+    # some .NET tools end `-|message.GetHashCode()|`, so any 32-bit value can
+    # be a plain failure,
     # about half of them in the Windows crash range. The judge does not read that
     # range as a crash for these, and the failure message does not name one.
     exit_code_is_hash: bool = False
@@ -153,12 +156,12 @@ class ToolSpec:
     java_launched: bool = False
     # DAG upgrade (docs/design/dag-upgrade.md §2.5): merge policy. All
     # current top-down tools default to SINGLE (one parent). Bottom-up
-    # tools that consume N upstream artifacts (IonQuant, iProphet,
-    # Abacus) declare OPTIONAL / REQUIRED at their spec definition.
+    # tools that consume N upstream artifacts declare OPTIONAL / REQUIRED at
+    # their spec definition.
     multi_parent: MultiParentPolicy = MultiParentPolicy.SINGLE
     # When True, the runner captures stdout via a pseudo-terminal (PTY) instead
-    # of a pipe. Programs that block-buffer stdout when it isn't a TTY (the
-    # .NET/wine InformedProteomics suite, C++ iostream tools) then flush
+    # of a pipe. Programs that block-buffer stdout when it isn't a TTY (some
+    # .NET/wine tools and C++ iostream tools) then flush
     # line-by-line, so live progress reaches the log_tail / Logs panel during
     # the run instead of only at exit. Native Linux tools that already
     # line-flush leave this False and keep the cheaper pipe path.
@@ -182,21 +185,21 @@ class ToolSpec:
     invocation: tuple[str, ...] = ()
     # Run a .NET tool with DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1, i.e. with
     # culture-independent string handling whatever the machine's locale is.
-    # For example, MaxQuant 2.8 under a zh-CN locale spent 1713 s in its
+    # For example, a .NET search tool under a zh-CN locale spent 1713 s in its
     # CPU-bound "Preparing searches" vs 383-512 s with this set, with identical
     # outputs. Only tools whose runtime benefits from it enable it.
     invariant_globalization: bool = False
-    # What the platform adds to this tool's call that no parameter shows (msconvert's
+    # What the platform adds to this tool's call that no parameter shows (e.g.
     # `--outfile <input name>`). Part of the step identity (runtime/identity.py), so a
     # result made before the policy changed is not reused as if it were the same call.
     # Empty = nothing added: the identity document is then what it always was.
     identity_policy: str = ""
-    # Where this declaration came from. NOT declarable in tool.yaml — a
+    # Where this declaration came from. NOT declarable in meta.yml — a
     # package that could name its own origin could name itself trusted, which
     # is the same hole `status.json` had when it could claim
     # "migrated-from-specs". Set by the loader, never by the file it loads.
-    #   "builtin"   — service/tooldefs/<name>/, reviewed and committed; may have hooks.py
-    #   "user"      — a pack the user registered; global, never hooks.py
+    #   "builtin"   — packs/<suite>/<version>/tools/<name>/ (reviewed and committed)
+    #   "user"      — a pack the user registered; global
     #   "workspace" — a draft in the workspace, written by a customer or an
     #                 agent at runtime. Never production, always sandboxed.
     origin: str = "builtin"
@@ -216,10 +219,12 @@ class ToolSpec:
     license_required: bool = False
 
     # Catalogue metadata served by the registry (/api/tools) and read by the
-    # agent. Every tool declares them in its tool.yaml.
+    # agent. Every tool declares them in its meta.yml.
     label: str = ""
     summary: str = ""
     family: tuple[str, ...] = ()
+    # Recommended downstream tool ids declared in meta.yml (`suggests_next`).
+    suggests_next: tuple[str, ...] = ()
     # manifest v2 `inputs` (§5.1): typed input slots. Batch 2: data only, execution takes the old path.
     inputs: tuple[InputRole, ...] = ()
     # Input role groups in the order required by an adapter that reads by index.
@@ -230,14 +235,14 @@ class ToolSpec:
     # Patterns that together form ONE requirement: at least one of them has to
     # match a claimed path, or the run failed. A per-declaration `required` flag
     # cannot say this for a tool whose products move between run shapes —
-    # philosopher-report writes its tables at the top level, or under
+    # a grouped report writes its tables at the top level, or under
     # `<experiment>/` when `experiments` is set, and `claiming._hit` matches
     # segment-wise, so no single glob covers both. Marking each declaration
     # required fails the other shape; marking them all optional, which is what
     # happened, leaves the step with nothing required at all.
     required_any: tuple[tuple[str, ...], ...] = ()
     # Where this tool says why it failed when the log does not: glob patterns
-    # under the run's directory (MaxQuant: `combined/proc/*.error.txt`). The first
+    # under the run's directory (e.g. `combined/proc/*.error.txt`). The first
     # lines of what they match are quoted in the failed run's error_message,
     # before the log's own failure lines (failure_words.py).
     failure_sources: tuple[str, ...] = ()
@@ -271,22 +276,14 @@ class ToolSpec:
     samples: Samples | None = None
     # `modifications`: the run's modification record and the consistency hints.
     modifications: Modifications | None = None
-    # hook `observe_modifications(log_file) -> (stages, {Variable|Fixed|Localization: rows})`.
-    observe_modifications: Callable[[Path], tuple[list[str], dict[str, list]]] | None = None
-    # hook `preflight(step, graph) -> [Issue]`: this tool's cross-step checks (tooldefs/graph.py).
-    preflight: Callable[[Any, Any], list[Any]] | None = None
-    # hook `key_parameters(values, parameters) -> parameters`: unit conversions of the report.
-    key_parameters: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any]] | None = None
     # Externalized root / PATH resolution metadata (L2b §7.1, §7.3).
     binary_program: str | None = None
     binary_under: tuple[str, str] | None = None
     requires_resources: tuple[tuple[str, str], ...] = ()
     resource_params: dict[str, tuple[str, str]] = field(default_factory=dict)
     wine: dict[str, Any] | None = None
-
-    def hook(self, name: str) -> Callable[..., Any] | None:
-        """The callable this tool runs for step ``name``, or None when it has none."""
-        return self.hooks.get(name)
+    # Pack-native suite.yml and meta.yml data for tools loaded from packs/; None for synthetic in-memory specs.
+    pack: PackMeta | None = None
 
     def tool_info(self, binary: str) -> ToolInfo:
         return ToolInfo(
@@ -324,6 +321,11 @@ def build_json_schema(param_defs: dict[str, ParamDef]) -> dict[str, Any]:
         elif p.type == "str_list":
             schema["type"] = "array"
             schema["items"] = {"type": "string"}
+        if p.type in ("int", "float"):
+            if p.min_value is not None:
+                schema["exclusiveMinimum" if p.exclusive_min else "minimum"] = p.min_value
+            if p.max_value is not None:
+                schema["maximum"] = p.max_value
         if p.default is not None:
             schema["default"] = p.default
         if p.primary:
@@ -341,65 +343,6 @@ def build_json_schema(param_defs: dict[str, ParamDef]) -> dict[str, Any]:
     return schema
 
 
-def _msconvert_open_format_outfile(params: dict[str, Any], inputs: tuple[Path, ...], fmt: str) -> str:
-    """Output name for one mzML/mzXML converted to mzML/mzXML, else ''.
-
-    For an open-format input msconvert names the output after the file's own
-    source name, not after the input (measured: sampleA.mzML came out as
-    `_20170612_..._sample04.mzML`). Two copies of one run then write the same name
-    and the next step refuses them (INPUT_NAME_CLASH). The input's own name is
-    what a user expects; a vendor file already converts to its own stem. Left
-    alone when the name could not be passed safely (non-ASCII), the output is
-    not a plain mzML/mzXML, or the node takes several inputs / merges / lists.
-    """
-    ext = {"mzML": ".mzML", "mzXML": ".mzXML"}.get(fmt)
-    if (ext is None or len(inputs) != 1 or inputs[0].suffix.lower() not in {".mzml", ".mzxml"}
-            or any(params.get(k) for k in ("merge", "filelist", "extension", "gzip"))):
-        return ""
-    name = inputs[0].stem + ext
-    return name if name.isascii() else ""
-
-
-def _few(names: list[str], limit: int = 5) -> str:
-    shown = ", ".join(names[:limit])
-    return shown + (f" and {len(names) - limit} more" if len(names) > limit else "")
-
-
-def _relative_to_cwd(path: Path, cwd: Path) -> str:
-    """Bare file name when `path` sits directly in `cwd`, else the path as given."""
-    return path.name if path.parent == cwd else str(path)
-
-
-def _build_promex_command(params: dict[str, Any], inputs: tuple[Path, ...], output_dir: Path) -> list[str]:
-    cmd = _ip_launcher_prefix(params)
-    # ProMex.exe crashes whenever -i/-o resolves to a non-ASCII absolute path;
-    # staged inputs sit in output_dir (= cwd), so bare name / "." suffices.
-    cmd.append(f"-i={_relative_to_cwd(inputs[0], output_dir)}")
-    cmd.append("-o=.")
-    for key, flag in (
-        ("min_charge",     "-MinCharge"),
-        ("max_charge",     "-MaxCharge"),
-        ("min_mass",       "-MinMass"),
-        ("max_mass",       "-MaxMass"),
-        ("threads",        "-MaxThreads"),
-        ("bin_res_ppm",    "-BinResPPM"),
-        ("score_threshold", "-ScoreThreshold"),
-    ):
-        if params.get(key) is not None:
-            cmd.extend([flag, str(params[key])])
-    # ProMex flags use ":true"/":false" inline form
-    if (v := params.get("feature_map")) is not None:
-        cmd.append(f"-FeatureMap:{'true' if v else 'false'}")
-    if (v := params.get("score_extended")) is not None:
-        cmd.append(f"-Score:{'true' if v else 'false'}")
-    if (v := params.get("write_csv")) is not None:
-        cmd.append(f"-csv:{'true' if v else 'false'}")
-    if param_file := params.get("param_file"):
-        cmd.append(f"-ParamFile={param_file}")
-    cmd.extend(_extra_argv(params.get("extra_cmdline")))
-    return cmd
-
-
 def _stash_heap(decision: HeapDecision) -> None:
     """Hand a JVM tool's heap decision to the runner (`limits.take_decision`), which re-reads free
     memory when each JVM starts and writes an explicit ``ram_gb`` the system changed into the run's
@@ -414,19 +357,6 @@ def _jvm_ram(requested: Any, declared: int, tool: str) -> int:
     if not _previewing():
         _stash_heap(decision)
     return decision.heap_gb
-
-
-def _ascii_database(fasta: Path, output_dir: Path, prepare: list) -> Path:
-    """The FASTA as Philosopher is to be told it. Philosopher writes the database path
-    into the pepXML/protXML it makes (``database=``, ``reference_database=``) with every
-    non-ASCII byte turned into a space, and the report step then cannot open it
-    ("Cannot find database specified: .../   /x.fasta" for a folder named in Chinese). A path with
-    non-ASCII characters is linked into the step's directory under an ASCII name first."""
-    if str(fasta).isascii():
-        return fasta
-    staged = output_dir / (fasta.name if fasta.name.isascii() else "database" + fasta.suffix)
-    prepare.append(stepplan.Link(str(fasta), str(staged)))
-    return staged
 
 
 _PEPXML_ROOT = "msms_pipeline_analysis"
@@ -509,149 +439,57 @@ def _pepxml_tail_closed(tail: bytes) -> bool:
     return any(misc_suffix(end) for end in reversed(candidates))
 
 
-def _pepxml_closed(path: Path) -> bool:
+def _pepxml_closed_stream(fh: Any) -> bool:
+    """Check input root closure within at most 1 MiB of EOF on an already-opened binary stream."""
+    fh.seek(0, 2)
+    position = fh.tell()
+    remaining = min(position, _PEPXML_TAIL_WINDOW)
+    chunks = []
+    root = _PEPXML_ROOT.encode("ascii")
+    overlap = b""
+
+    def read_block() -> bytes:
+        nonlocal position, remaining
+        length = min(4096, remaining)
+        position -= length
+        remaining -= length
+        fh.seek(position)
+        block = fh.read(length)
+        chunks.append(block)
+        return block
+
+    # Healthy short tails stop after their first candidate. An
+    # unsuccessful suffix gets one further pass over the full window.
+    while remaining:
+        block = read_block() + overlap
+        if b"</" + root in block or b"<" + root in block:
+            if _pepxml_tail_closed(b"".join(reversed(chunks))):
+                return True
+            break
+        overlap = block[:len(root) + 1]
+    if not remaining:
+        return False
+    while remaining:
+        read_block()
+    return _pepxml_tail_closed(b"".join(reversed(chunks)))
+
+
+def _pepxml_closed(path: Path, *, workspace_root: str | os.PathLike[str] | None = None) -> bool:
     """Check input root closure within at most 1 MiB of EOF, without parsing results."""
+    from . import beneath_read, hookkit
+
+    ws = hookkit.active_workspace_root() if workspace_root is None else workspace_root
+    fd, _err = beneath_read.open_regular_fd(path, workspace_root=ws)
+    if fd is None:
+        return False
     try:
-        with path.open("rb") as fh:
-            fh.seek(0, 2)
-            position = fh.tell()
-            remaining = min(position, _PEPXML_TAIL_WINDOW)
-            chunks = []
-            root = _PEPXML_ROOT.encode("ascii")
-            overlap = b""
-
-            def read_block() -> bytes:
-                nonlocal position, remaining
-                length = min(4096, remaining)
-                position -= length
-                remaining -= length
-                fh.seek(position)
-                block = fh.read(length)
-                chunks.append(block)
-                return block
-
-            # Healthy short tails stop after their first candidate. An
-            # unsuccessful suffix gets one further pass over the full window.
-            while remaining:
-                block = read_block() + overlap
-                if b"</" + root in block or b"<" + root in block:
-                    if _pepxml_tail_closed(b"".join(reversed(chunks))):
-                        return True
-                    break
-                overlap = block[:len(root) + 1]
-            if not remaining:
-                return False
-            while remaining:
-                read_block()
-            return _pepxml_tail_closed(b"".join(reversed(chunks)))
+        with os.fdopen(fd, "rb") as fh:
+            return _pepxml_closed_stream(fh)
     except OSError:
         return False
 
 
-_EXPERIMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.,+-]*")
-
-
-def _pepxml_run(path: Path) -> str:
-    """The LC-MS run a pepXML belongs to: `interact-<run>[_rankN].pep.xml`,
-    `interact-<run>.mod.pep.xml`, or a search engine's `<run>.pepXML`."""
-    name = path.name
-    for suffix in (".mod.pep.xml", ".pep.xml", ".pepxml"):
-        if name.lower().endswith(suffix):
-            name = name[: -len(suffix)]
-            break
-    return re.sub(r"_rank\d+$", "", name.removeprefix("interact-"))
-
-
-_GLOB_CHARS = frozenset("*?[")
-
-
-def _experiment_of(run: str, rules: list[tuple[str, str]]) -> tuple[str, str | None] | None:
-    """`(experiment, entry)` for a run; None when no entry matches. `entry` is None when the
-    run matched an entry as a whole name (pass 1) and the entry's pattern when the run was
-    only taken in as a prefix match (pass 2), so the caller can say so.
-
-    Case-insensitive (Windows hands names back lower-cased). Pass 1 is the glob on
-    the whole run name, first entry wins. Pass 2 is runtime.samples.attribute's rule:
-    a literal entry that prefixes the run at a `. _ -` boundary, so a tool's suffix
-    (crystalc writes `<run>_c.pepXML`) does not make the run another sample; the
-    longest such entry wins, and `A1` never takes `A10_c`.
-    """
-    from fnmatch import fnmatchcase
-
-    from topdown_agent.runtime.sharding import has_key_prefix
-
-    low = run.casefold()
-    for name, pattern in rules:
-        if fnmatchcase(low, pattern.casefold()):
-            return name or run, None
-    best: tuple[int, str, str] | None = None
-    for name, pattern in rules:
-        key = pattern.casefold()
-        if not _GLOB_CHARS.intersection(key) and has_key_prefix(low, key) \
-                and (best is None or len(key) > best[0]):
-            best = (len(key), name or run, pattern)
-    return (best[1], best[2]) if best else None
-
-
-def _report_experiments(
-    pepxmls: list[Path], entries: Any, notes: list[str] | None = None,
-) -> dict[str, list[Path]] | None:
-    """Group a report's pepXMLs into experiments by its `experiments` param.
-
-    None when the param is empty: every run is reported as one experiment, the
-    behaviour every migrated template relies on. `<experiment>=<glob>` pools the
-    runs whose name matches; a bare `<glob>` makes each matching run its own
-    experiment, named after the run. The first matching entry wins. A run that
-    no entry matches is refused rather than dropped: leaving it out would
-    silently remove a sample from the matrix. A run taken in only as a prefix of an
-    entry (`ctrl` takes `ctrl_treat_mix`) is never silent: one line per such run goes
-    into `notes` for the caller to show.
-    """
-    if not entries:
-        return None
-    rules: list[tuple[str, str]] = []
-    for entry in entries:
-        name, sep, pattern = str(entry).partition("=")
-        name, pattern = (name.strip(), pattern.strip()) if sep else ("", name.strip())
-        if not pattern or (sep and not _EXPERIMENT_NAME.fullmatch(name)):
-            raise InputError(
-                f"philosopher-report experiments entry {entry!r}: expected "
-                "'<experiment>=<run glob>' or '<run glob>'; an experiment name is "
-                "letters, digits and _ . , + -"
-            )
-        rules.append((name, pattern))
-    groups: dict[str, list[Path]] = {}
-    unmatched: list[str] = []
-    for pep in pepxmls:
-        run = _pepxml_run(pep)
-        got = _experiment_of(run, rules)
-        if got is None:
-            unmatched.append(run)
-        else:
-            groups.setdefault(got[0], []).append(pep)
-            if got[1] is not None and notes is not None:
-                notes.append(f"{run} -> {got[0]} (matched by prefix of entry {got[1]!r})")
-    if unmatched:
-        # One pepXML against several experiments is a combined PeptideProphet
-        # output: the per-run names are gone and no edit here can match them.
-        # Without this note the agent keeps rewiring the downstream steps instead.
-        combined = (
-            " Only one pepXML arrived: the upstream peptideprophet step ran with "
-            "combine=true, which merges every run into one file. Set combine=false "
-            "on that step so each run keeps its own interact-<run>.pep.xml."
-            if len(pepxmls) == 1 and len(rules) > 1 else "")
-        raise InputError(
-            f"philosopher-report experiments: no entry matches run(s) "
-            f"{sorted(set(unmatched))}; entries are {list(entries)}.{combined}"
-        )
-    return groups
-
-
 logger = logging.getLogger(__name__)
-
-
-def _file_sha256(path: Path) -> str:
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -734,8 +572,8 @@ def _gather_spectra_dir(mzmls: list[Path], output_dir: Path, tool: str) -> Path:
     return dst_dir
 
 
-# Declared under tooldefs/<name>/ (tool.yaml, hooks.py), loaded once at import. Last in this
-# module, because the hooks modules import the helpers above.
-from .tooldefs import load_builtin
+# Declared under packs/<suite>/<version>/tools/<name>/, loaded once at import.
+from .packs import load_builtin as _load_pack_builtin
+from .packs import validate_builtin_specs as _validate_builtin_specs
 
-TOOL_SPECS: dict[ToolName, ToolSpec] = load_builtin()
+TOOL_SPECS: dict[ToolName, ToolSpec] = _validate_builtin_specs(_load_pack_builtin())

@@ -1,0 +1,8 @@
+pack_schema: 1
+tools:
+  diann:
+    comparability_locks:
+      locked:
+        - precursor_qvalue
+        - protein_qvalue
+        - matrix_spec_qvalue

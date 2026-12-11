@@ -743,7 +743,7 @@ class JobManager:
             return list(node.inputs)
         extras = extras_from_inputs(node.inputs)
         # Strict ancestors (nearest-first, excluding the direct parent) for
-        # tools whose input lives further up the chain (mspathfindert).
+        # tools whose input lives further up the chain.
         anc_facts = await self._store.list_ancestors(node.node_id)
         parent_ids = set(node.parent_node_ids)
         anc_pairs = [
@@ -873,11 +873,11 @@ class JobManager:
             if record is None or record["state"] in run_table.FINAL_STATES:
                 return {"found": True, "nodes": [], "task_cancelled": False}
             # the decision won: its pass is registered by the task it launches right after
-            for _ in range(50):
-                task = self.pipeline_tables.tasks.get(job_group_id)
-                if task is not None or record["run_id"] not in self.pipeline_tables.preparing:
-                    break
-                await asyncio.sleep(0.01)
+            wait_until = asyncio.get_running_loop().time() + 0.5
+            while ((task := self.pipeline_tables.tasks.get(job_group_id)) is None
+                   and record["run_id"] in self.pipeline_tables.preparing
+                   and asyncio.get_running_loop().time() < wait_until):
+                await asyncio.sleep(0.02)
             nodes = await self._store.list_nodes_by_job_group(job_group_id)
         active_record = record is not None and record["state"] in run_table.ACTIVE_STATES
         case = self.classify_run(record) if active_record else None

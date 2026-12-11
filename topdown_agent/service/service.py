@@ -6,10 +6,10 @@ import logging
 import os
 import re
 import secrets
-import shutil
 import sys
 import tomllib
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,11 +33,22 @@ from topdown_agent.runtime.models import InputSpec
 
 
 def _apply_derived_params(
-    spec: ToolSpec, normalized: dict[str, Any], errors: list[FieldError],
+    spec: ToolSpec,
+    normalized: dict[str, Any],
+    errors: list[FieldError],
+    explicit_keys: Collection[str] | None = None,
 ) -> None:
-    """Apply tool-specific parameter derivations declared next to its command builder."""
+    """Apply pack ``default_when`` and tool-specific parameter derivations."""
     if errors:
         return
+    source = (
+        normalized
+        if explicit_keys is None
+        else {k: normalized[k] for k in explicit_keys if k in normalized}
+    )
+    pack_res = checks.apply_default_when(spec, source)
+    if pack_res.applied:
+        normalized.update(pack_res.applied)
     mod = sys.modules.get(getattr(spec.build_command, "__module__", ""))
     derive = getattr(mod, "effective_cutoffs", None)
     if callable(derive):
@@ -50,12 +61,16 @@ def _runtime_params_with_cfg(
     normalized_params: dict[str, Any],
     binary_cfg: Any,
     errors: list[FieldError],
+    explicit_keys: Collection[str] | None = None,
 ) -> dict[str, Any]:
     """Merge configured binary parameters before applying tool-derived defaults and resource caps."""
     if binary_cfg is None or not binary_cfg.params:
         return dict(normalized_params)
     merged = {**raw_normalized, **binary_cfg.params}
-    _apply_derived_params(spec, merged, errors)
+    cfg_explicit = (
+        set(raw_normalized) if explicit_keys is None else set(explicit_keys)
+    ) | set(binary_cfg.params)
+    _apply_derived_params(spec, merged, errors, cfg_explicit)
     return _cap_resources(spec, merged, binary_cfg.params)
 
 
@@ -85,6 +100,28 @@ def _anchor_to_app(path: str, app_root: Path | None = None) -> str:
     if "/" not in path and "\\" not in path:
         return path
     return os.path.normpath(os.path.join(str(app_root or Path(__file__).resolve().parents[2]), path))
+
+
+def _anchor_rel_value(val: str, app_root: Path | None = None) -> str:
+    """Anchor explicit app-relative paths (`./`, `../`, `.\\`, `..\\`), including `;`-separated entries."""
+    prefixes = ("./", "../", ".\\", "..\\")
+    if ";" in val:
+        parts = [
+            _anchor_to_app(seg.replace("\\", "/"), app_root) if seg.startswith(prefixes) else seg
+            for seg in val.split(";")
+        ]
+        return ";".join(parts)
+    if val.startswith(prefixes):
+        return _anchor_to_app(val.replace("\\", "/"), app_root)
+    return val
+
+
+def _anchor_rel_map(values: dict[str, Any], app_root: Path | None = None) -> dict[str, Any]:
+    """Anchor explicit app-relative path strings in `[tools.*.params]` and `[env]`."""
+    return {
+        key: _anchor_rel_value(val, app_root) if isinstance(val, str) else val
+        for key, val in values.items()
+    }
 
 
 @dataclass
@@ -304,7 +341,7 @@ class ToolService:
 
     @classmethod
     def from_config_file(cls, path: str | Path, *, verify_binaries: bool = False) -> "ToolService":
-        p = Path(path).expanduser()
+        p = Path(os.path.abspath(Path(path).expanduser()))
         if not p.exists():
             raise FileNotFoundError(p)
         try:
@@ -328,7 +365,7 @@ class ToolService:
                 # or [tools.X.params] alone (e.g. a sibling-path override with no
                 # default_binary override needed).
                 extra_params = section.get("params")
-                extra_params = dict(extra_params) if isinstance(extra_params, dict) else {}
+                extra_params = _anchor_rel_map(extra_params) if isinstance(extra_params, dict) else {}
                 raw_sv = section.get("supported_versions")
                 supported = ((raw_sv,) if isinstance(raw_sv, str)
                              else tuple(str(x) for x in raw_sv) if isinstance(raw_sv, (list, tuple))
@@ -337,14 +374,14 @@ class ToolService:
                         and not supported \
                         and not extra_params:
                     continue
+                raw_bin, raw_lnc = section.get("binary"), section.get("launcher")
+                lnc = ("" if raw_lnc == "" else _anchor_to_app(str(raw_lnc), p.parent)) if raw_lnc is not None else None
                 binaries[name] = ToolBinaryConfig(
                     declared=any(section.get(k) is not None for k in ("binary", "launcher", "version")),
-                    explicit_binary=section.get("binary") is not None,
-                    binary=str(section.get("binary") or TOOL_SPECS[name].default_binary),
-                    launcher=str(section["launcher"]) if section.get("launcher") is not None else None,
+                    explicit_binary=raw_bin is not None,
+                    binary=_anchor_to_app(str(raw_bin), p.parent) if raw_bin else TOOL_SPECS[name].default_binary,
+                    launcher=lnc, supported_versions=supported, params=extra_params,
                     version=str(section["version"]) if section.get("version") is not None else None,
-                    supported_versions=supported,
-                    params=extra_params,
                 )
         process = data.get("process", {}) if isinstance(data.get("process", {}), dict) else {}
         env = data.get("env", {}) if isinstance(data.get("env", {}), dict) else {}
@@ -363,7 +400,8 @@ class ToolService:
                     if isinstance(supply, dict) else {})
         config = ToolServiceConfig(
             binaries=binaries, bundled_tools=bundled_tools, runtimes=runtimes,
-            roots=_roots.parse_roots_table(data), env={str(k): str(v) for k, v in env.items()},
+            roots=_roots.parse_roots_table(data),
+            env=_anchor_rel_map({str(k): str(v) for k, v in env.items()}),
             heartbeat_interval=float(process.get("heartbeat_interval", 5.0)),
             log_encoding=str(process.get("log_encoding", "utf-8")),
             log_decode_errors=str(process.get("log_decode_errors", "replace")),
@@ -452,8 +490,10 @@ class ToolService:
         resolved = await bounded_walk.to_thread(self._resolve_tool, tool, workspace=workspace, **kw)
         params = dict(params or {})
         raw_normalized, errors = self._coerce_params(resolved.spec, params)
+        errors.extend(FieldError(field=v.field, code=v.code, message=v.message)
+                      for v in checks.hatch_alias_conflicts(resolved.spec, params))
         normalized_params = dict(raw_normalized)
-        _apply_derived_params(resolved.spec, normalized_params, errors)
+        _apply_derived_params(resolved.spec, normalized_params, errors, params)
         # A program that is not there fails here, before a node or a run
         # directory exists — not when the process is started. `unverified` ("cannot
         # tell") does not stop a run; only a confirmed absence does.
@@ -471,11 +511,11 @@ class ToolService:
         tmp_output = Path(os.sep, "__td_preview__", uuid.uuid4().hex)
         output_placeholder = tmp_output
         runtime_params = _runtime_params_with_cfg(
-            resolved.spec, raw_normalized, normalized_params, resolved.binary_cfg, errors,
+            resolved.spec, raw_normalized, normalized_params, resolved.binary_cfg, errors, params,
         )
         runtime_params["_tool_version"] = resolved.tool_info.version
         runtime_params["binary_path"] = resolved.binary
-        if resolved.launcher is not None:
+        if resolved.launcher:
             runtime_params["launcher_path"] = resolved.launcher
         runtime_params["run_id"] = "preview"
         if workspace is not None:
@@ -500,16 +540,15 @@ class ToolService:
                 message=f"{clash}; give each input its own file name"))
 
         # Skip command_preview when any error already exists or inputs are
-        # empty — several tools do inputs[0] unguarded inside build_command
-        # (e.g. topfd line 339, toppic line 353) and a missing-input draft
+        # empty — some builders index inputs[0] directly and a missing-input draft
         # would surface here as IndexError instead of a field-level error
         # the client can render.
         if errors or not command_inputs:
             command_preview: tuple[str, ...] = ()
         else:
             try:
-                # build_command may block (philosopher/peptideprophet shell out
-                # to `philosopher workspace --init`). Off-load to a thread so the
+                # build_command may block (multi-step workspace builders shell out
+                # during init). Off-load to a thread so the
                 # validation preview doesn't stall the shared event loop.
                 # Under hookkit.preview() the builders compute the argv and
                 # neither write a file nor start a process: this runs
@@ -596,7 +635,7 @@ class ToolService:
             resolved.spec, raw_normalized, validation.normalized_params, resolved.binary_cfg, [],
         )
         runtime_params["binary_path"] = resolved.binary
-        if resolved.launcher is not None:
+        if resolved.launcher:
             runtime_params["launcher_path"] = resolved.launcher
         runtime_params["run_id"] = run_id
         if workspace is not None:
@@ -612,12 +651,9 @@ class ToolService:
 
         # A `script:` runs from its toolpack directory, which the sandbox does
         # not otherwise mount (design §10.3). Read-only.
-        if resolved.spec.origin == "workspace" and workspace is not None:
-            pack_dir = await bounded_walk.to_thread(toolpacks.workspace_pack_dir, workspace, tool)
-            extra_ro: tuple[str, ...] = (str(pack_dir),)
-        elif resolved.spec.origin == "user":
-            pack_dir = await asyncio.to_thread(trust.pack_dir_for, resolved.spec, workspace)
-            extra_ro = (str(pack_dir),)
+        if resolved.spec.origin in ("workspace", "user"):
+            pack_dir = await bounded_walk.to_thread(trust.pack_dir_for, resolved.spec, workspace)
+            extra_ro: tuple[str, ...] = (str(pack_dir),) if pack_dir is not None else ()
         else:
             extra_ro = ()
 
@@ -662,7 +698,7 @@ class ToolService:
             if tool in draft_set and tool not in TOOL_SPECS:
                 for root in tool_settings.registry_roots_for_workspace(workspace):
                     packs = tool_settings.user_packs_dir(root)
-                    if (packs / tool).is_dir():
+                    if toolpacks.find_user_pack_dir(packs, tool) is not None:
                         if enforce_enabled and tool in tool_settings.read_disabled(root):
                             installed = None
                             try:
@@ -683,7 +719,7 @@ class ToolService:
         if spec is None and tool not in TOOL_SPECS:
             for root in tool_settings.registry_roots_for_workspace(workspace):
                 packs = tool_settings.user_packs_dir(root)
-                if (packs / tool).is_dir():
+                if toolpacks.find_user_pack_dir(packs, tool) is not None:
                     spec = toolpacks.load_user_pack(packs, tool)
                     break
         if spec is None:
@@ -728,7 +764,7 @@ class ToolService:
         path = Path(command)
         if path.exists():
             return path
-        resolved = shutil.which(command)
+        resolved = toolpacks.resolve_bare_program(command)
         return Path(resolved) if resolved else None
 
     def _assert_executable(self, path: Path) -> None:
@@ -757,7 +793,7 @@ class ToolService:
                     f"find_tools(op='describe', tool='{spec.name}'))"
                 )
         for name in unknown:
-            # Nearest-name hint: a typo or a FragPipe-side spelling (e.g.
+            # Nearest-name hint: a typo or an upstream-side spelling (e.g.
             # `glyco_mode` vs `run_glyco_mode`) is the common case, and naming
             # the intended key lets the caller fix it in one round-trip instead
             # of re-reading the whole parameter list.
@@ -796,7 +832,7 @@ class ToolService:
         params: dict[str, Any],
     ) -> tuple[dict[str, Any], list[FieldError]]:
         normalized, errors = self._coerce_params(spec, params)
-        _apply_derived_params(spec, normalized, errors)
+        _apply_derived_params(spec, normalized, errors, params)
         return normalized, errors
 
     @staticmethod
@@ -842,7 +878,7 @@ class ToolService:
             raise ValueError(f"unsupported type for {name}: {pdef.type}")
 
         if pdef.type == "str_list":
-            # Per-MS-level numeric lists (FLASHDeconv -SD:min_snr) carry the
+            # Per-MS-level numeric lists (e.g. -SD:min_snr) carry the
             # range per element; the scalar check below cannot compare a list.
             # min_snr 0.0 used to pass here and fail the run 0.2 s in.
             for idx, item in enumerate(value):

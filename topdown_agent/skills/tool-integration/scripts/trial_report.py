@@ -137,30 +137,42 @@ def _gather_log_text(dot_run: Path, status: dict[str, Any], obs: dict[str, Any])
     return "\n".join(parts)
 
 
+def _find_meta_manifests(pack_dir: Path) -> list[Path]:
+    if (pack_dir / "meta.yml").is_file():
+        return [pack_dir / "meta.yml"]
+    suite_dir = pack_dir if (pack_dir / "suite.yml").is_file() else None
+    if suite_dir is None and pack_dir.is_dir():
+        vers = [p for p in sorted(pack_dir.iterdir()) if p.is_dir() and (p / "suite.yml").is_file()]
+        suite_dir = vers[0] if len(vers) == 1 else None
+    if suite_dir is None or not (suite_dir / "tools").is_dir():
+        return []
+    return sorted(p / "meta.yml" for p in (suite_dir / "tools").iterdir() if p.is_dir() and (p / "meta.yml").is_file())
+
+
 def _missing_required_patterns(pack_dir: Path | None, node_dir: Path, products: list[dict[str, Any]]) -> list[str]:
     if pack_dir is None:
         return []
-    manifest = pack_dir / "tool.yaml"
-    if not manifest.is_file():
-        return []
-    try:
-        doc = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        return []
     missing: list[str] = []
-    for out_spec in doc.get("outputs") or ():
-        if not isinstance(out_spec, dict) or out_spec.get("required") is False:
+    for manifest in _find_meta_manifests(pack_dir):
+        try:
+            doc = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
+        except (OSError, yaml.YAMLError):
             continue
-        pattern = str(out_spec.get("pattern") or "")
-        if not pattern:
+        if not isinstance(doc, dict):
             continue
-        matched = any(
-            (fnmatch.fnmatch(p["file"], pattern) or fnmatch.fnmatch(Path(p["file"]).name, pattern))
-            and (p.get("bytes", 0) > 0 or (node_dir / Path(p["file"]).name).is_file())
-            for p in products
-        )
-        if not matched and not any(node_dir.glob(pattern)):
-            missing.append(pattern)
+        for out_spec in doc.get("outputs") or ():
+            if not isinstance(out_spec, dict) or out_spec.get("required") is False:
+                continue
+            pattern = str(out_spec.get("pattern") or out_spec.get("glob") or "")
+            if not pattern:
+                continue
+            matched = any(
+                (fnmatch.fnmatch(p["file"], pattern) or fnmatch.fnmatch(Path(p["file"]).name, pattern))
+                and (p.get("bytes", 0) > 0 or (node_dir / Path(p["file"]).name).is_file())
+                for p in products
+            )
+            if not matched and not any(node_dir.glob(pattern)):
+                missing.append(pattern)
     return missing
 
 
@@ -276,7 +288,7 @@ def _check_verdict_failure(
         return emit_error(
             "RUN_FAILED",
             f"tool run exited {exit_code} with status {st_val or 'FAILED'} (hint: {hint})",
-            "inspect argv and tool logs under .run/, adjust tool.yaml, and re-run check",
+            "inspect argv and tool logs under .run/, adjust meta.yml, and re-run check",
             data=_record_failure_data(paths, base_data, {"hint_class": hint}),
         )
     missing = _missing_required_patterns(args.pack, node_dir, base_data["products"])
@@ -284,14 +296,14 @@ def _check_verdict_failure(
         return emit_error(
             "REQUIRED_OUTPUT_MISSING",
             f"required output pattern(s) missing or empty: {', '.join(missing)}",
-            "fix outputs[].pattern or run.argv.output in tool.yaml and re-run check",
+            "fix outputs[].pattern or run.argv.output in meta.yml and re-run check",
             data=_record_failure_data(paths, base_data, {"missing_patterns": missing}),
         )
     if _has_zero_records(facts, base_data["products"]):
         return emit_error(
             "ZERO_RECORDS",
             "tool exited 0 but its output table contains zero data rows",
-            "review example inputs and result parameters in tool.yaml, then re-run check",
+            "review example inputs and result parameters in meta.yml, then re-run check",
             data=_record_failure_data(paths, base_data, {"hint_class": "usage_or_params"}),
         )
     if _nothing_processed(facts):
@@ -307,7 +319,7 @@ def _check_verdict_failure(
             return emit_error(
                 "REFERENCE_MISMATCH",
                 "smoke output columns or row count differ from reference output",
-                "inspect data.differences against tool.yaml parameters and output parsing",
+                "inspect data.differences against meta.yml parameters and output parsing",
                 data=_record_failure_data(paths, base_data, diff),
             )
     return None

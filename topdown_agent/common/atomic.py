@@ -9,7 +9,9 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, BinaryIO
 
+from topdown_agent import platform_layer
 from topdown_agent.common.jsonio import dumps
+from topdown_agent.platform_layer import fd as fd_helpers
 
 
 class StateFileWriteError(OSError):
@@ -43,29 +45,37 @@ def commit_atomic(
     The caller owns the source until replacement. A directory sync error can occur after publication.
     """
     temporary, target = Path(source), Path(path)
+    if dst_dir_fd is not None and not fd_helpers.use_dir_fd():
+        parent_dir = fd_helpers.fd_real_path(dst_dir_fd)
+        temporary = parent_dir / temporary.name
+        target = parent_dir / target.name
+        dst_dir_fd = None
     if sync_file:
-        flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-        fd = (os.open(temporary, flags) if dst_dir_fd is None
-              else os.open(temporary.name, flags, dir_fd=dst_dir_fd))
+        access = os.O_RDWR if (platform_layer.IS_WINDOWS or os.name == "nt") else os.O_RDONLY
+        flags = access | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        fd = (fd_helpers.open_nofollow(temporary, flags) if dst_dir_fd is None
+              else os.open(temporary.name, flags | getattr(os, "O_NOFOLLOW", 0), dir_fd=dst_dir_fd))
         _sync_and_close(fd)
     if dst_dir_fd is not None:
         os.replace(temporary.name, target.name, src_dir_fd=dst_dir_fd, dst_dir_fd=dst_dir_fd)
         os.fsync(dst_dir_fd)
         return
     os.replace(temporary, target)
-    _sync_and_close(os.open(target.parent, os.O_RDONLY | os.O_DIRECTORY))
+    fd_helpers.sync_dir(target.parent)
     if temporary.parent != target.parent:
-        _sync_and_close(os.open(temporary.parent, os.O_RDONLY | os.O_DIRECTORY))
+        fd_helpers.sync_dir(temporary.parent)
 
 
 def _open_temporary(path: Path, mode: int, dst_dir_fd: int | None) -> tuple[int, str]:
-    if dst_dir_fd is None and mode == 0o600:
-        return tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    use_fd = dst_dir_fd if (dst_dir_fd is not None and fd_helpers.use_dir_fd()) else None
+    parent = fd_helpers.fd_real_path(dst_dir_fd) if (dst_dir_fd is not None and use_fd is None) else path.parent
+    if use_fd is None and mode == 0o600:
+        return tempfile.mkstemp(dir=parent, prefix=f".{path.name}.", suffix=".tmp")
     name = f".atomic-{secrets.token_hex(8)}.tmp"
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    if dst_dir_fd is not None:
-        return os.open(name, flags, mode, dir_fd=dst_dir_fd), name
-    temporary = str(path.parent / name)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    if use_fd is not None:
+        return os.open(name, flags, mode, dir_fd=use_fd), name
+    temporary = str(parent / name)
     return os.open(temporary, flags, mode), temporary
 
 
@@ -83,6 +93,7 @@ def atomic_write(
     if dst_dir_fd is None:
         target.parent.mkdir(parents=True, exist_ok=True)
     fd, temporary = _open_temporary(target, mode, dst_dir_fd)
+    use_fd = dst_dir_fd if (dst_dir_fd is not None and fd_helpers.use_dir_fd()) else None
     try:
         try:
             stream = os.fdopen(fd, "wb")
@@ -101,10 +112,10 @@ def atomic_write(
         commit_atomic(temporary, target, dst_dir_fd=dst_dir_fd, sync_file=False)
     except BaseException:
         with contextlib.suppress(OSError):
-            if dst_dir_fd is None:
+            if use_fd is None:
                 os.unlink(temporary)
             else:
-                os.unlink(temporary, dir_fd=dst_dir_fd)
+                os.unlink(temporary, dir_fd=use_fd)
         raise
 
 

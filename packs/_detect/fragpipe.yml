@@ -1,0 +1,18 @@
+pack_schema: 1
+id: fragpipe
+label: FragPipe
+probe:
+  files:
+  - fragpipe.exe
+  - fragpipe.bat
+  - fragpipe
+  uninstall_names:
+  - fragpipe
+  companions:
+  - msfragger
+  - ionquant
+  - philosopher
+  - crystalc
+  - ptmshepherd
+  - msbooster
+  - diatracer

@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from ...tool_roles import DECONV_TOOL, SEARCH_TOOL
+
 PlanKind = Literal["explore", "exploit"]
 
 
@@ -14,10 +16,10 @@ class Plan(BaseModel):
     changes: dict[str, Any] = Field(
         ...,
         description="Knobs to change relative to the CURRENT INCUMBENT, keyed '<tool>.<param>' "
-                    "(e.g. {'toppic.num_shift': 2} or {'topfd.ms_one_sn_ratio': 1.5}). Everything "
+                    f"(e.g. {{'{SEARCH_TOOL}.num_shift': 2}} or {{'{DECONV_TOOL}.ms_one_sn_ratio': 1.5}}). Everything "
                     "not named stays at the incumbent's value. Only knobs of this cycle's block. "
                     "One knob per plan unless the plan tests a named interaction. "
-                    "The PTM axis is 'toppic.ptm_strategy' / 'toppic.variable_ptms'.",
+                    f"The PTM axis is '{SEARCH_TOOL}.ptm_strategy' / '{SEARCH_TOOL}.variable_ptms'.",
     )
     knob: str = Field(
         "", description="The hypothesis knob this plan tests, '<tool>.<param>' (empty if none).",

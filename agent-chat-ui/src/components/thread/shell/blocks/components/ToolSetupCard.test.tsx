@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LANG_STORAGE_KEY, LangProvider } from "@/i18n";
 import { loadRegistry, registryCache, resetToolRegistry } from "@/lib/tool-registry/registry";
 import type {
-  AcademicProfile,
   CatalogModuleSpec,
   RestrictedToolCatalogSpec,
   ToolTaskSnapshot,
@@ -93,7 +92,6 @@ function makeTask(overrides: Partial<ToolTaskSnapshot> = {}): ToolTaskSnapshot {
 type MockBackendState = {
   catalog: ToolsCatalog;
   tasks: ToolTaskSnapshot[];
-  profile: AcademicProfile | null;
   registryTools?: Array<{
     name: string;
     label: string;
@@ -146,9 +144,6 @@ function installMockFetch(state: MockBackendState) {
     }
     if (url.endsWith("/api/tools/tasks")) {
       return jsonResponse(200, { tasks: state.tasks });
-    }
-    if (url.endsWith("/api/tools/academic-profile")) {
-      return jsonResponse(200, { profile: state.profile });
     }
     if (method === "POST" && url.endsWith("/api/tools/modules/install")) {
       const body = init?.body ? JSON.parse(String(init.body)) : {};
@@ -244,7 +239,6 @@ describe("ToolSetupCard", () => {
         restricted: [makeRestricted({ name: "msfragger", installed: false })],
       },
       tasks: [],
-      profile: null,
       onInstallModules: installSpy,
     });
 
@@ -293,7 +287,6 @@ describe("ToolSetupCard", () => {
         restricted: [],
       },
       tasks: [],
-      profile: null,
       onInstallModules: installSpy,
     });
 
@@ -330,7 +323,6 @@ describe("ToolSetupCard", () => {
         restricted: [makeRestricted({ name: "msfragger", installed: false })],
       },
       tasks: [],
-      profile: null,
     });
 
     renderWithProviders(<ToolSetupCard tools={["msfragger"]} />);
@@ -356,7 +348,6 @@ describe("ToolSetupCard", () => {
         restricted: [makeRestricted({ name: "msfragger", installed: false })],
       },
       tasks: [],
-      profile: null,
     });
 
     renderWithProviders(<ToolSetupCard modules={["bottomup-open"]} tools={["msfragger"]} />);
@@ -379,7 +370,6 @@ describe("ToolSetupCard", () => {
         restricted: [makeRestricted({ name: "msfragger", installed: true })],
       },
       tasks: [],
-      profile: null,
     });
 
     renderWithProviders(
@@ -407,7 +397,6 @@ describe("ToolSetupCard", () => {
         restricted: [makeRestricted({ name: "msfragger", installed: true })],
       },
       tasks: [makeTask({ task_id: "active-1", targets: ["bottomup-open"], status: "running" })],
-      profile: null,
       onCancelTask: cancelSpy,
     };
     installMockFetch(backend);
@@ -463,7 +452,6 @@ describe("ToolSetupCard", () => {
         restricted: [],
       },
       tasks: [],
-      profile: null,
     });
 
     renderWithProviders(<ToolSetupCard modules={["bottomup-open"]} />, {
@@ -492,7 +480,6 @@ describe("ToolSetupCard", () => {
         restricted: [makeRestricted({ name: "msfragger", installed: false })],
       },
       tasks: [],
-      profile: null,
     });
 
     renderWithProviders(<ToolSetupCard />);
@@ -513,7 +500,6 @@ describe("ToolSetupCard", () => {
         restricted: [],
       },
       tasks: [],
-      profile: null,
       registryTools: [
         makeRegistryTool({ name: "ws-custom-tool", origin: "workspace", available: true, state: "ok" }),
       ],
@@ -551,7 +537,6 @@ describe("ToolSetupCard", () => {
         ],
       },
       tasks: [],
-      profile: null,
       registryTools: [
         makeRegistryTool({
           name: "msfragger-closed",
@@ -587,7 +572,6 @@ describe("ToolSetupCard", () => {
         ],
       },
       tasks: [],
-      profile: null,
       registryTools: [
         makeRegistryTool({
           name: "msfragger-closed",
@@ -623,7 +607,6 @@ describe("ToolSetupCard", () => {
         ],
       },
       tasks: [],
-      profile: null,
       registryTools: [
         makeRegistryTool({
           name: "msfragger-closed",
@@ -667,7 +650,6 @@ describe("ToolSetupCard", () => {
         restricted: [],
       },
       tasks: [],
-      profile: null,
     });
 
     renderWithProviders(<ToolSetupCard modules={["bottomup-open"]} />, {
@@ -692,7 +674,6 @@ describe("ToolSetupCard", () => {
         restricted: [],
       },
       tasks: [],
-      profile: null,
     };
     installMockFetch(backend);
 
@@ -723,7 +704,6 @@ describe("ToolSetupCard", () => {
         restricted: [],
       },
       tasks: [],
-      profile: null,
       registryTools: [],
     });
 
@@ -745,7 +725,6 @@ describe("ToolSetupCard", () => {
         restricted: [],
       },
       tasks: [],
-      profile: null,
       registryTools: [
         makeRegistryTool({
           name: "sage",
@@ -781,7 +760,6 @@ describe("ToolSetupCard", () => {
         ],
       },
       tasks: [],
-      profile: null,
       registryTools: [
         makeRegistryTool({
           name: "msfragger-closed",

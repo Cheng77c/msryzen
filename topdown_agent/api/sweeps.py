@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict
 
 from topdown_agent.api.deps import get_sweep_manager, resolve_sweep_outputs_root
 from topdown_agent.api.idents import check_ident_or_400, reject_bad_path_idents
+from topdown_agent.runtime.experimentalist.config import MODES as _SWEEP_MODES
 from topdown_agent.runtime.experimentalist.store import SweepConflictError
 
 router = APIRouter(prefix="/autosearch", tags=["sweeps"], dependencies=[Depends(reject_bad_path_idents)])
@@ -23,23 +24,29 @@ class StartSweepBody(BaseModel):
     # model did not declare (`proposer` once) ran with the default instead.
     model_config = ConfigDict(extra="forbid")
 
-    # What to tune: "toppic" (search a given .msalign), "topfd" (tune the
-    # deconvolution, TopPIC fixed) or "joint" (both). Omitted → inferred:
-    # dataset_path given → toppic, mzml_path alone → joint.
-    mode: Literal["toppic", "topfd", "joint"] | None = None
-    objective: Literal["balanced", "depth", "annotation"] | None = None
-    # .msalign for mode=toppic. Not accepted by topfd/joint: their baseline is
-    # deconvoluted in the loop with the default TopFD parameters.
+    # What to tune: search tool mode (search a given .msalign), deconv tool
+    # mode (tune deconvolution, search fixed), or "joint" (both). Omitted →
+    # inferred: dataset_path given → search mode, mzml_path alone → joint.
+    mode: Literal[_SWEEP_MODES] | None = None
+    objective: str | None = None
+    program: str | None = None
+    harness: Literal["v1", "v2"] | None = None
+    pipeline: dict[str, Any] | None = None
+    template: str | None = None
+    phases: list[dict[str, Any]] | None = None
+    variant_table_path: str | None = None
+    # .msalign for search-only mode. Not accepted by deconv/joint modes: their
+    # baseline is deconvoluted in the loop with default deconvolution params.
     dataset_path: str | None = None
     fasta_path: str
-    feature_path: str | None = None  # optional TopFD .feature file; auto-detected if omitted
-    # Raw mzML for mode=topfd/joint.
+    feature_path: str | None = None  # optional deconvolution .feature file; auto-detected if omitted
+    # Raw mzML for deconv/joint modes.
     mzml_path: str | None = None
     # "holdout" (default): select on half A of the spectra, adopt only if the
     # choice also beats the defaults on half B. "none": all spectra, no check.
     validation: Literal["holdout", "none"] | None = None
     # Parameters pinned for every trial and never tuned, per tool — e.g. the
-    # TopPIC configuration that scores a topfd sweep.
+    # search configuration that scores a deconvolution sweep.
     fixed_params: dict[str, dict[str, Any]] | None = None
     # Minimum baseline count on the selection split before tuning (None → default).
     depth_gate: int | None = None
@@ -122,7 +129,21 @@ async def _start(sm, body: StartSweepBody, thread_id: str, outputs_root):
         depth_gate=body.depth_gate,
         proposer=body.proposer,
         split_salt=body.split_salt,
+        program_name=body.program.strip() if body.program is not None else None,
+        harness=body.harness,
+        pipeline=body.pipeline,
+        template=body.template.strip() if body.template is not None else None,
+        phases=body.phases,
+        variant_table_path=body.variant_table_path.strip() if body.variant_table_path else None,
     )
+
+
+@router.get("/programs")
+async def list_programs():
+    """Return metadata for all registered Search Harness v2 programs."""
+    from topdown_agent.runtime.search_harness.registry import default_registry
+
+    return {"programs": [m.to_dict() for m in default_registry().list_programs()]}
 
 
 @router.get("")
@@ -299,6 +320,26 @@ async def get_trials(run_id: str):
     """Trial ledger (engine 3), single-knob paired effects and measured evidence."""
     sm = await get_sweep_manager()
     return await sm.list_trials(run_id)
+
+
+@router.get("/{run_id}/world-state")
+async def get_world_state(run_id: str):
+    """Confined Search Harness v2 WorldState snapshot (trials, archive, evidence)."""
+    sm = await get_sweep_manager()
+    data = await sm.get_world_state(run_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"WorldState not found: {run_id}")
+    return data
+
+
+@router.get("/{run_id}/evidence")
+async def get_evidence(run_id: str, kind: str | None = Query(None)):
+    """Confined faceted Search Harness v2 evidence ledger with optional kind filter."""
+    sm = await get_sweep_manager()
+    data = await sm.get_evidence(run_id, kind=kind)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"AutoSearch run not found: {run_id}")
+    return data
 
 
 @router.get("/{run_id}/steering")

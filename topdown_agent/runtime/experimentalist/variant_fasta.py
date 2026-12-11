@@ -1,8 +1,8 @@
 """Offline single-amino-acid substitution expansion for FASTA search databases.
 
 FDR impact note:
-    Adding variant sequences expands the target database against which TopPIC
-    generates shuffled decoys. At a fixed 1% target-decoy FDR, enlarging the
+    Adding variant sequences expands the target database against which the search
+    engine generates shuffled decoys. At a fixed 1% target-decoy FDR, enlarging the
     target space by 1.1x-2x increases decoy competition and raises the score
     threshold required to pass, which can reduce baseline identifications when
     few spectra actually carry the expanded variants. This helper is therefore

@@ -218,7 +218,6 @@ def _spec() -> ToolSpec:
     return ToolSpec(
         name="toppic", default_binary=PY, version="0", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=("*.out",), build_command=build,
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda i, p: None},
         outputs=(OutputDecl("*.out", required=True),))
 
 
@@ -491,7 +490,6 @@ def _stubborn_spec() -> ToolSpec:
     return ToolSpec(
         name="toppic", default_binary=PY, version="0", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=("*.out",), build_command=build,
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda i, p: None},
         outputs=(OutputDecl("*.out", required=True),))
 
 

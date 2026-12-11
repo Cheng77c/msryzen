@@ -56,13 +56,13 @@ _CONCISE_DESCRIBE_FIELDS = (
 _SEARCH_FIELDS = ("name", "label", "summary", "family", "available", "verified",
                   "unavailable_reason", "state", "source", "input_compatibility")
 _DRAFT_NOTE = (
-    "Unregistered workspace draft; edits to .msryzen/toolpacks/<name>/tool.yaml apply "
-    "immediately on the next run_workflow without any cache or reactivation step. "
+    "Unregistered workspace draft; edits to .msryzen/toolpacks/<suite>/<version>/{suite.yml, tools/<tool>/meta.yml} "
+    "apply immediately on the next run_workflow without any cache or reactivation step. "
     "Re-run run_workflow and verify valid records in primary/required output artifacts "
     "before judging success or calling register_toolpack."
 )
 _DRAFT_MESSAGE = (
-    "包含未注册的工作区草稿：修改 .msryzen/toolpacks/<name>/tool.yaml 后无需等待缓存或重新激活，"
+    "包含未注册的工作区草稿：修改 .msryzen/toolpacks/<suite>/<version>/{suite.yml, tools/<tool>/meta.yml} 后无需等待缓存或重新激活，"
     "下次 run_workflow 即刻按磁盘最新草稿生效；修改后必须重新试跑并核对主要结果产物中的记录数，"
     "未经试跑的草稿不算集成完成"
 )

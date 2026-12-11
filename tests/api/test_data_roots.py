@@ -168,3 +168,18 @@ def test_post_data_roots_resolves_relative_paths_against_the_workspace(
     r = api_client.post("/threads/t1/data-roots", json={"paths": ["../data"]})
     assert r.status_code == 400 and "outside the workspace" in r.json()["error"]
     assert _external_roots(tmp_path) == []
+
+
+@pytest.mark.parametrize("slash_root", ["/", "//", "\\\\", "///"])
+def test_directory_error_and_data_roots_reject_pure_slashes_even_when_missing(
+    slash_root: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Pure slash/backslash strings report filesystem root even if Path.exists() is False (Win '//')."""
+    from topdown_agent.api import threads as threads_api
+
+    monkeypatch.setattr(threads_api.Path, "exists", lambda _self: False)
+    err = threads_api._directory_error(slash_root)
+    assert err is not None and "filesystem root" in err[0]
+
+    roots, root_err = threads_api._data_directories([slash_root], str(tmp_path))
+    assert roots == [] and root_err is not None and "filesystem root" in root_err

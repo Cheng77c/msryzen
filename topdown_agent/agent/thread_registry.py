@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from topdown_agent.db.bootstrap import sqlite_uri_path
 from topdown_agent.db.legacy_data import old_data_paths, read_legacy_database
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,7 @@ def scan_checkpoints(db_path: str, skip: set[str]) -> list[dict[str, Any]]:
     """One entry per root thread in checkpoints.db whose id is not in ``skip``."""
     if not os.path.exists(db_path):
         return []
-    conn = sqlite3.connect(f"{Path(db_path).resolve().as_uri()}?mode=ro", uri=True, timeout=10)
+    conn = sqlite3.connect(f"{sqlite_uri_path(Path(db_path).resolve()).as_uri()}?mode=ro", uri=True, timeout=10)
     try:
         try:
             spans = conn.execute(
@@ -135,7 +136,7 @@ def reconcile(threads: list[dict[str, Any]], found: list[dict[str, Any]]) -> tup
 def _current_thread_ids(path: Path, table: str) -> set[str]:
     if not path.is_file():
         return set()
-    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=10)) as conn:
+    with closing(sqlite3.connect(f"{sqlite_uri_path(path.resolve()).as_uri()}?mode=ro", uri=True, timeout=10)) as conn:
         exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)).fetchone()
         return {row[0] for row in conn.execute(f"SELECT DISTINCT thread_id FROM {table}")} if exists else set()
 

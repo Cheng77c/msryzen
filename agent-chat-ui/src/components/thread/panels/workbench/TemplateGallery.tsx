@@ -75,19 +75,19 @@ export type TemplateToolIssue = {
   reason?: string | null;
 };
 
-type GroupId = "builtin" | "fragpipe" | "user";
+type GroupId = "builtin" | "migrated" | "user";
 
 /** Own templates first: what was saved here is what gets reused most. */
-const GROUPS: GroupId[] = ["user", "builtin", "fragpipe"];
+const GROUPS: GroupId[] = ["user", "builtin", "migrated"];
 
 /** The same id can exist in both stores, so state and keys follow scope + id. */
 const tplKey = (t: TemplateLite) => `${t.scope ?? ""}:${t.id}`;
 
-/** User templates by origin; among the official ones, the FragPipe migration
+/** User templates by origin; among the official ones, the migrated suite
  *  output (templates/official/migrated/) is the `fp-` id family. */
 export function templateGroup(t: TemplateLite): GroupId {
   if (t.origin === "user" || isUserScope(t.scope)) return "user";
-  return t.id.startsWith("fp-") ? "fragpipe" : "builtin";
+  return t.id.startsWith("fp-") ? "migrated" : "builtin";
 }
 
 export const TEMPLATE_MIME = "application/x-bu-template";
@@ -98,11 +98,23 @@ const ID_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 const day = (iso?: string) => (iso ? iso.slice(0, 10) : "");
 
-/** Inside the FragPipe group every label opens with the same "FragPipe — ";
+const MIGRATED_SUITE_PREFIX_RE = /^(.+?)\s+—\s+/;
+
+/** Inside the migrated group every label opens with "<Suite> — ";
  *  the card drops it so the part that differs is what fits. */
 const shortLabel = (t: TemplateLite): string => {
   const full = t.label || t.id;
-  return templateGroup(t) === "fragpipe" ? full.replace(/^FragPipe\s+—\s+/, "") : full;
+  return templateGroup(t) === "migrated" ? full.replace(MIGRATED_SUITE_PREFIX_RE, "") : full;
+};
+
+/** Extract the migrated suite's display name from its official template labels. */
+const migratedSuiteLabel = (templates: readonly TemplateLite[] | null): string | null => {
+  for (const t of templates ?? []) {
+    if (templateGroup(t) !== "migrated") continue;
+    const match = MIGRATED_SUITE_PREFIX_RE.exec(t.label || "");
+    if (match?.[1]) return match[1];
+  }
+  return null;
 };
 
 /** The tools that stop a template from loading, and those only doubted. */
@@ -303,10 +315,14 @@ export function TemplateGallery({
   );
 
   const searching = query.trim() !== "";
-  const groupLabel = (g: GroupId) =>
-    g === "user"
-      ? wp("wbPal.tpl.groupUser")
-      : tr(g === "builtin" ? "template.group.builtin" : "template.group.fragpipe");
+  const migratedSuite = migratedSuiteLabel(templates);
+  const groupLabel = (g: GroupId) => {
+    if (g === "user") return wp("wbPal.tpl.groupUser");
+    if (g === "builtin") return tr("template.group.builtin");
+    return migratedSuite
+      ? tr("template.group.migrated", { suite: migratedSuite })
+      : tr("template.group.migratedFallback");
+  };
 
   let body: React.ReactNode;
   if (failed !== null)

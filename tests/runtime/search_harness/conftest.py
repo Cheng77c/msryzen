@@ -7,8 +7,8 @@ from pathlib import Path
 from typing import Any
 
 from topdown_agent.service.models import ParamDef
+from topdown_agent.service.packs.fields import Analyzer, FileParam
 from topdown_agent.service.specs import ToolSpec
-from topdown_agent.service.tooldefs.fields import Analyzer, FileParam
 
 
 def _noop_cmd(_params: dict[str, Any], _inputs: tuple[Path, ...], _out: Path) -> list[str]:

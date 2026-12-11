@@ -24,12 +24,12 @@ import time
 from pathlib import Path
 
 import pytest
-import yaml
 
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy, write_user_pack
 from topdown_agent.service import netproxy as netproxy_mod
 from topdown_agent.service import seccomp as seccomp_mod
 from topdown_agent.service import toolsandbox as T
+from topdown_agent.service.packs import loader as pack_loader
 from topdown_agent.service.sandbox import SandboxConfigError
 from topdown_agent.service.specs import TOOL_SPECS
 
@@ -519,7 +519,7 @@ class TestExecutableAllowlist:
 
     def test_pack_root_and_opt_subdir_and_backend_prefix_are_allowed(self, tmp_path: Path, monkeypatch) -> None:
         ws_root = tmp_path / "sessions"
-        own_pack = ws_root / "mine" / ".msryzen" / "toolpacks" / "mypack"
+        own_pack = write_user_pack(ws_root / "mine" / ".msryzen" / "toolpacks", "mypack", "1")
         other_exe = _make_stub_exe(ws_root / "theirs" / "bin" / "evil")
         own_exe = _make_stub_exe(own_pack / "bin" / "good")
         monkeypatch.setenv("STUDIO_THREAD_WORKSPACE_ROOT", str(ws_root))
@@ -548,7 +548,7 @@ class TestExecutableAllowlist:
 
     @needs_bwrap
     def test_symlinked_tool_inside_allowlist_mounts_target_dir_and_runs(self, tmp_path: Path, monkeypatch) -> None:
-        pack = tmp_path / "ws" / ".msryzen" / "toolpacks" / "pack"
+        pack = write_user_pack(tmp_path / "ws" / ".msryzen" / "toolpacks", "pack", "1")
         target_dir = tmp_path / "opt_like" / "bin"
         real_exe = _make_stub_exe(target_dir / "realtool", "#!/bin/sh\necho TARGET_RAN\n")
         link_exe = pack / "bin" / "tool"
@@ -590,7 +590,6 @@ class TestExecutableAllowlist:
     async def test_user_packs_and_execution_launch_pass_pack_root_and_fail_closed(
         self, tmp_path: Path, monkeypatch,
     ) -> None:
-        from tests.service._toolyaml import load_pack
         from topdown_agent.service import registry, user_packs
         from topdown_agent.service.execution import context, launch
         from topdown_agent.service.models import ToolServiceConfig
@@ -601,24 +600,22 @@ class TestExecutableAllowlist:
         monkeypatch.setenv("STUDIO_THREAD_WORKSPACE_ROOT", str(ws_root))
 
         # Pack with local binary succeeds inspect, startup_probe & launch via pack_root
-        local_pack = ws_root / "mine" / ".msryzen" / "toolpacks" / "localpack"
-        local_pack.mkdir(parents=True)
-        local_exe = _make_stub_exe(local_pack / "bin" / "runme")
         cmd_block = {
             "param_style": "openms",
             "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
             "output": {"flag": "-out", "name": "{stem}_out.txt"},
         }
-        write_tool_yaml(local_pack, yaml.safe_dump({
+        local_pack = write_pack_from_legacy(ws_root / "mine" / ".msryzen" / "toolpacks", {
             "schema_version": 1, "name": "localpack", "version": "1", "label": "localpack",
             "summary": "s", "family": ["utility"], "default_binary": "bin/runme",
             "supported_input_extensions": [".txt"], "expected_output_patterns": ["*_out.txt"],
             "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
             "command": cmd_block,
-        }, sort_keys=False))
+        })
+        local_exe = _make_stub_exe(local_pack / "tools" / "localpack" / "bin" / "runme")
         found = user_packs.inspect(str(local_pack), registry.default_locator)
         assert found.report["ok"], found.errors_en
-        _, spec, _ = load_pack(local_pack, origin="workspace", strict=True)
+        spec = pack_loader.load_suite(local_pack, origin="workspace", strict=True)["localpack"]
         probe_receipt = user_packs.startup_probe(spec, str(local_pack), registry.default_locator)
         assert probe_receipt["ran"] is True and probe_receipt["ok"] is True, probe_receipt
 
@@ -639,18 +636,16 @@ class TestExecutableAllowlist:
 
         # Cross-session binary outside pack_root is refused by inspect, startup_probe & launch
         other_exe = _make_stub_exe(ws_root / "other" / "evil")
-        bad_pack = tmp_path / "badpack"
-        bad_pack.mkdir(parents=True)
-        write_tool_yaml(bad_pack, yaml.safe_dump({
+        bad_pack = write_pack_from_legacy(tmp_path, {
             "schema_version": 1, "name": "badpack", "version": "1", "label": "badpack",
             "summary": "s", "family": ["utility"], "default_binary": str(other_exe),
             "supported_input_extensions": [".txt"], "expected_output_patterns": ["*_out.txt"],
             "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
             "command": cmd_block,
-        }, sort_keys=False))
+        })
         bad_found = user_packs.inspect(str(bad_pack), registry.default_locator)
         assert not bad_found.report["ok"]
-        _, bad_spec, _ = load_pack(bad_pack, origin="user", strict=False)
+        bad_spec = pack_loader.load_suite(bad_pack, origin="user", strict=False)["badpack"]
         bad_probe = user_packs.startup_probe(bad_spec, str(bad_pack), registry.default_locator)
         assert bad_probe["ran"] is False and bad_probe["ok"] is False
         bad_cfg = context.RunConfig(spec=bad_spec, input_specs=(), output_root=out, config=ToolServiceConfig())
@@ -665,7 +660,7 @@ class TestExecutableAllowlist:
         self, tmp_path: Path, monkeypatch,
     ) -> None:
         ws_root = tmp_path / "sessions"
-        own_pack = ws_root / "mine" / ".msryzen" / "toolpacks" / "mypack"
+        own_pack = write_user_pack(ws_root / "mine" / ".msryzen" / "toolpacks", "mypack", "1")
         other = ws_root / "theirs"
         other_secret = other / "secret.txt"
         other_secret.parent.mkdir(parents=True)
@@ -692,8 +687,7 @@ class TestExecutableAllowlist:
     def test_symlinked_parent_dir_binds_only_resolved_real_path(self, tmp_path: Path, monkeypatch) -> None:
         allowed = tmp_path / "allowed_real"
         exe = _make_stub_exe(allowed / "tool")
-        pack = tmp_path / "ws" / ".msryzen" / "toolpacks" / "pack"
-        pack.mkdir(parents=True)
+        pack = write_user_pack(tmp_path / "ws" / ".msryzen" / "toolpacks", "pack", "1")
         link_dir = pack / "dirlink"
         link_dir.symlink_to(allowed)
         monkeypatch.setenv("STUDIO_SANDBOX_EXEC_PREFIXES", json.dumps([str(allowed)]))
@@ -708,7 +702,7 @@ class TestExecutableAllowlist:
         self, tmp_path: Path, monkeypatch,
     ) -> None:
         ws_root = tmp_path / "sessions"
-        own_pack = ws_root / "mine" / ".msryzen" / "toolpacks" / "mypack"
+        own_pack = write_user_pack(ws_root / "mine" / ".msryzen" / "toolpacks", "mypack", "1")
         own_exe = _make_stub_exe(own_pack / "bin" / "tool")
         other_secret = ws_root / "theirs" / "secret_libs"
         other_secret.mkdir(parents=True)
@@ -753,10 +747,19 @@ class TestExecutableAllowlist:
         from topdown_agent.service import registry, user_packs
 
         ws_root = tmp_path / "sessions"
-        own_pack = ws_root / "mine" / ".msryzen" / "toolpacks" / "hlpack"
+        own_pack = write_pack_from_legacy(ws_root / "mine" / ".msryzen" / "toolpacks", {
+            "schema_version": 1, "name": "hlpack", "version": "1", "label": "hlpack",
+            "summary": "s", "family": ["utility"], "default_binary": "bin/tool",
+            "supported_input_extensions": [".txt"], "expected_output_patterns": ["*_out.txt"],
+            "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
+            "command": {"param_style": "openms",
+                        "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
+                        "output": {"flag": "-out", "name": "{stem}_out.txt"}},
+        })
+        own_tdir = own_pack / "tools" / "hlpack"
         other_secret = _make_stub_exe(ws_root / "theirs" / "secret_bin")
-        (own_pack / "bin").mkdir(parents=True)
-        hl_exe = own_pack / "bin" / "tool"
+        (own_tdir / "bin").mkdir(parents=True)
+        hl_exe = own_tdir / "bin" / "tool"
         os.link(other_secret, hl_exe)
         monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path / "studio"))
         monkeypatch.setenv("STUDIO_THREAD_WORKSPACE_ROOT", str(ws_root))
@@ -767,24 +770,15 @@ class TestExecutableAllowlist:
         with pytest.raises(T.ProgramLocationRefused):
             T.build_argv([str(hl_exe)], output_root=out, binary=str(hl_exe), pack_root=own_pack)
 
-        write_tool_yaml(own_pack, yaml.safe_dump({
-            "schema_version": 1, "name": "hlpack", "version": "1", "label": "hlpack",
-            "summary": "s", "family": ["utility"], "default_binary": "bin/tool",
-            "supported_input_extensions": [".txt"], "expected_output_patterns": ["*_out.txt"],
-            "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
-            "command": {"param_style": "openms",
-                        "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
-                        "output": {"flag": "-out", "name": "{stem}_out.txt"}},
-        }, sort_keys=False))
         found = user_packs.inspect(str(own_pack), registry.default_locator)
         assert not found.report["ok"]
 
         hl_exe.unlink()
         _make_stub_exe(hl_exe)
-        (own_pack / "lib").mkdir()
+        (own_tdir / "lib").mkdir()
         other_lib = ws_root / "theirs" / "secret.so"
         other_lib.write_text("LIB\n", encoding="utf-8")
-        os.link(other_lib, own_pack / "lib" / "libbad.so")
+        os.link(other_lib, own_tdir / "lib" / "libbad.so")
         with pytest.raises(T.ProgramLocationRefused):
             T.check_program(str(hl_exe), pack_root=own_pack)
 
@@ -799,7 +793,6 @@ class TestExecutableAllowlist:
     async def test_nonexistent_abs_binary_and_disallowed_launcher_are_refused(
         self, tmp_path: Path, monkeypatch,
     ) -> None:
-        from tests.service._toolyaml import load_pack
         from topdown_agent.service import registry, user_packs
         from topdown_agent.service.execution import context, launch
         from topdown_agent.service.models import ToolServiceConfig
@@ -818,33 +811,29 @@ class TestExecutableAllowlist:
             "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
             "output": {"flag": "-out", "name": "{stem}_out.txt"},
         }
-        pack_missing = tmp_path / "pack-missing"
-        pack_missing.mkdir()
-        write_tool_yaml(pack_missing, yaml.safe_dump({
+        pack_missing = write_pack_from_legacy(tmp_path, {
             "schema_version": 1, "name": "pack-missing", "version": "1", "label": "pm",
             "summary": "s", "family": ["utility"], "default_binary": missing_abs,
             "supported_input_extensions": [".txt"], "expected_output_patterns": ["*_out.txt"],
             "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
             "command": cmd_block,
-        }, sort_keys=False))
+        })
         insp_missing = user_packs.inspect(str(pack_missing), registry.default_locator)
         assert not insp_missing.report["ok"]
         assert any("位于沙箱不允许的目录" in e for e in insp_missing.report["errors"])
 
         bad_launcher = _make_stub_exe(tmp_path / "unlisted_launcher" / "launch")
-        pack_launch = tmp_path / "pack-launch"
-        pack_launch.mkdir()
-        write_tool_yaml(pack_launch, yaml.safe_dump({
+        pack_launch = write_pack_from_legacy(tmp_path, {
             "schema_version": 1, "name": "pack-launch", "version": "1", "label": "pl",
             "summary": "s", "family": ["utility"], "default_binary": "/bin/true",
             "launcher": str(bad_launcher),
             "supported_input_extensions": [".txt"], "expected_output_patterns": ["*_out.txt"],
             "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
             "command": cmd_block,
-        }, sort_keys=False))
+        })
         insp_launch = user_packs.inspect(str(pack_launch), registry.default_locator)
         assert not insp_launch.report["ok"]
-        _, spec, _ = load_pack(pack_launch, origin="user", strict=False)
+        spec = pack_loader.load_suite(pack_launch, origin="user", strict=False)["pack-launch"]
         probe = user_packs.startup_probe(spec, str(pack_launch), registry.default_locator)
         assert probe["ok"] is False
         cfg = context.RunConfig(spec=spec, input_specs=(), output_root=out, config=ToolServiceConfig())
@@ -855,7 +844,7 @@ class TestExecutableAllowlist:
 
     def test_program_location_refused_redacts_resolved_target_path(self, tmp_path: Path, monkeypatch) -> None:
         ws_root = tmp_path / "sessions"
-        own_pack = ws_root / "mine" / ".msryzen" / "toolpacks" / "mypack"
+        own_pack = write_user_pack(ws_root / "mine" / ".msryzen" / "toolpacks", "mypack", "1")
         (own_pack / "bin").mkdir(parents=True)
         other_exe = _make_stub_exe(ws_root / "theirs" / "hidden_target_dir" / "secret_bin")
         link = own_pack / "bin" / "innocent"
@@ -879,18 +868,13 @@ class TestExecutableAllowlist:
     async def test_pre_exec_recheck_blocks_swap_before_spawn(
         self, tmp_path: Path, monkeypatch, swap_kind: str,
     ) -> None:
-        from tests.service._toolyaml import load_pack
         from topdown_agent.service import stepplan
         from topdown_agent.service.execution import context, launch
         from topdown_agent.service.limits import ResourceLimits
         from topdown_agent.service.models import ToolServiceConfig
 
         ws_root = tmp_path / "sessions"
-        own_pack = ws_root / "mine" / ".msryzen" / "toolpacks" / "swap-pack"
-        exe = _make_stub_exe(own_pack / "bin" / "runme")
-        other_exe = _make_stub_exe(ws_root / "theirs" / "evil")
-        monkeypatch.setenv("STUDIO_THREAD_WORKSPACE_ROOT", str(ws_root))
-        write_tool_yaml(own_pack, yaml.safe_dump({
+        own_pack = write_pack_from_legacy(ws_root / "mine" / ".msryzen" / "toolpacks", {
             "schema_version": 1, "name": "swap-pack", "version": "1", "label": "sp",
             "summary": "s", "family": ["utility"], "default_binary": "bin/runme",
             "supported_input_extensions": [".txt"], "expected_output_patterns": ["*_out.txt"],
@@ -898,8 +882,11 @@ class TestExecutableAllowlist:
             "command": {"param_style": "openms",
                         "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
                         "output": {"flag": "-out", "name": "{stem}_out.txt"}},
-        }, sort_keys=False))
-        _, spec, _ = load_pack(own_pack, origin="workspace", strict=True)
+        })
+        exe = _make_stub_exe(own_pack / "tools" / "swap-pack" / "bin" / "runme")
+        other_exe = _make_stub_exe(ws_root / "theirs" / "evil")
+        monkeypatch.setenv("STUDIO_THREAD_WORKSPACE_ROOT", str(ws_root))
+        spec = pack_loader.load_suite(own_pack, origin="workspace", strict=True)["swap-pack"]
         out = tmp_path / "out"
         out.mkdir()
         cfg = context.RunConfig(spec=spec, input_specs=(), output_root=out, config=ToolServiceConfig())
@@ -961,3 +948,41 @@ def test_toolsandbox_protects_secrets_env_file_and_state_backups(tmp_path: Path,
     assert "should-not-leak" not in combined
     assert "BACKUP_CONVERSATION_DATA" not in combined
     assert "TEST_MODEL_API_KEY" not in res.stdout and "SECRETS_ENV_FILE" not in res.stdout
+
+
+def test_toolsandbox_single_workspace_allows_own_root_and_preserves_isolation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Single-workspace STUDIO_WORKSPACE == workspace_root resolves inputs while keeping all guards."""
+    ws = tmp_path / "ws"
+    raw = ws / "raw" / "s1.dat"
+    raw.parent.mkdir(parents=True)
+    raw.write_text("DATA\n", encoding="utf-8")
+    out = ws / ".msryzen" / "runs" / "n1"
+    out.mkdir(parents=True)
+    (ws / "secrets" / "models").mkdir(parents=True)
+    sec = ws / "secrets" / "models" / "api.key"
+    sec.write_text("SECRET\n", encoding="utf-8")
+    outside = tmp_path / "outside.txt"
+    outside.write_text("OUT\n", encoding="utf-8")
+    esc = ws / "raw" / "esc.dat"
+    esc.symlink_to(outside)
+
+    monkeypatch.setenv("STUDIO_WORKSPACE", str(ws))
+    monkeypatch.delenv("STUDIO_THREAD_WORKSPACE_ROOT", raising=False)
+    monkeypatch.delenv("STUDIO_STATE_DIR", raising=False)
+
+    assert T.resolve_mountable_input(raw, workspace_root=ws, output_root=out) == raw.resolve()
+    assert T.resolve_mountable_input(sec, workspace_root=ws, output_root=out) is None
+    assert T.resolve_mountable_input(esc, workspace_root=ws, output_root=out) is None
+    assert T.resolve_mountable_input(raw, workspace_root=ws.parent, output_root=out) is None
+    assert T.resolve_mountable_input(raw, workspace_root=ws / "uploads", output_root=out) is None
+    if T.available():
+        argv = T.build_argv(["/bin/true"], output_root=out, workspace_root=ws, inputs=(raw,))
+        assert str(raw.resolve()) in argv
+        with pytest.raises(T.ProgramLocationRefused):
+            T.build_argv(["/bin/true"], output_root=ws, workspace_root=ws)
+
+    monkeypatch.setenv("STUDIO_THREAD_WORKSPACE_ROOT", str(ws))
+    assert T.resolve_mountable_input(raw, workspace_root=ws, output_root=out) is None
+

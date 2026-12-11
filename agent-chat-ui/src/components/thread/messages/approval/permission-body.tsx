@@ -7,6 +7,7 @@ import {
   type Translator,
 } from "@/i18n";
 import type { BashApprovalInfo } from "@/lib/params-review-interrupt";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 import { BashApprovalDetail } from "./BashApprovalDetail";
 import { resolvePermissionToolDisplay } from "./tool-labels";
 
@@ -187,6 +188,7 @@ export function PermissionBody(props: PermissionBodyProps) {
   const { tool, params, reason, category, code, args, bash } = props;
   const t = useT();
   const { lang } = useLang();
+  useToolRegistrySnapshot();
   const entries = filterNonEmptyParams(params);
   const argTool = typeof args?.tool === "string" ? args.tool : undefined;
   const noteTool = resolvePermissionNoteToolLabel(argTool, t);

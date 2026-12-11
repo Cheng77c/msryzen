@@ -17,8 +17,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.service._toolyaml import load_pack, write_tool_yaml
-from topdown_agent.service import tool_catalog, toolpacks
+from tests.helpers.user_pack import write_pack_from_legacy
+from topdown_agent.service import packs, tool_catalog, toolpacks
 
 _PE = b"MZ\x90\x00" + b"\x00" * 60
 _ELF = b"\x7fELF\x02\x01\x01" + b"\x00" * 57
@@ -27,16 +27,9 @@ _ELF = b"\x7fELF\x02\x01\x01" + b"\x00" * 57
 def _pack(tmp_path: Path, binary: str, args: list[str] | None = None, *,
           files: dict[str, bytes] | None = None, extra: dict | None = None,
           name: str = "shape-pack") -> Path:
-    d = tmp_path / "toolpacks" / name
-    d.mkdir(parents=True)
-    for rel, data in (files or {}).items():
-        f = d / rel
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_bytes(data)
-        f.chmod(0o755)
     manifest = {
         "schema_version": 1, "name": name, "version": "1.0", "label": "Shape",
-        "summary": "s", "family": ["utility"], "default_binary": binary,
+        "summary": "s", "family": ["convert"], "default_binary": binary,
         "supported_input_extensions": [".mzml"], "expected_output_patterns": ["*.out"],
         "params": [{"name": "threads", "type": "int", "default": 1, "primary": True,
                     "description": "t"}],
@@ -50,12 +43,18 @@ def _pack(tmp_path: Path, binary: str, args: list[str] | None = None, *,
             "param_style": "openms",
             "inputs": [{"role": "spectra", "flag": "-in", "extensions": [".mzml"]}],
             "output": {"flag": "-out", "name": "{stem}.out"}})
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
-    return d
+    suite_dir = write_pack_from_legacy(
+        tmp_path / "toolpacks", manifest, suite=name, tool_files=files, fill_empty_params=False,
+    )
+    tool_dir = suite_dir / "tools" / name
+    for rel in (files or ()):
+        (tool_dir / rel).chmod(0o755)
+    return suite_dir
 
 
-def _load(d: Path, origin: str = "workspace"):
-    return load_pack(d, origin=origin)[1]
+def _load(suite_dir: Path, origin: str = "workspace"):
+    specs = packs.load_suite(suite_dir, origin=origin, strict=False)
+    return next(iter(specs.values()))
 
 
 # ---- refused: the three shapes measured, and their launcher-route twins ------------------
@@ -96,10 +95,11 @@ def test_a_jar_handed_to_java_without_dash_jar_is_refused(tmp_path: Path) -> Non
 def test_wine_handed_a_linux_program_named_exe_is_refused(tmp_path: Path) -> None:
     d = _pack(tmp_path, "wine", ["binary", "const:PLACEHOLDER", "input:spectra"],
               files={"bin/engine.exe": _ELF})
-    exe = d / "bin" / "engine.exe"
-    m = yaml.safe_load((d / "tool.yaml").read_text())
+    tdir = d / "tools" / "shape-pack"
+    exe = tdir / "bin" / "engine.exe"
+    m = yaml.safe_load((tdir / "meta.yml").read_text())
     m["run"]["steps"]["steps"][0]["args"][1] = f"const:{exe}"
-    write_tool_yaml(d, yaml.safe_dump(m, sort_keys=False))
+    (tdir / "meta.yml").write_text(yaml.safe_dump(m, sort_keys=False), encoding="utf-8")
     with pytest.raises(toolpacks.ToolpackError) as exc:
         _load(d)
     msg = str(exc.value)
@@ -153,9 +153,10 @@ def test_an_unknown_runtime_value_is_refused(tmp_path: Path) -> None:
 def test_correct_shapes_load(tmp_path: Path, binary, args, files, extra) -> None:
     d = _pack(tmp_path, binary, args, files=files, extra=extra)
     if "const:EXE" in args:
-        m = yaml.safe_load((d / "tool.yaml").read_text())
-        m["run"]["steps"]["steps"][0]["args"][1] = f"const:{d / 'bin' / 'engine.exe'}"
-        write_tool_yaml(d, yaml.safe_dump(m, sort_keys=False))
+        tdir = d / "tools" / "shape-pack"
+        m = yaml.safe_load((tdir / "meta.yml").read_text())
+        m["run"]["steps"]["steps"][0]["args"][1] = f"const:{tdir / 'bin' / 'engine.exe'}"
+        (tdir / "meta.yml").write_text(yaml.safe_dump(m, sort_keys=False), encoding="utf-8")
     _load(d)
 
 

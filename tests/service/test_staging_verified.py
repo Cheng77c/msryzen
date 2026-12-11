@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.service._toolyaml import load_pack, write_tool_yaml
+from tests.helpers.user_pack import write_user_pack
+from topdown_agent.service import packs
 from topdown_agent.service.models import InputError
 from topdown_agent.service.pack_check import smoke_run
 from topdown_agent.service.service import ToolService
@@ -25,30 +26,37 @@ if mode == "beside":
 
 
 def _pack(root: Path, name: str = "probe-demo", *, extra: dict | None = None,
-          example: bool = True) -> Path:
-    d = root / name
-    (d / "scripts").mkdir(parents=True)
-    manifest = {
-        "schema_version": 1, "name": name, "version": "0.1",
-        "label": "Probe Demo", "summary": "does to its input what the test asks",
-        "family": ["utility"], "default_binary": "python3",
+          example: bool = True) -> tuple[Path, Path]:
+    overrides = {
+        "label": "Probe Demo",
+        "summary": "does to its input what the test asks",
+        "family": ["convert"],
+        "binary": "python3",
         "supported_input_extensions": [".tsv"],
-        "expected_output_patterns": ["hits.tsv"],
+        "inputs": [{"role": "tables", "type": "tsv", "extensions": [".tsv"]}],
         "outputs": [{"pattern": "hits.tsv", "type": "file", "required": True}],
         "params": [{"name": "mode", "type": "str", "default": "clean",
-                    "primary": True, "description": "clean / beside"}],
-        "adapter": {"kind": "steps", "inputs": {"tables": {"suffixes": [".tsv"]}},
-                    "steps": [{"args": ["binary", "script:scripts/t.py", "param:mode",
-                                        "input:tables", "output_dir"]}]},
+                    "core": True, "description": "clean / beside"}],
+        "run": {
+            "kind": "steps",
+            "steps": {
+                "inputs": {"tables": {"suffixes": [".tsv"]}},
+                "steps": [{"args": ["binary", "script:scripts/t.py", "param:mode",
+                                    "input:tables", "output_dir"]}],
+            },
+        },
         **(extra or {}),
     }
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
-    (d / "scripts" / "t.py").write_text(_SCRIPT)
-    if example:
-        (d / "example").mkdir()
-        (d / "example" / "input.tsv").write_text("scan\tmz\n1\t500.1\n2\t600.2\n")
-        (d / "example" / "example.yaml").write_text(yaml.safe_dump({"inputs": ["input.tsv"]}))
-    return d
+    suite_dir = write_user_pack(
+        root,
+        name,
+        "0.1",
+        tools={name: overrides},
+        tool_files={name: {"scripts/t.py": _SCRIPT}},
+        example={"inputs": ["input.tsv"]} if example else None,
+        example_files={"input.tsv": "scan\tmz\n1\t500.1\n2\t600.2\n"} if example else None,
+    )
+    return suite_dir, suite_dir / "tools" / name
 
 
 @pytest.fixture
@@ -63,10 +71,10 @@ def ws(tmp_path, monkeypatch):
 def bundled_demo(tmp_path, ws, monkeypatch):
     """The demo as a bundled toolpack (reviewed origin), run outside bwrap."""
     monkeypatch.setenv("STUDIO_TOOL_SANDBOX_DISABLED", "1")
-    d = _pack(tmp_path / "packs")
-    spec = load_pack(d, origin="builtin")[1]
+    suite_dir, tool_dir = _pack(tmp_path / "packs")
+    spec = packs.load_suite(suite_dir, origin="builtin", strict=False)["probe-demo"]
     monkeypatch.setitem(TOOL_SPECS, spec.name, spec)
-    return spec, d
+    return spec, tool_dir
 
 
 def _example(d: Path, mode: str) -> Path:

@@ -65,7 +65,6 @@ def test_missing_required_output_message_is_english(tmp_path: Path) -> None:
         name="fake", default_binary="x", version="0", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=("*.out",),
         build_command=lambda *a: [],
-            hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda *a: None},
             outputs=(OutputDecl("*.out", required=True),),
     )
     verdict = judge(spec, 0, (), tmp_path)

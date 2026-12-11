@@ -28,6 +28,7 @@ import psutil
 
 from .models import ParamError
 from . import bounded_walk
+from topdown_agent.platform_layer import process_ops
 from topdown_agent.workspace import layout
 
 log = logging.getLogger(__name__)
@@ -433,10 +434,6 @@ def lease_releases() -> int:
     return _LEASE_RELEASES
 
 
-def leased_bytes() -> int:
-    return _leased_bytes()
-
-
 def _fit(tool: str, min_gb: int, available_bytes: int, held_bytes: int = 0,
          releases: int | None = None) -> int:
     fit = heap_cap_from_available_gb(max(0, available_bytes - held_bytes))
@@ -480,12 +477,6 @@ def take_decision() -> HeapDecision | None:
     decision = getattr(_BUILT, "decision", None)
     _BUILT.decision = None
     return decision
-
-
-def free_for_new_jvm() -> int:
-    """Free memory a JVM about to be built may count on: what is free now, less what running JVM
-    jobs hold but have not yet used."""
-    return max(0, available_mem_bytes() - _leased_bytes())
 
 
 def require_fit(tool: str, min_gb: int, free_bytes: int) -> int:
@@ -694,7 +685,7 @@ def resolve_limits(
     """Merge global defaults with per-tool overrides and convert to concrete bytes.
 
     ``cores``: RLIMIT_CPU counts CPU time summed over every thread, so a
-    32-thread TopPIC burned an "8 h" cpu_seconds budget in 15 min of wall time.
+    32-thread search burned an "8 h" cpu_seconds budget in 15 min of wall time.
     Given the cores a tool may use, cpu_seconds is read as per-core seconds.
     """
     merged: dict[str, Any] = dict(limits_default)
@@ -711,8 +702,8 @@ def resolve_limits(
         rss_bytes = int(merged["rss_bytes_abs"])
 
     fsize_bytes: int | None = None
-    # fsize_gb <= 0 means "no RLIMIT_FSIZE" (unlimited). Needed for .NET tools
-    # like MaxQuant: the CoreCLR runtime ftruncates large memory-mapped files,
+    # fsize_gb <= 0 means "no RLIMIT_FSIZE" (unlimited). Needed for .NET tools:
+    # the CoreCLR runtime ftruncates large memory-mapped files,
     # which RLIMIT_FSIZE counts by target size and kills with SIGXFSZ before any
     # real output is written — even though actual disk usage stays tiny.
     if merged.get("fsize_gb") is not None and float(merged["fsize_gb"]) > 0:
@@ -766,22 +757,13 @@ def build_setrlimit_preexec(limits: ResourceLimits) -> Callable[[], None]:
 
     Same dimensions as build_prlimit_prefix (no memory rlimit).
     """
-    import resource
-
-    def _apply() -> None:
-        # soft == hard: the child cannot raise its own limit back up.
-        resource.setrlimit(resource.RLIMIT_CORE, (limits.core, limits.core))
-        if limits.cpu_seconds is not None:
-            resource.setrlimit(
-                resource.RLIMIT_CPU,
-                (limits.cpu_seconds, limits.cpu_seconds + CPU_HARD_GRACE_SECONDS),
-            )
-        if limits.fsize_bytes is not None:
-            resource.setrlimit(resource.RLIMIT_FSIZE, (limits.fsize_bytes, limits.fsize_bytes))
-        if limits.nproc is not None:
-            resource.setrlimit(resource.RLIMIT_NPROC, (limits.nproc, limits.nproc))
-
-    return _apply
+    return process_ops.build_rlimit_applier(
+        core=limits.core,
+        cpu_seconds=limits.cpu_seconds,
+        cpu_hard_grace=CPU_HARD_GRACE_SECONDS,
+        fsize_bytes=limits.fsize_bytes,
+        nproc=limits.nproc,
+    )
 
 
 _TORN_PROC_READ = (psutil.Error, OSError, IndexError, ValueError)

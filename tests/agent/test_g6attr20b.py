@@ -42,9 +42,10 @@ async def test_suggested_draft_is_created_in_session_workspace(tmp_path, monkeyp
     writer = next(tool for tool in tools if tool.name == "write_file")
     config = {"configurable": {"thread_id": "demo"}}
     hint = await listing.ainvoke({"dir_path": "./.msryzen/toolpacks"}, config=config)
-    assert ".msryzen/toolpacks/<name>/tool.yaml" in hint
-    await writer.ainvoke({"file_path": ".msryzen/toolpacks/example/tool.yaml", "text": "name: example\n"},
+    assert ".msryzen/toolpacks/<suite>/<version>/suite.yml" in hint
+    assert ".msryzen/toolpacks/<suite>/<version>/tools/<tool>/meta.yml" in hint
+    await writer.ainvoke({"file_path": ".msryzen/toolpacks/example/1.0/suite.yml", "text": "id: example\n"},
                          config=config)
-    draft = workspace / ".msryzen" / "toolpacks" / "example" / "tool.yaml"
-    assert draft.read_text() == "name: example\n"
+    draft = workspace / ".msryzen" / "toolpacks" / "example" / "1.0" / "suite.yml"
+    assert draft.read_text() == "id: example\n"
     assert draft.resolve().is_relative_to(workspace.resolve())

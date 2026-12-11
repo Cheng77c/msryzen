@@ -1,7 +1,7 @@
 """Non-blocking human steering channel (FR-13).
 
 A human who sees the search heading the wrong way injects a directive
-("stop probing num_shift, switch to TopFD S/N"). It does NOT interrupt the
+("stop probing num_shift, switch to deconvolution S/N"). It does NOT interrupt the
 current cycle — the controller reads pending directives at the next cycle
 boundary and surfaces them to the Gap/Design stages, which must address them.
 

@@ -2,7 +2,7 @@
  * Pure view model for the AutoSearch run page.
  *
  * Every backend shape difference is absorbed here, so components only read a
- * `RunView`: engine 3 runs (trial ledger, A/B selection, joint TopFD+TopPIC
+ * `RunView`: engine 3 runs (trial ledger, A/B selection, joint deconv+search
  * schedule) and older runs (cycles + hypotheses only) render through the same
  * components. Rules that decide how a result is worded mirror the backend's:
  * reflect.compute_verdicts (verdict words), execute._replaces_incumbent
@@ -21,7 +21,11 @@ import type {
   ToolConfig,
   Trial,
   TrialsView,
+  WorldStateSnapshot,
 } from "@/lib/sweep-types";
+import { registryCache, type RegistrySnapshot } from "@/lib/tool-registry/registry";
+import { compareToolPipelineOrder, resolveDeconvCacheState } from "@/lib/tool-registry/roles";
+import { buildHarnessRowsForInput, isHarnessV2 } from "./harness-helpers";
 import { replacesIncumbent, SUGGESTIVE_P } from "./objective-rules";
 
 /** evidence.RESOLVED_P — exact two-sided McNemar p for a resolved difference. */
@@ -66,9 +70,9 @@ export interface TrialRow {
   changes: ParamChange[];
   paired: PairedComparison | null;
   verdict: TrialVerdict;
-  /** TopFD output reused from an identical earlier deconvolution */
+  /** Deconvolution output reused from an identical earlier run */
   reusedTopfd: boolean;
-  /** TopFD actually ran for this trial */
+  /** Deconvolution actually ran for this trial */
   ranTopfd: boolean;
   pfmStd: number;
   effectiveFdr: number | null;
@@ -179,6 +183,7 @@ export interface RunInputs {
   scratch: ScratchEntry[] | null;
   results: SweepResults | null;
   steering: SteeringEntry[] | null;
+  worldState?: WorldStateSnapshot | null;
 }
 
 // ─────────────────────────────── trials ─────────────────────────────────────
@@ -188,11 +193,17 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+type RoleSnap = Pick<RegistrySnapshot, "byName" | "tools">;
+
 /** Knobs that differ between two per-tool configurations ("_" keys ignored). */
-export function diffConfig(next: ToolConfig, prev: ToolConfig | null): ParamChange[] {
+export function diffConfig(
+  next: ToolConfig,
+  prev: ToolConfig | null,
+  snap: RoleSnap = registryCache,
+): ParamChange[] {
   const out: ParamChange[] = [];
   const tools = new Set([...Object.keys(next ?? {}), ...Object.keys(prev ?? {})]);
-  for (const tool of [...tools].sort(toolOrder)) {
+  for (const tool of [...tools].sort((a, b) => compareToolPipelineOrder(a, b, snap))) {
     const a = isObj(prev?.[tool]) ? (prev![tool] as Record<string, unknown>) : {};
     const b = isObj(next?.[tool]) ? (next[tool] as Record<string, unknown>) : {};
     const keys = new Set([...Object.keys(a), ...Object.keys(b)].filter((k) => !k.startsWith("_")));
@@ -203,11 +214,8 @@ export function diffConfig(next: ToolConfig, prev: ToolConfig | null): ParamChan
   return out;
 }
 
-/** TopFD before TopPIC: the pipeline order. */
-export function toolOrder(a: string, b: string): number {
-  const rank = (t: string) => (t === "topfd" ? 0 : t === "toppic" ? 1 : 2);
-  return rank(a) - rank(b) || a.localeCompare(b);
-}
+/** Deconvolution tools before search engines: the pipeline order. */
+export const toolOrder = (a: string, b: string): number => compareToolPipelineOrder(a, b);
 
 /** Mirror of reflect.compute_verdicts, from the ledger alone. */
 export function trialVerdict(t: Trial, parent: Trial | null, changes: ParamChange[]): TrialVerdict {
@@ -233,6 +241,7 @@ export function buildTrialRows(
   view: TrialsView | null,
   incumbentId: string | null | undefined,
   objective: SweepObjective = "balanced",
+  snap: RoleSnap = registryCache,
 ): TrialRow[] {
   const trials = view?.trials ?? [];
   const byId = new Map(trials.map((t) => [t.trial_id, t]));
@@ -241,7 +250,7 @@ export function buildTrialRows(
   let cur: Trial | null = null;
   return trials.map((t) => {
     const parent = t.parent_id ? byId.get(t.parent_id) ?? null : null;
-    const changes = parent ? diffConfig(t.config, parent.config) : [];
+    const changes = parent ? diffConfig(t.config, parent.config, snap) : [];
     let became = false;
     if (
       t.split === sel
@@ -253,6 +262,7 @@ export function buildTrialRows(
       became = true;
     }
     const cost = Object.values(t.cost_seconds ?? {}).reduce((s, v) => s + (v || 0), 0);
+    const deconvCached = resolveDeconvCacheState(t.cached, snap);
     return {
       trialId: t.trial_id,
       cycleId: t.cycle_id,
@@ -265,8 +275,8 @@ export function buildTrialRows(
       changes,
       paired: t.paired && t.paired.ref != null ? t.paired : null,
       verdict: trialVerdict(t, parent, changes),
-      reusedTopfd: t.cached?.topfd === true,
-      ranTopfd: t.cached?.topfd === false,
+      reusedTopfd: deconvCached === true,
+      ranTopfd: deconvCached === false,
       pfmStd: t.pfm_std ?? 0,
       effectiveFdr: t.effective_fdr ?? null,
       decoyHits: t.decoy_hits ?? null,
@@ -547,9 +557,12 @@ function splitEvidence(e: ScratchEntry): { body: string; evidence: string } {
 
 // ─────────────────────────────── all ────────────────────────────────────────
 
-export function toRunView(inp: RunInputs): RunView {
+export function toRunView(inp: RunInputs, snap: RoleSnap = registryCache): RunView {
   const objective = inp.status.objective ?? inp.results?.objective ?? inp.results?.verification?.objective ?? "balanced";
-  const rows = buildTrialRows(inp.trials, inp.status.incumbent_id, objective);
+  const v2 = isHarnessV2(inp.status, inp.worldState) || inp.trials?.harness === "v2";
+  const rows = v2
+    ? buildHarnessRowsForInput(inp.worldState, inp.trials, inp.status)
+    : buildTrialRows(inp.trials, inp.status.incumbent_id, objective, snap);
   return {
     summary: buildSummary(inp, rows),
     events: buildEvents(inp, rows),

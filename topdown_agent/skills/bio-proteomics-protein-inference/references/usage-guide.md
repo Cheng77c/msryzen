@@ -6,7 +6,7 @@ Protein inference decides which proteins are present from identified peptides. I
 ## Prerequisites
 ```bash
 pip install pyopenms pandas
-# CLI alternatives: ProteinProphet (TPP), Epifany (OpenMS), Philosopher (FragPipe)
+# CLI alternatives: tool:proteinprophet (TPP), Epifany (OpenMS), Philosopher (FragPipe)
 ```
 
 ## Quick Start
@@ -20,7 +20,7 @@ Tell your AI agent what you want to do:
 ## Example Prompts
 
 ### Protein Grouping
-> "Parse MaxQuant proteinGroups.txt and explain the protein group structure and leading proteins"
+> "Parse tool:maxquant proteinGroups.txt and explain the protein group structure and leading proteins"
 
 > "Identify protein groups whose proteins share all peptide evidence (indistinguishable)"
 
@@ -31,7 +31,7 @@ Tell your AI agent what you want to do:
 
 > "Run EPIFANY for Bayesian protein inference with protein-group FDR control"
 
-> "Use ProteinProphet to apportion shared peptides across candidate proteins"
+> "Use tool:proteinprophet to apportion shared peptides across candidate proteins"
 
 ### FDR Control
 > "Estimate protein-group FDR with picked-group FDR and report groups at 1%"

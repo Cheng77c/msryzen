@@ -65,7 +65,6 @@ async def test_the_runner_heartbeat_writes_a_running_status(tmp_path: Path) -> N
         expected_output_patterns=(),
         build_command=lambda params, inputs, out: [
             sys.executable, "-c", "import time; time.sleep(0.6)"],
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda inputs, params: None},
     )
     config = ToolServiceConfig(heartbeat_interval=0.05, log_flush_interval=0.05,
                                kill_grace_seconds=1.0)
@@ -92,7 +91,6 @@ async def test_the_runner_writes_a_whitelisted_env_json(tmp_path: Path, monkeypa
         default_binary=sys.executable, version="test", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=(),
         build_command=lambda params, inputs, out: [sys.executable, "-c", "pass"],
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda inputs, params: None},
     )
     config = ToolServiceConfig(heartbeat_interval=0.05, log_flush_interval=0.05, kill_grace_seconds=1.0)
     out = tmp_path / "out"

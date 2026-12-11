@@ -12,7 +12,7 @@ References:
       dynamic sampling, MS1, MS2, identification)
     - HUPO-PSI mzQC: standardized QC vocabulary (MS:4000xxx)
     - Top-down additions justified by REPORT.md and Tabb 2023:
-        * Deconvolution quality (TopFD/FLASHDeconv specific)
+        * Deconvolution quality (top-down deconvolution specific)
         * Proteoform characterization (modification distribution, sequence
           coverage)
         * Cross-deconv consistency (v2)

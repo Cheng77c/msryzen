@@ -137,7 +137,7 @@ def validate(data: dict[str, Any], *, origin: str = "official",
     edges = _parse_edges(data["edges"], seen_ids)
 
     _check_acyclic([s.step_id for s in steps], edges)
-    _check_connection_rules(steps, edges)
+    _check_edge_types(steps, edges, known_specs)
     _check_input_bindings(steps, edges, seen_ids)
     _check_map_over(steps, edges, seen_ids)
     verify_step.validate_verify_selectors(steps, edges)
@@ -214,7 +214,7 @@ def _check_map_over(
     """`map_over` must name an ancestor — the step whose outputs define the runs.
 
     Not necessarily a direct parent: shards follow the spectrum run, and the run
-    originates at the converter. Percolator's parent is the search, but the
+    originates at the converter. A rescorer's parent is the search, but the
     search writes one .pin per run *and* five _rank*.pepXML for a DIA run —
     keying shards on the parent invents shards that aren't runs.
     """
@@ -268,28 +268,34 @@ def _check_acyclic(step_ids: list[str], edges: list[TemplateEdge]) -> None:
         raise TemplateValidationError("template DAG contains a cycle")
 
 
-def _check_connection_rules(steps: list[TemplateStep], edges: list[TemplateEdge]) -> None:
-    """Reject edges that violate the bottom-up FragPipe connection whitelist.
+def _check_edge_types(
+    steps: list[TemplateStep],
+    edges: list[TemplateEdge],
+    specs: Mapping[str, Any],
+) -> None:
+    """Reject edges whose upstream outputs cannot satisfy any downstream input slot."""
+    from topdown_agent.service.binding import can_connect
 
-    Only edges whose BOTH endpoints are BU palette tools are checked — edges
-    touching top-down tools (topfd/toppic/promex/...) are skipped so those
-    templates stay valid (the whitelist only covers FragPipe bottom-up tools).
-    """
-    from topdown_agent.service.connection_rules import (
-        both_are_bu_tools,
-        is_connection_allowed,
-    )
-
-    tool_of = {s.step_id: s.tool for s in steps}
+    step_of = {s.step_id: s for s in steps}
     for e in edges:
-        ft = tool_of.get(e.src)
-        tt = tool_of.get(e.dst)
-        if ft is None or tt is None:
+        src = step_of.get(e.src)
+        dst = step_of.get(e.dst)
+        if src is None or dst is None or src.kind == "verify" or dst.kind == "verify":
             continue
-        if both_are_bu_tools(ft, tt) and not is_connection_allowed(ft, tt):
+        from_spec = specs.get(src.tool)
+        to_spec = specs.get(dst.tool)
+        if from_spec is None or to_spec is None:
+            continue
+        if not can_connect(from_spec, to_spec):
+            out_types = ", ".join(sorted({o.type for o in (getattr(from_spec, "outputs", ()) or ())}))
+            in_types = ", ".join(sorted({
+                f"{i.type} (excluding {', '.join(i.reject_types)})"
+                if getattr(i, "reject_types", ()) else i.type
+                for i in (getattr(to_spec, "inputs", ()) or ())
+            }))
             raise TemplateValidationError(
-                f"edge {e.src}({ft}) → {e.dst}({tt}) violates FragPipe connection "
-                f"rules: tool '{ft}' cannot feed '{tt}'"
+                f"edge {e.src}({src.tool}) → {e.dst}({dst.tool}) has incompatible artifact types: "
+                f"'{src.tool}' produces [{out_types}] but '{dst.tool}' accepts [{in_types}]"
             )
 
 
@@ -317,7 +323,7 @@ def load_all(root: Path) -> tuple[dict[str, Template], tuple[LoadWarning, ...]]:
     if not sub.is_dir():
         return index, ()
     # Recursive glob so curated subdirectories (e.g. `migrated/` for
-    # the FragPipe migration output) coexist with top-level templates.
+    # FragPipe templates) coexist with top-level templates.
     for path in sorted(sub.rglob("*.yaml")):
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}

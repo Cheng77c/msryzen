@@ -24,7 +24,7 @@ package and adapt the example to match the actual API rather than retrying.
 
 **"Check the quality of my proteomics data"** -> Read instrument, identification, and quantitative metrics as a descending funnel of silent failures, and inspect raw signal BEFORE normalizing -- because by the time a fault reaches the deliverable matrix, normalization has usually erased the evidence.
 - Python: `pandas` for matrix QC; `matplotlib`/`seaborn` for raw boxplots, correlation heatmaps, PCA
-- R: PTXQC `createReport()` for MaxQuant search-table QC; `limma::plotMDS()`/`plotDensities()`; MSstatsTMT `dataProcessPlotsTMT()` for TMT channel balance
+- R: PTXQC `createReport()` for tool:maxquant search-table QC; `limma::plotMDS()`/`plotDensities()`; MSstatsTMT `dataProcessPlotsTMT()` for TMT channel balance
 
 Scope: This skill OWNS QC diagnosis across all three levels -- which metric localizes which fault, what threshold means trouble, and the mandatory inspect-before-normalize ordering. Normalization mechanics route to quantification; the differential test routes to differential-abundance; DIA q-value computation routes to dia-analysis. OUT OF SCOPE: running the statistical test, the normalization algorithms themselves, and DIA q-value/FDR internals.
 
@@ -41,7 +41,7 @@ Scope: This skill OWNS QC diagnosis across all three levels -- which metric loca
 | Level | Question | Inputs | Faults localized |
 |-------|----------|--------|------------------|
 | 1. Instrument / raw-signal | Is the LC-MS hardware performing? | Vendor `.raw`/`.d`; RawTools/RawBeans/rawrr/rawDiag/QuaMeter; Panorama AutoQC | Column, spray/emitter, mass analyzer/calibration |
-| 2. Identification / run | Did this run identify peptides correctly? | Search tables (MaxQuant `txt/`, FragPipe `*.tsv`, DIA-NN report); PTXQC | Digestion, sample-handling PTM artifacts, contamination, FDR efficiency |
+| 2. Identification / run | Did this run identify peptides correctly? | Search tables (tool:maxquant `txt/`, FragPipe `*.tsv`, tool:diann report); PTXQC | Digestion, sample-handling PTM artifacts, contamination, FDR efficiency |
 | 3. Experiment / quantitative | Are the numbers reproducible and comparable? | Protein/peptide intensity matrix; MSstatsTMT, pandas/limma | Loading/pipetting, batch, outliers, missingness, sample swaps |
 
 The most integrative metric (% MS2 identified / ID count) is the first alarm but the LEAST specific -- it moves whenever anything upstream degrades. The same protein-count drop means spray (erratic TIC + maxed injection time), column (lost RT + broad peaks + rising backpressure), or sample (high contaminant fraction) depending on what co-moves.
@@ -50,7 +50,7 @@ The most integrative metric (% MS2 identified / ID count) is the first alarm but
 
 | Scenario | Recommended | Why |
 |----------|-------------|-----|
-| MaxQuant `txt/` folder, want fast multi-metric report | PTXQC `createReport(txt_folder=...)` | Scores Level-2/3 metrics vs a representative file; one PDF |
+| tool:maxquant `txt/` folder, want fast multi-metric report | PTXQC `createReport(txt_folder=...)` | Scores Level-2/3 metrics vs a representative file; one PDF |
 | Protein-count drop, cause unknown | Descend to Level 1: read TIC + injection time + RT/FWHM together | Co-readouts localize spray vs column vs sample |
 | Replicate correlation low for one sample | Check if it correlates better with a DIFFERENT group | Distinguishes sample swap from prep failure |
 | Boxplots flat but a sample feels wrong | Re-plot the RAW (un-normalized) matrix | Normalization erased the loading evidence |
@@ -65,7 +65,7 @@ Default when uncertain: plot the RAW per-sample boxplots, ID counts, total signa
 
 **Goal:** Catch loading/injection failures and strip contaminant/decoy rows while they are still visible -- before normalization erases them.
 
-**Approach:** Load the un-normalized matrix, plot per-sample boxplots plus ID counts and total signal, filter MaxQuant `Potential contaminant`/`Reverse`/`Only identified by site` rows, THEN log-transform and normalize on the survivors.
+**Approach:** Load the un-normalized matrix, plot per-sample boxplots plus ID counts and total signal, filter tool:maxquant `Potential contaminant`/`Reverse`/`Only identified by site` rows, THEN log-transform and normalize on the survivors.
 
 ```python
 import pandas as pd
@@ -76,9 +76,9 @@ contaminant_flags = ['Potential contaminant', 'Reverse', 'Only identified by sit
 def strip_contaminant_rows(protein_groups):
     keep = pd.Series(True, index=protein_groups.index)
     for col in contaminant_flags:
-        match = next((c for c in protein_groups.columns if c.lower() == col.lower()), None)  # MaxQuant casing varies by version -- match case-insensitively
+        match = next((c for c in protein_groups.columns if c.lower() == col.lower()), None)  # tool:maxquant casing varies by version -- match case-insensitively
         if match is not None:
-            keep &= protein_groups[match].fillna('') != '+'  # MaxQuant marks flagged rows with a literal '+'
+            keep &= protein_groups[match].fillna('') != '+'  # tool:maxquant marks flagged rows with a literal '+'
     return protein_groups[keep]
 
 def raw_sample_qc(raw_intensities):
@@ -139,13 +139,13 @@ Read the boxplots before normalizing: a sample shifted >=2-3x below its group me
 
 | Error / symptom | Cause | Solution |
 |-----------------|-------|----------|
-| `KeyError: 'Mass Error [ppm]'` | MaxQuant column casing varies by version | match case-insensitively (`Mass error` vs `Mass Error`); never hard-code |
-| Contaminant rows have `True`/`False`, filter keeps all | MaxQuant flags with a literal `'+'`, not a boolean | filter `col != '+'` |
+| `KeyError: 'Mass Error [ppm]'` | tool:maxquant column casing varies by version | match case-insensitively (`Mass error` vs `Mass Error`); never hard-code |
+| Contaminant rows have `True`/`False`, filter keeps all | tool:maxquant flags with a literal `'+'`, not a boolean | filter `col != '+'` |
 | CV unexpectedly tiny (< 1%) | base CV formula applied to log2 data | compute on linear intensity or use geometric CV |
 | `r = 0.99` but samples clearly differ | Pearson on raw (un-logged) intensity | log2 transform before correlating |
 | PCA dominated by injection day | batch effect, not biology | correct (ComBat / batch in design) and re-inspect; do not proceed |
 | PTXQC "not found" via `BiocManager` | PTXQC is on CRAN, not Bioconductor | `install.packages('PTXQC')` |
-| `createReport()` errors on a dataframe arg | it takes a txt-folder path / mzTab / YAML, not dataframes | pass `txt_folder=` (the MaxQuant `txt/` directory) |
+| `createReport()` errors on a dataframe arg | it takes a txt-folder path / mzTab / YAML, not dataframes | pass `txt_folder=` (the tool:maxquant `txt/` directory) |
 
 ## Reference files
 

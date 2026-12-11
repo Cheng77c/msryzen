@@ -1,6 +1,7 @@
 """Read-only unified discovery view, SHA-256 candidate cache, and scenario diff helpers."""
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import logging
 import os
@@ -174,6 +175,8 @@ def _run_probe_cmd(argv: list[str]) -> tuple[bool, str]:
             argv,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=_VERSION_PROBE_TIMEOUT_S,
             check=False,
         )
@@ -322,7 +325,11 @@ def _record_open_tool(
 ) -> None:
     existing = open_map.get(tool_id)
     if existing is None or _SOURCE_PRIORITY.get(source, 0) > _SOURCE_PRIORITY.get(existing["source"], 0):
-        open_map[tool_id] = {"tool": tool_id, "path": path, "version": version, "source": source}
+        prog = tool_discovery.program(tool_id)
+        row: dict[str, Any] = {"tool": tool_id, "path": path, "version": version, "source": source}
+        if prog is not None and prog.label:
+            row["label"] = prog.label
+        open_map[tool_id] = row
 
 
 @dataclass
@@ -348,7 +355,7 @@ def _collect_snapshot_open_tools(
     snap = tool_supply.snapshot()
     if snap is None:
         return
-    umbrella_ids = frozenset(tool_discovery.COMPANIONS.keys())
+    umbrella_ids = tool_discovery.umbrella_ids()
     blocked = restricted_all | disabled_tools | acc.evaluated | umbrella_ids
     for cand in snap.candidates:
         cid = str(cand.get("tool") or "")
@@ -445,6 +452,17 @@ def _raw_restricted_candidates(
     return raw
 
 
+def _candidate_file_rank(tool: str, path_str: str) -> int:
+    prog = tool_discovery.program(tool)
+    if prog is None:
+        return 999
+    low = os.path.basename(path_str).lower()
+    for idx, pat in enumerate(prog.files):
+        if fnmatch.fnmatchcase(low, pat.lower()):
+            return idx
+    return 999
+
+
 def collect_restricted_candidates(
     paths: LauncherPaths,
     restricted_specs: Mapping[str, RestrictedToolSpec],
@@ -477,7 +495,14 @@ def collect_restricted_candidates(
             "already_installed": tool in installed_set,
         })
     rows = suppress_matched_tool_mismatches(rows)
-    rows.sort(key=lambda item: (not item["sha256_matched"], item["tool"], item["path"]))
+    rows.sort(
+        key=lambda item: (
+            not item["sha256_matched"],
+            item["tool"],
+            _candidate_file_rank(item["tool"], item["path"]),
+            item["path"],
+        ),
+    )
     return rows, installed_set
 
 
@@ -575,7 +600,9 @@ def scan_all_configured_dirs(
                 seen_paths.add(key)
                 merged.append(cand)
     merged = suppress_matched_tool_mismatches(merged)
-    merged.sort(key=lambda c: (not c["sha256_matched"], c["tool"], c["path"]))
+    merged.sort(
+        key=lambda c: (not c["sha256_matched"], c["tool"], _candidate_file_rank(c["tool"], c["path"]), c["path"]),
+    )
     return {
         "root": None,
         "roots": scanned_roots,
@@ -620,7 +647,7 @@ def restricted_install_state(
     """Return ``(installed, version, binary_path, linked)`` for a restricted tool."""
     saved = _saved_restricted_paths(paths)
     bound = tool_supply.bound_tools(spec.name) or (spec.name,)
-    tools_root = (paths.data_dir / "tools").resolve()
+    tools_root = paths.tools_dir.resolve()
     for reg_name in bound:
         raw = saved.get(reg_name)
         if not raw:

@@ -6,6 +6,7 @@ and restored, five entries giving one answer, startup detection off the startup 
 """
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
@@ -113,12 +114,16 @@ def test_templates_that_need_a_missing_tool_are_greyed_with_the_tool_and_reason(
 
 
 def test_pointing_at_a_program_is_checked_saved_and_cleared(
-        api_client: TestClient, apps: Path, tmp_path: Path) -> None:
+        api_client: TestClient, apps: Path, tmp_path: Path, monkeypatch) -> None:
     get_job_manager()._service = _slim(set())
     odd = tmp_path / "somewhere" / "topfd"
     odd.parent.mkdir()
+    monkeypatch.setenv("STUDIO_SANDBOX_EXEC_PREFIXES", json.dumps([str(odd.parent)]))
     odd.write_text("#!/bin/sh\nexit 0\n")
     odd.chmod(0o755)
+    sibling = odd.parent / "toppic"
+    sibling.write_text("#!/bin/sh\necho 'Version: 1.8.1'\n")
+    sibling.chmod(0o755)
 
     r = api_client.put("/api/tools/topfd/path", json={"path": "relative/topfd"})
     assert r.status_code == 422 and "绝对路径" in r.json()["detail"]
@@ -136,15 +141,19 @@ def test_pointing_at_a_program_is_checked_saved_and_cleared(
 
 
 def test_a_row_names_the_path_the_user_pointed_at_even_when_the_program_is_gone(
-        api_client: TestClient, apps: Path, tmp_path: Path) -> None:
+        api_client: TestClient, apps: Path, tmp_path: Path, monkeypatch) -> None:
     """`configured_path` is what the settings hold, whether or not it works now: a deleted
     program reads as missing with no path in use, and only this field tells that apart from
     a tool that was never pointed anywhere."""
     get_job_manager()._service = _slim(set())
     odd = tmp_path / "somewhere" / "topfd"
     odd.parent.mkdir()
+    monkeypatch.setenv("STUDIO_SANDBOX_EXEC_PREFIXES", json.dumps([str(odd.parent)]))
     odd.write_text("#!/bin/sh\nexit 0\n")
     odd.chmod(0o755)
+    sibling = odd.parent / "toppic"
+    sibling.write_text("#!/bin/sh\necho 'Version: 1.8.1'\n")
+    sibling.chmod(0o755)
     assert _row(api_client, "topfd")["configured_path"] is None
     assert api_client.put("/api/tools/topfd/path", json={"path": str(odd)}).status_code == 200
     assert _row(api_client, "topfd")["configured_path"] == str(odd.resolve())
@@ -274,3 +283,76 @@ def test_s13fix_a_disabled_tool_reads_disabled_in_the_list_and_the_detail(
     for got in (row, one):
         assert (got["state"], got["available"], got["enabled"]) == ("disabled", False, False), got
         assert "已在设置中停用" in got["unavailable_reason"]
+
+
+def test_set_tool_path_returns_structured_version_mismatch_error_and_accepts_reported_as(
+        api_client: TestClient, apps: Path, tmp_path: Path, monkeypatch) -> None:
+    get_job_manager()._service = _slim(set())
+    bad = tmp_path / "bad" / "sage"
+    bad.parent.mkdir()
+    bad.write_text("#!/bin/sh\necho 'sage 0.9.0'\n", encoding="utf-8")
+    bad.chmod(0o755)
+    good = tmp_path / "good" / "sage"
+    good.parent.mkdir()
+    good.write_text("#!/bin/sh\necho 'sage 0.14.6'\n", encoding="utf-8")
+    good.chmod(0o755)
+    monkeypatch.setenv("STUDIO_SANDBOX_EXEC_PREFIXES", json.dumps([str(bad.parent), str(good.parent)]))
+    r_bad = api_client.put("/api/tools/sage/path", json={"path": str(bad)})
+    assert r_bad.status_code == 422, r_bad.text
+    assert r_bad.json()["error_code"] == "VERSION_MISMATCH"
+    assert tool_settings.read_paths() == {}
+
+    r_good = api_client.put("/api/tools/sage/path", json={"path": str(good)})
+    assert r_good.status_code == 200, r_good.text
+    assert r_good.json()["source"] == "configured"
+
+
+def test_supply_state_and_redetect_distinguish_partial_limit_from_failure_and_absence(
+    api_client: TestClient, apps: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    get_job_manager()._service = _slim(set())
+    limit_reports = [
+        {
+            "root": str(apps),
+            "stop_reason": "limit",
+            "limit": "depth",
+            "visited": 100,
+            "results": 0,
+            "unreadable": 0,
+            "vanished": 0,
+            "pruned": 1,
+            "elapsed_seconds": 0.05,
+        }
+    ]
+    monkeypatch.setattr(
+        tool_supply.tool_discovery,
+        "discover",
+        lambda *_a, **_k: tool_supply.tool_discovery.DiscoveryResults([], limit_reports),
+    )
+
+    redetect = api_client.post("/api/tools/redetect")
+    assert redetect.status_code == 200, redetect.text
+    assert redetect.json()["complete"] is True
+
+    state = api_client.get("/api/tools/supply/state").json()
+    assert state["complete"] is True
+    assert state["partial"] is True
+    assert state["failed"] is False
+    assert state["settled"] is True
+
+    snap = tool_supply.snapshot()
+    assert snap is not None and snap.complete is False
+    assert _row(api_client, "sage")["state"] == "unverified"
+
+    def _boom(*_a: object, **_k: object):
+        raise RuntimeError("disk I/O failure")
+
+    monkeypatch.setattr(tool_supply.tool_discovery, "discover", _boom)
+    failed_redetect = api_client.post("/api/tools/redetect")
+    assert failed_redetect.status_code == 200, failed_redetect.text
+    assert failed_redetect.json()["complete"] is False
+
+    failed_state = api_client.get("/api/tools/supply/state").json()
+    assert failed_state["complete"] is False
+    assert failed_state["partial"] is False
+    assert failed_state["failed"] is True

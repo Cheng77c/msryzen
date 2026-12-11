@@ -1,4 +1,4 @@
-"""TopPIC prsm.tsv quality analyzer (compact metrics)."""
+"""Top-down prsm.tsv quality analyzer (compact metrics)."""
 from __future__ import annotations
 
 import csv
@@ -71,7 +71,7 @@ def _parse_toppic_header(fh) -> tuple[dict, list[str]]:
                     params[mapped] = val
                     if mapped == "spectrum_cutoff_type":
                         params["cutoff_type"] = val
-    raise ValueError("Could not find column header line in TopPIC TSV.")
+    raise ValueError("Could not find column header line in PrSM TSV.")
 
 
 def _normalize_cutoff_type(value: Optional[str], default: str = "FDR") -> str:
@@ -102,7 +102,7 @@ def analyze_toppic_results(
     profile_override: Optional[str] = None,
     top_proteins_limit: int = 5,
 ) -> AnalysisResult:
-    """Parse a TopPIC ``*_toppic_prsm.tsv`` and emit compact metrics."""
+    """Parse a top-down ``*_toppic_prsm.tsv`` and emit compact metrics."""
     try:
         return _analyze(path, mzml_ms2_count, profile_override, top_proteins_limit)
     except Exception as exc:  # pragma: no cover — defensive surface
@@ -167,7 +167,7 @@ def _analyze(
 
             evalues_pass.append(_safe_float(row.get("E-value"), 1.0))
 
-            # TopPIC 1.8.1: (Adjusted precursor mass - Proteoform mass) is
+            # In this PrSM TSV format, (Adjusted precursor mass - Proteoform mass) is
             # always 0 by construction — they are the same field — so we do
             # not emit a "mass_error" metric from this TSV. precursor_correction
             # (= Adjusted - Precursor) is genuine signal and still computed.

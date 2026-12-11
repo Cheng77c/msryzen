@@ -17,8 +17,9 @@ import os
 import sys
 from pathlib import Path
 
-import psutil._pslinux as pslinux
 import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux /proc and PTY test")
 
 from topdown_agent.service import limits
 from topdown_agent.service.models import ToolServiceConfig
@@ -39,13 +40,14 @@ def _spec() -> ToolSpec:
         name="msconvert", default_binary="python", version="test",
         supported_input_extensions=(), param_defs={}, expected_output_patterns=(),
         build_command=lambda params, inputs, out: [sys.executable, "-c", _CHILD],
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda inputs, params: None},
         tty_output=True,
     )
 
 
 def _torn_stat_reads(monkeypatch: pytest.MonkeyPatch, fail: str) -> None:
     """Every second /proc/<pid>/stat read of psutil's ppid_map is torn."""
+    import psutil._pslinux as pslinux
+
     real, seen = pslinux.open_binary, []
 
     def open_binary(name, *a, **k):  # noqa: ANN001, ANN002, ANN003

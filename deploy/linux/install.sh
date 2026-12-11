@@ -11,6 +11,7 @@ ENTRYPOINT_MARKER="# msryzen-managed-entrypoint"
 MIRROR_URL=""
 OFFLINE_DIR=""
 ACCEPT_VENDOR_LICENSES=0
+ACTIVE_CHILD_PID=""
 
 usage() {
   cat <<'EOF'
@@ -32,6 +33,10 @@ die() {
 # Progress goes to stderr so a piped `curl | bash` still shows it on the terminal.
 step() {
   printf '==> %s\n' "$*" >&2
+}
+
+warn() {
+  printf 'WARN: %s\n' "$*" >&2
 }
 
 mib() {
@@ -117,6 +122,23 @@ check_tools() {
   else
     DOWNLOADER=""
   fi
+}
+
+check_bwrap_sandbox() {
+  local bwrap_err
+  if ! command -v bwrap >/dev/null 2>&1; then
+    warn "bubblewrap (bwrap) is not installed; continuing installation."
+    warn "Built-in and preinstalled tool packs do not require bwrap, but custom/workspace tool packs do."
+    warn "To enable custom tool onboarding: sudo apt-get update && sudo apt-get install -y bubblewrap"
+    warn "On Ubuntu 24.04 where AppArmor restricts unprivileged user namespaces, allow userns for /usr/bin/bwrap in AppArmor or run 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0' (and ensure 'kernel.unprivileged_userns_clone=1')."
+    return 0
+  fi
+  if ! bwrap_err="$(bwrap --unshare-user --unshare-net --clearenv --ro-bind / / -- /bin/true </dev/null 2>&1)"; then
+    warn "bubblewrap (bwrap) cannot create unprivileged user namespaces (${bwrap_err}); continuing installation."
+    warn "Built-in and preinstalled tool packs do not require bwrap, but custom/workspace tool packs do."
+    warn "On Ubuntu 24.04 where AppArmor restricts unprivileged user namespaces, allow userns for /usr/bin/bwrap in AppArmor or run 'sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0' (and ensure 'kernel.unprivileged_userns_clone=1')."
+  fi
+  return 0
 }
 
 resolve_xdg_dir() {
@@ -647,7 +669,7 @@ fetch_artifact() {
     # No progress means the resume itself failed (e.g. a mirror without range support): start over.
     [ "$after" -gt "$before" ] || rm -f "$dest"
     [ "$attempt" -lt 5 ] && echo "Download interrupted (${rel_file}), resuming (attempt $((attempt + 1))/5)..." >&2
-    sleep $((attempt * 10))
+    run_interruptible sleep $((attempt * 10))
   done
   die "failed to download $url"
 }
@@ -663,17 +685,17 @@ download_once() {
     # No --retry-delay: curl then backs off exponentially, which rides out short 503 bursts.
     local quiet=(-sS)
     [ -t 2 ] && quiet=(--progress-bar)
-    curl -fL "${quiet[@]}" --noproxy '127.0.0.1,localhost' --retry 5 --connect-timeout 30 -C - -o "$dest" "$url"
+    run_interruptible curl -fL "${quiet[@]}" --noproxy '127.0.0.1,localhost' --retry 5 --connect-timeout 30 -C - -o "$dest" "$url"
     return $?
   fi
   local wquiet=(-q)
   [ -t 2 ] && wquiet=(-q --show-progress)
   case "$url" in
     http://127.0.0.1:*|http://localhost:*)
-      wget --no-proxy "${wquiet[@]}" -c -O "$dest" "$url"
+      run_interruptible wget --no-proxy "${wquiet[@]}" -c -O "$dest" "$url"
       ;;
     *)
-      wget "${wquiet[@]}" -c -O "$dest" "$url"
+      run_interruptible wget "${wquiet[@]}" -c -O "$dest" "$url"
       ;;
   esac
 }
@@ -734,6 +756,29 @@ verify_files_sha256_manifest() {
     || die "files.sha256 verification failed for $runtime_dir"
 }
 
+stop_active_child() {
+  local pid="${ACTIVE_CHILD_PID:-}"
+  ACTIVE_CHILD_PID=""
+  [ -n "$pid" ] || return 0
+  kill -TERM -"$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+
+run_interruptible() {
+  local rc=0
+  set -m
+  "$@" &
+  ACTIVE_CHILD_PID=$!
+  set +m
+  wait "$ACTIVE_CHILD_PID" || rc=$?
+  ACTIVE_CHILD_PID=""
+  return "$rc"
+}
+
+_run_conda_unpack_in_dir() {
+  cd "$1" && PYTHONDONTWRITEBYTECODE=1 exec "$2" -B "$3"
+}
+
 run_conda_unpack_if_present() {
   local env_dir="$1"
   local py_override="${2:-}"
@@ -743,7 +788,7 @@ run_conda_unpack_if_present() {
     return 0
   fi
   [ -x "$py_bin" ] || die "missing executable python for conda-unpack: $py_bin"
-  (cd "$env_dir" && PYTHONDONTWRITEBYTECODE=1 "$py_bin" -B "$unpack_script") \
+  run_interruptible _run_conda_unpack_in_dir "$env_dir" "$py_bin" "$unpack_script" \
     || die "conda-unpack failed for $env_dir"
 }
 
@@ -948,6 +993,7 @@ EOF
 
 check_platform
 check_tools
+check_bwrap_sandbox
 
 DATA_BASE="$(resolve_xdg_dir "${XDG_DATA_HOME:-}" "$HOME/.local/share")"
 STATE_BASE="$(resolve_xdg_dir "${XDG_STATE_HOME:-}" "$HOME/.local/state")"
@@ -1002,6 +1048,7 @@ declare -a NEW_MODULE_CLEANUPS=()
 
 cleanup() {
   local mdir
+  stop_active_child
   if [ -n "$NEW_RUNTIME_CLEANUP" ] && [ -d "$NEW_RUNTIME_CLEANUP" ]; then
     rm -rf "$NEW_RUNTIME_CLEANUP"
   fi
@@ -1175,7 +1222,7 @@ if [ "$REUSE_RUNTIME" -eq 0 ]; then
       *.tar.gz)
         stem="${af%.tar.gz}"
         mkdir -p "$RT_STAGE/$stem"
-        tar -xzf "$local_file" -C "$RT_STAGE/$stem"
+        run_interruptible tar -xzf "$local_file" -C "$RT_STAGE/$stem"
         ;;
       *)
         mkdir -p "$(dirname "$RT_STAGE/$af")"
@@ -1192,8 +1239,8 @@ if [ "$REUSE_RUNTIME" -eq 0 ]; then
     fetch_artifact "files.sha256" "$RT_STAGE/files.sha256"
   fi
 
-  mv "$RT_STAGE" "$FINAL_RUNTIME"
   NEW_RUNTIME_CLEANUP="$FINAL_RUNTIME"
+  mv "$RT_STAGE" "$FINAL_RUNTIME"
 
   step "Relocating Python environments and verifying files"
   run_conda_unpack_if_present "$FINAL_RUNTIME/core"
@@ -1225,9 +1272,9 @@ for idx in "${PENDING_MOD_IDXS[@]+"${PENDING_MOD_IDXS[@]}"}"; do
     verify_tar_paths "$local_mod"
     mod_stage="$STAGE_DIR/modules/${mn}-${md}"
     mkdir -p "$mod_stage"
-    tar -xzf "$local_mod" -C "$mod_stage"
-    mv "$mod_stage" "$final_mod"
+    run_interruptible tar -xzf "$local_mod" -C "$mod_stage"
     NEW_MODULE_CLEANUPS+=("$final_mod")
+    mv "$mod_stage" "$final_mod"
     MOD_CONDA_ENVS="$(parse_module_conda_envs "$final_mod/manifest.json")" \
       || die "invalid conda_envs in $final_mod/manifest.json"
     if [ -n "$MOD_CONDA_ENVS" ]; then
@@ -1307,6 +1354,26 @@ NEW_MODULE_CLEANUPS=()
 
 # Install managed entrypoint script.
 write_entrypoint_script "$BIN_DIR" "$ENTRY_SCRIPT"
+
+# Import bundled offline tool packs (situation-1 path) when shipped in the runtime bundle.
+PACKS_OFFLINE_DIR=""
+if [ -d "$FINAL_RUNTIME/packs-offline" ]; then
+  PACKS_OFFLINE_DIR="$FINAL_RUNTIME/packs-offline"
+elif [ -d "$FINAL_RUNTIME/app/packs-offline" ]; then
+  PACKS_OFFLINE_DIR="$FINAL_RUNTIME/app/packs-offline"
+fi
+if [ -n "$PACKS_OFFLINE_DIR" ] && [ -f "$PACKS_OFFLINE_DIR/manifest-linux-64.json" ] && [ -x "$FINAL_RUNTIME/core/bin/python" ]; then
+  step "Importing bundled offline tool packs"
+  PYTHONPATH="$FINAL_RUNTIME/app" \
+  PYTHONDONTWRITEBYTECODE=1 \
+  MSRYZEN_DATA_DIR="$DATA_DIR" \
+  STUDIO_STATE_DIR="$STATE_DIR" \
+    "$FINAL_RUNTIME/core/bin/python" -P -m topdown_agent.service.tool_supply \
+    import-offline "$PACKS_OFFLINE_DIR" \
+    --state-dir "$STATE_DIR" \
+    --tools-root "$DATA_DIR/tools" \
+    --platform linux-64
+fi
 
 printf 'Installed MSRyzen %s (%s) into %s\n' "$PRODUCT_VERSION" "$RUNTIME_NAME" "$DATA_DIR"
 printf 'Entrypoint installed at %s\n' "$ENTRY_SCRIPT"

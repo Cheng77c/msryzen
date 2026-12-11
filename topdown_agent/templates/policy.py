@@ -1,26 +1,21 @@
 """Availability and presentation policy for workflow templates."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+_POLICY_PATH = Path(__file__).resolve().parents[2] / "templates" / "policy.json"
+
+
+def _load_unsupported_reasons(path: Path = _POLICY_PATH) -> dict[str, str]:
+    raw = json.loads(path.read_text(encoding="utf-8")) or {}
+    reasons = raw.get("unsupported_reasons") or {}
+    return {str(k): str(v).strip() for k, v in reasons.items()}
+
 
 # Keep these templates in the migration corpus for parity/regression evidence,
 # but never advertise or execute them as runnable presets.
-UNSUPPORTED_TEMPLATE_REASONS: dict[str, str] = {
-    "fp-glyco-n-dia": (
-        "Upstream FragPipe workflow contradiction: DIA forces a standard "
-        "search while the workflow also requests labile Y ions."
-    ),
-    "fp-tmt10-ubiquitination-k-tmt-plus-ubiq": (
-        "该模板尚未在泛素富集数据上验证通过：K+114.0429 位点级定量依赖定位步骤，"
-        "而上游 FragPipe 工作流不含该步骤；定位结果缺失时 TMT-Integrator 无法继续。"
-        "请改用 TMT16 对应模板。"
-    ),
-    "fp-glyco-o-dia-hcd": (
-        "算力需求超出桌面机能力（A100 128 核上仍超过 8 小时）。"
-    ),
-    "fp-glyco-o-dia-opair": (
-        "算力需求超出桌面机能力（A100 128 核上仍超过 8 小时）。"
-    ),
-}
+UNSUPPORTED_TEMPLATE_REASONS: dict[str, str] = _load_unsupported_reasons()
 
 
 # Runtime hints for runnable long templates (none now: the two glyco-o-dia

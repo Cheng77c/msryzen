@@ -6,11 +6,10 @@ from pathlib import Path, PureWindowsPath
 from uuid import uuid4
 
 import pytest
-import yaml
 
 from tests.agent.tools.test_register_toolpack import PACK
 from tests.helpers.state import make_thread_store, state_env
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent.tools import toolpack
 from topdown_agent.runtime import demo_presets
 from topdown_agent.service import registry as tool_registry
@@ -31,10 +30,7 @@ def _copy_demo(tmp_path: Path, *, with_registry: bool = False) -> tuple[Path, st
 
 
 def _draft(workspace: Path) -> Path:
-    draft = workspace / ".msryzen" / "toolpacks" / "demo-pack"
-    draft.mkdir(parents=True)
-    write_tool_yaml(draft, yaml.safe_dump(PACK, sort_keys=False))
-    return draft
+    return write_pack_from_legacy(workspace / ".msryzen" / "toolpacks", PACK)
 
 
 async def _register(workspace: Path, thread_id: str) -> dict:
@@ -85,7 +81,7 @@ async def test_registration_succeeds_while_demo_sandbox_holds_its_mounts(tmp_pat
         registry = workspace / ".msryzen/state/registry"
         assert registry.is_dir(), f"registry is_file={registry.is_file()}, result={result}"
         assert result["ok"], result
-        assert (registry / "toolpacks" / "demo-pack" / "tool.yaml").is_file()
+        assert (registry / "toolpacks" / "demo-pack" / "0.3" / "suite.yml").is_file()
     finally:
         sandbox.release_mount_points(points)
         await store.close()
@@ -134,7 +130,7 @@ async def test_first_registry_mount_allows_registration(tmp_path, monkeypatch, d
     finally:
         sandbox.release_mount_points(points)
         await store.close()
-    assert (registry / "toolpacks" / "demo-pack" / "tool.yaml").is_file()
+    assert (registry / "toolpacks" / "demo-pack" / "0.3" / "suite.yml").is_file()
 
 
 @pytest.mark.skipif(os.name == "nt", reason="sandbox mount leasing is POSIX-specific")

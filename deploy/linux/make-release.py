@@ -24,7 +24,6 @@ DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
 CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 ALLOWED_ACQUIRE_MODES = frozenset({"import", "direct_license", "nesvilab_upgrader", "url_or_import"})
 REMOTE_ACQUIRE_MODES = frozenset({"direct_license", "nesvilab_upgrader", "url_or_import"})
-DEFAULT_RESTRICTED_TABLE = Path(__file__).resolve().with_name("restricted-tools.json")
 
 
 class ReleaseSchemaError(ValueError):
@@ -393,8 +392,8 @@ def validate_release_manifest(doc: object) -> list[str]:
         errs.append(f"source_commit: must be 40 lowercase hex chars, got {commit!r}")
     errs.extend(_validate_runtime_section(doc.get("runtime")))
     modules = doc.get("modules")
-    if not isinstance(modules, Mapping) or not modules:
-        errs.append("modules: must be a non-empty object")
+    if not isinstance(modules, Mapping):
+        errs.append("modules: must be an object")
     else:
         for name, entry in modules.items():
             errs.extend(_validate_module_entry(str(name), entry, modules))
@@ -564,14 +563,14 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_asm = sub.add_parser("assemble", help="Assemble release.json from bundle.json and module fragments")
+    p_asm = sub.add_parser("assemble", help="Assemble release.json from bundle.json and optional runtime modules")
     p_asm.add_argument("--bundle", required=True, type=Path, help="Path to L-3 bundle.json")
-    p_asm.add_argument("--module", action="append", required=True, type=Path, help="Path to <name>-module.json")
+    p_asm.add_argument("--module", action="append", default=[], type=Path, help="Path to <name>-module.json")
     p_asm.add_argument(
         "--restricted",
         type=Path,
         default=None,
-        help="Path to restricted-tools.json (default: deploy/linux/restricted-tools.json)",
+        help="Optional path to a restricted tools JSON table",
     )
     p_asm.add_argument("--out", required=True, type=Path, help="Output release.json path")
 
@@ -583,12 +582,11 @@ def _build_parser() -> argparse.ArgumentParser:
 def _cmd_assemble(args: argparse.Namespace) -> int:
     bundle = _load_json_object(args.bundle)
     fragments = [_load_json_object(p) for p in args.module]
-    if args.restricted is not None:
-        restricted = restricted_from_table(_load_json_object(args.restricted))
-    elif DEFAULT_RESTRICTED_TABLE.is_file():
-        restricted = restricted_from_table(_load_json_object(DEFAULT_RESTRICTED_TABLE))
-    else:
-        restricted = {}
+    restricted = (
+        restricted_from_table(_load_json_object(args.restricted))
+        if args.restricted is not None
+        else {}
+    )
     release = assemble_release(bundle, fragments, restricted=restricted)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(release, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")

@@ -1,0 +1,16 @@
+pack_schema: 1
+tools:
+  decoy-database:
+    comparability_locks:
+      locked:
+        - decoy_string
+        - decoy_string_position
+        - only_decoy
+        - shuffle_decoy_ratio
+        - Decoy__non_shuffle_pattern
+        - Decoy__keepPeptideNTerm
+        - Decoy__keepPeptideCTerm
+  flashdeconv:
+    comparability_locks:
+      locked:
+        - fd_report_fdr

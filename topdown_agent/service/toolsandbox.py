@@ -41,10 +41,15 @@ import logging
 import os
 import shutil
 import struct
+from collections.abc import Mapping
+from contextlib import nullcontext, suppress
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
-from .. import wine_display
-from ..path_bounds import is_within
+from .. import platform_layer, wine_display
+from ..path_bounds import is_link_or_junction, is_within
+from ..platform_layer import bwrap_probe
 from . import bounded_walk, netproxy, sandbox, seccomp, toolsandbox_mounts
 from .openms_env import DEFAULT_OPENMS_DATA_PATH, OPENMS_DATA_ENV
 from .toolsandbox_mounts import (
@@ -58,6 +63,7 @@ from .toolsandbox_mounts import (
     _check_lib_files,
     _ExecPolicy,
     _hard_refuse_reason,
+    _outside_allowlist_reason,
     _refuse,
     _require_no_hardlink,
     _resolve_exe,
@@ -97,7 +103,28 @@ class SandboxUnavailable(RuntimeError):
 
 
 def available() -> bool:
-    return shutil.which("bwrap") is not None
+    return not platform_layer.IS_WINDOWS and shutil.which("bwrap") is not None
+
+
+def _sandbox_unavailable_msg() -> str:
+    if platform_layer.IS_WINDOWS:
+        return (
+            "tool sandbox is unavailable on Windows; untrusted workspace/user tool packs require isolation "
+            "and cannot run unsandboxed on Windows."
+        )
+    reason = "bubblewrap (bwrap) is not installed"
+    return f"{reason}; untrusted tools require isolation. {bwrap_probe.bwrap_remediation(reason)}"
+
+
+def probe_sandbox_skip_reason() -> str | None:
+    """Return a host-appropriate skip reason when the tool sandbox cannot run a startup probe."""
+    if platform_layer.IS_WINDOWS:
+        return "the tool sandbox is not available on Windows; untrusted packs cannot be probed unsandboxed."
+    bwrap_ok, bwrap_reason = bwrap_functional()
+    if not bwrap_ok:
+        hint = bwrap_probe.bwrap_remediation(bwrap_reason)
+        return f"the tool sandbox is not available on this host ({bwrap_reason}). {hint}"
+    return None
 
 
 def disabled() -> bool:
@@ -126,6 +153,8 @@ def wine_runtime(spec) -> bool:
     `.exe` program — unless that file is a Linux program that only carries the
     name, which runs directly.
     """
+    if platform_layer.IS_WINDOWS:
+        return False
     if getattr(spec, "runtime", "") == "wine":
         return True
     launcher = getattr(spec, "launcher", None)
@@ -222,9 +251,28 @@ def _check_program_with_policy(raw_path: str, program: str, policy: _ExecPolicy)
             _refuse(r, what, program)
     for cand, what, _ in checks:
         if not _allowlist_ok(cand, policy):
-            _refuse("outside allowlist", what, program)
+            _refuse(_outside_allowlist_reason(cand, policy), what, program)
     _require_no_hardlink(real_exe, "file", program, policy)
     return prefixes, _library_dirs(raw_path, prefixes, policy, program=program, needed=_elf_needed(Path(real_exe)))
+
+
+def resolve_mountable_input(
+    path: Path,
+    *,
+    pack_root: str | Path | None = None,
+    workspace_root: str | Path | None = None,
+    output_root: str | Path | None = None,
+) -> Path | None:
+    """Return the validated real mount path ``build_argv`` binds for ``path``, or None if refused."""
+    try:
+        policy = _build_exec_policy(pack_root, workspace_root=workspace_root, output_root=output_root)
+        validated = _validate_inputs((path,), policy)
+    except ProgramLocationRefused:
+        return None
+    if validated:
+        return Path(validated[0])
+    s = str(path).rstrip("/\\") or str(path)
+    return Path(os.path.realpath(s))
 
 
 def check_program(binary: str, *, pack_root: str | Path | None = None) -> list[str]:
@@ -269,7 +317,12 @@ def _interpreter_prefixes(binary: str) -> list[str]:
 
 
 def _home_real() -> str | None:
-    return os.path.realpath(os.environ["HOME"]) if os.environ.get("HOME") else None
+    if home := os.environ.get("HOME"):
+        return os.path.realpath(home)
+    if platform_layer.IS_WINDOWS:
+        with suppress(OSError, RuntimeError):
+            return os.path.realpath(str(Path.home()))
+    return None
 
 
 def _library_dirs(binary: str, bound: list[str], policy: _ExecPolicy | None = None, *,
@@ -404,7 +457,8 @@ def _program_mounts(
 
 def verify_launch_mounts(argv: list[str], *, programs: tuple[str | None, ...] = (), pack_root: str | Path | None = None,
                          wine: bool = False,
-                         mounts: tuple[tuple[str, ...], tuple[Path, ...], str | Path | None] = ((), (), None)) -> None:
+                         mounts: tuple[tuple[str, ...], tuple[Path, ...], str | Path | None] = ((), (), None),
+                         empty_dir: str | None = None) -> None:
     """Re-verify programs, inputs, output_root, extra mounts and wine prefix right before spawn."""
     if not (detached := seccomp.detach(argv)) or detached[0] != "bwrap":
         return
@@ -415,10 +469,12 @@ def verify_launch_mounts(argv: list[str], *, programs: tuple[str | None, ...] = 
     _validate_extra_ro(extra_ro, policy)
     if out_dir:
         _validate_output_root(out_dir, policy)
-    ro_ex = {s for s, _ in _validate_readonly_extra(str(policy.own_ws_real or out_dir or "") or None, policy)}
+    empty = empty_dir if empty_dir is not None else os.path.realpath(sandbox._empty_dir())
+    ro_ex = {s for s, _ in _validate_readonly_extra(
+        str(policy.own_ws_real or out_dir or "") or None, policy, empty_dir=empty)}
     wx = _wine_prefix(tail, declared=wine)
     allowed = {*([wx] if wx else ()), *_validated_jdk_conf(policy), *_validate_inputs(inputs, policy), *ro_ex}
-    _verify_bwrap_mounts(ro_pairs, rw_pairs, policy, allowed)
+    _verify_bwrap_mounts(ro_pairs, rw_pairs, policy, allowed, empty_dir=empty)
 
 
 def build_argv(command: list[str], *, output_root: Path, workspace_root: str | Path | None = None,
@@ -427,7 +483,7 @@ def build_argv(command: list[str], *, output_root: Path, workspace_root: str | P
                allow_network: bool | None = None, wine: bool = False, capture_status: bool = False) -> list[str]:
     """Wrap `command` so it can read only what it was given."""
     if not available():
-        raise SandboxUnavailable("bubblewrap (bwrap) is not installed; untrusted tools require isolation")
+        raise SandboxUnavailable(_sandbox_unavailable_msg())
     wants_net = network_allowed() if allow_network is None else allow_network
     proxy_sock = netproxy.proxy_socket() if wants_net else None
     if wants_net and proxy_sock is None:
@@ -441,7 +497,8 @@ def build_argv(command: list[str], *, output_root: Path, workspace_root: str | P
             os.path.realpath(proxy_sock), policy, wide=False, scope=_SOCK_SCOPE)):
         _refuse(r, "network proxy socket", proxy_sock)
     out = _validate_output_root(output_root, policy)
-    ro_extra = _validate_readonly_extra(str(policy.own_ws_real or out), policy)
+    empty = os.path.realpath(sandbox._empty_dir())
+    ro_extra = _validate_readonly_extra(str(policy.own_ws_real or out), policy, empty_dir=empty)
     proc = ("--proc", "/proc") if sandbox.fresh_proc_mountable(
         shutil.which("bwrap") or "bwrap") else ("--ro-bind", "/proc", "/proc")
     wx = _wine_prefix(command, declared=wine)
@@ -468,7 +525,7 @@ def build_argv(command: list[str], *, output_root: Path, workspace_root: str | P
         cmd = [py, "-c", wine_display.SANDBOX_WAIT, wine_display.SANDBOX_WAIT_FD, *cmd]
     built = seccomp.attach(argv + cmd, filter_path)
     verify_launch_mounts(built, programs=(binary, launcher), pack_root=pack_root, wine=wine,
-                         mounts=(extra_ro, inputs, workspace_root))
+                         mounts=(extra_ro, inputs, workspace_root), empty_dir=empty)
     return built
 
 
@@ -492,8 +549,243 @@ def should_sandbox(tool) -> tuple[bool, str]:
     if disabled():
         return False, f"{ENV_DISABLE} is set"
     if origin == "builtin":
-        # Declared under service/tooldefs/. Its Python is ours and its acceptance is
+        # Declared under packs/. Its Python is ours and its acceptance is
         # the existing test suite; sandboxing it would change behaviour for every
         # tool that already runs.
         return False, "builtin tool"
     return True, "toolpack — not part of this deployment"
+
+
+# ── shared pack-script sandbox policy (wrapper form + L4 check scripts) ─────
+
+SCRIPT_INTERPRETERS: tuple[str, ...] = ("python", "python3", "sh", "bash")
+SHELL_INTERPRETERS: frozenset[str] = frozenset({"sh", "bash"})
+_BWRAP_PROBE_CACHE: dict[str, tuple[bool, str]] = {}
+
+
+@dataclass(frozen=True, slots=True)
+class ScriptSandboxRequest:
+    """Parameters for wrapping a pack-hosted script inside the tool sandbox."""
+
+    command: list[str]
+    origin: str
+    output_root: Path
+    inputs: tuple[Path, ...] = ()
+    extra_ro: tuple[str, ...] = ()
+    pack_root: Path | None = None
+    workspace_root: str | Path | None = None
+    binary: str | None = None
+    launcher: str | None = None
+    kind: str = "script"
+    use_picked_pack_scope: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ScriptSandboxPlan:
+    """Structured result of resolving sandbox execution for a pack script."""
+
+    argv: list[str] | None
+    sandboxed: bool
+    error_code: str | None = None
+    error_message: str | None = None
+
+
+def is_wrapper_pack(spec: Any) -> bool:
+    """Whether ``spec`` comes from a pack declaring ``run.form: wrapper``."""
+    pack = getattr(spec, "pack", None)
+    meta = getattr(pack, "meta", None)
+    if not isinstance(meta, Mapping):
+        return False
+    run = meta.get("run")
+    return isinstance(run, Mapping) and run.get("form") == "wrapper"
+
+
+def resolve_wrapper_launcher(spec: Any, params: Mapping[str, Any]) -> str | None:
+    """Resolve optional launcher path from runtime params or ToolSpec declaration."""
+    raw = params.get("launcher_path") or getattr(spec, "launcher", None)
+    text = str(raw).strip() if raw is not None else ""
+    return text or None
+
+
+def wrapper_mounted_resources(spec: Any) -> tuple[tuple[str, ...], dict[str, str]]:
+    """Resolve existing ``run.mount_roots`` entries into ``(ro_mounts, mounted_roots)``."""
+    return toolsandbox_mounts.resolve_mount_roots(spec, is_link_fn=is_link_or_junction)
+
+
+def wrapper_resource_mounts(spec: Any) -> tuple[str, ...]:
+    """Resolve existing ``run.mount_roots`` paths for read-only sandbox mounting."""
+    return wrapper_mounted_resources(spec)[0]
+
+
+def resolve_wrapper_sandbox_scope(
+    spec: Any,
+    workspace_root: str | Path | None = None,
+    *,
+    extra_ro: tuple[str, ...] = (),
+) -> tuple[Path | None, tuple[str, ...], bool]:
+    """Return ``(pack_root, extra_ro, use_picked_pack_scope)`` shared by formal launch and dry-run."""
+    from . import trust
+
+    res_mounts = wrapper_resource_mounts(spec)
+    origin = str(getattr(spec, "origin", "builtin"))
+    pack = getattr(spec, "pack", None)
+    if origin == "builtin" and pack is not None:
+        pack_root: Path | None = pack.suite_dir.resolve()
+        use_picked = True
+    else:
+        pack_root = trust.pack_dir_for(spec, workspace_root)
+        use_picked = False
+    merged_ro = tuple(dict.fromkeys((
+        *([str(pack_root)] if pack_root is not None else ()),
+        *res_mounts,
+        *extra_ro,
+    )))
+    return pack_root, merged_ro, use_picked
+
+
+def resolve_script_interpreter(name: str | None) -> tuple[str | None, str | None]:
+    """Resolve an allowlisted pack-script interpreter via ``toolpacks.resolve_bare_program``."""
+    from . import toolpacks
+
+    chosen = "python3" if name is None else str(name)
+    if chosen not in SCRIPT_INTERPRETERS:
+        return None, f"unsupported script interpreter {chosen!r}"
+    resolved = toolpacks.resolve_bare_program(chosen)
+    if resolved:
+        return resolved, None
+    return None, f"script interpreter {chosen!r} is not available on this host"
+
+
+def check_shell_script_lf(path: Path, interpreter: str | None) -> str | None:
+    """Reject CRLF line endings in shell scripts (``sh``/``bash``)."""
+    chosen = "python3" if interpreter is None else str(interpreter)
+    if chosen not in SHELL_INTERPRETERS:
+        return None
+    try:
+        raw = path.read_bytes()
+    except OSError as exc:
+        return f"cannot read shell script {path.name!r}: {exc}"
+    if b"\r\n" in raw:
+        return f"shell script {path.name!r} contains CRLF line endings; convert to LF"
+    return None
+
+
+def bwrap_functional() -> tuple[bool, str]:
+    """Probe whether ``bwrap`` can create user and network namespaces on this host."""
+    bwrap_path = shutil.which("bwrap")
+    if not bwrap_path:
+        return False, "bubblewrap (bwrap) is not installed"
+    cached = _BWRAP_PROBE_CACHE.get(bwrap_path)
+    if cached is not None:
+        return cached
+    result = bwrap_probe.probe_bwrap(which=lambda _name: bwrap_path)
+    # Cache only positive results so recovery (e.g. sysctl or transient timeout) takes effect immediately.
+    if result[0]:
+        _BWRAP_PROBE_CACHE[bwrap_path] = result
+    return result
+
+
+def script_sandbox_status() -> tuple[bool, str]:
+    """Return ``(available, reason)`` for running a pack script inside the tool sandbox."""
+    if platform_layer.IS_WINDOWS:
+        return False, "Windows host has no bwrap tool sandbox"
+    if sandbox.is_desktop():
+        return False, "Linux desktop profile disables the tool sandbox"
+    if disabled():
+        return False, f"tool sandbox is disabled via {ENV_DISABLE}"
+    if not available():
+        return False, "bubblewrap (bwrap) is not installed"
+    return bwrap_functional()
+
+
+def script_sandbox_unavailable_message(kind: str = "script") -> str:
+    """Shared fail-closed refusal message matching L4 check-script wording."""
+    return f"tool sandbox is unavailable; refusing to execute {kind} for non-builtin pack"
+
+
+def script_sandbox_refusal(origin: str, *, kind: str = "script") -> str | None:
+    """Return a refusal message when a non-builtin pack script lacks a working tool sandbox."""
+    if origin == "builtin":
+        return None
+    ok, _reason = script_sandbox_status()
+    return None if ok else script_sandbox_unavailable_message(kind)
+
+
+def prepare_script_sandbox(req: ScriptSandboxRequest) -> ScriptSandboxPlan:
+    """Wrap a pack script command in bubblewrap or return a structured failure/direct plan."""
+    ok, _reason = script_sandbox_status()
+    if not ok:
+        if req.origin != "builtin":
+            return ScriptSandboxPlan(
+                argv=None,
+                sandboxed=False,
+                error_code="SANDBOX_UNAVAILABLE",
+                error_message=script_sandbox_unavailable_message(req.kind),
+            )
+        return ScriptSandboxPlan(argv=list(req.command), sandboxed=False)
+    ro_mounts = tuple(dict.fromkeys((*( [str(req.pack_root)] if req.pack_root is not None else ()), *req.extra_ro)))
+    scope = (
+        picked_pack_scope(req.pack_root)
+        if req.use_picked_pack_scope and req.pack_root is not None
+        else nullcontext()
+    )
+    binary = req.binary or (req.command[0] if req.command else None)
+    try:
+        with scope:
+            wrapped = build_argv(
+                req.command,
+                output_root=req.output_root,
+                workspace_root=req.workspace_root,
+                inputs=req.inputs,
+                extra_ro=ro_mounts,
+                binary=binary,
+                launcher=req.launcher,
+                pack_root=req.pack_root,
+                allow_network=False,
+            )
+    except SandboxUnavailable:
+        if req.origin != "builtin":
+            return ScriptSandboxPlan(
+                argv=None,
+                sandboxed=False,
+                error_code="SANDBOX_UNAVAILABLE",
+                error_message=script_sandbox_unavailable_message(req.kind),
+            )
+        return ScriptSandboxPlan(argv=list(req.command), sandboxed=False)
+    except ProgramLocationRefused as exc:
+        return ScriptSandboxPlan(
+            argv=None, sandboxed=False, error_code="TOOL_LOCATION_REFUSED", error_message=str(exc),
+        )
+    except sandbox.SandboxConfigError as exc:
+        return ScriptSandboxPlan(
+            argv=None, sandboxed=False, error_code="SANDBOX_CONFIG_ERROR", error_message=str(exc),
+        )
+    from .executors import script_support
+
+    wrapped = _inject_bwrap_args(
+        wrapped,
+        (
+            "--ro-bind", script_support.script_io_source(), script_support.SANDBOX_SCRIPT_IO,
+            "--setenv", "PYTHONPATH", script_support.SANDBOX_SCRIPT_IO_DIR,
+        ),
+    )
+    return ScriptSandboxPlan(argv=wrapped, sandboxed=True)
+
+
+def _inject_bwrap_args(argv: list[str], extra_args: tuple[str, ...] | list[str]) -> list[str]:
+    if not extra_args:
+        return list(argv)
+    detached = seccomp.detach(argv)
+    prefix_len = len(argv) - len(detached)
+    if not detached or detached[0] != "bwrap" or "--" not in detached:
+        return list(argv)
+    sep = detached.index("--")
+    return [*argv[:prefix_len], *detached[:sep], *extra_args, *detached[sep:]]
+
+
+def inject_bwrap_env(argv: list[str], extra_env: Mapping[str, str]) -> list[str]:
+    """Insert ``--setenv`` entries before ``--`` when ``argv`` is wrapped in bubblewrap."""
+    if not extra_env:
+        return list(argv)
+    pairs = [tok for key, val in sorted(extra_env.items()) for tok in ("--setenv", str(key), str(val))]
+    return _inject_bwrap_args(argv, pairs)

@@ -33,7 +33,6 @@ def _fake_wine_spec() -> ToolSpec:
         supported_input_extensions=(), param_defs={},
         expected_output_patterns=("seen.txt",),
         build_command=lambda params, inputs, out: ["wine", "tool.exe"],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
         outputs=(OutputDecl("seen.txt", "text"),),
     )
 

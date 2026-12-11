@@ -13,7 +13,7 @@ pip install numpy pandas scipy scikit-learn matplotlib seaborn
 ## Quick Start
 Tell your AI agent what you want to do:
 - "Plot raw per-sample boxplots and ID counts before I normalize, and flag loading failures"
-- "Strip MaxQuant contaminant and decoy rows before log-transform and normalization"
+- "Strip tool:maxquant contaminant and decoy rows before log-transform and normalization"
 - "Compute replicate correlation on log2 and CV on the linear scale, then run PCA colored by batch"
 - "Diagnose whether my missing values are MNAR or MCAR before I pick an imputer"
 
@@ -22,7 +22,7 @@ Tell your AI agent what you want to do:
 ### Inspect Before Normalizing
 > "Show raw, un-normalized boxplots per sample with ID counts and total signal, and flag any sample shifted more than 2-3x below its group"
 
-> "Remove rows flagged Potential contaminant, Reverse, or Only identified by site from my MaxQuant proteinGroups before I normalize"
+> "Remove rows flagged Potential contaminant, Reverse, or Only identified by site from my tool:maxquant proteinGroups before I normalize"
 
 > "What fraction of summed intensity is keratin and trypsin, and is it higher in my low-input samples?"
 

@@ -11,10 +11,11 @@ from fastapi import APIRouter, HTTPException, Response
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from topdown_agent.path_bounds import is_within
 from topdown_agent.service.service import config_note, config_warnings
 from topdown_agent.service import (
-    artifact_types, registry, sandbox, tool_catalog, tool_discovery, tool_settings, tool_status,
-    tool_supply, trust, user_packs,
+    artifact_types, registry, sac, sandbox, tool_catalog, tool_discovery, tool_settings, tool_status,
+    tool_supply, toolpacks, trust, user_packs,
 )
 
 router = APIRouter(prefix="/api/tools", tags=["tools"])
@@ -99,7 +100,7 @@ async def register_pack(body: RegisterBody) -> JSONResponse:
 
 
 @router.delete("/packs/{name}", status_code=204)
-async def delete_pack(name: str, origin: str | None = None) -> Response:
+async def delete_pack(name: str, origin: str | None = None, path: str | None = None) -> Response:
     """Delete a user pack; a built-in tool can only be switched off.
 
     ``origin`` is the row the caller is deleting, as `/api/tools` reported it.
@@ -112,11 +113,28 @@ async def delete_pack(name: str, origin: str | None = None) -> Response:
         raise HTTPException(400, "项目里的工具包不在设置的删除范围")
     view = await asyncio.to_thread(registry.view, None)
     spec = view.tools.get(name) or view.disabled.get(name)
-    if spec is not None and spec.origin != "user":
-        raise HTTPException(400, "内置工具只能停用，不能删除")
-    if spec is None and name not in view.invalid:
+    inv_root = view.invalid_roots.get(name)
+    target_dir: Path | None = None
+    if path is not None:
+        spec_dir = toolpacks.pack_suite_dir(spec) if spec is not None and spec.origin == "user" else None
+        recorded = {p for p in (inv_root, str(spec_dir) if spec_dir else None) if p}
+        if path not in recorded:
+            raise HTTPException(404, f"unknown tool pack {name!r}")
+        target_dir = Path(path)
+    elif name in view.invalid and inv_root:
+        target_dir = Path(inv_root)
+    elif spec is not None:
+        if spec.origin != "user":
+            raise HTTPException(400, "内置工具只能停用，不能删除")
+        target_dir = toolpacks.pack_suite_dir(spec)
+    else:
         raise HTTPException(404, f"unknown tool pack {name!r}")
-    await asyncio.to_thread(user_packs.remove, name)
+    try:
+        await asyncio.to_thread(user_packs.remove, name, target_dir=target_dir)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, f"unknown tool pack {name!r}") from exc
     return Response(status_code=204)
 
 
@@ -132,10 +150,10 @@ def _invalid_packs(view: registry.RegistryView) -> list[dict[str, str]]:
     user_root = tool_settings.user_packs_dir()
     rows = []
     for name, reason in sorted(view.invalid.items()):
-        root = view.invalid_roots.get(name) or str(user_root / name)
+        root = view.invalid_roots.get(name) or ""
         rows.append({
             "name": name, "reason": reason, "path": root,
-            "origin": "user" if Path(root).parent == user_root else "workspace",
+            "origin": "user" if root and is_within(user_root, Path(root)) else "workspace",
         })
     return rows
 
@@ -225,8 +243,11 @@ async def redetect_tools() -> dict[str, Any]:
     snap = await asyncio.to_thread(tool_supply.detect)
     view = await asyncio.to_thread(registry.view, None)
     rev = await asyncio.to_thread(tool_status.revision, view, svc)
-    return {"rev": rev, "complete": snap.complete, "seconds": snap.seconds,
-            "found": len(snap.candidates), "warnings": await asyncio.to_thread(_settings_warnings)}
+    # External API `complete` reports whether the scan finished without error (including
+    # limit-stopped partial scans), whereas `snap.complete` tracks full inventory completeness.
+    return {"rev": rev, "complete": snap.complete or snap.partial, "partial": snap.partial,
+            "seconds": snap.seconds, "found": len(snap.candidates),
+            "warnings": await asyncio.to_thread(_settings_warnings)}
 
 
 def _runtime_environment() -> dict[str, str]:
@@ -242,19 +263,38 @@ async def supply_state() -> dict[str, Any]:
             "warnings": await asyncio.to_thread(_settings_warnings)}
 
 
+def _preflight_tool_path(spec: Any, raw: str) -> tuple[str | None, str | None]:
+    """Run pure path basics and SAC preflight before validate_path_result executes probe.version."""
+    kid = tool_supply.known_id(spec.name)
+    real, err = tool_discovery.check_path_basics(spec, raw, tool_supply._filenames(spec, kid))
+    if err is not None or real is None:
+        return "INVALID_PATH", err
+    sac.preflight_import([real], label=spec.name)
+    return None, None
+
+
 @router.put("/{name}/path")
 async def set_tool_path(name: str, body: PathBody,
-                        thread_id: str | None = None) -> dict[str, Any]:
+                        thread_id: str | None = None) -> Any:
     """Point a tool at a program the user installed. Checked first; refused paths are not saved."""
     spec = await _supply_target(name, thread_id)
+    try:
+        pre_code, pre_msg = await asyncio.to_thread(_preflight_tool_path, spec, body.path)
+    except sac.SacPreflightError as exc:
+        return JSONResponse(
+            {"detail": str(exc), "error_code": exc.error_code, "next_step": exc.next_step},
+            status_code=422,
+        )
+    if pre_code is not None:
+        return JSONResponse({"detail": pre_msg, "error_code": pre_code}, status_code=422)
     svc = _service()
     cfg = svc.config.binaries.get(name) if svc is not None else None
     runtimes = svc._runtimes() if svc is not None else None
-    real, why = await asyncio.to_thread(tool_supply.validate_path, spec, body.path, cfg,
-                                        runtimes=runtimes)
-    if real is None:
-        raise HTTPException(422, why)
-    await _write_setting(tool_settings.set_path, name, real)
+    res = await asyncio.to_thread(tool_supply.validate_path_result, spec, body.path, cfg,
+                                  runtimes=runtimes)
+    if not res.ok or res.path is None:
+        return JSONResponse({"detail": res.message, "error_code": res.error_code}, status_code=422)
+    await _write_setting(tool_settings.set_path, name, res.path)
     return await _supply_answer(spec)
 
 
@@ -276,6 +316,45 @@ async def set_tool_license(name: str, body: LicenseBody,
     return await _supply_answer(spec)
 
 
+def _serialize_escape_hatches(spec: Any) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for hatch in getattr(spec, "escape_hatches", ()):
+        entry = {"param": hatch.param, "style": hatch.style}
+        if hatch.program:
+            entry["program"] = hatch.program
+        out.append(entry)
+    return out
+
+
+async def check_tool_passthrough(
+    name: str,
+    param: str,
+    value: str = "",
+    thread_id: str | None = None,
+) -> dict[str, Any]:
+    """Read-only validation of an escape-hatch value against protected options."""
+    from topdown_agent.runtime import extra_keys
+
+    spec = await _supply_target(name, thread_id)
+    errs, warns = await asyncio.to_thread(
+        extra_keys.preflight_hatches, spec, {param: value},
+    )
+    return {
+        "valid": not errs,
+        "errors": [
+            {"field": e["field"], "message": e["message"], "code": str(e.get("code") or "")}
+            for e in errs
+        ],
+        "warnings": [
+            {"field": w["field"], "message": w["message"], "code": str(w.get("code") or "")}
+            for w in warns
+        ],
+    }
+
+
+router.add_api_route("/{name}/check-passthrough", check_tool_passthrough, methods=["GET"])
+
+
 @router.get("/{name}")
 async def get_tool(name: str, thread_id: str | None = None) -> dict[str, Any]:
     """One tool with its full parameter schema (a switched-off tool too: its canvas nodes remain)."""
@@ -286,7 +365,7 @@ async def get_tool(name: str, thread_id: str | None = None) -> dict[str, Any]:
         raise HTTPException(404, f"unknown tool {name!r}")
     enabled = name in view.tools
     detail = await asyncio.to_thread(tool_catalog.detail, spec, _locator(), enabled=enabled)
-    return {**detail, "enabled": enabled}
+    return {**detail, "enabled": enabled, "escape_hatches": _serialize_escape_hatches(spec)}
 
 
 @router.put("/{name}/enabled")

@@ -4,12 +4,11 @@ Built command is a PRISM/.NET CLI invocation ([launcher] binary -i=… -d=…),
 NOT java -jar: path-bearing flags use "key=value" form to dodge PRISM's
 "/"-prefix quirk; boolean flags use "flag:true"/"flag:false". Inputs are
 (spec[.pbf/.mzML/.raw], fasta[, optional feature .ms1ft/.csv/.msalign]).
-validate_inputs raises plain ValueError (not InputError).
+Input refusals come from the declarative input_rules as InputError (a
+ValueError subclass).
 
-NB: _ip_launcher_prefix reads params["binary_path"] via subscript, so every
-build_command test must supply binary_path explicitly (the service injects it
-from default_binary at runtime — _defaults() does not, since binary_path has
-no ParamDef in MSPATHFINDERT_PARAMS).
+Every build_command test supplies binary_path explicitly: the service injects
+it from default_binary at runtime and it has no ParamDef.
 """
 from __future__ import annotations
 
@@ -29,8 +28,7 @@ def _defaults(overrides: dict | None = None) -> dict:
         for name, pd in TOOL_SPECS["mspathfindert"].param_defs.items()
         if pd.default is not None
     }
-    # build_command needs binary_path (subscript access in _ip_launcher_prefix);
-    # the service injects this from default_binary at runtime.
+    # The service injects binary_path from default_binary at runtime.
     base["binary_path"] = "/opt/InformedProteomics/MSPathFinderT.exe"
     if overrides:
         base.update(overrides)
@@ -51,7 +49,7 @@ class TestSpecRegistration:
 
     def test_every_input_is_staged_together(self) -> None:
         # D160: spec/fasta/ms1ft must land in this node's own output_dir so
-        # _build_mspathfindert_command has bare relative names to spell.
+        # the command has bare relative names to spell.
         spec = TOOL_SPECS["mspathfindert"]
         assert spec.copy_reason == "writes_beside_inputs"
         assert not hasattr(spec, "stage_all_inputs")

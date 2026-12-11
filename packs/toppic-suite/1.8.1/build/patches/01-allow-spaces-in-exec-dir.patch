@@ -1,0 +1,13 @@
+--- a/src/common/util/file_util.cpp
++++ b/src/common/util/file_util.cpp
+@@ -304,6 +304,10 @@ void cleanTempFiles(const std::string & ref_name,
+ }
+ 
+ bool checkSpace(const std::string &dir){
++#ifdef TOPPIC_LINUX
++  (void)dir;
++  return false;
++#endif
+   int length = dir.length();
+   for (int i = 0; i < length; i++) {
+     if (std::isspace(dir[i])) {

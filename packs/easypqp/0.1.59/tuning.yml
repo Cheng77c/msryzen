@@ -1,0 +1,12 @@
+pack_schema: 1
+tools:
+  easypqp:
+    comparability_locks:
+      locked:
+        - psm_fdr_threshold
+        - peptide_fdr_threshold
+        - protein_fdr_threshold
+        - nofdr
+        - decoy_prefix
+        - rt_psm_fdr_threshold
+        - im_psm_fdr_threshold

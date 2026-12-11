@@ -126,7 +126,7 @@ def _pid_ns(pid) -> int | None:
 
 def _boot_id() -> str | None:
     try:
-        with open("/proc/sys/kernel/random/boot_id") as fh:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as fh:
             return fh.read().strip()
     except OSError:
         return None

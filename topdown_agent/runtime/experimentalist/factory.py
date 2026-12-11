@@ -10,8 +10,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from .config import MODES, PIPELINE_TOOLS
 from .objective import DEFAULT_OBJECTIVE, Objective
 from .scratch import ScratchPad
+from .tool_roles import SEARCH_TOOL
 from .stages.acquire import AcquireStage
 from .stages.execute import (
     TOPFD_TIMEOUT_SECONDS,
@@ -25,6 +27,20 @@ from .stages.llm.design import LLMDesignStage
 from .stages.llm.gap import LLMGapStage
 from .stages.llm.hypothesize import LLMHypothesizeStage
 from .stages.llm.reflect import LLMReflectStage
+
+
+def _resolve_default_runners(
+    mode: str,
+    mzml_path: Path | None,
+    toppic_runner: ToppicRunner | None,
+    topfd_runner: ToppicRunner | None,
+) -> tuple[ToppicRunner, ToppicRunner | None]:
+    pipeline = PIPELINE_TOOLS.get(mode, PIPELINE_TOOLS[MODES[0]])
+    search_tool = pipeline[-1]
+    deconv_tool = pipeline[0] if len(pipeline) > 1 else PIPELINE_TOOLS[MODES[1]][0]
+    if mzml_path is not None and topfd_runner is None:
+        topfd_runner = SubprocessToppicRunner(tool_id=deconv_tool)
+    return toppic_runner or SubprocessToppicRunner(tool_id=search_tool), topfd_runner
 
 
 def make_stages(
@@ -44,7 +60,7 @@ def make_stages(
     topfd_timeout_seconds: int = TOPFD_TIMEOUT_SECONDS,
     confirmation_runs: int = 1,
     confirmation_subsample: float = 0.9,
-    mode: str = "toppic",
+    mode: str = SEARCH_TOOL,
     validation: str = "none",
     split_salt: str = "autosearch",
     fixed_params: dict[str, dict[str, Any]] | None = None,
@@ -56,12 +72,10 @@ def make_stages(
 ) -> list:
     """Returns the 6 stages in canonical order (gap/hyp/des/acq/exec/refl).
 
-    Execute uses a real subprocess runner by default; tests inject a mock via
-    ``toppic_runner``. Modes `topfd` and `joint` need ``mzml_path``; their
-    TopFD runner defaults to the `topfd` binary.
+    Execute uses subprocess runners resolved from the tool registry by default;
+    tests inject mocks via ``toppic_runner`` and ``topfd_runner``.
     """
-    if mzml_path is not None and topfd_runner is None:
-        topfd_runner = SubprocessToppicRunner(binary="topfd")
+    runner, resolved_topfd = _resolve_default_runners(mode, mzml_path, toppic_runner, topfd_runner)
     ctx = SweepContext(mode=mode, fixed_params=dict(fixed_params or {}),
                        validation=validation, proposer=proposer, objective=objective)
     return [
@@ -73,8 +87,8 @@ def make_stages(
             fasta_path=fasta_path, msalign_path=msalign_path,
             feature_path=feature_path, work_root=work_root,
             timeout_seconds=toppic_timeout_seconds,
-            runner=toppic_runner or SubprocessToppicRunner(),
-            mzml_path=mzml_path, topfd_runner=topfd_runner,
+            runner=runner,
+            mzml_path=mzml_path, topfd_runner=resolved_topfd,
             topfd_extra_args=topfd_extra_args,
             topfd_timeout_seconds=topfd_timeout_seconds,
             confirmation_runs=confirmation_runs,

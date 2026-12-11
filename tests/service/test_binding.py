@@ -86,7 +86,8 @@ def test_output_type_comes_from_the_producers_declarations() -> None:
     assert artifact_type("/o/deconv/a_file/a_ms1.msalign", topfd) == "msalign.ms1"
     assert artifact_type("/o/deconv/a.log", topfd) == "file"
     mq = TOOL_SPECS["maxquant"].outputs
-    assert artifact_type("/o/mq/combined/txt/evidence.txt", mq) == "maxquant_txt"
+    assert artifact_type("/o/mq/combined/txt/evidence.txt", mq) == "maxquant_txt.evidence"
+    assert artifact_type("/o/mq/combined/txt/peptides.txt", mq) == "maxquant_txt"
 
 
 # ── "any one of" slot groups (A3 convention) ────────────────────────────────

@@ -92,11 +92,11 @@ def find_unreachable_session_tables(
 def test_schema_inventory() -> None:
     conn = _build_schema_db()
     try:
-        assert len(TABLES) == 30
-        assert len(session_tables()) == 23
+        assert len(TABLES) == 31
+        assert len(session_tables()) == 24
         assert all(s.delete_where and s.why for s in session_tables())
         writers = writers_by_table()
-        assert len(writers) == 30
+        assert len(writers) == 31
         assert all(w.startswith(("repos/", "runtime/")) for w in writers.values())
         assert uncovered_tables(conn) == []
         assert stale_entries(conn) == []
@@ -180,6 +180,8 @@ def _seed_all_session_tables(tmp_path: Path, thread_id: str) -> None:
         ins(conn, "runs", run_id=thread_id, kind="bash", thread_id=thread_id,
             request_id=thread_id, state="COMPLETED")
         ins(conn, "run_decisions", run_id=thread_id, pass_no=1, kind="offered")
+        ins(conn, "tool_tasks", task_id=thread_id, kind="pack_acquire", targets_json="[]",
+            thread_id=thread_id, request_id=thread_id, status="completed", stage="done", finished_at=NOW)
         ins(conn, "wake_outbox", notice_id=thread_id, thread_id=thread_id, event="final",
             run_id=thread_id, request_id=thread_id, facts_json="{}")
         ins(conn, "goal", goal_id=thread_id, thread_id=thread_id, status="complete")

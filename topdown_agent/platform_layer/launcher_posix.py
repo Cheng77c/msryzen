@@ -12,6 +12,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from topdown_agent import platform_layer
 from topdown_agent.platform_layer import IS_WINDOWS
 
 _LOOPBACK_HEX_V4 = frozenset({"0100007F", "00000000"})
@@ -111,8 +112,17 @@ def current_username() -> str:
     return getpass.getuser()
 
 
+def _is_windows() -> bool:
+    return IS_WINDOWS or platform_layer.IS_WINDOWS
+
+
 def ensure_private_dir(path: Path) -> None:
-    """Create ``path`` if missing, reject symlinks, and enforce mode 0700 owned by current user."""
+    """Create ``path`` if missing, reject symlinks, and enforce mode 0700 or Windows ACL."""
+    if _is_windows():
+        from topdown_agent.platform_layer import securehome
+
+        securehome.create_private_dir(path)
+        return
     if path.is_symlink():
         raise PermissionError(f"refusing symlink for private directory: {path}")
     path.mkdir(parents=True, exist_ok=True)
@@ -123,7 +133,11 @@ def ensure_private_dir(path: Path) -> None:
 
 
 def check_private_dir_mode(path: Path) -> tuple[bool, str]:
-    """Verify ``path`` is a real directory owned by the current user with no group/other access."""
+    """Verify ``path`` is a real directory owned by the current user (0700 or Windows ACL)."""
+    if _is_windows():
+        from topdown_agent.platform_layer import securehome
+
+        return securehome.verify_private_dir(path)
     try:
         st = os.lstat(path)
     except FileNotFoundError:

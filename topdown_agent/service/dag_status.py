@@ -15,6 +15,7 @@ import weakref
 from collections import Counter, OrderedDict
 
 from topdown_agent.runtime.run_table import SUMMARY_TO_STATE
+from topdown_agent.service.result_checks import not_checked_verification, summarize_verifications
 
 _LOG = logging.getLogger(__name__)
 _warning_states: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
@@ -78,6 +79,29 @@ def aggregate(states: list[str], *, shards: bool = False) -> str:
     return 'unknown'
 
 
+def _apply_shard_group(
+    keys: list[str], steps: dict, active: dict[str, str], *, group_state: str, counts: dict,
+) -> None:
+    for key in keys:
+        steps[key]['state'] = group_state
+        steps[key]['shards'] = counts
+    completed_keys = [k for k in keys if active.get(k) == 'completed']
+    if not completed_keys or not any('verification' in steps[k] for k in completed_keys):
+        return
+    items = [
+        (
+            k,
+            steps[k]['verification']
+            if 'verification' in steps[k]
+            else not_checked_verification('completed shard has no verification record', step=k),
+        )
+        for k in completed_keys
+    ]
+    if (group_ver := summarize_verifications(items)) is not None:
+        for key in keys:
+            steps[key]['verification'] = group_ver
+
+
 def project(steps: dict, run: dict | None, summary: dict | None, *, closed: bool,
             plan: dict, excluded: set[str], excluded_steps: set[str]) -> dict:
     plan = valid_plan(plan)
@@ -118,9 +142,8 @@ def project(steps: dict, run: dict | None, summary: dict | None, *, closed: bool
             total = len(set(enabled) - excluded)
         counts = {'total': total, 'total_known': known,
                   **{s: count[s] for s in ('completed', 'failed', 'running', 'queued', 'cancelled')}}
-        for key in keys:
-            steps[key]['state'] = aggregate(states + ['not_run'] * max(0, total - len(states)), shards=True)
-            steps[key]['shards'] = counts
+        group_state = aggregate(states + ['not_run'] * max(0, total - len(states)), shards=True)
+        _apply_shard_group(keys, steps, active, group_state=group_state, counts=counts)
     result = {'steps': steps, 'run': run, 'tab_closed': closed}
     if closed:
         state = 'closed'
@@ -146,7 +169,7 @@ def project(steps: dict, run: dict | None, summary: dict | None, *, closed: bool
             result['reason'] = reason
     result['tab_state'] = state
     payload = {'tab_state': state, 'tab_closed': closed,
-               'steps': {k: {f: s[f] for f in ('state', 'shards') if f in s} for k, s in steps.items()},
+               'steps': {k: {f: s[f] for f in ('state', 'shards', 'verification') if f in s} for k, s in steps.items()},
                'run': {k: run.get(k) for k in ('state', 'rev', 'decision')} if run else None}
     result['state_rev'] = hashlib.sha256(json.dumps(
         payload, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()[:16]

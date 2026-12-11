@@ -56,7 +56,7 @@ def test_run_sync_callers_work_on_threads_under_uvloop(child):
     rc, out, err = child
     stats = out.get("stats", {})
     assert rc == 0, f"child ended with {rc}: {err}"
-    for name in ("doctor", "hookkit", "toppic"):
+    for name in ("doctor", "hookkit", "toppic", "wine_prefix"):
         assert stats.get(name + "_ok", 0) > 5, (name, stats, out.get("errors"))
         assert stats.get(name + "_FAIL", 0) == 0, (name, out.get("errors"))
 
@@ -71,7 +71,8 @@ def test_every_run_sync_caller_is_covered():
             if isinstance(node, ast.Attribute) and node.attr == "run_sync":
                 callers.add(str(path.relative_to(REPO)))
     assert callers == {"topdown_agent/tools_doctor.py", "topdown_agent/service/hookkit.py",
-                       "topdown_agent/runtime/experimentalist/stages/execute.py"}
+                       "topdown_agent/runtime/experimentalist/stages/execute.py",
+                       "topdown_agent/wine_prefix.py"}
 
 
 async def test_status_pipe_is_closed_once_and_feeds_the_reader():

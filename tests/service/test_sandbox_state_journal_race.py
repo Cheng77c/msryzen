@@ -13,9 +13,11 @@ from pathlib import Path
 
 import pytest
 
+from topdown_agent.db.bootstrap import SCHEMA_VERSION
 from topdown_agent.service import sandbox as sandbox_mod
 from topdown_agent.service import seccomp as seccomp_mod
 
+_DB_DIR = f"db-v{SCHEMA_VERSION}"
 _SQLITE_SUFFIXES = ("", "-wal", "-shm", "-journal")
 
 
@@ -57,8 +59,8 @@ def _layout(tmp_path: Path, monkeypatch, layout: str):
     (state / "secrets" / "models" / "anthropic-main").write_text("sk-secret")
     (state / "config").mkdir(exist_ok=True)
     (state / "config" / "models.yaml").write_text("version: 1\n")
-    (state / "db-v1").mkdir()
-    (state / "db-v1" / "jobs.db").write_text("secret-state")
+    (state / _DB_DIR).mkdir()
+    (state / _DB_DIR / "jobs.db").write_text("secret-state")
     monkeypatch.setenv("STUDIO_WORKSPACE", str(wsroot))
     monkeypatch.setenv("STUDIO_STATE_DIR", str(state))
     monkeypatch.delenv("STUDIO_THREAD_WORKSPACE_ROOT", raising=False)
@@ -79,7 +81,7 @@ def _build(bwrap, ws, wsroot, empty, command="true", allow=None, exists=None):
 def test_journal_existence_check_race_leaves_no_bind_that_can_fail(tmp_path, monkeypatch):
     """os.path.exists says the journal exists, but the file is already gone."""
     state, wsroot, ws, empty = _layout(tmp_path, monkeypatch, "under")
-    journal = str((state / "db-v1" / "jobs.db-journal").resolve())
+    journal = str((state / _DB_DIR / "jobs.db-journal").resolve())
     real_exists = os.path.exists
     monkeypatch.setattr(
         sandbox_mod.os.path, "exists",
@@ -111,14 +113,14 @@ def test_layout_table(tmp_path, monkeypatch, layout, collapsed):
     s = str(state.resolve())
     if collapsed:
         assert s in _tmpfs(argv)
-        assert str((state / "db-v1" / "jobs.db").resolve()) not in _devnull_targets(argv)
+        assert str((state / _DB_DIR / "jobs.db").resolve()) not in _devnull_targets(argv)
     else:
         # state == thread-workspace root: not collapsed as a dedicated state dir
         # (per-file masks stay); the thread-root tmpfs is laid down before them,
         # so their mount points are created on a tmpfs, never on the read-only root.
         inner = _inner(argv)
-        assert str((state / "db-v1" / "jobs.db").resolve()) in _devnull_targets(argv)
-        assert inner.index(s) < inner.index(str((state / "db-v1" / "jobs.db").resolve()))
+        assert str((state / _DB_DIR / "jobs.db").resolve()) in _devnull_targets(argv)
+        assert inner.index(s) < inner.index(str((state / _DB_DIR / "jobs.db").resolve()))
 
 
 def test_unset_state_dir_unchanged(tmp_path, monkeypatch):
@@ -179,8 +181,8 @@ def _run(bwrap, ws, wsroot, empty, command):
 
 def test_real_secrecy_and_visibility_workspace_under_state(tmp_path, monkeypatch):
     bwrap, state, wsroot, ws, empty = _bwrap_or_skip(tmp_path, monkeypatch)
-    (state / "db-v1" / "jobs.db-journal").write_text("secret-journal")
-    (state / "db-v1" / "jobs.db-wal").write_text("secret-wal")
+    (state / _DB_DIR / "jobs.db-journal").write_text("secret-journal")
+    (state / _DB_DIR / "jobs.db-wal").write_text("secret-wal")
     cmd = (
         f"for f in jobs.db jobs.db-journal jobs.db-wal jobs.db-shm jobs.db-late "
         f"secrets/models/anthropic-main config/models.yaml; do "
@@ -189,8 +191,8 @@ def test_real_secrecy_and_visibility_workspace_under_state(tmp_path, monkeypatch
            f"cat {wsroot}/t2/other-secret.txt 2>&1; echo ===; echo w > {ws}/new.txt && echo WROTE; "
            f"touch {state}/jobs.db-journal 2>&1 | head -c 60")
     argv = _run(bwrap, ws, wsroot, empty, cmd)
-    (state / "db-v1" / "jobs.db-journal").unlink()
-    (state / "db-v1" / "jobs.db-late").write_text("late-secret")
+    (state / _DB_DIR / "jobs.db-journal").unlink()
+    (state / _DB_DIR / "jobs.db-late").write_text("late-secret")
     res = subprocess.run(argv, capture_output=True, text=True, timeout=30)
     assert res.returncode == 0, res.stderr
     denied, rest = res.stdout.split("===\n", 1)
@@ -209,7 +211,7 @@ def test_real_file_created_while_command_runs_is_unreadable(tmp_path, monkeypatc
     argv = _run(bwrap, ws, wsroot, empty, cmd)
     # `ready` is a signal inside the writable workspace
     p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    (state / "db-v1" / "jobs.db-journal").write_text("secret-live-journal")  # appears after start
+    (state / _DB_DIR / "jobs.db-journal").write_text("secret-live-journal")  # appears after start
     (ws / "ready").write_text("1")
     out, err = p.communicate(timeout=30)
     assert "secret-live-journal" not in out and "END" in out
@@ -217,7 +219,7 @@ def test_real_file_created_while_command_runs_is_unreadable(tmp_path, monkeypatc
 
 def test_real_concurrent_sqlite_writer_never_breaks_startup(tmp_path, monkeypatch):
     bwrap, state, wsroot, ws, empty = _bwrap_or_skip(tmp_path, monkeypatch)
-    db = state / "db-v1" / "jobs.db"
+    db = state / _DB_DIR / "jobs.db"
     db.unlink()
     con = sqlite3.connect(db, isolation_level=None)
     con.execute("PRAGMA journal_mode=DELETE")

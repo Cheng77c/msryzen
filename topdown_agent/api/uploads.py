@@ -231,6 +231,49 @@ def _store_chunk(workspace: Path, uploadId: str, chunk: int, total: int,
         return _store_chunk_locked(workspace, uploadId, chunk, total, safe, payload)
 
 
+def _write_opened_chunk(
+    workspace: Path, part_path: Path, key: str, descriptor: int, payload: bytes, state: list[str],
+) -> tuple[int, dict] | None:
+    with os.fdopen(descriptor, "wb") as part:
+        info = os.fstat(part.fileno())
+        identity = (info.st_dev, info.st_ino)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return 400, {"error": "分块文件身份不一致。 / The chunk file identity is inconsistent."}
+        try:
+            upload_partials.register_partial(workspace, key, identity)
+        except FileExistsError:
+            if upload_partials.partial_matches(part, part_path, identity, 0):
+                state[0] = "unlink"
+            return 409, {"error": "分块登记已存在。 / The chunk registration already exists."}
+        except BaseException:
+            if upload_partials.partial_matches(part, part_path, identity, 0):
+                state[0] = "unlink"
+            raise
+        try:
+            part.write(payload)
+            part.flush()
+            if not upload_partials.partial_matches(part, part_path, identity, len(payload)):
+                state[0] = "cleanup"
+                return 400, {"error": "分块文件身份不一致。 / The chunk file identity is inconsistent."}
+        except BaseException:
+            state[0] = "cleanup"
+            raise
+    return None
+
+
+def _write_registered_chunk(
+    workspace: Path, part_path: Path, uploadId: str, key: str, descriptor: int, payload: bytes,
+) -> tuple[int, dict] | None:
+    state = [""]
+    try:
+        return _write_opened_chunk(workspace, part_path, key, descriptor, payload, state)
+    finally:
+        if state[0] == "unlink":
+            part_path.unlink(missing_ok=True)
+        elif state[0] == "cleanup":
+            upload_partials.cleanup_normal_chunks(workspace, uploadId)
+
+
 def _store_chunk_locked(workspace: Path, uploadId: str, chunk: int, total: int,
                         safe: str, payload: bytes) -> tuple[int, dict]:
     try:
@@ -248,30 +291,8 @@ def _store_chunk_locked(workspace: Path, uploadId: str, chunk: int, total: int,
         descriptor = os.open(part_path, flags, 0o600)
     except FileExistsError:
         return 400, {"error": "分块文件已存在。 / The chunk file already exists."}
-    with os.fdopen(descriptor, "wb") as part:
-        info = os.fstat(part.fileno())
-        identity = (info.st_dev, info.st_ino)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-            return 400, {"error": "分块文件身份不一致。 / The chunk file identity is inconsistent."}
-        try:
-            upload_partials.register_partial(workspace, key, identity)
-        except FileExistsError:
-            if upload_partials.partial_matches(part, part_path, identity, 0):
-                part_path.unlink(missing_ok=True)
-            return 409, {"error": "分块登记已存在。 / The chunk registration already exists."}
-        except BaseException:
-            if upload_partials.partial_matches(part, part_path, identity, 0):
-                part_path.unlink(missing_ok=True)
-            raise
-        try:
-            part.write(payload)
-            part.flush()
-            if not upload_partials.partial_matches(part, part_path, identity, len(payload)):
-                upload_partials.cleanup_normal_chunks(workspace, uploadId)
-                return 400, {"error": "分块文件身份不一致。 / The chunk file identity is inconsistent."}
-        except BaseException:
-            upload_partials.cleanup_normal_chunks(workspace, uploadId)
-            raise
+    if (err := _write_registered_chunk(workspace, part_path, uploadId, key, descriptor, payload)) is not None:
+        return err
 
     # Any chunk may arrive first; merge only after all directory entries exist.
     if not all(os.path.lexists(tmp_dir / f"chunk-{i:05d}") for i in range(total)):

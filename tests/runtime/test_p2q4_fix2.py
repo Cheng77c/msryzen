@@ -265,3 +265,13 @@ def test_the_probe_does_catch_a_record_that_differs_from_what_the_tool_is_handed
     graph = {"precursor_true_tolerance_ppm": 20.0, "extra_params": "precursor_true_tolerance = 15"}
     lines = tr.render("msfragger-closed", {**tr.defaults_of("msfragger-closed"), **graph}, work)
     assert not tr.shows([tr.file_keys(lines)["precursor_true_tolerance"]], 20.0)
+
+
+def test_render_expands_wrapper_dry_run_for_philosopher_report(service, work) -> None:
+    """Wrapper tools render inner dry-run steps so parameter effects are observable."""
+    spec = TOOL_SPECS["philosopher-report"]
+    graph = {"psm_fdr": 0.02, "decoy_prefix": "DECOY_"}
+    eff = pr.effective(spec, graph=graph, params=dict(graph), total=8)
+    handed = _handed(service, spec, eff)
+    assert tr.verdict("philosopher-report", handed, "psm_fdr", 0.02, work) == tr.MATCH
+    assert tr.verdict("philosopher-report", handed, "decoy_prefix", "DECOY_", work) == tr.MATCH

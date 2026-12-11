@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -171,3 +173,17 @@ def test_invalid_compaction_env_is_rejected(monkeypatch: pytest.MonkeyPatch, env
     with pytest.raises(ValidationError):
         get_settings()
 
+
+
+_WIN_TOOLS = "C:\\ProgramData\\Topdown-ab\\tools"
+
+
+@pytest.mark.parametrize("raw,expected", [(None, None), ("", None), ("  ", None),
+                                          (f" {_WIN_TOOLS} ", _WIN_TOOLS), ("rel/tools", "rel/tools")])
+def test_studio_tools_root_env_is_read_stripped_and_left_for_the_consumer_to_validate(monkeypatch, raw, expected):
+    if raw is None:
+        monkeypatch.delenv("STUDIO_TOOLS_ROOT", raising=False)
+    else:
+        monkeypatch.setenv("STUDIO_TOOLS_ROOT", raw)
+    got = settings.studio_tools_root_env()
+    assert got == (None if expected is None else Path(expected))

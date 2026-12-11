@@ -2,7 +2,7 @@
 
 ## Key Directory Map (update when adding new test infrastructure)
 - `tests/invariants/` — whole-repo AST/route/tool invariant suites (single-writer DB, I01 immutability, I11 path bounds, no legacy errors, no tool-name literals)
-- `tests/helpers/` (`fake_model.py`, `request_scope.py`, `state.py`) — shared test fakes & DB/scope builders
+- `tests/helpers/` (`fake_model.py`, `request_scope.py`, `search_harness_e2e.py`, `state.py`, `tool_dirs.py`) — shared test fakes & DB/scope/tool-dir builders
 - `tests/gate/` — unit tests for `premerge.sh`, `test_selector.py`, `test_audit.py`, `gate_stats.py`, `review_eval.py`, `repo_guard.py`
 - `tests/golden/` — prompt & snapshot fixtures; `tests/slow-list.txt` — auto-marked slow tests
 

@@ -1,0 +1,9 @@
+pack_schema: 1
+tools:
+  ptmshepherd:
+    comparability_locks:
+      locked:
+        - glyco_fdr
+        - print_decoys
+    path_params:
+      - glycodatabase

@@ -29,6 +29,7 @@ def test_no_pidfile_is_noop(tmp_path):
     assert _terminate_runner(tmp_path) is False
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process-group pidfile termination")
 def test_kills_matching_runner(tmp_path):
     # Dummy detached process whose argv carries the runner marker and --config,
     # mirroring the real ``python -m topdown_agent.cli.run start --config ...`` invocation.
@@ -56,6 +57,7 @@ def test_kills_matching_runner(tmp_path):
             proc.kill()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process-group pidfile termination")
 def test_skips_pid_reuse(tmp_path):
     # A live process that is NOT our runner (no marker in cmdline) must be left
     # untouched even if the pidfile happens to point at it.

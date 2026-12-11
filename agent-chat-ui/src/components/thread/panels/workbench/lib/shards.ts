@@ -99,6 +99,8 @@ function aggregate(entries: Array<[string, NodeRunInfo]>): AggregatedRun {
   const total = runs.length;
   const waiting = runs.filter((r) => LIVE_STATUSES.has(r.status));
   const queued = status === "PENDING" && waiting.length > 0 && waiting.every((r) => r.queued === true);
+  // Backend dag_status.project already writes the shard-group verification aggregate onto each shard.
+  const verification = runs.find((r) => r.verification)?.verification;
   return {
     node_id: lead.node_id,
     status,
@@ -107,6 +109,7 @@ function aggregate(entries: Array<[string, NodeRunInfo]>): AggregatedRun {
     output_files: [...new Set(runs.flatMap((r) => r.output_files))],
     resolved_inputs: runs.flatMap((r) => r.resolved_inputs),
     ...(state ? { state } : {}),
+    ...(verification ? { verification } : {}),
     shards: counted
       ? {
           total: counted.total,

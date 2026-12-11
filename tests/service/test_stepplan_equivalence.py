@@ -31,8 +31,10 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.tool_dirs import tool_dir
 from topdown_agent.platform_layer import IS_WINDOWS, fs, proc
-from topdown_agent.service import beneath_io, specs, stepplan
+from topdown_agent.service import beneath_io, specs, stepplan, toolsandbox
+from topdown_agent.service.executors.script import WrapperDryRunResult, dry_run
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "stepplan_golden"))
 from cases import CASES, materialize, params_for  # noqa: E402
@@ -40,10 +42,12 @@ from cases import CASES, materialize, params_for  # noqa: E402
 GOLDEN = json.loads((Path(__file__).parent / "stepplan_golden" / "golden.json")
                     .read_text(encoding="utf-8"))
 #: Platform scripts the golden names under the directory they lived in when it was recorded.
-MOVED = {"{pkg}/service/specs_resources/easypqp_lib_export.py":
-         "{pkg}/service/tooldefs/easypqp/resources/easypqp_lib_export.py",
-         "{pkg}/service/specs_resources/nonempty_file.py":
-         "{pkg}/service/tooldefs/philosopher-report/resources/nonempty_file.py"}
+MOVED = {
+    "{pkg}/service/specs_resources/easypqp_lib_export.py":
+        (tool_dir("easypqp") / "resources" / "easypqp_lib_export.py").resolve().as_posix(),
+    "{pkg}/service/specs_resources/nonempty_file.py":
+        (tool_dir("philosopher-report") / "resources" / "nonempty_file.py").resolve().as_posix(),
+}
 
 
 def expected_golden(case):
@@ -187,20 +191,29 @@ class _Recorder:
 def _build(case: str, tmp_path: Path, monkeypatch):
     tool = CASES[case][0]
     spec = specs.TOOL_SPECS[tool]
-    build = spec.build_command
     root = tmp_path / case
     inputs, out = materialize(root, case)
     params = params_for(spec, case)
+    if toolsandbox.is_wrapper_pack(spec):
+        res = dry_run(spec, dict(params), inputs, out)
+        rec = _Recorder(root, monkeypatch, runs_allowed=False)
+        spec.build_command(dict(params), inputs, out)
+        return res, rec
     rec = _Recorder(root, monkeypatch, runs_allowed=False)
-    plan = build(dict(params), inputs, out)
+    plan = spec.build_command(dict(params), inputs, out)
     return plan, rec
 
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_the_plan_is_the_old_chain_step_for_step(case, tmp_path, monkeypatch):
     plan, rec = _build(case, tmp_path, monkeypatch)
-    assert isinstance(plan, stepplan.StepPlan), type(plan)
-    runs = [s for s in plan.steps if isinstance(s, stepplan.Run)]
+    if isinstance(plan, WrapperDryRunResult):
+        runs = [stepplan.run(s["run"], s.get("cwd")) for s in plan.steps if s.get("run")]
+        main_steps = [stepplan.run(s["run"], s.get("cwd")) for s in plan.steps if s.get("run") and not s.get("prepare")]
+    else:
+        assert isinstance(plan, stepplan.StepPlan), type(plan)
+        runs = [s for s in plan.steps if isinstance(s, stepplan.Run)]
+        main_steps = list(plan.main)
 
     # No shell anywhere: bash is not a step and no step hands a script to one.
     for s in runs:
@@ -209,7 +222,7 @@ def test_the_plan_is_the_old_chain_step_for_step(case, tmp_path, monkeypatch):
 
     # Compare every command in order, with the explicit report input-layout update.
     new_main = [(None if s.cwd is None else rec.rel(s.cwd), [rec.rel(a) for a in s.argv])
-                for s in plan.main]
+                for s in main_steps]
     # "{sep}" stands for os.pathsep — a classpath (opair's PairScans call) is
     # ":"-joined on POSIX, ";"-joined on Windows. "{fptools}" stands for
     # specs._fragpipe_tools_root() — opair's fragpipe_jar_path/batmass_jar_path
@@ -229,9 +242,49 @@ def test_the_plan_is_the_old_chain_step_for_step(case, tmp_path, monkeypatch):
     assert new_main == old_steps(golden_argv)
 
 
+def _wrapper_effects(
+    plan: WrapperDryRunResult,
+    out_dir: Path,
+    rec: _Recorder,
+    expected: list[list[str]],
+) -> list[list[str]]:
+    effects: list[list[str]] = []
+    seen_dirs: set[str] = set()
+    for step in plan.steps:
+        if "mkdir" in step:
+            path_rel = rec.rel(step["mkdir"])
+            effects.append(["mkdir", path_rel])
+            seen_dirs.add(path_rel)
+        elif "link" in step:
+            effects.append(["symlink", rec.rel(step["to"]), rec.rel(step["link"])])
+        elif step.get("run") and step.get("prepare"):
+            effects.append(["run", [rec.rel(a) for a in step["run"]], rec.rel(step.get("cwd"))])
+    copy_srcs = {e[2]: e[1] for e in expected if e[0] == "copy"}
+    for rel, val in sorted(plan.files.items()):
+        dst_rel = rec.rel(out_dir / rel)
+        if val.startswith("-> "):
+            effects.append(["symlink", rec.rel(val[3:]), dst_rel])
+        elif val == "<dir>" and (path_rel := rec.rel(out_dir / rel.rstrip("/"))) not in seen_dirs:
+            effects.append(["mkdir", path_rel])
+        elif dst_rel in copy_srcs:
+            src_path = rec.root / copy_srcs[dst_rel].removeprefix("{root}/")
+            assert not (out_dir / rel).is_symlink()
+            assert val == src_path.read_text(encoding="utf-8")
+            effects.append(["copy", copy_srcs[dst_rel], dst_rel])
+    return effects
+
+
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_carrying_out_the_preparation_is_what_building_used_to_do(case, tmp_path, monkeypatch):
     plan, rec = _build(case, tmp_path, monkeypatch)
+    if isinstance(plan, WrapperDryRunResult):
+        expected = expected_golden(case)["effects"]
+        if ["mkdir", "{root}/out"] in expected:
+            assert ["mkdir", "{root}/out"] in rec.effects
+        assert _wrapper_effects(plan, tmp_path / case / "out", rec, expected) == [
+            e for e in expected if e != ["mkdir", "{root}/out"]
+        ]
+        return
     # Building left only what never started a process (config files, the output
     # directory); now the plan's preparation and local steps, in order.
     for step in plan.steps:

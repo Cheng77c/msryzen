@@ -1,0 +1,6 @@
+pack_schema: 1
+tools:
+  msfragger-closed:
+    comparability_locks:
+      locked:
+        - decoy_prefix

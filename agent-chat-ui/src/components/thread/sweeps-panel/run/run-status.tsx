@@ -12,7 +12,10 @@ import { Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAutosearchT, type AutosearchKey, type AutosearchT } from "@/i18n/autosearch";
 import { useT } from "@/i18n";
-import type { SweepResults, SweepStatus, TrialsView } from "@/lib/sweep-types";
+import type { SweepResults, SweepStatus, TrialsView, WorldStateSnapshot } from "@/lib/sweep-types";
+import { ElitesSummaryCard } from "./ElitesSummaryCard";
+import { HarnessPhaseStepper } from "./HarnessPhaseStepper";
+import { isHarnessV2, objectiveLabel, resolveHarnessStatusView } from "./harness-helpers";
 import {
   STOPPED_AFTER_MS,
   bestComparison,
@@ -182,7 +185,7 @@ const bestSummaryLine = (b: BestComparison, finished: boolean, as: AutosearchT):
 
 const formatObjectiveBadge = (status: SweepStatus, results: SweepResults | null, as: AutosearchT): string => {
   const objective = status.objective ?? results?.objective ?? "balanced";
-  return as("as.objective.badge", { label: as(`as.objective.${objective}` as AutosearchKey) });
+  return as("as.objective.badge", { label: objectiveLabel(objective, as) });
 };
 
 type BestCardProps = {
@@ -254,14 +257,95 @@ function BestCard({ status, trials, results = null }: BestCardProps) {
   );
 }
 
+type HarnessStatusSectionProps = {
+  status: SweepStatus;
+  results: SweepResults | null;
+  worldState: WorldStateSnapshot | null;
+  worldStateSettled: boolean;
+};
+
+function HarnessStatusSection(props: HarnessStatusSectionProps) {
+  const { status, results, worldState, worldStateSettled } = props;
+  const as = useAutosearchT();
+  const view = resolveHarnessStatusView(status, results?.program_metadata, worldState);
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      {worldStateSettled && !worldState && (
+        <p
+          className="rounded-xl border border-line bg-surface-2 px-4 py-2.5 text-xs text-fg-muted"
+          data-testid="harness-awaiting-checkpoint"
+        >
+          {as("as.harness.awaitingCheckpoint")}
+        </p>
+      )}
+      <HarnessPhaseStepper
+        phaseNames={view.phaseNames}
+        phases={view.meta?.phases}
+        currentPhase={view.currentPhase}
+        completedPhases={view.completedPhases}
+        phaseCyclesUsed={worldState?.phase_cycles_used}
+      />
+      <ElitesSummaryCard
+        archive={view.archive}
+        metricDimensions={view.meta?.metric_dimensions}
+        incumbentId={view.incumbentId}
+      />
+    </div>
+  );
+}
+
+type RunStatusHeaderRowProps = {
+  tone: Tone;
+  running: boolean;
+  stopped: boolean;
+  age: number | null;
+  word: string;
+  objectiveBadge: string;
+};
+
+function RunStatusHeaderRow(props: RunStatusHeaderRowProps) {
+  const { tone, running, stopped, age, word, objectiveBadge } = props;
+  const as = useAutosearchT();
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+      <span
+        className={cn("inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[13px] font-medium", BADGE[tone])}
+        data-testid="run-state"
+      >
+        {running && !stopped && <PulseDot />}
+        <span className="truncate">{word}</span>
+      </span>
+      <span
+        className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-fg-muted ring-1 ring-line"
+        data-testid="run-objective"
+      >
+        {objectiveBadge}
+      </span>
+      {running && (
+        <span className="text-xs tabular-nums text-fg-muted" data-testid="run-updated">
+          {age == null ? as("as.live.noHeartbeat") : as("as.live.updated", { duration: duration(age, as) })}
+        </span>
+      )}
+      {stopped && <span className="text-xs font-medium text-warning" data-testid="run-maybe-stopped">{as("as.live.maybeStopped")}</span>}
+    </div>
+  );
+}
+
 type RunStatusBandProps = {
   status: SweepStatus;
   stateWord: string | null;
   trials: TrialsView | null;
   results?: SweepResults | null;
+  worldState?: WorldStateSnapshot | null;
+  worldStateSettled?: boolean;
 };
 
-export function RunStatusBand({ status, stateWord, trials, results = null }: RunStatusBandProps) {
+export function RunStatusBand(props: RunStatusBandProps) {
+  const { status, stateWord, trials } = props;
+  const results = props.results ?? null;
+  const worldState = props.worldState ?? null;
+  const worldStateSettled = props.worldStateSettled ?? false;
   const as = useAutosearchT();
   const dur = useDuration();
   const t = useT();
@@ -273,30 +357,18 @@ export function RunStatusBand({ status, stateWord, trials, results = null }: Run
   const overall = overallProgress(status);
   const word = stateWord ?? t(`sweep.state.${status.state}`);
   const objectiveBadge = formatObjectiveBadge(status, results, as);
+  const v2 = isHarnessV2(status, worldState);
 
   return (
     <div className="flex min-w-0 flex-col gap-3 px-4 pb-1 pt-4 sm:px-6" data-testid="run-status-band" data-tone={tone}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span
-          className={cn("inline-flex max-w-full items-center gap-2 rounded-full px-3 py-1 text-[13px] font-medium", BADGE[tone])}
-          data-testid="run-state"
-        >
-          {running && !stopped && <PulseDot />}
-          <span className="truncate">{word}</span>
-        </span>
-        <span
-          className="inline-flex items-center rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-fg-muted ring-1 ring-line"
-          data-testid="run-objective"
-        >
-          {objectiveBadge}
-        </span>
-        {running && (
-          <span className="text-xs tabular-nums text-fg-muted" data-testid="run-updated">
-            {age == null ? as("as.live.noHeartbeat") : as("as.live.updated", { duration: duration(age, as) })}
-          </span>
-        )}
-        {stopped && <span className="text-xs font-medium text-warning" data-testid="run-maybe-stopped">{as("as.live.maybeStopped")}</span>}
-      </div>
+      <RunStatusHeaderRow
+        tone={tone}
+        running={running}
+        stopped={stopped}
+        age={age}
+        word={word}
+        objectiveBadge={objectiveBadge}
+      />
 
       <div data-testid="overall-progress">
         <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
@@ -311,10 +383,19 @@ export function RunStatusBand({ status, stateWord, trials, results = null }: Run
         )}
       </div>
 
-      <div className="flex min-w-0 flex-col gap-3">
-        <RoundSteps status={status} now={now} />
-        <BestCard status={status} trials={trials} results={results} />
-      </div>
+      {v2 ? (
+        <HarnessStatusSection
+          status={status}
+          results={results}
+          worldState={worldState}
+          worldStateSettled={worldStateSettled}
+        />
+      ) : (
+        <div className="flex min-w-0 flex-col gap-3">
+          <RoundSteps status={status} now={now} />
+          <BestCard status={status} trials={trials} results={results} />
+        </div>
+      )}
     </div>
   );
 }

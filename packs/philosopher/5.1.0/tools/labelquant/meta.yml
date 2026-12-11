@@ -1,0 +1,284 @@
+id: labelquant
+label: Philosopher labelquant
+summary: TMT/iTRAQ reporter-ion quantification at PSM/peptide level (no protein table). Its output cannot be fed to TMT-Integrator
+  (the edge is refused at preflight); TMT protein quantification is the fp-tmt* templates (IonQuant then TMT-Integrator),
+  e.g. fp-tmt16 for 16 channels
+family:
+- bottom-up
+- quant
+suggests_next:
+- tmtintegrator
+- abacus
+capabilities:
+- isobaric_quant_psm
+binary:
+  under:
+    root: fragpipe
+    path: philosopher/philosopher
+  shares_program_with: philosopher
+supported_input_extensions:
+- .tsv
+- .mzML
+- .mzXML
+- .raw
+- .d
+inputs:
+- role: psms
+  extensions:
+  - .tsv
+  multiple: true
+  type: psm_tsv
+  exists:
+    mode: path
+    message: 'labelquant input does not exist: {path}'
+  distinct_parents:
+    max: 1
+    message: labelquant works on one experiment at a time, but its inputs come from {count} different report directories.
+      Give each philosopher-report step its own labelquant node.
+  sibling_dir:
+    name: .meta
+    scope: first
+    message: labelquant needs the philosopher workspace of the upstream philosopher-report step ({path} not found). Wire
+      it to a philosopher-report node — a psm.tsv copied out of its directory carries no filter state, and philosopher
+      would report nothing.
+- role: spectra
+  extensions:
+  - .mzML
+  required: false
+  multiple: true
+  type: mzml
+  match_extensions:
+  - .mgf
+  exists:
+    mode: path
+    message: 'labelquant input does not exist: {path}'
+- role: spectra_mzxml
+  extensions:
+  - .mzXML
+  required: false
+  multiple: true
+  type: mzxml
+  exists:
+    mode: path
+    message: 'labelquant input does not exist: {path}'
+- role: spectra_raw
+  extensions:
+  - .raw
+  required: false
+  multiple: true
+  type: raw
+  exists:
+    mode: path
+    message: 'labelquant input does not exist: {path}'
+- role: spectra_bruker_d
+  extensions:
+  - .d
+  required: false
+  multiple: true
+  type: bruker_d
+  exists:
+    mode: path
+    message: 'labelquant input does not exist: {path}'
+input_rules:
+  groups:
+  - group: psms
+    count:
+      min: 1
+    missing_message: labelquant requires the philosopher-report output (psm.tsv) so it can find that step's workspace; got
+      {all_names}
+  - group: spectra
+    count:
+      min: 1
+    missing_message: 'labelquant requires at least one spectra file (mzML/mzXML/raw); got {all_names}'
+  path_params:
+  - param: annotation_file
+    mode: path
+    error_type: input
+    message: 'labelquant annotation file does not exist: {value}'
+outputs:
+- pattern: psm.tsv
+  type: psm_tsv.quant
+  required: true
+- pattern: peptide.tsv
+  type: peptide_tsv
+- pattern: ion.tsv
+  type: ion_tsv
+params:
+- name: brand
+  type: str
+  default: ''
+  core: true
+  description: 'Isobaric labeling brand (--brand): tmt, itraq or sCLIP. Required for a real run; philosopher declares no default'
+- name: plex
+  type: str
+  default: ''
+  core: true
+  description: Number of reporter-ion channels (--plex), e.g. 10/11/16. Required for a real run; philosopher declares no default
+- name: annotation_file
+  file_format: annotation
+  type: str
+  default: ''
+  core: true
+  description: Annotation file mapping channels to sample names (--annot)
+- name: level
+  type: int
+  default: 2
+  core: true
+  min: 1
+  description: MS level the reporter ions are read from (--level)
+- name: minprob
+  type: float
+  default: 0.7
+  core: true
+  min: 0
+  max: 1
+  description: Only use PSMs above this probability (--minprob)
+- name: purity
+  type: float
+  default: 0.5
+  core: true
+  min: 0
+  max: 1
+  description: Ion purity threshold (--purity)
+- name: tol
+  type: float
+  default: 20.0
+  core: true
+  min: 0
+  description: m/z tolerance in ppm (--tol)
+- name: removelow
+  type: float
+  default: 0.0
+  min: 0
+  max: 1
+  description: Ignore the lower fraction of PSMs by summed abundance (--removelow); 0 = keep all
+- name: uniqueonly
+  type: bool
+  default: false
+  core: true
+  description: Quantify from unique peptides only (--uniqueonly)
+- name: bestpsm
+  type: bool
+  default: false
+  core: true
+  description: Keep only the best PSM per peptide for protein quantification (--bestpsm)
+- name: read_raw
+  type: bool
+  default: false
+  description: Read vendor raw files instead of converted mzML/mzXML (--raw)
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra `philosopher labelquant` argv appended verbatim (shell-quoted)'
+validate:
+- rule: requires
+  params:
+  - plex
+  at: submit
+  code: LABELQUANT_PLEX_MISSING
+  message: 'Step {step} (labelquant) sets no plex, the number of label channels: philosopher has no default and stops when
+    the run reaches this step. Set brand and plex in its parameters (the data''s labeling: {context.labeling}; TMT10, for
+    example, is brand=tmt, plex=10).'
+facts:
+  psm:
+    kind: table_rows
+    output_type: psm_tsv.quant
+    columns:
+    - '126'
+    - 127N
+    - 127C
+    - 128N
+    - 128C
+    - 129N
+    - 129C
+    - 130N
+    - 130C
+    - '131'
+    - 131N
+    - 131C
+    - 132N
+    - 132C
+    - 133N
+    - 133C
+    - 134N
+    - 134C
+    - 135N
+    - '113'
+    - '114'
+    - '115'
+    - '116'
+    - '117'
+    - '118'
+    - '119'
+    - '121'
+identity_policy: index-corrected-copy:1
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      psm_tsv:
+        suffixes:
+        - .tsv
+        required: true
+      spectra:
+        suffixes:
+        - .mzml
+        - .mzxml
+        - .raw
+        - .d
+        - .mgf
+        required: true
+    prepare:
+    - seed_from: psm_tsv
+    - stage_scan_indexed: spectra
+    steps:
+    - args:
+      - binary
+      - const:labelquant
+      - const:--dir
+      - const:.
+      - flag:--level=int:level
+      - flag:--minprob=float:minprob
+      - flag:--purity=float:purity
+      - flag:--tol=float:tol
+      - opt:--brand=str:brand
+      - opt:--plex=str:plex
+      - opt:--annot=str:annotation_file
+      - opt:--removelow=float:removelow
+      - switch:--uniqueonly=uniqueonly
+      - switch:--bestpsm=bestpsm
+      - switch:--raw=read_raw
+      - extra:extra_cmdline
+    - args:
+      - binary
+      - const:report
+    chain: bash
+extra:
+  param: extra_cmdline
+  style: argv
+  value_options:
+  - --brand
+  - --plex
+  - --annot
+  - --level
+  - --minprob
+  - --purity
+  - --tol
+  - --removelow
+  - --dir
+  aliases:
+    --plex: plex
+resources:
+  progress:
+    patterns:
+    - regex: 'level=info msg="(?P<message>[^"]*Done[^"]*)"'
+      status: completed
+      max_log_line: 200
+    - regex: 'level=info msg="(?P<message>[^"]*(?:quantification|Indexing PSM information|Reading spectra|Processing|Calculating|Creating reports)[^"]*)"'
+      status: running
+      max_log_line: 200
+  staging:
+    keeps_input_directories: true
+dag:
+  multi_parent: optional

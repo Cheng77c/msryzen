@@ -105,8 +105,13 @@ async def test_connect_adds_the_edge_and_hands_the_agent_the_warning(adapter) ->
     assert [w["code"] for w in entry["warnings"]] == [CONNECT_TYPE_MISMATCH]
     tab = await _tab(adapter, env["data"]["tab_id"])
     assert tab["edges"] == [{"from": "search", "to": "fd"}]            # not refused
-    pre_codes = [w["code"] for w in env["data"]["preflight"]["warnings"]]
-    assert CONNECT_TYPE_MISMATCH in pre_codes, json.dumps(env["data"]["preflight"]["warnings"])[:400]
+    # Since P3 (typed edges, D8-3) the plan preview refuses the incompatible edge outright,
+    # naming both steps and both type sets, instead of only warning about it.
+    pre = env["data"]["preflight"]
+    assert pre["valid"] is False, json.dumps(pre)[:400]
+    errs = [e for e in pre["errors"] if e["code"] == "INVALID_DAG"]
+    assert errs and "search(msfragger-closed) → fd(topfd)" in errs[0]["message"], json.dumps(pre)[:400]
+    assert "incompatible artifact types" in errs[0]["message"]
 
 
 async def test_a_clean_connect_carries_no_warnings_key(adapter) -> None:  # noqa: F811

@@ -5,7 +5,7 @@ tool's log usually names the cause on one of its last lines. The words are
 pulled out here and appended to the run's ``error_message`` after the verdict:
 
 - from the sources the tool's spec declares (``ToolSpec.failure_sources``, glob
-  patterns under the run's directory — MaxQuant writes its errors to
+  patterns under the run's directory — some tools write errors to
   ``combined/proc/*.error.txt``, not to the log), then
 - from the tail of the log by general rules: Java's ``Exception in thread`` /
   ``Caused by`` and ``pkg.SomeException:`` lines, a Python Traceback's last line,
@@ -60,7 +60,7 @@ _RULES: tuple[re.Pattern[str], ...] = (
 )
 # Words that make a line worth quoting beside the strict shapes above: a tool that
 # fails with "exit code 1" usually says why in plain prose just before it (e.g.
-# "There are corrupted files", "did not find any PeptideProphet results").
+# "There are corrupted files", "did not find any results").
 _WORDS = re.compile(
     r"\b(?:error|errors|fail|failed|failure|cannot|can't|unable|could not|couldn't|invalid|"
     r"corrupt\w*|no such|not found|did not|does not|do not exist|denied|no data|illegal|"
@@ -195,13 +195,13 @@ def from_sources(patterns: Iterable[str], output_root: str | Path,
         except (toolsandbox_mounts.ProgramLocationRefused, OSError):
             continue
         lines = [ln for ln in chunk.splitlines() if ln.strip()]
-        # MaxQuant's `*.error.txt` is `key<TAB>value` lines (id, start, title, description,
+        # Some error tables use `key<TAB>value` lines (id, start, title, description,
         # error, ...): what went wrong is the `error` value, not the header before it.
         said = [ln.split("\t", 1)[1] for ln in lines
                 if ln.lower().startswith("error\t") and "\t" in ln]
         body = said[:_SOURCE_LINES_MAX] or lines[:_SOURCE_LINES_MAX]
         if body:
-            rel = os.path.relpath(path, root)
+            rel = Path(os.path.relpath(path, root)).as_posix()
             found.append(f"[{rel}] " + _clip(" / ".join(body), LINE_MAX))
     return found
 

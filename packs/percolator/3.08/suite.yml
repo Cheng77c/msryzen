@@ -1,0 +1,31 @@
+pack_schema: 1
+id: percolator
+version: '3.08'
+pack_rev: 1
+license:
+  spdx: Apache-2.0
+  redistributable: true
+platforms:
+  linux-64:
+    source: fetch
+  win-64:
+    source: fetch
+    file: percolator-noxml-windows-portable.zip
+    url: https://github.com/percolator/percolator/releases/download/rel-3-08/percolator-noxml-windows-portable.zip
+    sha256: 8b364c6967c3bb9c8ef246c0c65286e0e0b759fc4821f369d0fe53f6ce08e821
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - percolator
+  - percolator.exe
+  uninstall_names:
+  - percolator
+  version:
+    cmd:
+    - percolator
+    - --version
+    regex: (\d+(?:\.\d+)+)
+  reported_as:
+    3.08.0: '3.08'

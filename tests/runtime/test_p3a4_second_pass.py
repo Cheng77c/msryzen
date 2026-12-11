@@ -10,15 +10,24 @@ from pathlib import Path
 
 import pytest
 
+from topdown_agent.platform_layer import proc
 from topdown_agent.runtime import decision, run_table
 from topdown_agent.runtime.decision_seed import load_seed
+from topdown_agent.service import toolsandbox
 from tests.runtime.test_dag_runner import _Edge, _Step, _Template
 from topdown_agent.runtime.store import JobStore
-from tests.runtime.test_samples_pairing import Rig, _files, _manifest, _run
+from tests.runtime.test_samples_pairing import Rig, _files, _manifest, _mzml, _run
 import pytest_asyncio
 from tests.helpers.state import make_job_store, seed_thread
 
 TH = "t-test"
+
+
+@pytest.fixture(autouse=True)
+def _fast_stub_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run stub shell commands directly without spawning a Python supervisor per shard."""
+    monkeypatch.setattr(proc, "_supervised_platform", lambda: False)
+    monkeypatch.setattr(toolsandbox, "should_sandbox", lambda _spec: (False, "stub"))
 
 
 @pytest_asyncio.fixture
@@ -109,7 +118,7 @@ async def test_retry_failed_runs_only_the_failed_shards_and_then_the_aggregate_g
     offer = _offer(first)
     assert offer is not None
     for k in bad:                                            # the cause is gone
-        Path(f[f"{k}.raw"]).write_text(f"<mzML>{k}</mzML>")
+        Path(f[f"{k}.raw"]).write_text(_mzml(k))
     rig.calls.clear()
     second, _ = await _second(tmp_path, store, _agg_template(), samples, "retry_failed", [], offer)
     assert second.ok and _offer(second) is None
@@ -175,7 +184,7 @@ async def test_a_per_sample_step_behind_a_failed_shard_gets_the_missing_sample_a
     offer = _offer(first)
     assert offer is not None and offer["skipped_steps"] == ["search"]
     assert len(rig.of("msconvert")) == 7          # four through convert, the three that finished through convert2
-    Path(f["S001.raw"]).write_text("<mzML>S001</mzML>")
+    Path(f["S001.raw"]).write_text(_mzml("S001"))
     rig.calls.clear()
     second, _ = await _second(tmp_path, store, t, samples, "retry_failed", [], offer)
     assert second.ok and _offer(second) is None

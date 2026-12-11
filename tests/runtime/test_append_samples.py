@@ -22,7 +22,7 @@ from topdown_agent.runtime.samples import SampleSet
 from topdown_agent.runtime.store import JobStore
 from topdown_agent.service.specs import TOOL_SPECS
 from tests.runtime.test_dag_runner import _Edge, _Step, _Template
-from tests.runtime.test_samples_pairing import Rig, _files, _run
+from tests.runtime.test_samples_pairing import Rig, _files, _mzml, _run
 from tests.helpers.state import make_job_store, seed_thread
 
 OLD = ["S1", "S2", "S3", "S4", "S5"]
@@ -175,9 +175,9 @@ async def test_a_known_key_given_another_file_is_not_reused(tmp_path, store, mon
     # S2 now names a different file (other content): converted again, with the new bytes; the
     # others stay reused
     assert _shards(rig, "msconvert") == ["S2", "S6", "S7"], _shards(rig, "msconvert")
-    assert {c["shard"]: c["texts"] for c in rig.of("msconvert")}["S2"] == ["<mzML>S2b</mzML>"]
+    assert {c["shard"]: c["texts"] for c in rig.of("msconvert")}["S2"] == [_mzml("S2b")]
     if kind == "td":
-        assert {c["shard"]: c["texts"] for c in rig.of("topfd")}["S2"] == ["<mzML>S2b</mzML>"]
+        assert {c["shard"]: c["texts"] for c in rig.of("topfd")}["S2"] == [_mzml("S2b")]
     with pytest.raises(AssertionError):                    # and the plain-append claim does not hold
         check_append(o, kind)
 

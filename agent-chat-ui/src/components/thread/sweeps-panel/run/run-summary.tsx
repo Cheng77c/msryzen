@@ -11,10 +11,9 @@
  * full-data rerun are done it is the full-data count of what was adopted.
  */
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAutosearchT } from "@/i18n/autosearch";
 import type { SweepStatus } from "@/lib/sweep-types";
 import { OptimizationChart } from "./optimization-chart";
-import { hoursBetween, stopLabel, useDuration } from "./format";
+import { hoursBetween, stopLabel, useAutosearchDeconv, useDuration } from "./format";
 import { fmtNum, fmtSigned, type RunView } from "./run-view";
 
 export function RunSummary({
@@ -32,7 +31,7 @@ export function RunSummary({
   onHover?: (cycleId: number | null) => void;
   onPick?: (cycleId: number) => void;
 }) {
-  const as = useAutosearchT();
+  const { as, deconvLabel } = useAutosearchDeconv();
   const dur = useDuration();
   if (!view || !status) {
     return (
@@ -109,7 +108,7 @@ export function RunSummary({
   const warnings: string[] = [];
   if (s.lowDepthExploratory) warnings.push(as("as.exploratory"));
   if (s.trust.fdrUncertain) warnings.push(as("as.trust.fdr"));
-  if (s.trust.suspectTrials > 0) warnings.push(as("as.trust.suspect", { n: s.trust.suspectTrials }));
+  if (s.trust.suspectTrials > 0) warnings.push(as("as.trust.suspect", { n: s.trust.suspectTrials, deconv: deconvLabel }));
   if (s.trust.degradedStreak >= 2 && s.state !== "ABORTED")
     warnings.push(as("as.trust.degraded", { n: s.trust.degradedStreak, left: Math.max(0, 3 - s.trust.degradedStreak) }));
 

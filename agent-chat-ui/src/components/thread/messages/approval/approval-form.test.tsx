@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
-import { cleanup, render, screen, fireEvent } from "@testing-library/react";
+import { act, cleanup, render, screen, fireEvent } from "@testing-library/react";
 import { Interrupt } from "@langchain/langgraph-sdk";
 import { LANG_STORAGE_KEY, LangProvider } from "@/i18n";
 import { ApprovalInterruptValue } from "@/lib/params-review-interrupt";
+import {
+  loadRegistry,
+  resetToolRegistry,
+  type RegistryTool,
+} from "@/lib/tool-registry/registry";
 import { ApprovalForm } from "./approval-form";
 
 const submit = vi.fn();
@@ -760,5 +765,103 @@ describe("ApprovalForm — non-blank display contract", () => {
       expect((body?.textContent ?? "").trim().length, payload.approval_id).toBeGreaterThan(0);
       cleanup();
     }
+  });
+});
+
+describe("ApprovalForm — reactive tool label updates when registry loads", () => {
+  const regTool = (name: string, label: string): RegistryTool => ({
+    name,
+    label,
+    summary: "",
+    family: ["top-down"],
+    version: "1",
+    origin: "builtin",
+    available: true,
+    unavailable_reason: null,
+    multi_parent: "single",
+    inputs: [],
+    outputs: [],
+  });
+
+  const stubTools = (tools: RegistryTool[]) => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) =>
+        /\/api\/tools(\?|$)/.test(String(input))
+          ? ({ ok: true, json: async () => ({ rev: "r1", tools, invalid: [] }) } as Response)
+          : ({ ok: false, status: 404 } as Response),
+      ),
+    );
+  };
+
+  afterEach(() => {
+    cleanup();
+    resetToolRegistry();
+    vi.unstubAllGlobals();
+  });
+
+  it("refreshes StepListBody, WorkflowEditBody, ApprovalForm header, and PermissionBody after loadRegistry", async () => {
+    stubTools([
+      regTool("msconvert", "MSConvert"),
+      regTool("topfd", "TopFD"),
+      regTool("flashdeconv", "FlashDeconv"),
+      regTool("toppic", "TopPIC"),
+    ]);
+
+    const runnerIv = {
+      approval_id: "appr-run",
+      action: "run_workflow",
+      tool_names: ["msconvert", "topfd"],
+      rationale: "",
+      runner: {
+        steps: [
+          { step_id: "s1", tool: "msconvert", valid: true, display_params: {} },
+          { step_id: "s2", tool: "topfd", valid: true, display_params: {} },
+        ],
+      },
+    } as unknown as ApprovalInterruptValue;
+
+    const editIv = {
+      approval_id: "appr-edit",
+      action: "edit_workflow",
+      tool_names: ["edit_workflow"],
+      rationale: "",
+      workflow_edit: {
+        tab_id: "t1",
+        ops: [{ op: "add_step", step_id: "fd", tool: "flashdeconv" }],
+      },
+    } as unknown as ApprovalInterruptValue;
+
+    const permIv = {
+      approval_id: "appr-perm",
+      action: "permission",
+      tool_names: ["toppic"],
+      rationale: "",
+      permission: { tool: "toppic" },
+    } as unknown as ApprovalInterruptValue;
+
+    render(
+      <>
+        <ApprovalForm interrupt={makeInterrupt(runnerIv)} />
+        <ApprovalForm interrupt={makeInterrupt(editIv)} />
+        <ApprovalForm interrupt={makeInterrupt(permIv)} />
+      </>,
+    );
+
+    // Before registry loads: raw ids render without throwing.
+    expect(screen.getByText("msconvert")).toBeInTheDocument();
+    expect(screen.getByText("topfd")).toBeInTheDocument();
+    expect(screen.getByText(/fd \(flashdeconv\)/)).toBeInTheDocument();
+    expect(screen.getByTestId("permission-fallback")).toHaveTextContent("toppic");
+
+    await act(() => loadRegistry("t1"));
+
+    // After registry loads: all four approval surfaces re-render with pack labels.
+    expect(screen.getByText("MSConvert")).toBeInTheDocument();
+    expect(screen.getByText("TopFD")).toBeInTheDocument();
+    expect(screen.getByText(/fd \(FlashDeconv\)/)).toBeInTheDocument();
+    expect(screen.getAllByText(/TopPIC/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("permission-fallback")).toHaveTextContent("TopPIC");
+    expect(screen.queryByText(/\btoppic\b/)).toBeNull();
   });
 });

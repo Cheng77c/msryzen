@@ -12,7 +12,7 @@ from topdown_agent.db.connection import Database, _LoopLock, log_database_size
 from topdown_agent.path_bounds import str_within
 
 logger = logging.getLogger(__name__)
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 APP_ID = 0x4D535259
 MIN_SQLITE_VERSION = (3, 37)
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
@@ -115,11 +115,21 @@ def _verify_existing_metadata(
         )
 
 
+def sqlite_uri_path(path: Path) -> Path:
+    """Return a Path without Windows extended-length prefixes so ``.as_uri()`` builds a valid URI."""
+    resolved = str(path.resolve())
+    if resolved.startswith("\\\\?\\UNC\\"):
+        resolved = "\\\\" + resolved[8:]
+    elif resolved.startswith("\\\\?\\"):
+        resolved = resolved[4:]
+    return Path(resolved)
+
+
 def _inspect_existing(db_path: Path, schema_sql: str) -> str:
     if not db_path.exists():
         return "init"
     data_dir = db_path.parent
-    ro_uri = f"{db_path.resolve().as_uri()}?mode=ro"
+    ro_uri = f"{sqlite_uri_path(db_path).as_uri()}?mode=ro"
     try:
         conn = sqlite3.connect(ro_uri, uri=True)
     except sqlite3.DatabaseError as exc:

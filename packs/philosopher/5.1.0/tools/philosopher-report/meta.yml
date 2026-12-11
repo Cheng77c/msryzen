@@ -1,0 +1,351 @@
+id: philosopher-report
+label: Philosopher report
+summary: Write psm / peptide / protein TSV reports
+family:
+- bottom-up
+- report
+suggests_next:
+- ionquant
+- ptmshepherd
+- opair
+- easypqp
+- freequant
+- labelquant
+- abacus
+capabilities:
+- sample_grouped_report
+binary:
+  under:
+    root: fragpipe
+    path: philosopher/philosopher
+  shares_program_with: philosopher
+supported_input_extensions:
+- .pepXML
+- .pep.xml
+- .fas
+- .fasta
+inputs:
+- role: psms
+  extensions:
+  - .pepXML
+  - .pep.xml
+  multiple: true
+  type: pepxml
+  exists:
+    mode: path
+    message: 'pepXML does not exist: {path}'
+  refined_only: philosopher-report needs PSM-validated pepXML (the output of peptideprophet, percolator → percolator-to-pepxml,
+    or ptmprophet); a search engine's raw pepXML carries no probabilities, so add a peptideprophet step between the search
+    and the report
+  derive:
+    name: input_0
+    match:
+    - - .pepxml
+    missing: feature
+- role: database
+  extensions:
+  - .fas
+  - .fasta
+  match_extensions:
+  - .fa
+  type: fasta
+  exists:
+    mode: path
+    message: 'decoy fasta does not exist: {path}'
+  checks:
+  - id: fasta.has_decoys
+    prefix_param: decoy_prefix
+    message: "database '{name}' has no decoy sequences (no '>{prefix}' headers): Philosopher FDR filtering needs a target+decoy database whose decoy prefix matches this step's decoy_prefix ('{prefix}'). Wire the decoy FASTA produced upstream, or align decoy_prefix with how it was built."
+input_rules:
+  reject_unmatched:
+    message: 'philosopher-report received unsupported input(s): {names}; expected pepXML(s) plus one decoy fasta'
+  groups:
+  - group: psms
+    count:
+      min: 1
+      message: philosopher-report requires a .pepXML/.pep.xml input, got {all_names}
+  - group: database
+    count:
+      exact: 1
+      message: philosopher-report requires exactly one .fas/.fasta (target+decoy database) input, got {count}
+  list_params:
+  - param: experiments
+    entry_regex: '(?:[A-Za-z0-9][A-Za-z0-9_.,+-]*\s*=\s*(?P<pattern>.+)|(?P<pattern>[^=]+))'
+    error_type: input
+    format_message: "philosopher-report {param} entry '{entry}': expected '<experiment>=<run glob>' or '<run glob>'; an experiment name is letters, digits and _ . , + -"
+    coverage:
+      role: psms
+      strip_suffixes:
+      - .mod.pep.xml
+      - .pep.xml
+      - .pepxml
+      strip_prefixes:
+      - interact-
+      strip_suffix_regex: _rank\d+
+      case_sensitive: false
+      prefix_boundary: true
+      message: 'philosopher-report {param}: no entry matches run(s) {unmatched}; entries are {entries}.{hint}'
+      hints:
+      - when:
+          input_count:
+            exact: 1
+          entry_count:
+            min: 2
+        text: ' Only one pepXML arrived: the upstream peptideprophet step ran with combine=true, which merges every run into one file. Set combine=false on that step so each run keeps its own interact-<run>.pep.xml.'
+graph_requires:
+- id: experiments_need_per_run
+  code: EXPERIMENTS_NEED_PER_RUN_PSMS
+  when:
+    param:
+      experiments:
+        truthy: true
+  ancestor:
+    capability: psm_validation
+    param:
+      combine: true
+    match: none
+  message: '{step}.experiments groups runs into experiments, but {ancestor} combine=true merges every run into one pepXML; set {ancestor}.combine=false, or clear {step}.experiments to report a single experiment'
+outputs:
+- pattern: psm.tsv
+  type: psm_tsv
+- pattern: peptide.tsv
+  type: peptide_tsv
+- pattern: protein.tsv
+  type: protein_tsv
+- pattern: ion.tsv
+  type: ion_tsv
+- pattern: msstats.csv
+- pattern: '*/psm.tsv'
+  type: psm_tsv
+- pattern: '*/peptide.tsv'
+  type: peptide_tsv
+- pattern: '*/protein.tsv'
+  type: protein_tsv
+- pattern: '*/ion.tsv'
+  type: ion_tsv
+- pattern: '*/msstats.csv'
+required_any:
+- - psm.tsv
+  - '*/psm.tsv'
+params:
+- name: decoy_prefix
+  type: str
+  default: rev_
+  core: true
+  description: Decoy sequence tag (--tag); must match upstream MSFragger / philosopher-database setting
+- name: psm_fdr
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: PSM-level FDR threshold (--psm). The report's psm.tsv holds only the PSMs that pass it and also the peptide
+    and ion thresholds (peptide_fdr, ion_fdr), so its row count is the count at this error rate only when those are not tighter;
+    a probability column in the input files is not an error rate. When only the PSM-level 0.01 FDR (one percent) count is
+    needed, set inference=false on the first call. Its Delta Mass column is observed minus calculated peptide mass as the
+    search reported it; it is not corrected for isotope-peak selection
+- name: peptide_fdr
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: 'Peptide-level FDR threshold (--pep). It also cuts psm.tsv: a PSM stays only if its peptide passes, so a value
+    tighter than psm_fdr lowers the PSM count'
+- name: ion_fdr
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: 'Peptide-ion FDR threshold (--ion). It also cuts psm.tsv: a PSM stays only if its peptide ion passes, so a
+    value tighter than psm_fdr lowers the PSM count'
+- name: protein_fdr
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: Protein-level FDR threshold (--prot)
+- name: experiments
+  type: str_list
+  default: []
+  core: true
+  description: 'Group runs into experiments; each experiment gets its own psm/peptide/protein tables in <experiment>/ and,
+    in a downstream IonQuant, its own Intensity / MaxLFQ Intensity column of combined_protein.tsv. Entries: ''<experiment>=<run
+    glob>'' (e.g. ''day30a=day30a_*'' pools technical injections) or a bare ''<run glob>'' (each matching run is an experiment
+    named after the run; [''*''] = one per run). A run is the pepXML name without ''interact-'' and extension; the first matching
+    entry wins, an unmatched run is an error. Empty = every run in one experiment (single tables). Needs one pepXML per run:
+    set combine=false on an upstream peptideprophet'
+- name: inference
+  type: bool
+  default: true
+  core: true
+  description: Run protein-level inference via ProteinProphet (produces combined.prot.xml, passed to filter as --protxml;
+    mirrors FragPipe). Disable for PSM/peptide-only reports — that also drops filter's --prot / --sequential / --razor, the
+    way FragPipe does when no protXML exists.
+- name: inference_min_prob
+  type: float
+  min: 0
+  max: 1
+  description: Minimum peptide probability ProteinProphet admits (--minprob); unset = Philosopher's 0.05. 29 official workflows
+    ask for 0.5.
+- name: inference_max_ppm_diff
+  type: int
+  default: 2000000
+  description: ProteinProphet's peptide mass window for protein grouping (--maxppmdiff). FragPipe's baseline 2000000 effectively
+    disables it.
+- name: razor
+  type: bool
+  default: true
+  core: true
+  description: Use razor-peptide algorithm for protein scoring
+- name: picked
+  type: bool
+  default: false
+  core: true
+  description: Apply picked-FDR before protein scoring
+- name: sequential
+  type: bool
+  default: false
+  core: true
+  description: Sequential FDR (PSM-then-protein) instead of 2D
+- name: report_decoys
+  type: bool
+  default: false
+  core: true
+  description: Include decoy hits in the report (--decoys)
+- name: report_msstats
+  type: bool
+  default: false
+  core: true
+  description: Emit an MSstats-compatible CSV alongside the TSVs (--msstats)
+- name: remove_contam
+  type: bool
+  default: false
+  description: Strip contaminants from the final report (--removecontam)
+- name: pep_prob
+  type: float
+  min: 0
+  max: 1
+  description: Top-peptide probability threshold used in FDR filtering (--pepProb); unset = 0.7
+- name: prot_prob
+  type: float
+  min: 0
+  max: 1
+  description: Protein probability threshold (--protProb, ignored with razor); unset = 0.5
+- name: min_pep_len
+  type: int
+  min: 1
+  description: Minimum peptide length for protein probability assignment (--minPepLen); unset = 7
+- name: peptide_weight
+  type: float
+  min: 0
+  description: Threshold defining peptide uniqueness (--weight); unset = 1
+- name: two_dimensional
+  type: bool
+  default: false
+  description: Two-dimensional FDR filtering (--2d)
+- name: group_filter
+  type: bool
+  default: false
+  description: Use the group label when filtering (--group)
+- name: map_mods
+  type: bool
+  default: false
+  description: Map modifications onto the filtered results (--mapmods)
+- name: filter_mods
+  type: str
+  default: ''
+  description: Modifications to stratify the FDR filter by (--mods), e.g. `M:15.9949,n:42.0106`. Empty = one pooled population,
+    Philosopher's default.
+- name: delta_mass_stratify
+  type: bool
+  default: false
+  description: Stratify PSMs by delta-mass profile before FDR filtering (--delta); open / labile searches
+- name: print_models
+  type: bool
+  default: false
+  description: Print the model distributions (--models)
+- name: report_mzid
+  type: bool
+  default: false
+  description: Also emit an mzIdentML file (--mzid)
+- name: report_ionmobility
+  type: bool
+  default: false
+  description: Force the ion-mobility column into the reports (--ionmobility). timsTOF data
+- name: report_prefix
+  type: bool
+  default: false
+  description: Prefix report filenames with the project/folder name (--prefix)
+facts:
+  psm:
+    kind: table_rows
+    output_type: psm_tsv
+    scope: fdr_filtered
+    fdr_param: psm_fdr
+    method: philosopher filter
+  peptides:
+    kind: table_rows
+    output_type: peptide_tsv
+    scope: fdr_filtered
+    fdr_param: peptide_fdr
+  proteins:
+    kind: table_rows
+    output_type: protein_tsv
+    protein_reports: true
+    scope: fdr_filtered
+    fdr_param: protein_fdr
+    when_param: inference
+    else_scope: psm_peptide_fdr_only
+modifications:
+  params:
+  - map_mods
+  - filter_mods
+samples:
+  derives: experiments
+  param: experiments
+compare:
+  metrics:
+  - metric: psm@fdr
+    level: psm
+    fact: psm
+    value: count
+    definition: philosopher filter 后 psm.tsv 的 PSM 行数
+  - metric: peptide@fdr
+    level: peptide
+    fact: peptides
+    value: count
+    definition: philosopher filter 后 peptide.tsv 的肽段行数
+  - metric: protein@fdr
+    level: protein
+    fact: proteins
+    value: count
+    definition: philosopher filter 后 protein.tsv 的蛋白行数
+  overlap:
+    role: psm_tsv
+    pattern: psm.tsv
+    metric: psm@fdr
+    key_rule: Spectrum+Peptide，表内全部行（已按 FDR 过滤）
+    method: exact
+checks:
+- id: effective_filters
+  kind: script
+  script: checks/effective_filters.py
+  advisory: true
+resources:
+  progress:
+    patterns:
+    - regex: level=info msg="(?P<message>[^"]*Done[^"]*)"
+      status: completed
+      max_log_line: 200
+    - regex: level=info msg="(?P<message>[^"]*(?:Reading the database|Filter|Inference|Creating reports|Saving)[^"]*)"
+      max_log_line: 200
+run:
+  form: wrapper
+  script: scripts/run.py

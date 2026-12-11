@@ -1,0 +1,20 @@
+pack_schema: 1
+id: percolator-to-pepxml
+version: fragpipe-24.1
+pack_rev: 1
+license:
+  spdx: GPL-3.0-only
+  redistributable: false
+  notice: Invokes FragPipe fragpipe.jar (GPL-3.0); supplied via user FragPipe import
+platforms:
+  linux-64:
+    source: link
+  win-64:
+    source: link
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - fragpipe.jar
+  - fragpipe-*.jar

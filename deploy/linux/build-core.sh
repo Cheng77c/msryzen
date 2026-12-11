@@ -10,6 +10,12 @@
 #   VIEWER_SRC      Required path to proteo-viewer directory or .tar archive.
 #   OUT_DIR         Output directory for payload files (default: <repo>/dist/linux-core).
 #   CACHE_DIR       Optional host cache directory (mamba pkgs, pip cache, pnpm store).
+#   PACKS_OFFLINE_DIR Optional pre-built packs-offline/ directory (verified before bundling);
+#                     when omitted, built on the host via `python3 -m deploy.packer --preinstall --execute`.
+#   PYTHON_BIN      Optional interpreter used to run deploy.packer. It must already provide the
+#                   locked requirements (zstandard, pyyaml). Default: a host-side core env created
+#                   from core.lock with the pinned micromamba (no solver) plus requirements.lock
+#                   installed with --require-hashes; no system Python packages are needed.
 #   MICROMAMBA_BIN  Optional path to pinned micromamba 2.10.0 binary (verified by sha256).
 #   BUILD_IMAGE     Build container image (default: ubuntu:22.04).
 #   CONTAINER_NAME  Throwaway container name (default: msryzen-core-build-<pid>).
@@ -23,6 +29,8 @@ BUNDLE_VERSION="${BUNDLE_VERSION:-0.2.0-beta.1}"
 VIEWER_SRC="${VIEWER_SRC:-}"
 OUT_DIR="${OUT_DIR:-$REPO/dist/linux-core}"
 CACHE_DIR="${CACHE_DIR:-}"
+PACKS_OFFLINE_DIR="${PACKS_OFFLINE_DIR:-}"
+PYTHON_BIN="${PYTHON_BIN:-}"
 BUILD_IMAGE="${BUILD_IMAGE:-ubuntu:22.04}"
 CONTAINER_NAME="${CONTAINER_NAME:-msryzen-core-build-$$}"
 
@@ -101,6 +109,50 @@ MM_HOST="$(resolve_micromamba)"
 mkdir -p "$OUT_DIR"
 OUT_ABS="$(cd "$OUT_DIR" && pwd)"
 
+# Host-side packer interpreter: locked core env (core.lock, no solver) + requirements.lock with hashes.
+create_locked_packer_env() {
+  local env_dir="$TMP_DIR/packer-env"
+  local root="${CACHE_DIR:+$(mkdir -p "$CACHE_DIR/mamba-root-host" && cd "$CACHE_DIR/mamba-root-host" && pwd)}"
+  root="${root:-$TMP_DIR/mamba-root}"
+  printf '==> Creating locked host packer environment from core.lock + requirements.lock\n' >&2
+  MAMBA_ROOT_PREFIX="$root" "$MM_HOST" create -y --no-rc -p "$env_dir" -f "$HERE/core.lock" >&2 \
+    || die "failed to create host packer environment from core.lock"
+  git -C "$REPO" show HEAD:requirements.lock > "$TMP_DIR/requirements.lock"
+  "$env_dir/bin/python" -I -m pip install --require-hashes --no-deps --no-build-isolation \
+    --disable-pip-version-check -r "$TMP_DIR/requirements.lock" >&2 \
+    || die "failed to install requirements.lock (--require-hashes) into host packer environment"
+  echo "$env_dir/bin/python"
+}
+
+if [ -z "$PYTHON_BIN" ]; then
+  PYTHON_BIN="$(create_locked_packer_env)"
+fi
+command -v "$PYTHON_BIN" >/dev/null 2>&1 || die "packer Python interpreter not found or not executable: $PYTHON_BIN"
+"$PYTHON_BIN" -I -c 'import zstandard, yaml' >/dev/null 2>&1 \
+  || die "packer interpreter $PYTHON_BIN lacks locked dependencies (zstandard, pyyaml); unset PYTHON_BIN to use the locked environment"
+
+if [ -n "$PACKS_OFFLINE_DIR" ]; then
+  [ -d "$PACKS_OFFLINE_DIR" ] || die "PACKS_OFFLINE_DIR not found: $PACKS_OFFLINE_DIR"
+  PACKS_OFFLINE_HOST="$(cd "$PACKS_OFFLINE_DIR" && pwd)"
+else
+  PACKS_OFFLINE_HOST="$OUT_ABS/packs-offline"
+  mkdir -p "$PACKS_OFFLINE_HOST"
+  printf '==> Packing preinstalled offline tool packs on host -> %s\n' "$PACKS_OFFLINE_HOST"
+  PYTHONPATH="$REPO" "$PYTHON_BIN" -m deploy.packer \
+    --platform linux-64 \
+    --packs-dir "$REPO/packs" \
+    --preinstall \
+    --execute \
+    --out "$PACKS_OFFLINE_HOST"
+fi
+
+printf '==> Verifying packs-offline directory against preinstall.yml\n'
+PYTHONPATH="$REPO" "$PYTHON_BIN" -m deploy.packer \
+  --platform linux-64 \
+  --packs-dir "$REPO/packs" \
+  --preinstall \
+  --verify "$PACKS_OFFLINE_HOST"
+
 DOCKER_ARGS=(
   run --rm
   --name "$CONTAINER_NAME"
@@ -108,6 +160,7 @@ DOCKER_ARGS=(
   "${VIEWER_MOUNT[@]}"
   -v "$MM_HOST:/usr/local/bin/micromamba:ro"
   -v "$CA_BUNDLE:/etc/ssl/certs/ca-certificates.crt:ro"
+  -v "$PACKS_OFFLINE_HOST:/src/packs-offline:ro"
   -v "$OUT_ABS:/out"
   -e "BUNDLE_VERSION=$BUNDLE_VERSION"
   -e "SOURCE_COMMIT=$SOURCE_COMMIT"

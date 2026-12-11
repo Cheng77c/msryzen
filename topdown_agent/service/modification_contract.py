@@ -5,10 +5,11 @@ are separate facts. A count alone never stands for a modification set.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 
 from topdown_agent.path_bounds import contains_resolved
-from topdown_agent.service.tooldefs.fields import effective_values
+from topdown_agent.service.packs.fields import effective_values
 from topdown_agent.runtime.ptm_format import (
     AMINO_ACIDS,
     PTMFormatError,
@@ -20,6 +21,15 @@ from topdown_agent.runtime.ptm_format import (
 def _decl(spec):
     """The tool's ``modifications`` section, or None when it has no modification settings."""
     return getattr(spec, "modifications", None)
+
+
+def _has_l4_evidence(spec) -> bool:
+    pack = getattr(spec, "pack", None)
+    if pack is None:
+        return False
+    mods = pack.meta.get("modifications")
+    ev = mods.get("evidence") if isinstance(mods, Mapping) else None
+    return isinstance(ev, str) and ev.replace("\\", "/").startswith("checks/")
 
 
 def _integer(value, default=None):
@@ -100,7 +110,7 @@ def modification_configuration(spec, params: dict, *, workspace: Path | None = N
               "configured_variable_modifications": [], "loaded_variable_modifications": [],
               "observed_search_stages": [], "variable_search_executed": False,
               "load_verification": "not_observed"}
-    if decl.evidence != "hook":
+    if not _has_l4_evidence(spec):
         # These adapters expose inline definitions, static masses or annotation resources.
         # Their configuration is recorded without claiming the engine loaded or searched it.
         record["load_verification"] = "engine_evidence_unavailable"
@@ -177,6 +187,12 @@ def modification_file_hints(spec, params: dict, workspace) -> list[dict]:
     return hints
 
 
+def _read_observed_modifications(spec, log_file: Path) -> tuple[list[str], dict[str, list]] | None:
+    from .result_checks.l4 import extract_modifications_from_log
+
+    return extract_modifications_from_log(spec, log_file)
+
+
 def observe_modifications(record: dict | None, log_file: Path, spec=None) -> dict | None:
     """Use engine output, never a successful wrapper status, to confirm execution. ``spec`` is
     the tool that ran (default: the registered tool the record names as its engine)."""
@@ -185,14 +201,14 @@ def observe_modifications(record: dict | None, log_file: Path, spec=None) -> dic
     if spec is None:
         from .specs import TOOL_SPECS
         spec = TOOL_SPECS.get(record["engine"])
-    hook = getattr(spec, "observe_modifications", None)
-    if hook is None:
-        return record
     try:
-        stages, sections = hook(log_file)
+        observed = _read_observed_modifications(spec, log_file)
     except OSError:
         record["load_verification"] = "log_unavailable"
         return record
+    if observed is None:
+        return record
+    stages, sections = observed
     record["observed_search_stages"] += [s for s in stages if s not in record["observed_search_stages"]]
     unverified = []
     builtin_names = {name for name, _ in _decl(spec).builtin_definitions}

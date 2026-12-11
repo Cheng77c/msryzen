@@ -1,4 +1,4 @@
-"""Domain-prior heuristics for TopFD diagnostic gating, FASTA stats, and PTM counting."""
+"""Domain-prior heuristics for deconvolution diagnostic gating, FASTA stats, and PTM counting."""
 from __future__ import annotations
 
 import csv
@@ -12,6 +12,8 @@ from typing import Any
 from topdown_agent.analysis.prsm import _safe_float
 from topdown_agent.runtime import run_io
 from topdown_agent.service import beneath_io
+
+from . import tool_roles
 
 _AVG_RESIDUE_DA = 111.125
 _WATER_DA = 18.015
@@ -95,12 +97,12 @@ def diagnostic_topfd_knobs(
     topfd_diag: Mapping[str, float] | None,
     fasta_stats: Mapping[str, Any] | None = None,
 ) -> set[str] | None:
-    """Return TopFD knob names warranted by baseline diagnostics, or None when unavailable.
+    """Return deconvolution knob names warranted by baseline diagnostics, or None when unavailable.
 
     Returning None preserves standard untried-axis exploration when valid finite
-    TopFD diagnostics (deconv_coverage / median_peaks_per_spectrum) are absent.
-    Returning an empty set means baseline TopFD metrics are healthy and re-running
-    TopFD should be skipped.
+    deconvolution diagnostics (deconv_coverage / median_peaks_per_spectrum) are absent.
+    Returning an empty set means baseline deconvolution metrics are healthy and
+    re-running deconvolution should be skipped.
     """
     if not isinstance(topfd_diag, Mapping):
         return None
@@ -141,7 +143,7 @@ def _mass_stat(stats: Mapping[str, Any] | None, key: str) -> float:
 
 
 def prioritizes_heavy_topfd(fasta_stats: Mapping[str, Any] | None) -> bool:
-    """True when median protein mass exceeds TopFD's 50 kDa default envelope ceiling."""
+    """True when median protein mass exceeds the default 50 kDa envelope ceiling."""
     return (
         _mass_stat(fasta_stats, "max_mass_da") > _DEFAULT_TOPFD_MASS_CEILING_DA
         and _mass_stat(fasta_stats, "median_mass_da") > _HEAVY_MEDIAN_MASS_DA
@@ -152,7 +154,7 @@ def upstream_first_topfd_reason(
     topfd_diag: Mapping[str, float] | None,
     fasta_stats: Mapping[str, Any] | None = None,
 ) -> str | None:
-    """Return trigger reason when severe upstream TopFD pathology warrants tuning TopFD first."""
+    """Return trigger reason when severe upstream deconvolution pathology warrants tuning it first."""
     cov = _finite_float(topfd_diag.get("deconv_coverage")) if isinstance(topfd_diag, Mapping) else None
     max_mass = _mass_stat(fasta_stats, "max_mass_da")
     median_mass = _mass_stat(fasta_stats, "median_mass_da")
@@ -175,13 +177,13 @@ def configure_topfd_bootstrap(
     baseline_pfm: float,
     depth_gate: float,
 ) -> bool:
-    """Configure upstream-first TopFD scheduling and bounded depth-gate rescue at bootstrap."""
+    """Configure upstream-first deconvolution scheduling and bounded depth-gate rescue at bootstrap."""
     from . import scheduler
     from .config import TUNED_TOOLS
 
-    tuned_tools = TUNED_TOOLS.get(mode, ("toppic",))
+    tuned_tools = TUNED_TOOLS.get(mode, (tool_roles.SEARCH_TOOL,))
     shallow = depth_gate > 0 and baseline_pfm < depth_gate
-    if "topfd" not in tuned_tools:
+    if tool_roles.DECONV_TOOL not in tuned_tools:
         state.depth_gate_tripped = shallow
         return shallow
     reason = upstream_first_topfd_reason(
@@ -229,16 +231,17 @@ def _unresolved_rescue_or_mark_resolved(state: Any) -> dict[str, Any] | None:
 
 
 def evaluate_topfd_depth_rescue(state: Any) -> bool:
-    """Resolve or fail bounded TopFD depth-gate rescue at cycle boundaries.
+    """Resolve or fail bounded deconvolution depth-gate rescue at cycle boundaries.
 
-    Returns True only when the TopFD rescue window has ended without lifting PFM
+    Returns True only when the upstream rescue window has ended without lifting PFM
     to `depth_gate`, signaling the controller to stop with `DEPTH_GATE`.
     """
     rescue = _unresolved_rescue_or_mark_resolved(state)
     if rescue is None:
         return False
     sched = state.scheduler or {}
-    left_topfd = sched.get("block") != "topfd" or "topfd" in (sched.get("exhausted") or [])
+    deconv_tool = tool_roles.DECONV_TOOL
+    left_topfd = sched.get("block") != deconv_tool or deconv_tool in (sched.get("exhausted") or [])
     if left_topfd:
         state.depth_gate_tripped = True
         rescue["failed"] = True
@@ -247,7 +250,7 @@ def evaluate_topfd_depth_rescue(state: Any) -> bool:
 
 
 def enforce_unresolved_topfd_rescue(state: Any) -> None:
-    """Finalize guard ensuring unresolved TopFD depth rescue still trips the depth gate."""
+    """Finalize guard ensuring unresolved deconvolution depth rescue still trips the depth gate."""
     rescue = _unresolved_rescue_or_mark_resolved(state)
     if rescue is None:
         return
@@ -256,12 +259,13 @@ def enforce_unresolved_topfd_rescue(state: Any) -> None:
 
 
 def refresh_mass_error_if_topfd_incumbent(state: Any, trial: Any, *, roots: tuple[Path, ...]) -> None:
-    """Refresh measured precursor mass-error evidence when a TopFD trial becomes incumbent."""
-    if getattr(trial, "block", None) != "topfd" or not getattr(trial, "result_tsv", None):
+    """Refresh measured precursor mass-error evidence when a deconvolution trial becomes incumbent."""
+    if getattr(trial, "block", None) != tool_roles.DECONV_TOOL or not getattr(trial, "result_tsv", None):
         return
     from . import evidence as E
 
-    tol = float(((getattr(trial, "config", None) or {}).get("toppic") or {}).get("mass_error_tolerance", 10))
+    search_cfg = (getattr(trial, "config", None) or {}).get(tool_roles.SEARCH_TOOL) or {}
+    tol = float(search_cfg.get("mass_error_tolerance", 10))
     try:
         state.evidence["mass_error"] = E.mass_error_evidence(trial.result_tsv, tol, roots=roots)
     except (beneath_io.BeneathPathError, FileNotFoundError, OSError, ValueError):
@@ -306,15 +310,17 @@ def count_named_ptm_ids(
 
 
 def load_domain_evidence(state: Any, fasta_path: Path | str | None, baseline: Any) -> None:
-    """Populate FASTA stats and finite TopFD diagnostics onto ``state.evidence``."""
+    """Populate FASTA stats and finite deconvolution diagnostics onto ``state.evidence``."""
     try:
         state.evidence["fasta_stats"] = compute_fasta_stats(fasta_path)
     except OSError:
         pass
+    prefix = tool_roles.DECONV_PREFIX
+    plen = len(prefix)
     tfd_diag = {
-        k[6:]: num
+        k[plen:]: num
         for k, v in (getattr(baseline, "diagnostics", None) or {}).items()
-        if k.startswith("topfd.") and (num := _finite_float(v)) is not None
+        if k.startswith(prefix) and (num := _finite_float(v)) is not None
     }
     if tfd_diag:
         state.evidence["topfd_diagnostics"] = tfd_diag
@@ -335,8 +341,11 @@ def load_ptm_prior_into_state(state: Any, work_root: Path) -> None:
 
 def record_observed_ptms(state: Any, trial: Any, *, roots: tuple[Path, ...]) -> None:
     """Record per-ID observed variable-PTM proteoform counts for a completed trial."""
-    if (getattr(trial, "status", None) != "ok" or not getattr(trial, "result_tsv", None)
-            or not ((getattr(trial, "config", None) or {}).get("toppic") or {}).get("variable_ptms")):
+    if (
+        getattr(trial, "status", None) != "ok"
+        or not getattr(trial, "result_tsv", None)
+        or not ((getattr(trial, "config", None) or {}).get(tool_roles.SEARCH_TOOL) or {}).get("variable_ptms")
+    ):
         return
     try:
         obs = count_named_ptm_ids(trial.result_tsv, roots=roots)

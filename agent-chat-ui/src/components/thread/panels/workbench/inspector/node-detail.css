@@ -237,6 +237,49 @@
   color: var(--warning);
   background: color-mix(in srgb, var(--warning) 10%, transparent);
 }
+.nd-verify-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+.nd-verify-badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+.nd-verify-badge--ok {
+  color: var(--success);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  border-color: color-mix(in srgb, var(--success) 32%, transparent);
+}
+.nd-verify-badge--info {
+  color: var(--fg-muted);
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  border-color: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+.nd-verify-badge--warn {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border-color: color-mix(in srgb, var(--warning) 34%, transparent);
+}
+.nd-verify-reasons {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.nd-verify-reasons__item {
+  word-break: break-word;
+}
 
 /* The one-line verdict: a quiet left rule, tinted by tone. */
 .nd-verdict {

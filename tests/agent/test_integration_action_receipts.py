@@ -25,7 +25,7 @@ def drive(adapter, monkeypatch, tmp_path):
     state_env(monkeypatch, tmp_path)
     monkeypatch.setattr(hooks, "dispatch_turn_end", lambda *a, **k: None)
     monkeypatch.setattr(run_wake, "pending_for", lambda tid: False)
-    for name in ("build_tree_context_cached", "build_recent_user_ops_block", "build_canvas_summary",
+    for name in ("build_background_jobs_block", "build_recent_user_ops_block", "build_canvas_summary",
                  "build_unresolved_failures_block", "build_active_sweeps_block"):
         monkeypatch.setattr(adapter, name, AsyncMock(return_value=""))
 

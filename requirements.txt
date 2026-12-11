@@ -67,6 +67,8 @@ unipressed>=1.4.0,<2.0.0
 requests
 urllib3
 pyyaml
+# Offline tool-pack decompression (launcher/offline_packs.py); already pinned in requirements.lock.
+zstandard
 
 # Scientific result export (service/specs_resources/easypqp_lib_export.py)
 easypqp>=0.1.59,<0.2
@@ -82,6 +84,8 @@ psutil>=5.9
 # Validation / schemas
 pydantic>=2.0
 jsonschema
+# Pack-declared L4 check patterns run with per-call timeouts (service/result_checks/l4.py).
+regex
 
 # bash 命令的语法解析（agent/bash_rules.py）。shlex 是分词器不是解析器——它把
 # `|` `&&` `;` 当普通 token，任何基于它的前缀白名单都能被 `foo; rm -rf /` 绕过；

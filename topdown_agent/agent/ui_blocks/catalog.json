@@ -35,7 +35,7 @@
       },
       "example": {
         "items": [
-          {"label": "search engine", "value": "TopPIC 1.7.0"},
+          {"label": "search engine", "value": "SearchEngine 1.7.0"},
           {"label": "precursor tolerance", "value": 15, "hint": "ppm"}
         ]
       },
@@ -343,7 +343,7 @@
       "id": "tool_setup_card",
       "purpose": "interactive setup card for missing tools/modules (install, acquire, scan, continue)",
       "fields": {
-        "tools": "optional: array of required tool names, e.g. [\"msfragger\", \"toppic\"]",
+        "tools": "optional: array of required tool names, e.g. [\"search-tool\", \"deconv-tool\"]",
         "modules": "optional: array of required module ids, e.g. [\"bottomup-open\", \"topdown\"]",
         "context": "optional: short plain-language explanation of why these tools are needed for the current task"
       },

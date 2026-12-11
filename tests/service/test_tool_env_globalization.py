@@ -29,7 +29,6 @@ def _spec(invariant: bool) -> ToolSpec:
         expected_output_patterns=(),
         build_command=lambda params, inputs, out: [
             sys.executable, "-u", "-c", f"import os; print('VAR=' + str(os.environ.get('{VAR}')))"],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
         invariant_globalization=invariant,
     )
 

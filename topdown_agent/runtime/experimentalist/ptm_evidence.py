@@ -1,8 +1,8 @@
 """Read the mass shifts a search reported and say which PTMs would explain them.
 
 An unknown-shift search (`--num-shift >= 1`) already answers the question the PTM
-axis is asking: TopPIC writes every unexplained mass difference it accepted into
-the proteoform table. Composing a variable-modification set from those masses
+axis is asking: the search engine writes every unexplained mass difference it
+accepted into the proteoform table. Composing a variable-modification set from
 turns a 2**17 subset space into a short, falsifiable list, and — where nothing
 recurs — says so instead of guessing a scenario.
 
@@ -183,7 +183,7 @@ def is_isotope_shift(delta_da: float, tol: float = MATCH_TOLERANCE_DA) -> bool:
 
 
 def parse_shift_column(value: str) -> list[float]:
-    """Parse TopPIC's `Unexpected modifications` cell, e.g. `+42.0106:[3];-1.0:[9]`."""
+    """Parse the `Unexpected modifications` cell, e.g. `+42.0106:[3];-1.0:[9]`."""
     return [float(m.group(1)) for m in _SHIFT_RE.finditer(value or "")]
 
 
@@ -307,7 +307,7 @@ def _iter_atomic_ptm_aliases() -> Iterable[tuple[str, float, str]]:
 
 
 def _ptm_name_mass_map(header_local_mods: Mapping[str, float]) -> dict[str, float]:
-    """Map casefolded TopPIC PTM names (dictionary, site-split, and header) to mass (Da)."""
+    """Map casefolded PTM names (dictionary, site-split, and header) to mass (Da)."""
     mapping = {name: mass for name, mass, _ in _iter_atomic_ptm_aliases()}
     mapping.update(header_local_mods)
     return mapping
@@ -611,7 +611,7 @@ def _collect_local_mods(atomic: Mapping[str, Mapping[str, Any]], ptm_ids: Iterab
 
 
 def local_ptm_mod_text(ptm_ids: Iterable[str] | None = None) -> str:
-    """Render a valid TopPIC 5-column local-PTM table for MIScore localization."""
+    """Render a valid 5-column local-PTM table for MIScore localization."""
     atomic = load_dictionary()["atomic_ptms"]
     ids = [p for p in ptm_ids if p in atomic] if ptm_ids is not None else list(atomic)
     if not ids:

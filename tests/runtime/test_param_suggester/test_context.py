@@ -357,3 +357,18 @@ async def test_verified_presets_loaded_for_thread_workspace_excluding_stale_and_
         assert pc.verified_presets[0].params == {"max_charge": 45}
     finally:
         await store.close()
+
+
+@pytest.mark.parametrize("tool_name", ["msconvert", "topfd"])
+def test_load_tool_schema_matches_legacy_golden(
+    tool_name: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D8: live registry schema preserves the exact JSON shape seen by param_suggester."""
+    import json
+    from pathlib import Path
+
+    monkeypatch.undo()
+    fixture = Path(__file__).parent / "fixtures" / f"{tool_name}.json"
+    expected = json.loads(fixture.read_text(encoding="utf-8"))
+    actual = ctx_mod.load_tool_schema(tool_name)
+    assert actual == expected

@@ -17,10 +17,11 @@ from pathlib import Path
 
 import pytest
 
-PKG = Path(__file__).resolve().parents[2] / "topdown_agent"
+from tests.helpers.tool_dirs import REPO_ROOT as REPO
+
+PKG = REPO / "topdown_agent"
 SCANNED = (
     "service/runner.py", "service/execution/staging_io.py", "service/staging.py", "service/specs.py", "service/stepplan.py",
-    "service/tooldefs/diaumpire/hooks.py", "service/tooldefs/maxquant/hooks.py",
     "runtime/experimentalist/stages/execute.py",
     "runtime/experimentalist/noise_baseline.py", "platform_layer/fs.py",
 )
@@ -37,12 +38,6 @@ EXEMPT = {
     ("service/staging.py", "remove_staged", "os.unlink(p)"): "single deletion entry; registered file/link",
     ("service/staging.py", "remove_staged", "shutil.rmtree(p)"): "single deletion entry; owned copy with no sources inside",
     ("service/staging.py", "remove_staged", "os.unlink(alias)"): "WINFIX-G5: a source's hard link inside an owned copy, re-checked just before; the source keeps its own entry",
-    ("service/tooldefs/diaumpire/hooks.py", "_umpire_scan_input", "commit_atomic(tmp, target, sync_file=False)"):
-        "publish the renumbered copy to the staged name without changing the linked input's bytes",
-    ("service/tooldefs/diaumpire/hooks.py", "_umpire_scan_input", "tmp.unlink(missing_ok=True)"):
-        "remove this call's scratch file after publication or a failed write",
-    ("service/tooldefs/maxquant/hooks.py", "_mq_record_staging", "path.unlink(missing_ok=True)"):
-        "remove the node's staging notes once no staged copy needs a note",
     ("platform_layer/fs.py", "clone_file", "os.unlink(dst)"): "only after CREATE_NEW/xb succeeded in this attempt",
     ("platform_layer/fs.py", "rename_noreplace", "rename(src_dir_fd if src_dir_fd is not None else -100, os.fsencode(src), dst_dir_fd if dst_dir_fd is not None else -100, os.fsencode(dst), 1)"): "Linux RENAME_NOREPLACE on the held parents, no replacement or cross-device move",
     ("platform_layer/fs.py", "rename_noreplace", "os.rename(src, dst)"): "Windows exclusive rename; DEC-140: POSIX directory inside the product's managed_root only, after lstat shows the target absent",
@@ -106,7 +101,8 @@ def offenders(root: Path = PKG, scanned=SCANNED, exempt=EXEMPT) -> list[str]:
     out = []
     used = {}
     for rel in scanned:
-        for line, fn, what, expression in _calls(root / rel):
+        path = (REPO / rel) if root == PKG and rel.startswith("packs/") else (root / rel)
+        for line, fn, what, expression in _calls(path):
             key = (rel, fn, expression)
             used[key] = used.get(key, 0) + 1
             # Separate unlink branches have an exact budget; only one Windows rename site.

@@ -10,10 +10,17 @@ from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 
-from topdown_agent import path_bounds
+from topdown_agent import path_bounds, platform_layer
+from topdown_agent.agent.tools import toolpack_probe
 from topdown_agent.agent.tools._shared import _make_envelope, error_envelope, own_message
-from topdown_agent.agent.tools.task_integrate import tool_integration_script_path
-from topdown_agent.service import bounded_walk, pack_verification, tool_catalog, tool_settings, user_packs
+from topdown_agent.service import (
+    bounded_walk,
+    pack_verification,
+    tool_catalog,
+    tool_settings,
+    toolpacks,
+    user_packs,
+)
 from topdown_agent.workspace import layout
 
 
@@ -53,14 +60,15 @@ _PROBE_WARNING_RULES = (
         "staging.copy_reason",
         "Tool created new file(s) beside inputs during smoke run: {preview}",
         "Declare staging.copy_reason as writes_beside_inputs, modifies_inputs, "
-        "or resolves_links in tool.yaml.",
+        "or resolves_links in <suite>/<version>/tools/<tool>/meta.yml.",
     ),
     (
         "example_modified_files",
         "MODIFIES_INPUTS",
         "inputs[].copy_reason",
         "Tool modified input file(s) during smoke run: {preview}",
-        "Declare copy_reason: modifies_inputs (with place: copy) on that input slot in tool.yaml.",
+        "Declare copy_reason: modifies_inputs (with place: copy) on that input slot in "
+        "<suite>/<version>/tools/<tool>/meta.yml.",
     ),
 )
 _PROBE_KEYS = frozenset(rule[0] for rule in _PROBE_WARNING_RULES)
@@ -101,6 +109,46 @@ def _smoke_record_count(facts: dict[str, Any] | None) -> int:
             if isinstance(p, dict) and p.get("data_rows") is not None
         )
     return 0
+
+
+def reopen_suite_dest(workspace_root: Path | str, installed: Path) -> tuple[Path, Path, str]:
+    """Compute and validate ``.msryzen/toolpacks/<suite_id>/<version>`` for reopening *installed*."""
+    from topdown_agent.agent.tools import toolpack
+    from topdown_agent.service.packs import user_scan
+
+    suite_id, suite_ver = installed.parent.name, installed.name
+    if not user_scan._is_safe_pack_component(suite_id) or not user_scan._is_safe_pack_component(suite_ver):
+        raise toolpack.DraftPathError(f"installed pack {suite_id!r}/{suite_ver!r} has invalid suite/version components")
+    root_real = Path(os.path.realpath(workspace_root))
+    tp_dir = root_real / toolpacks.WORKSPACE_SUBDIR
+    suite_dest = tp_dir / suite_id
+    dest = suite_dest / suite_ver
+    for cand in (root_real, tp_dir, suite_dest, dest):
+        if path_bounds.is_link_or_junction(cand):
+            raise toolpack.DraftPathError(f"{cand} goes through a symbolic link; use a real workspace folder instead")
+    if tp_dir.exists() and os.path.realpath(tp_dir) != str(tp_dir):
+        raise toolpack.DraftPathError(f"{tp_dir} goes through a symbolic link; use a real workspace folder instead")
+    if not path_bounds.is_within(root_real, dest):
+        raise toolpack.DraftPathError(f"{dest} is outside this conversation's workspace")
+    return suite_dest, dest, f"{toolpacks.WORKSPACE_SUBDIR}/{suite_id}/{suite_ver}"
+
+
+def existing_suite_draft(suite_dest: Path, dest: Path, rel: str) -> str | None:
+    """Return workspace-relative path of an existing draft conflicting with reopening *dest*, or None."""
+    if dest.exists() or path_bounds.is_link_or_junction(dest):
+        return rel
+    if not (suite_dest.exists() or path_bounds.is_link_or_junction(suite_dest)):
+        return None
+    suite_rel = f"{toolpacks.WORKSPACE_SUBDIR}/{suite_dest.name}"
+    if path_bounds.is_link_or_junction(suite_dest) or not suite_dest.is_dir():
+        return suite_rel
+    children = sorted(os.listdir(suite_dest))
+    if not children:
+        return None
+    first = suite_dest / children[0]
+    if len(children) == 1 and first.is_dir() and not path_bounds.is_link_or_junction(first):
+        return f"{suite_rel}/{children[0]}"
+    return suite_rel
 
 
 def _ensure_real_dir_component(parent: Path, name: str) -> Path:
@@ -178,7 +226,11 @@ async def registration_readiness(
             trial_evidence=trial,
         )
 
-    installed_pack = (tool_settings.user_packs_dir(static.root) / static.found.spec.name).is_dir()
+    u_tools, _, _ = await bounded_walk.to_thread(
+        toolpacks.scan_packs_root, tool_settings.user_packs_dir(static.root), origin="user",
+    )
+    installed_spec = u_tools.get(static.found.spec.name)
+    installed_pack = installed_spec is not None and toolpacks.pack_suite_dir(installed_spec) is not None
     is_disabled = static.found.spec.name in tool_settings.read_disabled(static.root)
     refusal = toolpack._trial_gate_refusal(
         static.found.spec.name,
@@ -223,6 +275,7 @@ async def _run_startup_step(
         "exit_code": probe.get("exit_code"),
         "output_tail": tail,
         "warnings": warnings,
+        **({"reason": str(probe["reason"])} if probe.get("reason") else {}),
     }
 
 
@@ -234,6 +287,7 @@ def _example_failure_envelope(
     warnings: Sequence[dict[str, str]] = (),
 ) -> dict[str, Any]:
     from topdown_agent.agent.tools import toolpack
+    from topdown_agent.platform_layer import bwrap_probe
 
     smoke_raw: dict[str, Any] = {
         "ran": True,
@@ -243,8 +297,8 @@ def _example_failure_envelope(
     }
     msg = "The pack's example run failed, so nothing was registered and the draft was kept."
     next_step = (
-        f"Run python3 {tool_integration_script_path('trial_report.py')} --run-dir {rec_rel.rstrip('/')} "
-        "or inspect data.smoke.reasons, then retry check."
+        f"Inspect data.smoke.reasons or read {rec_rel.rstrip('/')}/.run/execution.json via read_file, "
+        "fix the draft, then retry register_toolpack(action='check', ...)."
     )
     if any(w.get("code") == "MODIFIES_INPUTS" for w in warnings):
         next_step += " Declare copy_reason: modifies_inputs on the modified input slot and retry check."
@@ -254,6 +308,18 @@ def _example_failure_envelope(
             "so nothing was registered and the draft was kept."
         )
         next_step = "Inspect data.smoke.reasons and fix the pack before retrying check."
+    sandbox_reason = next(
+        (str(r) for r in smoke_res.reasons if "SANDBOX_UNAVAILABLE" in str(r) or "bubblewrap" in str(r).lower()),
+        None,
+    )
+    if sandbox_reason is not None:
+        if platform_layer.IS_WINDOWS:
+            next_step = (
+                "Tool sandbox isolation is unavailable on Windows, so workspace/user packs cannot run "
+                "example smoke checks unsandboxed here. Keep the draft for review or run check on a Linux host."
+            )
+        else:
+            next_step = f"{bwrap_probe.bwrap_remediation(sandbox_reason)} Then retry check."
     return error_envelope(
         "EXAMPLE_RUN_FAILED",
         msg,
@@ -291,6 +357,10 @@ async def _run_example_step(
         return {"present": True, "ran": False, "ok": None, "records": 0, "warnings": [], "record_dir": None}, None, err
     rec_rel = f"{layout.INTEGRATIONS_DIR}/{found.spec.name}/{check_dir.name}/"
     smoke_res = await user_packs.smoke(found.spec, str(draft), svc, record_dir=check_dir)
+    if smoke_res.ok is not None:
+        await bounded_walk.to_thread(
+            toolpack_probe.record_smoke_trial, ws_real, check_dir, smoke_ok=bool(smoke_res.ok),
+        )
     warnings = _example_warnings(smoke_res.facts)
     example = {
         "present": True,
@@ -311,11 +381,20 @@ def _build_check_receipt(
     static_avail: dict[str, Any],
     checks: tuple[dict[str, Any], dict[str, Any], dict[str, Any]],
     readiness: ReadinessResult,
+    *,
+    lint_warnings: Sequence[dict[str, str]] = (),
 ) -> dict[str, Any]:
     runtime, startup, example = checks
-    if example["record_dir"]:
-        trial_script = tool_integration_script_path("trial_report.py")
-        next_step = f"verify the smoke output: python3 {trial_script} --run-dir {example['record_dir'].rstrip('/')}"
+    if example["record_dir"] and readiness.ready:
+        next_step = (
+            "Review data.example (ok, records, warnings) and call submit_result(status='ready_to_register') "
+            "(or fix any warnings and re-run register_toolpack(action='check', path=...))."
+        )
+    elif example["record_dir"]:
+        next_step = (
+            "Inspect data.example and data.missing, fix the draft, "
+            "and re-run register_toolpack(action='check')."
+        )
     else:
         next_step = "prepare a minimal example under example/example.yaml (bundled sample, workspace data, or ask user)"
     if readiness.ready and startup.get("ok") is False:
@@ -338,7 +417,7 @@ def _build_check_receipt(
         message=msg,
         data={
             "name": name,
-            "static": {"warnings": []},
+            "static": {"warnings": list(lint_warnings)},
             "availability": {
                 "available": bool(static_avail.get("available")),
                 "verified": bool(static_avail.get("verified", True)),
@@ -356,6 +435,22 @@ def _build_check_receipt(
     return receipt
 
 
+def _lint_error_envelope(lint_res: toolpack_probe.DraftLintResult, rel: str) -> dict[str, Any]:
+    first = lint_res.errors[0]
+    return error_envelope(
+        first["code"],
+        f"{len(lint_res.errors)} lint error(s); first: {first['message']}",
+        first["next_step"],
+        field=first["field"],
+        data={
+            "errors": list(lint_res.errors),
+            "warnings": list(lint_res.warnings),
+            "draft_path": rel,
+            "probe_text_check": lint_res.probe_text_check,
+        },
+    )
+
+
 async def check_toolpack(
     adapter: Any,
     config: RunnableConfig | None,
@@ -363,12 +458,20 @@ async def check_toolpack(
     *,
     replace: bool = False,
 ) -> dict[str, Any]:
-    """Inspect and dry-run a workspace draft without installing or deleting it (L5S §2.4)."""
+    """Inspect, lint, and dry-run a workspace draft without installing or deleting it (L5S §2.4)."""
     from topdown_agent.agent.tools import toolpack
 
     static = await toolpack._inspect_static_draft(adapter, config, path, replace=replace)
     if isinstance(static, dict):
         return static
+    ws_real = Path(static.ws.root).resolve()
+    suite_dir, _, _ = await bounded_walk.to_thread(toolpacks.resolve_suite_dir, static.draft)
+    lint_warnings: list[dict[str, str]] = []
+    if suite_dir is not None:
+        lint_res = await bounded_walk.to_thread(toolpack_probe.lint_draft_pack, ws_real, suite_dir)
+        if lint_res.errors:
+            return _lint_error_envelope(lint_res, static.rel)
+        lint_warnings = list(lint_res.warnings)
     avail = dict(static.found.report.get("availability") or {})
     runtime = await bounded_walk.to_thread(tool_catalog.runtime_of, static.found.spec)
     startup: dict[str, Any] = {"ran": False, "ok": None, "exit_code": None, "output_tail": "", "warnings": []}
@@ -380,7 +483,7 @@ async def check_toolpack(
         startup = await _run_startup_step(static.found, static.draft, toolpack._locator(adapter))
     else:
         example, smoke_ok, err = await _run_example_step(
-            adapter, Path(static.ws.root).resolve(), static.found, static.draft, static.rel,
+            adapter, ws_real, static.found, static.draft, static.rel,
         )
         if err is not None:
             return err
@@ -388,7 +491,10 @@ async def check_toolpack(
     readiness = await registration_readiness(
         adapter, config, static, replace=replace, smoke_ok=smoke_ok,
     )
-    return _build_check_receipt(static.found.spec.name, static.rel, avail, (runtime, startup, example), readiness)
+    return _build_check_receipt(
+        static.found.spec.name, static.rel, avail, (runtime, startup, example), readiness,
+        lint_warnings=lint_warnings,
+    )
 
 
 def approval_args_match(
@@ -399,7 +505,7 @@ def approval_args_match(
     """Verify approved register_toolpack arguments still match the pending card and action."""
     from pydantic import ValidationError
 
-    from topdown_agent.agent.tools.toolpack import RegisterToolpackSchema
+    from topdown_agent.agent.tools.toolpack_onboard import RegisterToolpackSchema
 
     if merged_args != original_args:
         return False
@@ -411,7 +517,7 @@ def approval_args_match(
     if "toolpack" not in pending:
         return parsed_orig.action == "check" and parsed_merged.action == "check"
     pending_tp = pending.get("toolpack") or {}
-    expected_action = "reopen" if pending_tp.get("operation") == "reopen" else "register"
+    expected_action = pending_tp.get("operation") or "register"
     expected_replace = bool(pending_tp.get("replace", False))
     return (
         parsed_orig.action == expected_action

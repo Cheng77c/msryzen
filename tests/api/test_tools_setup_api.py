@@ -314,7 +314,7 @@ def test_unmanaged_catalog_returns_false_and_install_is_refused(
     assert acq.status_code in (400, 503), acq.text
 
 
-# ── Attack 7: Route precedence, profile, setup-state ─────────────────────────
+# ── Attack 7: Route precedence, setup-state ─────────────────────────
 
 
 def test_static_setup_routes_are_not_intercepted_by_tool_name_route(
@@ -322,7 +322,6 @@ def test_static_setup_routes_are_not_intercepted_by_tool_name_route(
 ) -> None:
     assert api_client.get("/api/tools/catalog").status_code == 200
     assert api_client.get("/api/tools/tasks").status_code == 200
-    assert api_client.get("/api/tools/academic-profile").status_code == 200
     assert api_client.get("/api/tools/setup-state").status_code == 200
 
     catalog = api_client.get("/api/tools/catalog").json()
@@ -342,34 +341,9 @@ def test_static_setup_routes_are_not_intercepted_by_tool_name_route(
     assert {"topdown-default", "bottomup-open", "bottomup-fragpipe", "dia", "maxquant", "stats-r"} <= scenario_ids
 
 
-def test_academic_profile_and_setup_state_roundtrip_and_validation(
+def test_setup_state_roundtrip(
     api_client: TestClient, managed_env: dict[str, Any],
 ) -> None:
-    paths: LauncherPaths = managed_env["paths"]
-    assert api_client.get("/api/tools/academic-profile").json() == {"profile": None}
-
-    bad = api_client.put(
-        "/api/tools/academic-profile",
-        json={"first_name": "Ada", "last_name": "Lovelace", "email": "not-an-email", "institution": "Uni"},
-    )
-    assert bad.status_code == 422
-
-    ok = api_client.put(
-        "/api/tools/academic-profile",
-        json={
-            "first_name": "Ada",
-            "last_name": "Lovelace",
-            "email": "ada@example.org",
-            "institution": "State University",
-        },
-    )
-    assert ok.status_code == 200, ok.text
-    assert ok.json()["profile"]["email"] == "ada@example.org"
-    assert api_client.get("/api/tools/academic-profile").json()["profile"]["first_name"] == "Ada"
-    profile_file = paths.state_dir / "academic-profile.json"
-    assert profile_file.is_file()
-    assert (profile_file.stat().st_mode & 0o777) == 0o600
-
     assert api_client.get("/api/tools/setup-state").json() == {"wizard_completed": False}
     put_state = api_client.put("/api/tools/setup-state", json={"wizard_completed": True})
     assert put_state.status_code == 200
@@ -446,7 +420,7 @@ def test_restricted_acquire_rejects_unaccepted_licenses_without_network(
     assert api_client.get("/api/tools/tasks").json()["tasks"] == []
 
 
-def test_nesvilab_acquire_rejects_incomplete_agreements_or_code_without_network(
+def test_restricted_acquire_unknown_tool_or_task_is_404_without_network(
     api_client: TestClient, managed_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import topdown_agent.api.tools_setup as tools_setup_mod
@@ -455,37 +429,10 @@ def test_nesvilab_acquire_rejects_incomplete_agreements_or_code_without_network(
 
     def _forbid_http(req: Any, _timeout: float) -> Any:
         net_calls.append(req.full_url)
-        raise AssertionError("network must not be called on 422 pre-validation failure")
+        raise AssertionError("network must not be called on a refused request")
 
     monkeypatch.setattr(tools_setup_mod, "_default_http_opener", lambda: _forbid_http)
 
-    r_partial = api_client.post(
-        "/api/tools/restricted/msfragger/acquire",
-        json={
-            "mode": "nesvilab_upgrader",
-            "action": "request_code",
-            "accepted_agreements": ["academic"],
-            "profile": {
-                "first_name": "Ada",
-                "last_name": "Lovelace",
-                "email": "ada@example.org",
-                "institution": "State University",
-            },
-        },
-    )
-    assert r_partial.status_code == 422
-    assert r_partial.json()["error_code"] == "AGREEMENTS_NOT_ACCEPTED"
-
-    r_empty_code = api_client.post(
-        "/api/tools/restricted/msfragger/acquire",
-        json={
-            "mode": "nesvilab_upgrader",
-            "action": "download",
-            "accepted_agreements": ["academic", "thermo_raw"],
-            "verification_code": "   ",
-        },
-    )
-    assert r_empty_code.status_code == 422
     assert api_client.post(
         "/api/tools/restricted/nonexistent/acquire",
         json={"mode": "local_path", "path": "/tmp/x", "accepted_licenses": True},
@@ -544,93 +491,21 @@ def test_module_install_triggers_hot_reload_of_tool_service_and_supply_state(
     tool_supply.detect()
 
     before_supply = api_client.get("/api/tools/supply/state").json()
-    before_sage = next(t for t in api_client.get("/api/tools").json()["tools"] if t["name"] == "sage")
-    assert before_sage["source"] == "missing"
+    assert "java" not in real_svc.config.runtimes
 
     resp = api_client.post(
         "/api/tools/modules/install",
-        json={"modules": ["bottomup-open"], "accepted_vendor_licenses": []},
+        json={"modules": ["java21"], "accepted_vendor_licenses": []},
     )
     assert resp.status_code == 202, resp.text
     done = _poll_task(api_client, resp.json()["task_id"])
     assert done["status"] == "completed", done
-    assert "bottomup-open" in read_installed_modules(paths.data_dir)
+    assert "java21" in read_installed_modules(paths.data_dir)
     assert (paths.run_dir / GENERATED_TOOL_SERVICE_TOML).is_file()
-    assert "sage" in real_svc.config.binaries
+    assert "java" in real_svc.config.runtimes
 
     after_supply = api_client.get("/api/tools/supply/state").json()
     assert after_supply["generation"] > before_supply["generation"]
-    after_sage = next(t for t in api_client.get("/api/tools").json()["tools"] if t["name"] == "sage")
-    assert after_sage["source"] == "bundled"
-    assert after_sage["available"] is True
-
-
-def test_nesvilab_request_code_and_download_hot_reload(
-    api_client: TestClient, managed_env: dict[str, Any], monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import topdown_agent.api.tools_setup as tools_setup_mod
-
-    paths: LauncherPaths = managed_env["paths"]
-    real_svc = ToolService.from_config_file(managed_env["cfg_path"])
-    get_job_manager()._service = real_svc
-    tool_supply.detect()
-
-    def _fake_opener(req: Any, _timeout: float) -> _FakeResponse:
-        if req.full_url.endswith("upgrade_download.php"):
-            return _FakeResponse(status=200, body=b"Verification code sent to your email.")
-        if "download.php" in req.full_url:
-            return _FakeResponse(
-                status=200,
-                body=managed_env["msf_zip"],
-                headers={
-                    "Content-Type": "application/zip",
-                    "Content-Length": str(len(managed_env["msf_zip"])),
-                    "Content-Disposition": 'attachment; filename="MSFragger-4.4.zip"',
-                },
-            )
-        raise AssertionError(f"unexpected url: {req.full_url}")
-
-    monkeypatch.setattr(tools_setup_mod, "_default_resolver", lambda: (lambda _h, _p: ("93.184.216.34",)))
-    monkeypatch.setattr(tools_setup_mod, "_default_http_opener", lambda: _fake_opener)
-
-    req_code = api_client.post(
-        "/api/tools/restricted/msfragger/acquire",
-        json={
-            "mode": "nesvilab_upgrader",
-            "action": "request_code",
-            "accepted_agreements": ["academic", "thermo_raw"],
-            "save_profile": True,
-            "profile": {
-                "first_name": "Ada",
-                "last_name": "Lovelace",
-                "email": "ada@example.org",
-                "institution": "State University",
-            },
-        },
-    )
-    assert req_code.status_code == 200, req_code.text
-    assert req_code.json()["ok"] is True and req_code.json()["email_sent"] is True
-    assert (paths.state_dir / "academic-profile.json").is_file()
-
-    dl = api_client.post(
-        "/api/tools/restricted/msfragger/acquire",
-        json={
-            "mode": "nesvilab_upgrader",
-            "action": "download",
-            "accepted_agreements": ["academic", "thermo_raw"],
-            "verification_code": "CODE-12345",
-        },
-    )
-    assert dl.status_code == 202, dl.text
-    done = _poll_task(api_client, dl.json()["task_id"])
-    assert done["status"] == "completed", done
-    assert done["downloaded_bytes"] == len(managed_env["msf_zip"])
-    assert "java" in real_svc.config.runtimes
-
-    catalog = api_client.get("/api/tools/catalog").json()
-    msf_row = next(r for r in catalog["restricted"] if r["name"] == "msfragger")
-    assert msf_row["installed"] is True and msf_row["linked"] is False
-    assert msf_row["binary_path"] is not None
 
 
 def test_local_path_link_mode_and_url_ssrf_and_transitive_module_closure(
@@ -822,7 +697,6 @@ def test_setup_endpoints_do_no_blocking_io_on_event_loop_under_blockbuster(
         assert api_client.get("/api/tools/tasks").status_code == 200
         assert api_client.get("/api/tools/setup-state").status_code == 200
         assert api_client.put("/api/tools/setup-state", json={"wizard_completed": True}).status_code == 200
-        assert api_client.get("/api/tools/academic-profile").status_code == 200
         assert api_client.post("/api/tools/scan-dir", json={"path": str(scan_dir)}).status_code == 200
 
 
@@ -892,17 +766,16 @@ def test_real_launcher_env_separate_runtime_dir_keeps_reloaded_tools_after_redet
 
     resp = api_client.post(
         "/api/tools/modules/install",
-        json={"modules": ["bottomup-open"], "accepted_vendor_licenses": []},
+        json={"modules": ["java21"], "accepted_vendor_licenses": []},
     )
     assert resp.status_code == 202, resp.text
     assert _poll_task(api_client, resp.json()["task_id"])["status"] == "completed"
-    assert real_svc.config.bundled_tools is not None and "sage" in real_svc.config.bundled_tools
+    assert "java" in real_svc.config.runtimes
 
     # Subsequent POST /api/tools/redetect must reload the updated TOOL_SERVICE_CONFIG, not wipe it.
     redetect = api_client.post("/api/tools/redetect")
     assert redetect.status_code == 200, redetect.text
-    assert real_svc.config.bundled_tools is not None and "sage" in real_svc.config.bundled_tools
-    assert "sage" in real_svc.config.binaries
+    assert "java" in real_svc.config.runtimes
 
 
 def test_real_launcher_env_custom_data_and_state_dirs_resolve_catalog_and_writes(
@@ -919,17 +792,6 @@ def test_real_launcher_env_custom_data_and_state_dirs_resolve_catalog_and_writes
 
     assert api_client.put("/api/tools/setup-state", json={"wizard_completed": True}).status_code == 200
     assert (paths.state_dir / "setup-state.json").is_file()
-    put_prof = api_client.put(
-        "/api/tools/academic-profile",
-        json={
-            "first_name": "Grace",
-            "last_name": "Hopper",
-            "email": "grace@example.org",
-            "institution": "Research Institute",
-        },
-    )
-    assert put_prof.status_code == 200, put_prof.text
-    assert (paths.state_dir / "academic-profile.json").is_file()
 
 
 @pytest.mark.parametrize("bad_path", ["", "   ", "/tmp/bad\x00path", "/tmp/bad\npath", "/tmp/bad\x1fpath"])
@@ -946,22 +808,4 @@ def test_scan_dir_and_local_path_reject_empty_nul_and_control_chars_with_422(
     )
     assert r_acq.status_code == 422, (bad_path, r_acq.status_code, r_acq.text)
     assert r_acq.json()["error_code"] == "INVALID_PATH"
-    assert api_client.get("/api/tools/tasks").json()["tasks"] == []
-
-
-@pytest.mark.parametrize("bad_code", ["CODE\x001", "CODE\x1b1", "CODE\x7f1", "CODE\n1"])
-def test_nesvilab_download_rejects_control_chars_in_verification_code_with_422(
-    api_client: TestClient, managed_env: dict[str, Any], bad_code: str,
-) -> None:
-    resp = api_client.post(
-        "/api/tools/restricted/msfragger/acquire",
-        json={
-            "mode": "nesvilab_upgrader",
-            "action": "download",
-            "accepted_agreements": ["academic", "thermo_raw"],
-            "verification_code": bad_code,
-        },
-    )
-    assert resp.status_code == 422, (bad_code, resp.status_code, resp.text)
-    assert resp.json()["error_code"] == "INVALID_VERIFICATION_CODE"
     assert api_client.get("/api/tools/tasks").json()["tasks"] == []

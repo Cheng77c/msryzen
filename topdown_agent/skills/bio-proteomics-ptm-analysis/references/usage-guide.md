@@ -8,12 +8,12 @@ Localize and quantify post-translational modifications (phosphorylation, acetyla
 pip install pandas numpy scipy
 # R packages: BiocManager::install(c("MSstatsPTM"))
 # Kinase activity: KSEAapp (CRAN) or PTM-SEA / ssGSEA2.0 (GitHub broadinstitute/ssGSEA2.0)
-# CLI search engines (upstream): MaxQuant, FragPipe/MSFragger, DIA-NN, Spectronaut
+# CLI search engines (upstream): tool:maxquant, FragPipe/MSFragger, tool:diann, Spectronaut
 ```
 
 ## Quick Start
 Tell your AI agent what you want to do:
-- "Load my MaxQuant Phospho (STY)Sites.txt, expand multiplicity, and keep class I sites"
+- "Load my tool:maxquant Phospho (STY)Sites.txt, expand multiplicity, and keep class I sites"
 - "Adjust phosphosite changes for protein abundance using MSstatsPTM and a paired global proteome"
 - "Build a kinase-motif logo using an experiment-matched background, not the whole proteome"
 - "Infer which kinases are active with KSEA from my site fold-changes"
@@ -24,7 +24,7 @@ Tell your AI agent what you want to do:
 ### Site Identification and Localization
 > "Filter Phospho (STY)Sites.txt to class I (localization probability >= 0.75) and report the residue distribution"
 
-> "Expand the MaxQuant site-table multiplicity into Intensity___1/___2/___3 before any quantification"
+> "Expand the tool:maxquant site-table multiplicity into Intensity___1/___2/___3 before any quantification"
 
 > "Estimate an empirical global false localization rate for my phosphosites"
 
@@ -50,7 +50,7 @@ Tell your AI agent what you want to do:
 ## What the Agent Will Do
 1. Frame the question as enrichment -> localization -> quantification and identify which layer the user is asking about
 2. Load the search-engine site output, drop Reverse/contaminant, and filter localization probability to class I
-3. Expand MaxQuant multiplicity to a long, multiplicity-resolved site matrix before any statistics
+3. Expand tool:maxquant multiplicity to a long, multiplicity-resolved site matrix before any statistics
 4. Run MSstatsPTM with a paired global proteome and report PTM, PROTEIN, and ADJUSTED models, calling only ADJUSTED hits regulated
 5. Perform motif analysis against an experiment-matched background and kinase-activity inference with a curated prior
 6. Report three numbers (peptide FDR, localization probability, global FLR) and triage hits by functional evidence

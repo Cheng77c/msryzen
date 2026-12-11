@@ -39,9 +39,9 @@ SHIPPED_SKILLS = (
     "statistical-power",
     "statsmodels",
     "tool-integration",
+    "tool:topfd",
+    "tool:toppic",
     "topdown-intact-mass-isoforms",
-    "topfd",
-    "toppic",
     "visualization",
     "web-research",
 )
@@ -68,20 +68,20 @@ def test_the_whole_block_stays_under_its_length_ceiling() -> None:
 
 
 def test_every_shipped_skill_declares_its_own_index_line() -> None:
-    for m in skills.discover(base_dir=SEED).values():
+    for m in skills.discover().values():
         line = m.metadata.get(skills.INDEX_LINE_KEY, "")
         assert line.strip() and "\n" not in line, m.name
         assert line != m.description, m.name
 
 
 @pytest.mark.parametrize("name,keywords", [
-    ("bio-proteomics-dia-analysis", ["DIA-NN", "DIA"]),
+    ("bio-proteomics-dia-analysis", ["tool:diann", "DIA"]),
     ("bio-proteomics-peptide-identification", ["FDR", "MSFragger"]),
     ("bio-proteomics-quantification", ["TMT", "LFQ"]),
     ("bio-proteomics-spectral-libraries", ["谱库"]),
     ("topdown-intact-mass-isoforms", ["targeted_eic", "同工型"]),
-    ("toppic", ["TopPIC"]),
-    ("topfd", ["TopFD"]),
+    ("tool:toppic", ["TopPIC"]),
+    ("tool:topfd", ["TopFD"]),
     ("autosearch", ["AutoSearch"]),
     ("sample-manifest", ["样本清单"]),
     ("web-research", ["web_search", "web_fetch"]),

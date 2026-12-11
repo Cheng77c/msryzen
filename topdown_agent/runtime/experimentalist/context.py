@@ -19,6 +19,7 @@ from . import evidence as E
 from . import sav_table, scheduler
 from . import trials as T
 from .search_space import KnobSpec, SearchSpace
+from .tool_roles import DECONV_LABEL, DECONV_PREFIX
 
 _NUM_RE = re.compile(r"[-+]?\d+(?:\.\d+)?")
 
@@ -124,13 +125,14 @@ def _mass_error_lines(me: dict[str, Any] | None) -> list[str]:
 def _topfd_diag_lines(base: T.Trial | None, inc: T.Trial | None) -> list[str]:
     if base is None or inc is None:
         return []
-    keys = sorted(k for k in set(base.diagnostics) | set(inc.diagnostics) if k.startswith("topfd."))
+    keys = sorted(k for k in set(base.diagnostics) | set(inc.diagnostics) if k.startswith(DECONV_PREFIX))
     if not keys:
         return []
+    plen = len(DECONV_PREFIX)
     if base.artifact.get("msalign_sha") == inc.artifact.get("msalign_sha"):
-        shown = "; ".join(f"{k[6:]} {base.diagnostics.get(k, 'n/a')}" for k in keys)
+        shown = "; ".join(f"{k[plen:]} {base.diagnostics.get(k, 'n/a')}" for k in keys)
         return [f"- 反卷积诊断（现任仍用基线的反卷积）：{shown}"]
-    diffs = [f"{k[6:]} {base.diagnostics.get(k, 'n/a')}→{inc.diagnostics.get(k, 'n/a')}"
+    diffs = [f"{k[plen:]} {base.diagnostics.get(k, 'n/a')}→{inc.diagnostics.get(k, 'n/a')}"
              for k in keys if base.diagnostics.get(k) != inc.diagnostics.get(k)]
     return ["- 反卷积诊断（基线→现任）：" + ("; ".join(diffs) or "无变化")]
 
@@ -168,12 +170,12 @@ def evidence_block(state: Any, split: str, *, min_occurrences: int | None = None
     lines.extend(_topfd_diag_lines(base, inc))
     align = topfd_alignment(state, split)
     if align:
-        lines.append("- TopFD 局部指标与 PFM 的等级相关（仅供筛选参考，不是目标）：" + align)
+        lines.append(f"- {DECONV_LABEL} 局部指标与 PFM 的等级相关（仅供筛选参考，不是目标）：" + align)
     return "\n".join(lines) or "(none yet)"
 
 
 def topfd_alignment(state: Any, split: str) -> str:
-    """Spearman ρ of each TopFD diagnostic against PFM over distinct deconvolutions.
+    """Spearman ρ of each deconvolution diagnostic against PFM over distinct deconvolutions.
 
     A local signal is usable for screening only if it tracks the global one on
     this run's own trials; below four deconvolutions nothing is reported.
@@ -186,7 +188,8 @@ def topfd_alignment(state: Any, split: str) -> str:
     rows = list(per_key.values())
     if len(rows) < 4:
         return ""
-    names = sorted({d for t in rows for d in t.diagnostics if d.startswith("topfd.")})
+    names = sorted({d for t in rows for d in t.diagnostics if d.startswith(DECONV_PREFIX)})
+    plen = len(DECONV_PREFIX)
     out = []
     for n in names:
         xs = [t.diagnostics.get(n) for t in rows]
@@ -194,7 +197,7 @@ def topfd_alignment(state: Any, split: str) -> str:
             continue
         rho = E.spearman([float(x) for x in xs], [float(t.pfm or 0) for t in rows])
         if rho is not None:
-            out.append(f"{n[6:]} ρ={rho}")
+            out.append(f"{n[plen:]} ρ={rho}")
     return ", ".join(out)
 
 

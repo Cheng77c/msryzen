@@ -1,4 +1,4 @@
-// The project's sample manifests (P3-D1): import a samples.tsv or a FragPipe manifest,
+// The project's sample manifests (P3-D1): import a samples.tsv or a 4-column manifest,
 // read the versions, confirm what the assistant proposed, export, and choose which
 // version the open graph runs and which of its samples are switched off.
 // Confirming is a button here and nowhere else: the assistant has no way to do it.

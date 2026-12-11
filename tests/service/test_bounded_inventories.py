@@ -123,8 +123,7 @@ async def test_one_tool_run_reuses_and_reaps_its_inventory_process(tmp_path, mon
     monkeypatch.setattr(bw.subprocess, "Popen", record)
     spec = ToolSpec(name="msconvert", default_binary=sys.executable, version="0",
         supported_input_extensions=(), param_defs={}, expected_output_patterns=(),
-        build_command=lambda *args: [sys.executable, "-c", "print('done')"],
-        hooks={"parse_progress": lambda *args: None, "validate_inputs": lambda *args: None})
+        build_command=lambda *args: [sys.executable, "-c", "print('done')"])
     result = await runner.run_tool_process(spec, (), tmp_path / "out",
         {"binary_path": sys.executable}, ToolServiceConfig())
     assert result.status == "completed", result.error_message

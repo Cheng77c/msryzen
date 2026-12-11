@@ -1,33 +1,30 @@
-"""Toolpacks a user registered or a workspace drafted (tool.yaml).
+"""Shared toolpack declaration builders, static validation, and user/workspace pack entry points.
 
-The tools that ship with the product are declared under ``service/tooldefs/``
-and loaded by :mod:`topdown_agent.service.tooldefs`; this module reads the
-packs that are not reviewed: a user pack under the registry's ``toolpacks/`` and a
-draft under ``<workspace>/.msryzen/toolpacks/``. Neither may carry hooks.py.
+Builtin, user, and workspace tool packs all use the versioned suite layout
+``<root>/<suite>/<version>/{suite.yml, tools/<tool>/meta.yml}`` and are loaded
+by :mod:`topdown_agent.service.packs`. Suite scanning, legacy ``tool.yaml``
+rejection, and admission checks for unreviewed user packs (under the registry's
+``toolpacks/``) and workspace drafts (under ``<workspace>/.msryzen/toolpacks/``)
+live in :mod:`topdown_agent.service.packs.user_scan`; neither may carry hooks.py.
 
-This module is a LEAF, for the same reason as ``hookkit``: it may import
-stdlib, ``yaml`` and ``.models`` only. It must NOT import ``.specs`` (which
-would be circular) nor anything under ``topdown_agent.runtime`` or the
-``topdown_agent.service`` package top level (which would add a
-service->runtime edge and re-close the cycle debt-w2 broke; the guard is
-``tests/runtime/test_service_import_is_standalone.py``). ``ToolSpec`` is therefore passed
-in by the caller rather than imported — dependency inversion.
+This module stays a LEAF (importing stdlib, ``yaml`` and ``.models`` only at
+module load time) so it never introduces a ``.specs`` or ``service -> runtime``
+import cycle (guarded by ``tests/runtime/test_service_import_is_standalone.py``).
 
 Every failure is raised at import time (``ToolpackError``) with the offending
 manifest's absolute path. A toolpack that silently fails to load would
-surface much later and far from its cause: as an orphaned
-``schemas/tool-params/<name>.json`` in the cross-stack drift test.
+surface much later and far from its cause when a step validates or runs.
 """
 from __future__ import annotations
 
-from . import bounded_walk
-
 from collections.abc import Sequence
 import dataclasses
+import ntpath
 import os
+import posixpath
 import re
-from contextlib import contextmanager
-from contextvars import ContextVar
+import shutil
+import sys
 from pathlib import Path, PurePath
 from typing import Any
 
@@ -47,14 +44,15 @@ _DRAFT_PARTS = PurePath(WORKSPACE_SUBDIR).parts
 
 
 _NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
-
-CALLBACKS = ("build_command", "parse_progress", "validate_inputs")
+LEGACY_PACK_FORMAT = "LEGACY_PACK_FORMAT"
+SUITE_FILENAME = "suite.yml"
+META_FILENAME = "meta.yml"
 
 _MAX_CORE_PARAMS = 25
 
 _PARAM_TYPES = frozenset({"str", "int", "float", "bool", "enum", "str_list"})
 _PARAM_EFFECTS = frozenset({"result", "resource", "output_format", ""})
-_PARAM_KEYS = frozenset(f.name for f in dataclasses.fields(ParamDef)) | {"primary"}
+_PARAM_KEYS = frozenset(f.name for f in dataclasses.fields(ParamDef)) | {"primary", "deprecated"}
 
 
 class ToolpackError(RuntimeError):
@@ -144,6 +142,7 @@ def _build_io(manifest: Path, key: str, raw: Any) -> tuple:
     # Lazy, as in declarative.input_roles: specs is mid-import when the repo
     # packs register, and both classes are defined at its top.
     from .specs import InputRole, OutputDecl
+    from .packs.schema_common import is_validate_only_slot
     cls = InputRole if key == "inputs" else OutputDecl
     names = {f.name for f in dataclasses.fields(cls)}
     if not isinstance(raw, list):
@@ -152,24 +151,23 @@ def _build_io(manifest: Path, key: str, raw: Any) -> tuple:
     for i, item in enumerate(raw):
         if not isinstance(item, dict):
             _fail(manifest, f"{key}[{i}] must be a mapping, got {type(item).__name__}")
-        kw = {_IO_KEY_ALIASES.get(k, k): v for k, v in item.items()}
+        if cls is InputRole and is_validate_only_slot(item):
+            continue
+        kw = {_IO_KEY_ALIASES.get(k, k): v for k, v in item.items() if not (cls is InputRole and k == "validate_only")}
         unknown = set(kw) - names
         if unknown:
             _fail(manifest, f"{key}[{i}] has unknown keys: {sorted(unknown)}")
         if cls is InputRole:
             kw["extensions"] = tuple(kw.get("extensions") or ())
             kw["checks"] = tuple(kw.get("checks") or ())
+            kw["reject_types"] = tuple(kw.get("reject_types") or ())
             if kw.get("derive"):
-                from .tooldefs.fields import parent_input
+                from .packs.fields import parent_input
                 kw["derive"] = parent_input(kw["derive"])
             if kw.get("stage_as") is not None:
-                # The runner links the input into the run directory under
-                # this name. `{stem:<role>}` is filled at run time and checked there.
                 from .declarative import DeclarationError, check_output_name
                 try:
-                    check_output_name(
-                        re.sub(r"\{stem:\w+\}", "stem", str(kw["stage_as"])),
-                        f"{key}[{i}].stage_as")
+                    check_output_name(re.sub(r"\{stem:\w+\}", "stem", str(kw["stage_as"])), f"{key}[{i}].stage_as")
                 except DeclarationError as exc:
                     _fail(manifest, str(exc))
         try:
@@ -207,7 +205,7 @@ def _type_hint(table: dict, extensions) -> str:
 def _check_types(manifest: Path, kwargs: dict) -> None:
     """Every artifact type a manifest names must exist in the type table.
 
-    The list of valid ids lives in `schemas/artifact-types.yaml` and is easy for
+    The list of valid ids lives in `packs/_formats/types.yaml` and is easy for
     an agent to miss (`artifact_types` is not always repeated in skill docs).
     So a pack drafting `type: txt` used to be told only that `txt` is unknown —
     it then tried `text`, was refused again, and finally copied a value from an
@@ -217,12 +215,14 @@ def _check_types(manifest: Path, kwargs: dict) -> None:
     table = load()
     named = [(f"inputs[{s.role}]", s.type, getattr(s, "extensions", ()))
              for s in kwargs.get("inputs", ())]
+    named += [(f"inputs[{s.role}].reject_types", rt, getattr(s, "extensions", ()))
+              for s in kwargs.get("inputs", ())
+              for rt in (getattr(s, "reject_types", ()) or ())]
     named += [(f"outputs[{o.pattern}]", o.type, _suffixes_of(o.pattern))
               for o in kwargs.get("outputs", ())]
-    # A fact names no file, so there is no extension to narrow by.
-    named += [(f"contract.facts.{k}", c.get("output_type"), ())
-              for k, c in kwargs.get("facts", {}).items()
-              if c.get("kind") != "input_spectra"]      # reads inputs: names no output type
+    named += [(f"contract.facts.{k}", ot, ())
+              for k, c in kwargs.get("facts", {}).items() if c.get("kind") != "input_spectra"
+              for ot in (c.get("output_type") if isinstance(c.get("output_type"), list) else [c.get("output_type")])]
     errors: list[str] = []
     for where, type_id, extensions in named:
         if type_id not in table:
@@ -273,7 +273,7 @@ def _resolve_binary(manifest: Path, value: str) -> str:
 
     Three shapes, deliberately not two:
 
-    * absolute — a deployment path (`/opt/sage/sage`), used as written. That
+    * absolute — a deployment path (`/opt/tool/bin`), used as written. That
       includes a POSIX absolute path read on Windows, where it is not absolute
       (`platform_layer.foreign_absolute`): it names a program for another
       platform, so the pack loads and `pack_check` reports the tool as not
@@ -282,7 +282,7 @@ def _resolve_binary(manifest: Path, value: str) -> str:
     * written as a path (`./comet`, `bin/comet`) — it says "in this pack", so
       it resolves there and a miss is an error. Falling back to PATH would
       turn a typo into a different program;
-    * a bare name — a PATH lookup (`java`, `easypqp`) unless this pack ships a
+    * a bare name — a PATH lookup (e.g. `java`) unless this pack ships a
       file by that name.
     """
     pack = manifest.parent
@@ -332,7 +332,7 @@ def _check_slots_are_reachable(manifest: Path, data: dict) -> None:
     self-contradictory at registration time and nothing said so.
 
     The test is "at least one", not "subset", and that difference is load
-    bearing: `toolpacks/decoy-database` lists only `.fasta` at the top while
+    bearing: a database pack may list only `.fasta` at the top while
     its slot also takes `.fa/.fas`, and says in a comment that it means to —
     a subset rule would reject a pack that ships and works today.
     """
@@ -359,6 +359,7 @@ _RUNTIMES = frozenset({"", "wine"})
 _WINE_NAMES = frozenset({"wine", "wine64", "wine-stable", "wine-development",
                          "wineloader", "wine-preloader"})
 _PYTHON_NAME = re.compile(r"python[0-9.]*")
+_PRODUCT_PYTHON = re.compile(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", re.IGNORECASE)  # never python2
 #: Files that only their own runtime starts: handed to another one, they fail.
 _RUNTIME_FILES = frozenset({".py", ".jar", ".exe", ".sh", ".pl", ".r", ".rb", ".js", ".dll"})
 _SHAPES = (
@@ -384,6 +385,27 @@ def runtime_kind(program: str | None) -> str | None:
     if _PYTHON_NAME.fullmatch(name):
         return "python"
     return None
+
+
+def is_bare_command(prog: str) -> bool:
+    """Return True iff ``prog`` is a bare command name with no path separators or drive prefix."""
+    return bool(prog) and prog not in (".", "..") and "/" not in prog and "\\" not in prog and ":" not in prog
+
+
+def resolve_bare_program(prog: str) -> str | None:
+    """Resolve a bare command name. Bare Python names bind only to the product interpreter:
+    a PATH python lacks the packages pack scripts import."""
+    if not is_bare_command(prog):
+        return None
+    if _PRODUCT_PYTHON.fullmatch(os.path.basename(prog)):
+        exe = sys.executable
+        return exe if exe and os.path.isfile(exe) else None
+    return shutil.which(prog)
+
+
+def bind_bare_program(prog: str) -> str:
+    """Bind bare Python command names to the product interpreter, leaving others unchanged."""
+    return (resolve_bare_program(prog) or prog) if _PRODUCT_PYTHON.fullmatch(os.path.basename(prog)) else prog
 
 
 def _first_args(data: dict) -> list[str] | None:
@@ -493,7 +515,7 @@ def dangling_declarations(manifest: Path | str, data: dict) -> tuple[list[str], 
         return [], []
     declared_params = [
         raw["name"] for raw in (data.get("params") or [])
-        if isinstance(raw, dict) and isinstance(raw.get("name"), str)
+        if isinstance(raw, dict) and isinstance(raw.get("name"), str) and raw.get("deprecated") is not True
     ]
     adapter = data.get("adapter")
     cmd = data.get("command")
@@ -664,6 +686,32 @@ _PARAM_STYLES_ZH = "openms 写成 `-x v`、gnu 写成 `--x v`、equals 写成 `-
 _PARAM_STYLES_EN = "openms writes `-x v`, gnu writes `--x v`, equals writes `--x=v`"
 
 
+def _is_draft_path(
+    value: str, inside: str, roots: Sequence[Path], *, windows: bool | None = None,
+) -> bool:
+    win = (os.name == "nt") if windows is None else windows
+    mod = ntpath if win else posixpath
+    if not (mod.isabs(value) or value.startswith("/")):
+        return False
+    norm = mod.normpath(value).replace("\\", "/")
+    norm_cmp = (norm + "/").lower() if win else norm + "/"
+    inside_cmp = inside.lower() if win else inside
+    return any(is_within(r, value) for r in roots) or inside_cmp in norm_cmp
+
+
+def _draft_roots_and_inside(src_resolved: Path) -> tuple[list[Path], str]:
+    roots = [src_resolved]
+    parts, draft_len, draft_suite = src_resolved.parts, len(_DRAFT_PARTS), src_resolved.name
+    for idx in range(len(parts) - draft_len):
+        if parts[idx:idx + draft_len] == _DRAFT_PARTS:
+            roots.append(Path(*parts[:idx]))
+            if idx + draft_len < len(parts):
+                draft_suite = parts[idx + draft_len]
+                roots.append(Path(*parts[:idx + draft_len + 1]))
+            break
+    return roots, f"/{WORKSPACE_SUBDIR}/{draft_suite}/".replace("\\", "/")
+
+
 def carrier_problems(src: Path, data: dict[str, Any]) -> list[tuple[str, str]]:
     """Shared bilingual (zh, en) static carrier, template and draft-path checks."""
     from . import declarative
@@ -672,16 +720,10 @@ def carrier_problems(src: Path, data: dict[str, Any]) -> list[tuple[str, str]]:
         return []
     src_resolved = src.resolve()
     out: list[tuple[str, str]] = []
-
-    roots = [src_resolved]
-    if src_resolved.parent.parts[-len(_DRAFT_PARTS):] == _DRAFT_PARTS:
-        roots.append(src_resolved.parents[len(_DRAFT_PARTS)])
-    inside = f"/{WORKSPACE_SUBDIR}/{src_resolved.name}/"
+    roots, inside = _draft_roots_and_inside(src_resolved)
 
     def names_draft(value: str) -> bool:
-        norm = os.path.normpath(value)
-        return (os.path.isabs(value)
-                and (any(is_within(r, value) for r in roots) or inside in norm + "/"))
+        return _is_draft_path(value, inside, roots)
 
     found: list[tuple[str, str]] = []
     adapter = data.get("adapter")
@@ -768,57 +810,83 @@ def carrier_problems(src: Path, data: dict[str, Any]) -> list[tuple[str, str]]:
     return out
 
 
+def legacy_pack_error(path: Path) -> tuple[str, str]:
+    from .packs import user_scan
+    return user_scan.legacy_pack_error(path)
+
+
+def _suite_tool_names(suite_dir: Path) -> list[str]:
+    from .packs import user_scan
+    return user_scan._suite_tool_names(suite_dir)
+
+
+def resolve_suite_dir(src: Path) -> tuple[Path | None, str | None, str | None]:
+    from .packs import user_scan
+    return user_scan.resolve_suite_dir(src)
+
+
+def has_draft_manifest(draft_dir: Path) -> bool:
+    from .packs import user_scan
+    return user_scan.has_draft_manifest(draft_dir)
+
+
 def validate_draft_pack(pack_dir: Path, *, origin: str = "workspace") -> tuple[tuple[str, ...], int]:
-    """Collect all static structural, declaration, template and carrier errors for a draft pack.
-
-    Shared by ``registry.draft_view`` (via ``validate_workspace_drafts``) and
-    ``user_packs.inspect`` so draft discovery and pre-registration checks surface
-    the same complete diagnostic set (strictly bounded). The declaration itself is
-    checked by ``tooldefs.load(strict=True)``, the loader every origin goes through.
-    """
-    from . import tooldefs
-
-    src = Path(pack_dir).resolve()
-    declaration = src / tooldefs.FILENAME
-    if not declaration.is_file():
-        return (f"{src}: no {tooldefs.FILENAME}",), 0
-    hooks, misplaced = python_file_violations(src)
-    if hooks:
-        return (_hooks_refusal(src, origin, hooks),), 0
-
-    errors: list[str] = []
-    links: list[str] = []
-    for dirpath, dirnames, filenames in bounded_walk.walk(src):
-        for entry in (Path(dirpath) / n for n in [*dirnames, *filenames]):
-            if entry.is_symlink():
-                links.append(str(entry.relative_to(src)))
-    if links:
-        errors.append(
-            f"{src}: a tool pack may not contain symbolic links: {', '.join(sorted(links))}"
-        )
-    if misplaced:
-        errors.append(
-            f"{src}: Python files in a {origin} toolpack belong under scripts/, "
-            f"found {misplaced}. A script there runs only as a subprocess inside "
-            f"the sandbox; the registry never imports it."
-        )
-
-    overflow = 0
-    try:
-        tooldefs.load(src, origin=origin, strict=True)   # carrier and dangling checks included
-    except ToolpackError as exc:
-        overflow += _record_toolpack_error(errors, exc)
-    return bound_static_errors(errors, base_overflow=overflow)
+    from .packs import user_scan
+    return user_scan.validate_draft_pack(pack_dir, origin=origin)
 
 
-def _hooks_refusal(d: Path, origin: str, hooks: list[str]) -> str:
-    return (f"{d}: a {origin} toolpack must not contain hooks.py, found {hooks}. "
-            f"How it runs is the `run:` section of tool.yaml (see service/tooldefs/schema.py); "
-            f"hooks.py would run in the service process before any gate could look at it.")
+def pack_suite_dir(spec: Any) -> Path | None:
+    from .packs import user_scan
+    return user_scan.pack_suite_dir(spec)
 
 
-def workspace_pack_dir(workspace: Path | str, name: str) -> Path:
-    return Path(workspace).resolve() / WORKSPACE_SUBDIR / name
+def pack_tool_dir(spec: Any) -> Path | None:
+    from .packs import user_scan
+    return user_scan.pack_tool_dir(spec)
+
+
+def find_user_pack_dirs(packs_dir: Path | str, name: str) -> list[Path]:
+    from .packs import user_scan
+    return user_scan.find_user_pack_dirs(packs_dir, name)
+
+
+def find_user_pack_dir(packs_dir: Path | str, name: str) -> Path | None:
+    from .packs import user_scan
+    return user_scan.find_user_pack_dir(packs_dir, name)
+
+
+def list_pack_tool_names(packs_dir: Path | str, *, limit: int | None = None) -> list[str]:
+    from .packs import user_scan
+    return user_scan.list_pack_tool_names(packs_dir, limit=limit)
+
+
+def load_unreviewed_suite(
+    suite_dir: Path,
+    *,
+    root: Path,
+    origin: str,
+    strict: bool = False,
+    allow_user_shadow: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    from .packs import user_scan
+    return user_scan.load_unreviewed_suite(
+        suite_dir, root=root, origin=origin, strict=strict, allow_user_shadow=allow_user_shadow,
+    )
+
+
+def is_registered_suite_dir(suite_dir: Path, *, origin: str) -> bool:
+    from .packs import user_scan
+    return user_scan.is_registered_suite_dir(suite_dir, origin=origin)
+
+
+def scan_packs_root(
+    root: Path,
+    *,
+    origin: str,
+    allow_user_shadow: frozenset[str] = frozenset(),
+) -> tuple[dict[str, Any], dict[str, str], dict[str, str]]:
+    from .packs import user_scan
+    return user_scan.scan_packs_root(root, origin=origin, allow_user_shadow=allow_user_shadow)
 
 
 def load_workspace_pack(
@@ -827,128 +895,21 @@ def load_workspace_pack(
     *,
     allow_user_shadow: bool = False,
 ) -> Any | None:
-    """Load ``<workspace>/.msryzen/toolpacks/<name>/`` as a CANDIDATE-only tool spec.
-
-    This is the writable landing place for an integration in progress. The
-    agent's sandbox can write to its thread workspace and nowhere else
-    (``agent/tools/bash_ops.py`` sets ``allow_write=[workspace]``), so without
-    somewhere here to put a draft, the out-of-tree registry — built precisely
-    so that adding a tool needs no service-code change — is unreachable by the
-    very agent meant to use it.
-
-    Returns None when there is no such pack. Raises ToolpackError when there is
-    one and it is not admissible, because "malformed" must not read as "absent".
-
-    Three rules are enforced HERE rather than left to a later gate, because
-    each of them is a property this directory cannot be trusted to have:
-
-    * **No hooks.py, anywhere under the pack; Python only under scripts/.**
-      ``_load_hooks`` runs a module body, and ``build_command`` runs in the
-      service process on every draft preview. For a directory a customer or an
-      agent can write to, that is arbitrary code execution ahead of every gate.
-      A repo toolpack may still ship hooks.py — it went through review; this
-      one did not. A script under ``scripts/`` is different: the registry never
-      imports it, and it only ever runs as a subprocess inside the sandbox
-      (design §10.3).
-    * **No escaping the workspace.** The name is a single path segment and the
-      resolved directory must stay under ``<workspace>/toolpacks``, so neither
-      ``../`` nor a symlink reaches the deployment.
-    * **No shadowing a registered tool.** Writing a pack called ``toppic``
-      would otherwise let a workspace redefine a production tool for its own
-      runs, which is a quieter way of getting the same result as editing it.
-    """
-    return _load_unreviewed_pack(
-        Path(workspace).resolve() / WORKSPACE_SUBDIR,
-        name,
-        origin="workspace",
-        allow_user_shadow=allow_user_shadow,
-    )
+    from .packs import user_scan
+    return user_scan.load_workspace_pack(workspace, name, allow_user_shadow=allow_user_shadow)
 
 
 def load_user_pack(packs_dir: Path | str, name: str) -> Any | None:
-    """Load ``<packs_dir>/<name>/`` — a pack the user registered from a local folder.
-
-    Global rather than per-thread, but just as unreviewed as a workspace draft,
-    so it is admitted by exactly the same rules (see load_workspace_pack).
-    """
-    root = Path(packs_dir).resolve()
-    spec = _load_unreviewed_pack(root, name, origin="user")
-    return dataclasses.replace(spec, registry_root=str(root.parent)) if spec is not None else None
+    from .packs import user_scan
+    return user_scan.load_user_pack(packs_dir, name)
 
 
 def python_file_violations(d: Path) -> tuple[list[str], list[str]]:
-    """(hooks.py files, Python files outside scripts/) under an unreviewed pack directory."""
-    py_files = sorted(f.relative_to(d) for f in bounded_walk.rglob(d, "*.py", isolated=False))
-    hooks = [str(f) for f in py_files if f.name == "hooks.py"]
-    misplaced = [str(f) for f in py_files if f.parts[0] != "scripts"]
-    return hooks, misplaced
+    from .packs import user_scan
+    return user_scan.python_file_violations(d)
 
 
-_SMOKE_SHADOW_WORKSPACE: ContextVar[Path | None] = ContextVar(
-    "_smoke_shadow_workspace", default=None,
-)
-
-
-@contextmanager
 def smoke_workspace(work_root: Path):
-    """Allow the isolated staging workspace of ``user_packs.smoke`` to shadow a user pack being replaced."""
-    token = _SMOKE_SHADOW_WORKSPACE.set(Path(work_root).resolve())
-    try:
-        yield
-    finally:
-        _SMOKE_SHADOW_WORKSPACE.reset(token)
-
-
-def _load_unreviewed_pack(
-    root: Path,
-    name: str,
-    *,
-    origin: str,
-    allow_user_shadow: bool = False,
-) -> Any | None:
-    """The admission rules load_workspace_pack documents, for any pack nobody reviewed."""
-    if not isinstance(name, str) or not _NAME_RE.match(name):
-        raise ToolpackError(f"{origin} toolpack name {name!r} must match {_NAME_RE.pattern}")
-    d = (root / name).resolve()
-    if d != root / name or root not in d.parents:
-        raise ToolpackError(f"{origin} toolpack {name!r} resolves outside {root}")
-    if not d.is_dir():
-        return None
-
-    from .specs import TOOL_SPECS
-    from .tool_settings import session_registry_root, user_packs_dir
-    workspace = root.parents[len(_DRAFT_PARTS) - 1]
-    session = session_registry_root(workspace) if origin == "workspace" else None
-    smoke_ws = _SMOKE_SHADOW_WORKSPACE.get()
-    in_smoke_ws = smoke_ws is not None and workspace == smoke_ws
-    if (origin == "workspace" and not in_smoke_ws and not allow_user_shadow
-            and (user_packs_dir(session) / name).is_dir()):
-        # The draft a person registered in settings: left in place it would win
-        # for its own thread, where switching the tool off would not reach it.
-        raise ToolpackError(
-            f"workspace toolpack {name!r} would shadow the pack registered in "
-            f"settings under the same name; delete the draft, pick another name, "
-            f"or trial-run the draft with draft_tools=['{name}'] (edit_workflow / "
-            f"run_workflow(action='start', ..., draft_tools=['{name}'], wait=true)) "
-            f"and overwrite via register_toolpack(path='{WORKSPACE_SUBDIR}/{name}', replace=True) "
-            f"(if the workspace folder is only a partial edit, remove it and call "
-            f"register_toolpack(path='{WORKSPACE_SUBDIR}/{name}', action='reopen') to move "
-            f"the registered pack back for editing)")
-    if name in TOOL_SPECS and TOOL_SPECS[name].origin != "workspace":
-        raise ToolpackError(
-            f"{origin} toolpack {name!r} would shadow the registered tool of the "
-            f"same name; pick another name")
-
-    hooks, misplaced = python_file_violations(d)
-    if hooks:
-        raise ToolpackError(_hooks_refusal(d, origin, hooks))
-    if misplaced:
-        raise ToolpackError(
-            f"{d}: Python files in a {origin} toolpack belong under scripts/, "
-            f"found {misplaced}. A script there runs only as a subprocess inside "
-            f"the sandbox; the registry never imports it.")
-
-    from . import tooldefs
-    spec = tooldefs.load(d, origin=origin, strict=False)
-    return spec
+    from .packs import user_scan
+    return user_scan.smoke_workspace(work_root)
 

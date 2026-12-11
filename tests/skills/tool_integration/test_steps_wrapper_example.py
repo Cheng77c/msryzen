@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from topdown_agent.runtime.models import InputSpec, InputType
-from topdown_agent.service import registry, tooldefs, toolsandbox, user_packs
+from topdown_agent.service import registry, toolsandbox, user_packs
+from topdown_agent.service.packs import loader as pack_loader
 from topdown_agent.service.service import ToolService
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -34,25 +35,28 @@ def _materialize_sort_pack(root: Path, *, name: str = "sort-table") -> Path:
     section = _extract_example_section()
     assert "<w>.py" in section and "sort_table.py" in section
     blocks = _FENCE_RE.findall(section)
-    assert len(blocks) == 4, (
-        f"expected 4 code blocks (2 yaml manifest, 1 python wrapper, 1 example.yaml), got {len(blocks)}"
+    assert len(blocks) == 5, (
+        f"expected 5 code blocks (1 suite.yml, 2 meta.yml, 1 python wrapper, 1 example.yaml), got {len(blocks)}"
     )
 
-    manifest_yaml = "\n".join(blocks[:2]).replace("<w>.py", "sort_table.py")
-    wrapper_py = blocks[2]
-    example_yaml = blocks[3]
+    suite_yaml = blocks[0]
+    meta_yaml = "\n".join(blocks[1:3]).replace("<w>.py", "sort_table.py")
+    wrapper_py = blocks[3]
+    example_yaml = blocks[4]
 
-    pack_dir = root / ".msryzen" / "toolpacks" / name
-    (pack_dir / "scripts").mkdir(parents=True)
-    (pack_dir / "example").mkdir(parents=True)
-    (pack_dir / "tool.yaml").write_text(manifest_yaml, encoding="utf-8")
-    (pack_dir / "scripts" / "sort_table.py").write_text(wrapper_py, encoding="utf-8")
-    (pack_dir / "example" / "example.yaml").write_text(example_yaml, encoding="utf-8")
-    (pack_dir / "example" / "in.tsv").write_text(
+    suite_dir = root / ".msryzen" / "toolpacks" / name / "1.0"
+    tool_dir = suite_dir / "tools" / name
+    (tool_dir / "scripts").mkdir(parents=True)
+    (tool_dir / "example").mkdir(parents=True)
+    (suite_dir / "suite.yml").write_text(suite_yaml, encoding="utf-8")
+    (tool_dir / "meta.yml").write_text(meta_yaml, encoding="utf-8")
+    (tool_dir / "scripts" / "sort_table.py").write_text(wrapper_py, encoding="utf-8")
+    (tool_dir / "example" / "example.yaml").write_text(example_yaml, encoding="utf-8")
+    (tool_dir / "example" / "in.tsv").write_text(
         "item\tval\nzeta\t10\nalpha\t2\nbeta\t100\n",
         encoding="utf-8",
     )
-    return pack_dir
+    return suite_dir
 
 
 def test_subagent_documents_steps_wrapper_for_ranges_and_header() -> None:
@@ -63,10 +67,10 @@ def test_subagent_documents_steps_wrapper_for_ranges_and_header() -> None:
 
 
 def test_steps_wrapper_example_passes_strict_loader_inspect_and_lint(tmp_path: Path) -> None:
-    """Materialized example from SUBAGENT.md passes tooldefs.load, user_packs.inspect, and lint_pack."""
+    """Materialized example from SUBAGENT.md passes packs.load_suite, user_packs.inspect, and lint_pack."""
     pack_dir = _materialize_sort_pack(tmp_path / "ws")
 
-    spec = tooldefs.load(pack_dir, origin="workspace", strict=True)
+    spec = pack_loader.load_suite(pack_dir, origin="workspace", strict=True)["sort-table"]
     assert spec.name == "sort-table"
 
     ins = user_packs.inspect(str(pack_dir), registry.default_locator, root=tmp_path / "reg")
@@ -76,7 +80,7 @@ def test_steps_wrapper_example_passes_strict_loader_inspect_and_lint(tmp_path: P
     assert ins.report["availability"]["verified"] is True
 
     # Give lint a probe folder so no PROBE_FILES_NOT_FOUND warning appears.
-    probe = pack_dir.parent.parent / "integrations" / pack_dir.name
+    probe = pack_dir.parent.parent.parent / "integrations" / pack_dir.parent.name
     probe.mkdir(parents=True)
     (probe / "help.txt").write_text("sort_table: an unrelated help text\n", encoding="utf-8")
     proc = subprocess.run(
@@ -91,7 +95,7 @@ def test_steps_wrapper_example_passes_strict_loader_inspect_and_lint(tmp_path: P
     assert lint_payload["data"]["warnings"] == []
 
     help_proc = subprocess.run(
-        [sys.executable, str(pack_dir / "scripts" / "sort_table.py"), "--help"],
+        [sys.executable, str(pack_dir / "tools" / "sort-table" / "scripts" / "sort_table.py"), "--help"],
         capture_output=True,
         text=True,
         check=False,
@@ -118,9 +122,10 @@ async def test_steps_wrapper_example_smoke_preserves_header_and_sorts_numericall
 
     out_num = tmp_path / "out_num"
     out_num.mkdir()
+    in_tsv = str(pack_dir / "tools" / "sort-table" / "example" / "in.tsv")
     handle = await ToolService().submit(
         "sort-table",
-        [InputSpec(path=str(pack_dir / "example" / "in.tsv"), input_type=InputType.PRIMARY, name="in")],
+        [InputSpec(path=in_tsv, input_type=InputType.PRIMARY, name="in")],
         str(out_num),
         {"column": 2, "numeric": True},
         workspace=ws,
@@ -136,7 +141,7 @@ async def test_steps_wrapper_example_smoke_preserves_header_and_sorts_numericall
     out_lex.mkdir()
     lex_handle = await ToolService().submit(
         "sort-table",
-        [InputSpec(path=str(pack_dir / "example" / "in.tsv"), input_type=InputType.PRIMARY, name="in")],
+        [InputSpec(path=in_tsv, input_type=InputType.PRIMARY, name="in")],
         str(out_lex),
         {"column": 2, "numeric": False},
         workspace=ws,

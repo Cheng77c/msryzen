@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useAutosearchT, type AutosearchT } from "@/i18n/autosearch";
 import type { SweepStatus } from "@/lib/sweep-types";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 import { LogViewer } from "./log-viewer";
 import { displayLog, logProgress } from "./progress-log";
 import type { RunView } from "./run-view";
@@ -32,6 +33,7 @@ export function RunProgress({ runId, status, view, log, logError }: {
   logError: Error | null;
 }) {
   const as = useAutosearchT();
+  const snap = useToolRegistrySnapshot();
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 5_000);
@@ -45,7 +47,11 @@ export function RunProgress({ runId, status, view, log, logError }: {
     ? activeCycle.cycleId
     : status.cycles_total > status.cycles_completed ? status.latest_cycle_id : null;
   const diagnostics = status.stage_diagnostics?.recent;
-  const hasStage = Array.isArray(diagnostics) && diagnostics.some((entry) => entry?.stage === "topfd" || entry?.stage === "toppic");
+  const hasStage = Array.isArray(diagnostics) && diagnostics.some((entry) => {
+    const name = entry?.stage ?? entry?.tool;
+    if (!name) return false;
+    return snap.tools.length > 0 ? Boolean(snap.byName[name]) : Boolean(entry?.tool || entry?.stage);
+  });
   const baseline = status.cycles_total === 0 && status.latest_cycle_id == null && !status.baseline_id &&
     (hasStage || parsed != null || /\bbaseline\b/i.test(safeLog));
   const stage = cycle != null ? as("as.progress.cycle", { n: cycle })

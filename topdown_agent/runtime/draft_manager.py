@@ -8,10 +8,10 @@ on top of JobStore (draft persistence — BE-1) and JobManager v2 (submission
 Key invariants guarded here (not at the store layer):
   * Parent-state validation happens on create, not persist — callers should
     never reach persist with an invalid parent.
-  * Param validation is JSON-Schema-driven against the files shipped under
-    ``topdown_agent/schemas/tool-params/<tool>.json``. Failures surface as
-    ``ParamValidationError`` with a structured ``field_errors`` list so the
-    REST handler can return a 400 with precise field highlighting.
+  * Param validation is JSON-Schema-driven from the live tool registry via
+    ``specs.build_json_schema`` (plus escape-hatch conflict checks). Failures
+    surface as ``ParamValidationError`` with a structured ``field_errors`` list
+    so the REST handler can return a 400 with precise field highlighting.
   * Run-to-target and batch flows have prefix-commit semantics: once we
     submit N nodes successfully, they start executing; a failure at N+1 is
     reported but does *not* roll back earlier submissions.
@@ -20,7 +20,6 @@ Key invariants guarded here (not at the store layer):
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import shutil
 import uuid
@@ -49,10 +48,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-_SCHEMA_ROOT = Path(__file__).resolve().parents[1] / "schemas" / "tool-params"
-
-# Validator cache — JSON Schema files are read-only at runtime and compilation
-# is non-trivial. Keyed by ToolName.
+# Validator cache for immutable builtin tool specs keyed by ToolName.
 _validator_cache: dict[str, Draft202012Validator] = {}
 
 
@@ -94,60 +90,58 @@ class BatchRunReport:
     blocked: list[dict[str, Any]] = field(default_factory=list)
 
 
+def _resolve_spec(tool: str, spec: Any = None) -> Any:
+    if spec is not None:
+        return spec
+    from topdown_agent.service.specs import TOOL_SPECS
+
+    found = TOOL_SPECS.get(tool)
+    if found is not None:
+        return found
+    from topdown_agent.service import registry
+
+    return registry.view(None).tools.get(tool)
+
+
 def _get_validator(tool: str, spec: Any = None) -> Draft202012Validator:
-    cached = _validator_cache.get(tool)
-    if cached is not None:
-        return cached
-    schema_path = _SCHEMA_ROOT / f"{tool}.json"
-    if not schema_path.exists():
-        return _generated_validator(tool, spec)
-    schema = json.loads(schema_path.read_text(encoding="utf-8"))
-    Draft202012Validator.check_schema(schema)
-    validator = Draft202012Validator(schema)
-    _validator_cache[tool] = validator
-    return validator
-
-
-def _generated_validator(tool: str, spec: Any = None) -> Draft202012Validator:
-    """A schema built from the tool's own ParamDefs, for the tools that ship none.
-
-    The files under ``schemas/tool-params/`` are generated for the in-tree
-    registry. A workspace or user tool pack is loaded at runtime, so it has no
-    file there and every one of its steps read back "schema missing" on the
-    approval card — false, and alarming, since the run itself was fine.
-
-    Not cached: a workspace pack is a draft the agent may rewrite mid-session,
-    and a stale validator would judge it by the version before the edit.
-    """
+    """Build a Draft 2020-12 validator from the tool's live registry ParamDefs."""
     from topdown_agent.service.specs import build_json_schema
 
-    if spec is None:
-        from topdown_agent.service.specs import TOOL_SPECS
-        spec = TOOL_SPECS.get(tool)
-    param_defs = getattr(spec, "param_defs", None)
+    resolved = _resolve_spec(tool, spec)
+    if getattr(resolved, "origin", None) == "builtin" and tool in _validator_cache:
+        return _validator_cache[tool]
+    param_defs = getattr(resolved, "param_defs", None)
     if not param_defs:
         raise ParamValidationError(
             f"no schema registered for tool: {tool}",
             [{"field": "$tool", "message": f"schema missing: {tool}"}],
         )
-    return Draft202012Validator(build_json_schema(param_defs))
+    schema = build_json_schema(param_defs)
+    Draft202012Validator.check_schema(schema)
+    validator = Draft202012Validator(schema)
+    if getattr(resolved, "origin", None) == "builtin":
+        _validator_cache[tool] = validator
+    return validator
 
 
-def _validate_params(tool: str, params: dict[str, Any], spec: Any = None) -> None:
-    validator = _get_validator(tool, spec)
+def _validate_params(tool: str, params: dict[str, Any], spec: Any = None, *, submitting: bool = False) -> Any:
+    from topdown_agent.runtime import extra_keys
+    from topdown_agent.service import checks
+
+    resolved = _resolve_spec(tool, spec)
+    validator = _get_validator(tool, resolved)
     errors = sorted(validator.iter_errors(params), key=lambda e: list(e.absolute_path))
-    if not errors:
-        return
-    field_errors = []
-    for err in errors:
-        # Use dotted path for nested fields; fall back to root when the error
-        # is schema-level (e.g. additionalProperties at the root).
-        path = ".".join(str(p) for p in err.absolute_path) or "$"
-        field_errors.append({"field": path, "message": err.message})
-    raise ParamValidationError(
-        f"params validation failed for {tool}: {len(field_errors)} error(s)",
-        field_errors,
-    )
+    field_errors = [
+        {"field": ".".join(str(p) for p in err.absolute_path) or "$", "message": err.message}
+        for err in errors
+    ]
+    hatch_errs, _ = extra_keys.preflight_hatches(resolved, params)
+    field_errors.extend({"field": h["field"], "message": h["message"]} for h in hatch_errs)
+    defaulted, rule_errs = checks.preflight_pack_params(resolved, params, validator, submitting=submitting)
+    field_errors.extend(rule_errs)
+    if field_errors:
+        raise ParamValidationError(f"params validation failed for {tool}: {len(field_errors)} error(s)", field_errors)
+    return defaulted
 
 
 class DraftManager:
@@ -514,7 +508,7 @@ class DraftManager:
         empty — they're derived from the upstream node's actual outputs at
         submit time (see JobManager._derive_effective_inputs). Truly-external
         files the parent can't supply (e.g. ``{"external": {"fasta": path}}``
-        for TopPIC) are stored as EXTERNAL InputSpecs so they survive that
+        for a search step) are stored as EXTERNAL InputSpecs so they survive that
         derivation.
 
         Returns the created NodeFacts (root-first). The caller then runs the
@@ -676,6 +670,12 @@ class DraftManager:
                 raise NodeLineageError(
                     f"ancestor {anc.node_id} is {anc.status}; cannot run descendant"
                 )
+        if node.tool is not None:
+            from topdown_agent.service import checks
+
+            spec = _resolve_spec(node.tool)
+            if spec is not None and checks.has_param_rules(spec):
+                _validate_params(node.tool, node.params, spec, submitting=True)
         return await self._job_manager.submit_from_draft(node_id)
 
     async def run_to_target(self, node_id: str) -> RunToTargetReport:
@@ -737,21 +737,20 @@ class DraftManager:
             node = await self._store.get_node(nid)
             if node is None:
                 continue
-            valid = True
-            errors: list[dict[str, str]] = []
+            valid, errors, display_params = True, [], dict(node.params)
             if node.tool is None:
                 valid = False
                 errors = [{"field": "$tool", "message": "missing tool"}]
             else:
                 try:
-                    _validate_params(node.tool, node.params)
+                    display_params = _validate_params(node.tool, node.params, submitting=True).params
                 except ParamValidationError as exc:
                     valid = False
                     errors = exc.field_errors
             steps.append({
                 "node_id": nid,
                 "tool": node.tool,
-                "display_params": dict(node.params),
+                "display_params": display_params,
                 "valid": valid,
                 "errors": errors,
             })
@@ -811,7 +810,7 @@ class DraftManager:
                 }
                 break
             try:
-                _validate_params(node.tool, node.params)
+                _validate_params(node.tool, node.params, submitting=True)
             except ParamValidationError as exc:
                 blocked_at = {"node_id": nid, "errors": exc.field_errors}
                 break

@@ -10,7 +10,18 @@ import { useState } from "react";
 import { useAutosearchT, type AutosearchKey } from "@/i18n/autosearch";
 import { useSettingsPresetsT } from "@/i18n/settings-presets";
 import { IssuePresetDialog } from "@/components/settings/presets/IssuePresetDialog";
-import type { CandidateModifications, SweepResults, ToolConfig } from "@/lib/sweep-types";
+import type {
+  CandidateModifications,
+  HarnessEvidenceResponse,
+  SweepResults,
+  ToolConfig,
+  WorldStateSnapshot,
+} from "@/lib/sweep-types";
+import { resolveTopDownSearchTool } from "@/lib/tool-registry/roles";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
+import { ElitesSummaryCard } from "./ElitesSummaryCard";
+import { EvidenceLedgerPanel } from "./EvidenceLedgerPanel";
+import { resolveOutcomeHarnessView } from "./harness-helpers";
 import { fmtNum, fmtP, fmtValue, toolOrder } from "./run-view";
 import { ToolTag } from "./trial-line";
 
@@ -27,10 +38,10 @@ const DIAGS = [
   "proteoform_multi_mod_ratio",
 ];
 
-function configGroups(r: SweepResults): [string, Record<string, unknown>][] {
+function configGroups(r: SweepResults, fallbackTool: string): [string, Record<string, unknown>][] {
   const pick = (c?: ToolConfig | null) =>
     c && Object.keys(c).length > 0 ? Object.entries(c).sort(([a], [b]) => toolOrder(a, b)) : null;
-  return pick(r.adopted_config) ?? pick(r.best_config) ?? (Object.keys(r.best_params ?? {}).length ? [["toppic", r.best_params]] : []);
+  return pick(r.adopted_config) ?? pick(r.best_config) ?? (Object.keys(r.best_params ?? {}).length ? [[fallbackTool, r.best_params]] : []);
 }
 
 /** Chinese explanation of the adoption decision from its structured fields. */
@@ -66,17 +77,45 @@ function decisionWhy(as: ReturnType<typeof useAutosearchT>, r: SweepResults): st
   return v.reason ?? null;
 }
 
-export function OutcomeCard({
-  results,
-  candidates,
-  threadId,
-}: {
+type OutcomeHarnessSectionProps = {
+  results: SweepResults;
+  worldState?: WorldStateSnapshot | null;
+  harnessEvidence?: HarnessEvidenceResponse | null;
+};
+
+function OutcomeHarnessSection(props: OutcomeHarnessSectionProps) {
+  const { results, worldState, harnessEvidence } = props;
+  const view = resolveOutcomeHarnessView(results, worldState, harnessEvidence);
+  if (!view.showElites && !view.showEvidence) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      {view.showElites && (
+        <ElitesSummaryCard
+          archive={view.archive}
+          metricDimensions={view.dims}
+          incumbentId={view.incumbentId}
+        />
+      )}
+      {view.showEvidence && (
+        <EvidenceLedgerPanel records={view.records} countsByKind={view.countsByKind} compact />
+      )}
+    </div>
+  );
+}
+
+type OutcomeCardProps = {
   results: SweepResults;
   candidates: CandidateModifications | null;
   threadId?: string | null;
-}) {
+  worldState?: WorldStateSnapshot | null;
+  harnessEvidence?: HarnessEvidenceResponse | null;
+};
+
+export function OutcomeCard(props: OutcomeCardProps) {
+  const { results, candidates, threadId, worldState, harnessEvidence } = props;
   const as = useAutosearchT();
   const tp = useSettingsPresetsT();
+  const snap = useToolRegistrySnapshot();
   const [issuing, setIssuing] = useState(false);
   const v = results.verification;
   const legacy = results.final === undefined && !v;
@@ -84,7 +123,8 @@ export function OutcomeCard({
     ? (results.best_metric_values?.proteoform_pass_count ?? null)
     : (results.final?.pfm ?? v?.final_full_pfm ?? null);
   const diag = (legacy ? results.diagnostic_metrics_best : results.final?.diagnostics) ?? {};
-  const groups = configGroups(results);
+  const fallbackTool = resolveTopDownSearchTool(snap)?.id ?? (results.mode && results.mode !== "joint" ? results.mode : "search");
+  const groups = configGroups(results, fallbackTool);
   const mods = [...(candidates?.candidate_modifications ?? [])].sort((a, b) => b[1] - a[1]).slice(0, 8);
   const recovered = Object.entries(candidates?.recovered ?? {}).sort((a, b) => b[1] - a[1]);
   const why = decisionWhy(as, results);
@@ -205,6 +245,12 @@ export function OutcomeCard({
           </dl>
         </div>
       )}
+
+      <OutcomeHarnessSection
+        results={results}
+        worldState={worldState}
+        harnessEvidence={harnessEvidence}
+      />
     </section>
   );
 }

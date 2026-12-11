@@ -6,9 +6,9 @@
  * 前端因此长期把函数名直接显示给用户。显示名纯属界面层的事，所以只在这里存在，
  * 后端一行不改。
  *
- * **不要**拿 `lib/tool-registry/registry.ts` 的 `RegistryTool.label / summary`
- * 来填这张表：那份数据来自 `GET /api/tools`，说的是质谱工具包（MSFragger、
- * TopPIC 这类），与 agent 自己的这批工具不是一套东西。
+ * **Do not** populate this table from `lib/tool-registry/registry.ts`
+ * (`RegistryTool.label / summary`): `GET /api/tools` describes external mass-spec
+ * tool packs, which are separate from the agent's built-in tools.
  *
  * 表里查不到的工具回落到 `toolName.fallback`（「执行操作」）。刻意不把
  * snake_case 拆成短语当兜底——`file_search` 显示成「file search」仍旧是在把内部

@@ -38,6 +38,8 @@ from langgraph._internal._typing import MISSING
 from langgraph.channels.delta import DeltaChannel
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
+from topdown_agent.db.bootstrap import sqlite_uri_path
+
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
@@ -141,7 +143,7 @@ async def _thread_messages(thread_id: str, timing: dict | None = None) -> list[d
 async def thread_tip(thread_id: str) -> str | None:
     """Newest checkpoint id of the thread — one indexed row, no replay. The
     cache key of every lt-api endpoint (``/thread-state-lite``, ``/thread-digest``)."""
-    conn = await aiosqlite.connect(f"file:{_checkpoints_db()}?mode=ro", uri=True)
+    conn = await aiosqlite.connect(f"{sqlite_uri_path(Path(_checkpoints_db())).as_uri()}?mode=ro", uri=True)
     try:
         return await _tip_checkpoint_id(conn, thread_id)
     finally:
@@ -154,7 +156,7 @@ async def thread_messages_with_tip(
     """The replayed messages together with the tip checkpoint they belong to.
     ``/thread-digest`` shares this replay (and its cache) with ``/thread-messages``."""
     path = _checkpoints_db()
-    conn = await aiosqlite.connect(f"file:{path}?mode=ro", uri=True)
+    conn = await aiosqlite.connect(f"{sqlite_uri_path(Path(path)).as_uri()}?mode=ro", uri=True)
     try:
         tip = await _tip_checkpoint_id(conn, thread_id)
         if tip is None:

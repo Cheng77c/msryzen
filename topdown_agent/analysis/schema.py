@@ -12,8 +12,8 @@ Design choices:
 - ``axis`` is a free-form string by convention only; in practice always one of
   the constants in :mod:`topdown_agent.analysis.axes`.
 - ``AnalysisResult.tool`` is filled by the runner (which knows the dispatch
-  context), NOT by the analyzer. The TopFD analyzer is reused for FlashDeconv,
-  so the analyzer cannot tell which tool ran it.
+  context), NOT by the analyzer. Multiple deconvolution tools share one
+  analyzer, so the analyzer cannot tell which tool ran it.
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ class QualityMetric:
         id: Stable internal identifier, e.g. ``"ms1_count"``,
             ``"prsm_pass_count"``. Should not collide across analyzers within
             one tool's output, so the same id can appear in two tools (e.g.
-            both TopPIC and MSPathFinderT emit ``prsm_pass_count``).
+            multiple top-down search engines emit ``prsm_pass_count``).
         value: The metric value. Plain types only — analyzers convert
             specialty types (Counter, set, NumPy) before construction.
         unit: Free-form unit hint for the UI (e.g. ``"count"``, ``"ratio"``,

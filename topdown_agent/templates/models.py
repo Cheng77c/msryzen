@@ -16,8 +16,8 @@ class InputBinding:
 
     `edges` say what runs before what; they cannot say *which* artifact a step
     is handed. Without that, a step can only ever read its direct predecessors'
-    outputs — which is why DIA-NN, whose predecessor is the pseudo-DDA
-    converter, could never be given the original DIA runs it is supposed to
+    outputs — which is why a DIA engine whose predecessor is a pseudo-DDA
+    converter could never be given the original DIA runs it is supposed to
     quantify.
 
     source is one of:
@@ -76,10 +76,10 @@ class TemplateStep:
     params: dict[str, Any] = field(default_factory=dict)
     inputs: tuple[InputBinding, ...] = ()
     # Run this step once per artifact produced by the named upstream step,
-    # instead of once over all of them. DIA-Umpire deconvolutes one DIA run
-    # into _Q1/_Q2/_Q3 pseudo-DDA files and FragPipe searches and rescores
-    # each separately; folding them into a single execution silently dropped
-    # Q2 and Q3 (Percolator takes exactly one .pin and got the first).
+    # instead of once over all of them. A pseudo-DDA deconvoluter splits one DIA
+    # run into _Q1/_Q2/_Q3 files that must be searched and rescored separately;
+    # folding them into a single execution silently dropped Q2 and Q3 (a
+    # single-input rescorer takes one .pin and got only the first).
     # Shards are keyed by artifact stem and paired downstream by that key;
     # the first consumer that does NOT declare map_over gathers every shard.
     map_over: str | None = None
@@ -97,7 +97,7 @@ class TemplateEdge:
 @dataclass(frozen=True, slots=True)
 class TemplateMetadata:
     author: str | None = None
-    source: str | None = None      # FragPipe .workflow filename for migrated entries
+    source: str | None = None      # Upstream .workflow filename for migrated entries
     created_at: str | None = None
     raw_types: tuple[str, ...] = ()
 

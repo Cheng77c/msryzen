@@ -32,11 +32,11 @@ def irs_scale(plexes, ref_cols):
 proteins = [f'P{i:03d}' for i in range(200)]
 samples = [f'S{i}' for i in range(6)]
 
-# Label-free: raw intensities with per-sample loading offsets and ~15% MaxQuant zeros (missing)
+# Label-free: raw intensities with per-sample loading offsets and ~15% tool:maxquant zeros (missing)
 true_abundance = rng.normal(20, 2, (200, 6))
 loading_offset = np.array([0.0, 0.4, -0.3, 0.6, -0.5, 0.2])    # per-sample load differences to be normalized out
 raw = 2 ** (true_abundance + loading_offset)
-raw[rng.random((200, 6)) < 0.15] = 0    # MaxQuant writes 0 for "not quantified"
+raw[rng.random((200, 6)) < 0.15] = 0    # tool:maxquant writes 0 for "not quantified"
 lfq = pd.DataFrame(raw, index=proteins, columns=samples)
 
 log_int = np.log2(lfq.replace(0, np.nan))    # 0 -> NaN before transform; log2(0) = -inf otherwise

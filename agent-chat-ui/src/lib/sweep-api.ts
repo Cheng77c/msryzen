@@ -7,7 +7,10 @@
 import type {
   CandidateModifications,
   CycleStageOutput,
+  EvidenceRecord,
+  HarnessEvidenceResponse,
   HypothesisRow,
+  ProgramMetadata,
   SteeringEntry,
   TrialsView,
   ScratchEntry,
@@ -18,6 +21,7 @@ import type {
   SweepResults,
   SweepRun,
   SweepStatus,
+  WorldStateSnapshot,
 } from "./sweep-types";
 
 const base = "/api/autosearch";
@@ -178,4 +182,98 @@ export async function getSteering(runId: string): Promise<SteeringEntry[]> {
     await fetch(`${base}/${encodeURIComponent(runId)}/steering`),
   );
   return d.directives;
+}
+
+export async function listPrograms(): Promise<ProgramMetadata[]> {
+  const data = await jsonOrThrow<{ programs?: ProgramMetadata[] }>(
+    await fetch(`${base}/programs`),
+  );
+  return data.programs ?? [];
+}
+
+/** Return WorldState snapshot, or null when a newly started v2 run has no checkpoint yet. */
+export async function getWorldState(
+  runId: string,
+): Promise<WorldStateSnapshot | null> {
+  const r = await fetch(`${base}/${encodeURIComponent(runId)}/world-state`);
+  if (r.status === 404) return null;
+  return jsonOrThrow<WorldStateSnapshot>(r);
+}
+
+interface RawEvidencePayload {
+  run_id?: string;
+  program_name?: string | null;
+  kind_filter?: string | null;
+  total?: number;
+  total_count?: number;
+  count?: number;
+  counts_by_kind?: Record<string, number>;
+  by_kind?: Record<string, number>;
+  records?: EvidenceRecord[];
+  evidence?: EvidenceRecord[];
+}
+
+function tallyEvidenceCounts(
+  records: EvidenceRecord[],
+  rawCounts: Record<string, number> | undefined,
+): Record<string, number> {
+  const counts = new Map<string, number>();
+  if (rawCounts && typeof rawCounts === "object") {
+    for (const [k, v] of Object.entries(rawCounts)) {
+      if (typeof v === "number" && Number.isFinite(v)) counts.set(k, v);
+    }
+    return Object.fromEntries(counts);
+  }
+  for (const rec of records) {
+    if (rec && typeof rec.kind === "string") {
+      counts.set(rec.kind, (counts.get(rec.kind) ?? 0) + 1);
+    }
+  }
+  return Object.fromEntries(counts);
+}
+
+function extractEvidenceRecords(raw: RawEvidencePayload): EvidenceRecord[] {
+  if (Array.isArray(raw.records)) return raw.records;
+  if (Array.isArray(raw.evidence)) return raw.evidence;
+  return [];
+}
+
+function normalizeEvidenceResponse(
+  runId: string,
+  raw: RawEvidencePayload | null | undefined,
+): HarnessEvidenceResponse {
+  if (!raw || typeof raw !== "object") {
+    return {
+      run_id: runId,
+      program_name: null,
+      kind_filter: null,
+      total: 0,
+      counts_by_kind: {},
+      records: [],
+    };
+  }
+  const records = extractEvidenceRecords(raw);
+  const rawCounts = raw.counts_by_kind ?? raw.by_kind;
+  const countsByKind = tallyEvidenceCounts(records, rawCounts);
+  const total = raw.total ?? raw.total_count ?? raw.count ?? records.length;
+  return {
+    run_id: raw.run_id ?? runId,
+    program_name: raw.program_name ?? null,
+    kind_filter: raw.kind_filter ?? null,
+    total,
+    counts_by_kind: countsByKind,
+    records,
+  };
+}
+
+/** Return faceted evidence ledger for a v2 run, or null on 404. */
+export async function getEvidence(
+  runId: string,
+  kind?: string,
+): Promise<HarnessEvidenceResponse | null> {
+  const qs = kind ? `?kind=${encodeURIComponent(kind)}` : "";
+  const r = await fetch(`${base}/${encodeURIComponent(runId)}/evidence${qs}`);
+  if (r.status === 404) return null;
+  const raw = await jsonOrThrow<RawEvidencePayload | null>(r);
+  return normalizeEvidenceResponse(runId, raw);
 }

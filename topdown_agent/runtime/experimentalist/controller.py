@@ -200,9 +200,11 @@ MAX_VERIFY_RESERVE_SHARE = 0.5
 RECENT_CYCLES = 3
 
 
+from .tool_roles import SEARCH_TOOL
+
 #: The stage every verification search runs again; the stages upstream of it leave an
 #: artifact per configuration on disk, which a later search of that configuration reuses.
-SEARCH_STAGE = "toppic"
+SEARCH_STAGE = SEARCH_TOOL
 #: Trials that run alone, on every core; the candidates of one round run at once.
 _SOLO_ROLES = ("baseline", "verify", "final")
 

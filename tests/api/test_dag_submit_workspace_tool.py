@@ -6,11 +6,10 @@ import time
 from pathlib import Path
 
 import pytest
-import yaml
 from fastapi.testclient import TestClient
 
 from tests import _trust_doubles
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.api.deps import get_job_manager, get_thread_store
 
 # A program that exists here. Windows has no /bin/true; the tests only need *a*
@@ -43,9 +42,7 @@ def _confirmed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_a_workspace_pack_runs_through_dag_submit(api_client: TestClient, tmp_path: Path) -> None:
     ws = tmp_path / "ws"
-    d = ws / ".msryzen" / "toolpacks" / "ws-demo"
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump(PACK, sort_keys=False))
+    write_pack_from_legacy(ws / ".msryzen" / "toolpacks", PACK)
     fasta = ws / "db.fasta"
     fasta.write_text(">p1\nPEPTIDE\n")
 

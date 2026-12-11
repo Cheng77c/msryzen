@@ -187,8 +187,10 @@ def test_rejected_tail_never_reads_outside_the_1mib_window(
         fh.write(b"<msms_pipeline_analysis>")
         fh.seek(body_offset)
         fh.write(b"</msms_pipeline_analysis>" + tail)
+    import os
+
     size = pep.stat().st_size
-    original = Path.open
+    original = os.fdopen
     reads = []
 
     class TailReader:
@@ -216,11 +218,10 @@ def test_rejected_tail_never_reads_outside_the_1mib_window(
             assert sum(n for _, n in reads) <= 1 << 20, "pepXML exceeded its total read budget"
             return data
 
-    def watch(path, *args, **kwargs):
-        fh = original(path, *args, **kwargs)
-        return TailReader(fh) if path == pep else fh
+    def watch(fd, *args, **kwargs):
+        return TailReader(original(fd, *args, **kwargs))
 
-    monkeypatch.setattr(Path, "open", watch)
+    monkeypatch.setattr(os, "fdopen", watch)
     with pytest.raises(InputError, match="closing tag"):
         checks.validate_inputs(TOOL_SPECS[tool], (pep,), {})
     assert reads

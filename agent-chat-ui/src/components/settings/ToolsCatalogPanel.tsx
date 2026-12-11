@@ -15,7 +15,7 @@ import {
   type ResolvedVendorLicense,
   type RestrictedToolCatalogSpec,
 } from "@/lib/tool-registry/setup";
-import { AcademicProfileDialog } from "./AcademicProfileDialog";
+import { GuidedTasksSection } from "./GuidedTaskPanel";
 import { RestrictedAcquireDialog } from "./RestrictedAcquireDialog";
 import { ScanDirectoryDialog } from "./ScanDirectoryDialog";
 import { SetupWizardDialog } from "./SetupWizardDialog";
@@ -52,11 +52,13 @@ function moduleStatusPillProps(
 
 function CatalogModulesGrid({
   modules,
+  suiteLabels,
   readOnly,
   busyModule,
   onInstall,
 }: {
   modules: readonly CatalogModuleSpec[];
+  suiteLabels?: Readonly<Record<string, string>>;
   readOnly: boolean;
   busyModule: string | null;
   onInstall: (mod: CatalogModuleSpec) => void;
@@ -78,7 +80,7 @@ function CatalogModulesGrid({
             >
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-foreground">{displayToolName(mod.name, t)}</span>
+                  <span className="font-medium text-foreground">{displayToolName(mod.name, t, suiteLabels)}</span>
                   <span className="font-mono text-[11px] text-fg-muted">
                     {mod.version} · {formatBytes(mod.size_bytes)}
                   </span>
@@ -87,7 +89,7 @@ function CatalogModulesGrid({
                 {mod.depends.length > 0 && (
                   <div className="mt-0.5 text-[11px] text-fg-subtle">
                     {t("setup.catalog.depends", {
-                      deps: mod.depends.map((dep) => displayToolName(dep, t)).join(", "),
+                      deps: mod.depends.map((dep) => displayToolName(dep, t, suiteLabels)).join(", "),
                     })}
                   </div>
                 )}
@@ -245,7 +247,6 @@ type CatalogHeaderActionsProps = {
   isRefreshing: boolean;
   onRefresh: () => void;
   onOpenScan: () => void;
-  onOpenProfile: () => void;
   onOpenWizard: () => void;
 };
 
@@ -254,7 +255,6 @@ function CatalogHeaderActions({
   isRefreshing,
   onRefresh,
   onOpenScan,
-  onOpenProfile,
   onOpenWizard,
 }: CatalogHeaderActionsProps) {
   const t = useToolSetupT();
@@ -274,9 +274,6 @@ function CatalogHeaderActions({
       <Button type="button" variant="outline" size="sm" data-testid="catalog-scan-dir" onClick={onOpenScan}>
         {t("setup.catalog.scanDir")}
       </Button>
-      <Button type="button" variant="outline" size="sm" data-testid="catalog-academic-profile" onClick={onOpenProfile}>
-        {t("setup.catalog.academicProfile")}
-      </Button>
       {managedAvailable && (
         <Button type="button" variant="outline" size="sm" data-testid="catalog-rerun-wizard" onClick={onOpenWizard}>
           {t("setup.catalog.rerunWizard")}
@@ -292,7 +289,6 @@ type CatalogPanelModalsProps = {
   modelUsable: boolean;
   pickerContainer?: Element | null;
   scanOpen: boolean;
-  profileOpen: boolean;
   wizardOpen: boolean;
   activeRestricted: RestrictedToolCatalogSpec | null;
   vendorConfirm: VendorConfirmState | null;
@@ -303,17 +299,16 @@ type CatalogPanelModalsProps = {
   onCloseVendor: () => void;
   onCloseRestricted: () => void;
   onCloseScan: () => void;
-  onCloseProfile: () => void;
   onCloseWizard: () => void;
   onOpenModelSettings?: () => void;
 };
 
 function CatalogPanelModals(props: CatalogPanelModalsProps) {
   const {
-    catalog, setup, modelUsable, pickerContainer, scanOpen, profileOpen, wizardOpen,
+    catalog, setup, modelUsable, pickerContainer, scanOpen, wizardOpen,
     activeRestricted, vendorConfirm, acceptedVendors, busyModule,
     onToggleVendor, onConfirmVendor, onCloseVendor, onCloseRestricted,
-    onCloseScan, onCloseProfile, onCloseWizard, onOpenModelSettings,
+    onCloseScan, onCloseWizard, onOpenModelSettings,
   } = props;
   return (
     <>
@@ -326,7 +321,7 @@ function CatalogPanelModals(props: CatalogPanelModalsProps) {
       )}
       {activeRestricted && (
         <RestrictedAcquireDialog
-          tool={activeRestricted} modules={catalog.modules} academicProfile={setup.academicProfile}
+          tool={activeRestricted} modules={catalog.modules} onStartGuided={setup.startGuidedBatch}
           pickerContainer={pickerContainer} onClose={onCloseRestricted} onAcquire={setup.acquireRestricted}
         />
       )}
@@ -338,19 +333,19 @@ function CatalogPanelModals(props: CatalogPanelModalsProps) {
         onAddCustomScanDir={setup.addCustomScanDir} onRemoveCustomScanDir={setup.removeCustomScanDir}
         onClose={onCloseScan}
       />
-      <AcademicProfileDialog
-        open={profileOpen} initialProfile={setup.academicProfile}
-        onClose={onCloseProfile} onSave={setup.updateAcademicProfile}
-      />
       {wizardOpen && (
         <SetupWizardDialog
-          open catalog={catalog} academicProfile={setup.academicProfile} modelUsable={modelUsable}
+          open catalog={catalog} modelUsable={modelUsable}
           tasks={setup.tasks} pickerContainer={pickerContainer}
           onOpenModelSettings={() => { onCloseWizard(); onOpenModelSettings?.(); }}
           onInstallModules={setup.installModules} onAcquireRestricted={setup.acquireRestricted}
           onAdoptRestricted={setup.adoptRestricted}
           onAdoptDetectedRestricted={setup.adoptDetectedRestricted}
-          onRequestNesvilabBatchCodes={setup.requestNesvilabBatchCodes}
+          guided={{
+            onStartGuided: setup.startGuidedBatch,
+            onResumeGuided: setup.resumeGuidedTask,
+            onCancelTask: setup.cancelTask,
+          }}
           onScanDirectory={setup.scanDirectory} onAddCustomScanDir={setup.addCustomScanDir}
           onRemoveCustomScanDir={setup.removeCustomScanDir} onRefreshDiscovery={setup.refreshDiscovery}
           onClose={onCloseWizard}
@@ -372,7 +367,6 @@ export function ToolsCatalogPanel({
   const setup = useToolSetup({ onTaskSettled });
   const [expanded, setExpanded] = useState(true);
   const [scanOpen, setScanOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [activeRestricted, setActiveRestricted] = useState<RestrictedToolCatalogSpec | null>(null);
   const [vendorConfirm, setVendorConfirm] = useState<VendorConfirmState | null>(null);
@@ -450,13 +444,16 @@ export function ToolsCatalogPanel({
             isRefreshing={refreshingDiscovery || setup.discoveryScanning}
             onRefresh={() => void handleRefreshDiscovery()}
             onOpenScan={() => setScanOpen(true)}
-            onOpenProfile={() => setProfileOpen(true)}
             onOpenWizard={() => setWizardOpen(true)}
           />
         )}
       </div>
 
       <ToolsTaskProgressBanner tasks={setup.tasks} onCancel={setup.cancelTask} />
+
+      {!readOnly && (
+        <GuidedTasksSection tasks={setup.tasks} onResume={setup.resumeGuidedTask} onCancel={setup.cancelTask} />
+      )}
 
       {expanded && (
         <div data-testid="tools-catalog-body" className="max-h-56 space-y-3 overflow-y-auto pr-1">
@@ -466,7 +463,13 @@ export function ToolsCatalogPanel({
             </div>
           )}
           {catalog.managed_install_available && (
-            <CatalogModulesGrid modules={catalog.modules} readOnly={readOnly} busyModule={busyModule} onInstall={handleInstallModuleClick} />
+            <CatalogModulesGrid
+              modules={catalog.modules}
+              suiteLabels={catalog.suite_labels}
+              readOnly={readOnly}
+              busyModule={busyModule}
+              onInstall={handleInstallModuleClick}
+            />
           )}
           <CatalogRestrictedGrid
             restricted={catalog.restricted} readOnly={readOnly}
@@ -481,7 +484,6 @@ export function ToolsCatalogPanel({
         modelUsable={modelUsable}
         pickerContainer={pickerContainer}
         scanOpen={scanOpen}
-        profileOpen={profileOpen}
         wizardOpen={wizardOpen}
         activeRestricted={activeRestricted}
         vendorConfirm={vendorConfirm}
@@ -492,7 +494,6 @@ export function ToolsCatalogPanel({
         onCloseVendor={() => setVendorConfirm(null)}
         onCloseRestricted={() => setActiveRestricted(null)}
         onCloseScan={() => setScanOpen(false)}
-        onCloseProfile={() => setProfileOpen(false)}
         onCloseWizard={() => setWizardOpen(false)}
         onOpenModelSettings={onOpenModelSettings}
       />

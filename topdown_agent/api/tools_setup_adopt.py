@@ -1,4 +1,4 @@
-"""/api/tools restricted host-adopt and batch Nesvilab verification-code endpoints."""
+"""/api/tools restricted host-adopt endpoints."""
 from __future__ import annotations
 
 import asyncio
@@ -7,22 +7,14 @@ import os
 import re
 import stat
 from collections.abc import Sequence
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
-from topdown_agent.launcher import academic_profile
-from topdown_agent.launcher.academic_profile import AcademicProfile
 from topdown_agent.launcher.manifest import RestrictedToolSpec
-from topdown_agent.launcher.paths import LauncherError, LauncherPaths
-from topdown_agent.launcher.restricted_acquire import (
-    AcquireDeps,
-    AcquireError,
-    request_nesvilab_verification,
-)
+from topdown_agent.launcher.paths import LauncherPaths
 from topdown_agent.launcher.tool_import_link import is_archive_file
 from topdown_agent.path_bounds import is_within
 from topdown_agent.runtime.tool_discovery_view import (
@@ -31,11 +23,10 @@ from topdown_agent.runtime.tool_discovery_view import (
     manifest_for_scan,
 )
 from topdown_agent.runtime.tool_tasks import (
-    load_managed_release,
     reload_managed_config_nonblocking,
     resolve_backend_launcher_paths,
 )
-from topdown_agent.service import tool_discovery, tool_settings, tool_supply
+from topdown_agent.service import sac, tool_discovery, tool_settings, tool_supply
 from topdown_agent.service.specs import TOOL_SPECS
 
 _CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
@@ -52,22 +43,8 @@ class AdoptDetectedBody(BaseModel):
     tools: list[str] | None = None
 
 
-class BatchProfileBody(BaseModel):
-    first_name: str
-    last_name: str
-    email: str
-    institution: str
-
-
-class BatchNesvilabCodesBody(BaseModel):
-    tools: list[str]
-    profile: BatchProfileBody
-    accepted_agreements: dict[str, list[str]] = Field(default_factory=dict)
-    save_profile: bool = False
-
-
 class _AdoptApiError(Exception):
-    """Structured HTTP error returned by adopt and batch Nesvilab endpoints."""
+    """Structured HTTP error returned by the adopt endpoints."""
 
     def __init__(
         self,
@@ -85,13 +62,6 @@ class _AdoptApiError(Exception):
             self.payload["next_step"] = next_step
         if extra:
             self.payload.update(extra)
-
-
-@dataclass(frozen=True)
-class _BatchNesvilabPlan:
-    paths: LauncherPaths
-    profile: AcademicProfile
-    items: tuple[tuple[str, tuple[str, ...]], ...]
 
 
 def _spec_error(
@@ -140,6 +110,8 @@ def _has_symlink_component(path: Path) -> bool:
 
 
 def _has_world_writable_nonsticky_ancestor(path: Path) -> bool:
+    if os.name == "nt":
+        return False
     for ancestor in path.parents:
         try:
             ast = os.lstat(ancestor)
@@ -249,6 +221,10 @@ def _adopt_one_sync(name: str, body: AdoptRestrictedBody, svc: Any | None) -> di
             ),
             extra={"sha256": file_sha},
         )
+    try:
+        sac.preflight_import([resolved], label=spec.name)
+    except sac.SacPreflightError as exc:
+        raise _spec_error(422, exc.error_code, str(exc), spec, next_step=exc.next_step) from exc
     registered = _register_adopted_tool(paths, spec, resolved)
     reload_managed_config_nonblocking(paths, svc)
     return {
@@ -289,6 +265,17 @@ def _try_adopt_verified_candidate(
     file_sha = cached_sha256(resolved)
     if file_sha is None or file_sha not in spec.accepted_sha256:
         return None, {"tool": spec.name, "reason": "version_mismatch", "path": cand_path}
+    try:
+        sac.preflight_import([resolved], label=spec.name)
+    except sac.SacPreflightError as exc:
+        return None, {
+            "tool": spec.name,
+            "reason": exc.error_code.lower(),
+            "error_code": exc.error_code,
+            "message": str(exc),
+            "next_step": exc.next_step,
+            "path": str(resolved),
+        }
     registered = _register_adopted_tool(paths, spec, resolved)
     return {"tool": spec.name, "path": str(resolved), "registered_tools": registered}, None
 
@@ -347,97 +334,6 @@ def _adopt_detected_sync(body: AdoptDetectedBody | None, svc: Any | None) -> dic
     return {"ok": True, "adopted": adopted, "skipped": skipped}
 
 
-def _validate_batch_agreements(
-    specs: Sequence[RestrictedToolSpec],
-    accepted_map: dict[str, list[str]],
-) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    items: list[tuple[str, tuple[str, ...]]] = []
-    for spec in specs:
-        accepted = tuple(accepted_map.get(spec.name, ()))
-        accepted_set = set(accepted)
-        missing = [ag.id for ag in spec.agreements if ag.id not in accepted_set]
-        if missing:
-            raise _spec_error(
-                422,
-                "AGREEMENTS_NOT_ACCEPTED",
-                f"All required agreements for {spec.name} must be accepted; missing: {', '.join(missing)}",
-                spec,
-                next_step="Review and accept every required license agreement before continuing.",
-                extra={"missing_agreements": missing},
-            )
-        items.append((spec.name, accepted))
-    return tuple(items)
-
-
-def _prepare_batch_nesvilab_sync(body: BatchNesvilabCodesBody) -> _BatchNesvilabPlan:
-    paths = resolve_backend_launcher_paths()
-    loaded = load_managed_release(paths)
-    if loaded is None:
-        raise _AdoptApiError(
-            503,
-            "MANAGED_INSTALL_UNAVAILABLE",
-            "Managed Linux tool installation is not available in this runtime environment.",
-            next_step="Install MSRyzen via the Linux launcher or configure tool paths manually in Settings.",
-        )
-    _, manifest = loaded
-    dedup_tools = list(dict.fromkeys(t.strip() for t in body.tools if isinstance(t, str) and t.strip()))
-    if not dedup_tools:
-        raise _AdoptApiError(422, "EMPTY_TOOLS", "At least one tool name is required.")
-
-    specs: list[RestrictedToolSpec] = []
-    for tool_name in dedup_tools:
-        spec = manifest.restricted.get(tool_name)
-        if spec is None:
-            raise _AdoptApiError(404, "UNKNOWN_TOOL", f"Unknown restricted tool {tool_name!r}.")
-        if spec.acquire != "nesvilab_upgrader":
-            raise _spec_error(
-                422,
-                "UNSUPPORTED_ACQUIRE_MODE",
-                f"Tool {spec.name!r} uses acquire={spec.acquire!r}, not 'nesvilab_upgrader'.",
-                spec,
-            )
-        specs.append(spec)
-
-    raw_profile = AcademicProfile(
-        first_name=body.profile.first_name,
-        last_name=body.profile.last_name,
-        email=body.profile.email,
-        institution=body.profile.institution,
-    )
-    try:
-        normalized = academic_profile.validate_academic_profile(raw_profile)
-    except LauncherError as exc:
-        raise _AdoptApiError(422, "INVALID_ACADEMIC_PROFILE", str(exc)) from exc
-
-    items = _validate_batch_agreements(specs, body.accepted_agreements)
-    if body.save_profile:
-        try:
-            academic_profile.save_academic_profile(paths.state_dir, normalized)
-        except LauncherError as exc:
-            raise _AdoptApiError(500, "PROFILE_WRITE_ERROR", str(exc)) from exc
-    return _BatchNesvilabPlan(paths=paths, profile=normalized, items=items)
-
-
-async def _request_one_nesvilab_code(
-    paths: LauncherPaths,
-    tool_name: str,
-    profile: AcademicProfile,
-    agreements: Sequence[str],
-    deps: AcquireDeps,
-) -> dict[str, Any]:
-    try:
-        res = await asyncio.to_thread(request_nesvilab_verification, paths, tool_name, profile, agreements, deps=deps)
-    except AcquireError as exc:
-        return {
-            "tool": tool_name,
-            "ok": False,
-            "error_code": exc.error_code,
-            "message": exc.message,
-            "next_step": exc.next_step,
-        }
-    return {"tool": res.tool, "ok": True, "message": res.message}
-
-
 # ── HTTP Route Handlers ──────────────────────────────────────────────────────
 
 
@@ -461,26 +357,3 @@ async def adopt_detected_restricted_tools(body: AdoptDetectedBody | None = None)
     except _AdoptApiError as exc:
         return JSONResponse(status_code=exc.status_code, content=exc.payload)
     return JSONResponse(status_code=200, content=payload)
-
-
-async def batch_request_nesvilab_codes(body: BatchNesvilabCodesBody) -> JSONResponse:
-    """Validate once and concurrently request Nesvilab verification codes for multiple tools."""
-    from topdown_agent.api import tools_setup
-
-    try:
-        plan = await asyncio.to_thread(_prepare_batch_nesvilab_sync, body)
-    except _AdoptApiError as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.payload)
-    deps = AcquireDeps(resolver=tools_setup._default_resolver(), http_opener=tools_setup._default_http_opener())
-    results = list(
-        await asyncio.gather(
-            *(
-                _request_one_nesvilab_code(plan.paths, tool_name, plan.profile, agreements, deps)
-                for tool_name, agreements in plan.items
-            )
-        )
-    )
-    return JSONResponse(
-        status_code=200,
-        content={"ok": all(r["ok"] for r in results), "email": plan.profile.email, "results": results},
-    )

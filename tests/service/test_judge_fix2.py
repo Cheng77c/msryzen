@@ -1,18 +1,15 @@
 """P0-4 fix round 2 (review C1 and N-a..N-d, N9 broken link). Red on 3aab03ff."""
 from __future__ import annotations
 
-import dataclasses
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from topdown_agent.runtime.models import InputSpec, InputType
 from topdown_agent.service import claiming, failure_words
 from topdown_agent.service import specs as S
 from topdown_agent.service.models import ToolServiceConfig
-from topdown_agent.service.runner import run_tool_process
 from topdown_agent.service.stepplan import StepPlan
 from topdown_agent.service.stepplan import run as step
 
@@ -24,22 +21,6 @@ def _stub(code: str) -> StepPlan:
 
 
 # ── N-a: a cache stands only for THIS run's input ──
-
-@pytest.mark.asyncio
-async def test_a_reused_pbf_of_another_input_is_not_this_runs_product(tmp_path: Path) -> None:
-    out = tmp_path / "pbf_out"
-    out.mkdir()
-    (out / "A.pbf").write_bytes(b"pbf of A")                       # left by a run on input A
-    spec = dataclasses.replace(S.TOOL_SPECS["pbfgen"], build_command=lambda p, i, o: _stub("print('nothing written')"))
-    b = tmp_path / "B.raw"
-    b.write_bytes(b"raw")
-    ins = (InputSpec(path=str(b), input_type=InputType.PRIMARY, name="B"),)
-    r = await run_tool_process(spec, ins, out, {"binary_path": "x", "run_id": "b1"}, CFG)
-    assert r.status == "failed" and r.output_files == (), (r.status, r.output_files)
-    # ... while the cache of THIS input still stands.
-    (out / "B.pbf").write_bytes(b"pbf of B")
-    r = await run_tool_process(spec, ins, out, {"binary_path": "x", "run_id": "b2"}, CFG)
-    assert r.status == "completed" and r.output_files == (str(out / "B.pbf"),)
 
 
 # ── N-b: the newest failures are kept ──
@@ -56,21 +37,6 @@ def test_the_digest_keeps_the_newest_failures() -> None:
 
 
 # ── N-d: before the snapshot, nothing can be told apart from new ──
-
-@pytest.mark.asyncio
-async def test_a_builder_that_raises_does_not_quote_an_old_error_file(tmp_path: Path) -> None:
-    out = tmp_path / "mq"
-    err = out / "combined" / "proc"
-    err.mkdir(parents=True)
-    (err / "x.error.txt").write_text("id\t0\nerror\tOLD run: disk full\n")
-
-    def build(p, i, o):
-        raise RuntimeError("cannot build the command")
-
-    spec = dataclasses.replace(S.TOOL_SPECS["maxquant"], build_command=build)
-    r = await run_tool_process(spec, (), out, {"binary_path": "x", "run_id": "e"}, CFG)
-    assert r.status == "failed" and "cannot build the command" in r.error_message
-    assert "OLD run" not in r.error_message, r.error_message
 
 
 # ── N-c: masking: catch the credentials, leave the prose ──

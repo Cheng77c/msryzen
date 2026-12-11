@@ -57,9 +57,10 @@ from typing import Any, Literal, Mapping
 
 from topdown_agent.common.atomic import write_json_atomic
 from topdown_agent.common.jsonio import StateFileCorrupt, read_json
+from topdown_agent.launcher import offline_packs
 
-from . import tool_discovery, tool_settings, trust
-from .pack_check import _find
+from . import tool_discovery, tool_settings, toolpacks, trust
+from .pack_check import _find, effective_launcher
 
 logger = logging.getLogger(__name__)
 
@@ -75,12 +76,14 @@ CACHE_FILE = "supply-cache.json"
 CACHE_SCHEMA = 1
 
 def __getattr__(name: str) -> Any:
-    """``LICENSED``: the registered tools whose tool.yaml says ``requires.license`` (FR-BYO-1),
+    """``LICENSED``: the registered tools whose meta.yml says ``requires.license`` (FR-BYO-1),
     checked only when the program came from the customer, never for a bundled one. Computed
     on use: this module is imported while the tool declarations load."""
     if name == "LICENSED":
         from .specs import TOOL_SPECS
         return frozenset(n for n, s in TOOL_SPECS.items() if s.license_required)
+    if name in ("ImportedPackResult", "OfflineImportError", "import_offline_pack", "import_offline_packs"):
+        return getattr(offline_packs, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 DETECT_ONLY_REASON = "产品暂时没有对应的工具定义，只检测、不能直接运行"
@@ -167,7 +170,7 @@ def _probe_runtimes() -> dict[str, Any]:
     if dotnet:
         try:
             out = subprocess.run([dotnet, "--list-runtimes"], capture_output=True, text=True,
-                                 timeout=5, check=False).stdout
+                                 encoding="utf-8", errors="replace", timeout=5, check=False).stdout
             majors = sorted({int(m.group(1)) for m in
                              re.finditer(r"^Microsoft\.NETCore\.App (\d+)\.", out, re.M)})
         except (OSError, subprocess.SubprocessError, ValueError):
@@ -277,7 +280,7 @@ _ROLL_MAJOR = frozenset({"major", "latestmajor"})
 
 
 def _declared_dotnet(tool: str | None) -> tuple[int, int | None] | None:
-    """The .NET major a tool's tool.yaml says its program needs (`binary.runtime_version`): used
+    """The .NET major a tool's meta.yml says its program needs (`binary.runtime_version`): used
     when the dll has no `.runtimeconfig.json` of its own. None makes no claim."""
     from .specs import TOOL_SPECS
     return getattr(TOOL_SPECS.get(tool or ""), "dotnet_requires", None)
@@ -535,33 +538,42 @@ def license_problem(tool: str, root: Path | None = None) -> str | None:
 # ── binding a registered tool to a known program ────────────────────────
 
 def known_id(tool: str) -> str | None:
-    """The id (tool_discovery.program) of the program `tool` runs, or None (a user path still works):
-    the one its tool.yaml names (`binary.shares_program_with`), else the program of its own name."""
+    """Return the suite/detect probe id for ``tool``, or None if no probe matches."""
     from .specs import TOOL_SPECS
-    shared = getattr(TOOL_SPECS.get(tool), "shares_program_with", "")
-    if shared:
-        return shared
+    spec = TOOL_SPECS.get(tool)
+    if spec is not None:
+        pack = getattr(spec, "pack", None)
+        if pack is not None and tool_discovery.program(pack.suite_id) is not None:
+            return pack.suite_id
+        shared = getattr(spec, "shares_program_with", "")
+        if shared and tool_discovery.program(shared) is not None:
+            return shared
     return tool if tool_discovery.program(tool) is not None else None
 
 
 def bound_tools(known: str) -> list[str]:
-    """The registered tools that run a detected `known` program, or one found in its install directory."""
+    """Return registered tools bound to probe ``known`` or its declared companions."""
     from .specs import TOOL_SPECS
-    ids = {known, *tool_discovery.COMPANIONS.get(known, ())}
+    prog = tool_discovery.program(known)
+    ids = {known, *(prog.companions if prog is not None else ())}
     return sorted(n for n in TOOL_SPECS if known_id(n) in ids)
 
 
 def detect_only() -> list[str]:
-    """Known programs no registered tool runs: detected and listed, nothing more."""
-    return [k.id for k in tool_discovery.KNOWN_TOOLS if not bound_tools(k.id)]
+    """Return probed external programs with no bound registered tool."""
+    return [p.id for p in tool_discovery.known_probes() if not bound_tools(p.id)]
+
+
+def _is_single_binary_suite(spec: Any, kid: str) -> bool:
+    return getattr(spec, "shares_program_with", "") == kid or len(bound_tools(kid)) <= 1
 
 
 def _filenames(spec: Any, kid: str | None) -> tuple[str, ...]:
-    """The file names a program for `spec` may have (globs, case-insensitive)."""
-    if kid is not None:
-        return tool_discovery.program(kid).files          # type: ignore[union-attr]
-    base = os.path.basename(spec.default_binary).lower()
-    return (base, base + ".exe") if not base.endswith(".exe") else (base, base[:-4])
+    """Return case-insensitive filename globs accepted for ``spec``."""
+    prog = tool_discovery.program(kid) if kid is not None else None
+    return tool_discovery.filenames_for_spec(
+        spec, prog, single_binary=(kid is not None and _is_single_binary_suite(spec, kid)),
+    )
 
 
 # ── detection and its cache ──────────────────────────────────────────────
@@ -569,9 +581,10 @@ def _filenames(spec: Any, kid: str | None) -> tuple[str, ...]:
 @dataclass(frozen=True, slots=True)
 class Snapshot:
     candidates: tuple[dict[str, Any], ...]   # tool_discovery.Candidate fields
-    complete: bool
+    complete: bool                           # internal full inventory (absence inference: MISSING vs UNVERIFIED)
     taken_at: float
     seconds: float
+    partial: bool = False                    # scan ended at depth/entry limit with no errors (external complete=True)
 
 
 _state_lock = threading.Lock()
@@ -580,9 +593,8 @@ _cache_loaded = False
 _generation = 0
 _seq = 0                    # numbers detections in the order they start
 _committed = 0              # the number of the detection whose result is the current one
-_settled = 0                # the detection whose slow step (versions, facts, confirmations) has landed
+_settled = _partial = _failed = 0  # slow-step landed / limit-stopped partial / real failure
 _floor = 0                  # detections numbered up to here are dead (a test reset): they commit nothing
-_failed = 0                 # the detection that ended without settling (a failed probe, scan, time limit): a named state
 _commit_n = 0               # counts every commit (a detection commits twice): the newest one is persisted
 _in_flight: set[int] = set()
 _pending_triggers = 0
@@ -619,7 +631,7 @@ def trigger_detect(
     def _run() -> None:
         global _pending_triggers
         try:
-            detect(source=source, root=root, tools=tools)
+            detect(source=source, root=root, tools=tools, _expected_epoch=epoch)
         finally:
             with _state_lock:
                 if epoch == _reset_epoch:
@@ -677,19 +689,18 @@ _load_lock = threading.Lock()           # one reader of the cache file at a time
 _write_lock = threading.Lock()          # serialises cache-file writes; never held with `_state_lock`
 
 
-def load_cache(root: Path | None = None) -> None:
-    """Read the cache file into memory, once. Only the background detection calls this:
-    no status query reads the disk, and until this has landed the last result is unknown."""
+def load_cache(root: Path | None = None, *, _expected_epoch: int | None = None) -> None:
+    """Read the cache file into memory, once; ignore results superseded by a reset."""
     global _snapshot, _cache_loaded
     with _load_lock:
         with _state_lock:
-            if _cache_loaded:
+            epoch = _reset_epoch if _expected_epoch is None else _expected_epoch
+            if _cache_loaded or _reset_epoch != epoch:
                 return
         loaded = _load_cache(root)
         with _state_lock:
-            if not _cache_loaded:
-                if _snapshot is None:
-                    _snapshot = loaded
+            if not _cache_loaded and _reset_epoch == epoch:
+                _snapshot = loaded if _snapshot is None else _snapshot
                 _cache_loaded = True
 
 
@@ -744,39 +755,48 @@ def _rows(sink: list[tool_discovery.Candidate],
     return rows
 
 
-def detect(*, source: Any = None, budget: float = DETECT_BUDGET_SECONDS,
-           root: Path | None = None, tools: Any = None) -> Snapshot:
-    """Scan this machine for the known programs, within `budget` seconds. Blocking.
+def _limit_only_reports(reports: Any) -> bool:
+    return bool(reports) and all(
+        isinstance(r, Mapping) and r.get("stop_reason") == "limit" and not r.get("unreadable") for r in reports
+    )
 
-    Two steps. First the cheap one: is the program there at all — the registry,
-    App Paths, PATH and the install roots, no file opened. When it finishes the result is
-    committed as a finished scan, so a tool that is not in the package and was not found is
-    `missing` at once. Then the slow one, only for what was found: the version of each program,
-    the Java/.NET facts, and Smart App Control's record. `budget` is how long *this call* waits:
-    when it is spent the call returns what is committed so far and the rest goes on in the
-    worker thread; each step commits when it lands (generation bumped, availability cache
-    dropped), so the next status and agent turn see it with no restart. A scan that did not
-    finish by the budget is committed as incomplete (merged into the previous result, a tool it
-    did not find is `unverified`, never "missing"); the worker keeps scanning up to
-    BACKGROUND_LIMIT_SECONDS and commits the finished scan then. What exists but is not
-    verified yet (a version not read) does not stop anything.
 
-    Commits are numbered: a later-started detection's result is never overwritten by an
-    earlier one's late step. A run already in progress is not touched: a started job holds a
-    frozen plan.
-    """
-    global _seq, _settled, _failed
-    load_cache(root)                           # this runs in the background, never under a query
+def _begin_detect(root: Path | None, expected_epoch: int | None) -> int | None:
+    """Load cache and allocate a detection ticket, returning None if a reset superseded this epoch."""
+    global _seq, _settled, _partial, _failed
     with _state_lock:
+        epoch = _reset_epoch if expected_epoch is None else expected_epoch
+        if _reset_epoch != epoch:
+            return None
+    load_cache(root, _expected_epoch=epoch)    # this runs in the background, never under a query
+    with _state_lock:
+        if _reset_epoch != epoch:
+            return None
         _seq += 1
         ticket = _seq
         _in_flight.add(ticket)
-        _settled = 0                           # the new detection has not finished its slow step
-        _failed = 0
+        _settled = _partial = _failed = 0      # the new detection has not finished its slow step
+        return ticket
+
+
+def detect(*, source: Any = None, budget: float = DETECT_BUDGET_SECONDS,
+           root: Path | None = None, tools: Any = None,
+           _expected_epoch: int | None = None) -> Snapshot:
+    """Scan this machine for known programs within `budget` seconds (blocking).
+
+    Step 1 checks existence (registry, App Paths, PATH, install roots) with no file opens; a full
+    pass commits `Snapshot.complete=True` so unfound tools become `missing`, while an unfinished or
+    limit-truncated scan keeps `Snapshot.complete=False` (merged with prior results; unfound tools
+    stay `unverified`). Step 2 probes versions and Java/.NET facts in the background up to
+    BACKGROUND_LIMIT_SECONDS. Commits are ticket-numbered so older scans never overwrite newer ones.
+    """
+    ticket = _begin_detect(root, _expected_epoch)
+    if ticket is None:
+        return Snapshot((), False, time.time(), 0.0)
     t0 = time.monotonic()
     deadline = t0 + budget
     hard = t0 + max(budget, BACKGROUND_LIMIT_SECONDS)
-    box: dict[str, Any] = {"hit": False, "failed": False, "scan_committed": False}
+    box: dict[str, Any] = {"hit": False, "failed": False, "partial": False, "scan_committed": False}
     box_lock = threading.Lock()
     sink: list[tool_discovery.Candidate] = []
     all_done = threading.Event()
@@ -793,29 +813,32 @@ def detect(*, source: Any = None, budget: float = DETECT_BUDGET_SECONDS,
             return True
         return False
 
-    def scan_snapshot(complete: bool, versions: Any = None) -> Snapshot:
+    def scan_snapshot(complete: bool, versions: Any = None, *, partial: bool = False) -> Snapshot:
         rows = _rows(sink, versions)
         if not complete:                       # merge the last result: from memory, no disk
             prior = snapshot(root)             # (a program gone since is dropped when it is looked up)
             for c in (prior.candidates if prior else ()):
                 rows.setdefault(c["path"], c)
-        return Snapshot(tuple(rows.values()), complete, time.time(), round(time.monotonic() - t0, 3))
+        return Snapshot(tuple(rows.values()), complete, time.time(), round(time.monotonic() - t0, 3), partial)
 
     def work() -> None:
-        global _settled, _failed
+        global _settled, _partial, _failed
         try:
             try:                               # step 1: is it there
                 discovered = tool_discovery.discover(source, *(() if tools is None else (tools,)),
                                                      stop=stop, sink=sink, read_versions=False)
                 if getattr(discovered, "complete", True) is False:
-                    box["failed"] = True
+                    box["partial" if _limit_only_reports(getattr(discovered, "reports", None)) else "failed"] = True
             except Exception:                  # noqa: BLE001 — a scan that fails is an incomplete scan
                 box["failed"] = True
             if superseded():
                 return                         # a later detection owns the result now
-            complete = not box["failed"] and not box["hit"]
+            scan_finished = not box["failed"] and not box["hit"]
+            scan_partial = scan_finished and box["partial"]
+            # Internal inventory completeness excludes limit-truncated scans so absence stays UNVERIFIED.
+            snap_complete = scan_finished and not scan_partial
             with box_lock:
-                _commit(scan_snapshot(complete), ticket, root)
+                _commit(scan_snapshot(snap_complete, partial=scan_partial), ticket, root)
                 box["scan_committed"] = True
             versions, facts = None, None
             slow_ok = not box["failed"]
@@ -836,18 +859,19 @@ def detect(*, source: Any = None, budget: float = DETECT_BUDGET_SECONDS,
                 return                         # out of time or replaced: the slow step did not land
             finally:
                 tool_discovery.set_read_stop(None)
-            snap = scan_snapshot(complete, versions)
+            snap = scan_snapshot(snap_complete, versions, partial=scan_partial and slow_ok)
             _commit(snap, ticket, root, facts=facts)
             with _state_lock:
                 # "settled" means this detection's slow step really landed: still the latest one
-                if ticket == _committed and ticket == _seq and complete and slow_ok:
+                if ticket == _committed and ticket == _seq and scan_finished and slow_ok:
                     _settled = ticket
+                    _partial = ticket if scan_partial else 0
         except Exception:                      # noqa: BLE001 — never an unhandled thread death
             pass
         finally:
             with _state_lock:                  # it ended without settling and nothing newer took over: a failure,
                 _in_flight.discard(ticket)
-                if ticket == _seq and _settled != ticket:      # which the status says instead of "checking"
+                if ticket == _seq and _settled != ticket:
                     _failed = ticket
             all_done.set()
 
@@ -893,7 +917,7 @@ def changed() -> None:
 
 
 def _reset_for_tests() -> None:
-    global _snapshot, _cache_loaded, _facts, _seq, _committed, _commit_n, _settled, _floor, _failed
+    global _snapshot, _cache_loaded, _facts, _seq, _committed, _commit_n, _settled, _partial, _floor, _failed
     global _live_supply_cache, _pending_triggers, _reset_epoch
     with _state_lock:
         # the numbers never go back: a detection a previous test left running keeps a ticket the next
@@ -901,7 +925,7 @@ def _reset_for_tests() -> None:
         _seq += 1
         _floor = _seq
         _reset_epoch += 1
-        _snapshot, _cache_loaded, _committed, _commit_n, _settled, _failed = None, False, 0, 0, 0, 0
+        _snapshot, _cache_loaded, _committed, _commit_n, _settled, _partial, _failed = None, False, 0, 0, 0, 0, 0
         _in_flight.clear()
         _pending_triggers = 0
         _triggers.clear()
@@ -914,19 +938,25 @@ def _reset_for_tests() -> None:
 # ── choosing a program ───────────────────────────────────────────────────
 
 def _detected(tool: str, root: Path | None) -> dict[str, Any] | None:
+    from .specs import TOOL_SPECS
     kid = known_id(tool)
     snap = snapshot(root)
-    if kid is None or snap is None:
+    prog = tool_discovery.program(kid) if kid is not None else None
+    if kid is None or snap is None or prog is None:
         return None
-    primary = tool_discovery.program(kid).files[0].lower()      # type: ignore[union-attr]
-    rows = [c for c in snap.candidates
-            if c["tool"] == kid and os.path.isfile(c["path"])]
+    spec = TOOL_SPECS.get(tool)
+    globs = _filenames(spec, kid) if spec is not None else prog.files
+    primary = globs[0].lower()
+    rows = [
+        c for c in snap.candidates
+        if c["tool"] == kid and os.path.isfile(c["path"])
+        and any(fnmatch.fnmatchcase(os.path.basename(c["path"]).lower(), g.lower()) for g in globs)
+    ]
     if not rows:
         return None
-    def rank(c: dict[str, Any]) -> tuple:
-        return (os.path.basename(c["path"]).lower() == primary,
-                _vtuple(c.get("version") or "") or (), c["path"])
-    return max(rows, key=rank)
+    return max(rows, key=lambda c: (
+        os.path.basename(c["path"]).lower() == primary, _vtuple(c.get("version") or "") or (), c["path"],
+    ))
 
 
 @dataclass(frozen=True, slots=True)
@@ -981,15 +1011,8 @@ def is_startable(path: str) -> bool:
     return _startable(path)
 
 
-def resolve(
-    spec: Any,
-    cfg: Any = None,
-    *,
-    root: Path | None = None,
-    bundled_tools: frozenset[str] | None = None,
-    runtimes: Mapping[str, str] | None = None,
-    roots: Mapping[str, str] | None = None,
-) -> Supply:
+def resolve(spec: Any, cfg: Any = None, *, root: Path | None = None, bundled_tools: frozenset[str] | None = None,
+            runtimes: Mapping[str, str] | None = None, roots: Mapping[str, str] | None = None) -> Supply:
     """The program `spec` runs and where it came from."""
     return _resolve(spec, cfg, root=root, bundled_tools=bundled_tools, runtimes=runtimes, roots=roots)
 
@@ -1010,8 +1033,7 @@ def _resolve(
     supported = tuple(getattr(cfg, "supported_versions", ()) or ())
     declared = cfg is not None and getattr(cfg, "declared", True)
     cfg_binary = cfg.binary if cfg is not None else spec.default_binary
-    cfg_launcher = (cfg.launcher if cfg is not None and cfg.launcher is not None
-                    else spec.launcher)
+    cfg_launcher = effective_launcher(cfg.launcher if cfg is not None else None, spec.launcher)
 
     def customer(state: str, path: str, scanned: Mapping[str, Any] | None = None) -> Supply:
         """A program the customer has (installed, or pointed at): the one candidate check."""
@@ -1023,6 +1045,8 @@ def _resolve(
     user_path = tool_settings.read_paths(root).get(name)
     if user_path:
         return customer(CONFIGURED, user_path)
+    if (pack_hit := offline_packs.find_spec_binary(spec, _startable)) is not None:
+        return Supply(name, INSTALLED, pack_hit[0], cfg_launcher, None, pack_hit[1], "pack_manifest")
 
     def _shipped_supply(state: str, path: str, shipped: Path) -> Supply:
         if not supported:
@@ -1051,7 +1075,7 @@ def _resolve(
     if not governed or ((has_explicit_bin or under is None or cut_bundle)
                         and is_bundled(name, declared, bundled_tools)):
         if (shipped := _find(cfg_binary)) is not None:
-            return _shipped_supply(BUNDLED, cfg_binary, shipped)
+            return _shipped_supply(BUNDLED, toolpacks.bind_bare_program(cfg_binary), shipped)
         if not governed:
             return Supply(name, BUNDLED, cfg_binary, cfg_launcher)
         return customer(INSTALLED, found["path"], found) if found is not None else Supply(
@@ -1071,48 +1095,67 @@ def _resolve(
                   f"「{label}」未随安装包提供，本机也没有检测到；请安装后重新检测，或在设置里指定程序路径")
 
 
-def validate_path(spec: Any, raw: str, cfg: Any = None, *, root: Path | None = None,
-                  runtimes: Mapping[str, str] | None = None) -> tuple[str | None, str | None]:
-    """(normalised path, refusal reason) for a path the user typed. Probes Java/.NET now.
+PathValidationResult = tool_discovery.PathValidationResult
 
-    The file name that counts is the real one (links followed): a link called `topfd` that
-    leads to something else is something else. A tool no program is known for takes only
-    the file its own definition names. On Windows a script (`.bat`, `.cmd`) is not accepted.
-    """
-    if not raw or not raw.strip():
-        return None, "路径不能为空"
-    p = raw.strip()
-    if not (os.path.isabs(p) or re.match(r"^[A-Za-z]:[\\/]", p)):
-        return None, "请填写完整的绝对路径"
-    real = os.path.realpath(p)
-    if not os.path.isfile(real):
-        return None, f"没有这个文件：{p}"
+
+def verify_probe_version(probe: tool_discovery.ProbeSpec, path: str, *, supported: tuple[str, ...] = (),
+                         timeout_seconds: float | None = None, single_binary_suite: bool = True,
+                         ) -> tool_discovery.ProbeVersionResult:
+    """Verify a candidate binary's version against ``probe.version`` inside the tool sandbox."""
+    return tool_discovery.verify_probe_version(
+        probe, path, supported=supported, timeout_seconds=timeout_seconds,
+        single_binary_suite=single_binary_suite, version_problem_fn=version_problem)
+
+
+def validate_path_result(
+    spec: Any, raw: str, cfg: Any = None, *, root: Path | None = None,
+    runtimes: Mapping[str, str] | None = None, timeout_seconds: float | None = None,
+) -> PathValidationResult:
+    """Validate and link-verify a user-supplied program path, returning structured errors."""
     kid = known_id(spec.name)
-    base = os.path.basename(real).lower()
-    globs = _filenames(spec, kid)
-    if not any(fnmatch.fnmatchcase(base, g.lower()) for g in globs):
-        return None, f"这个文件不像是「{spec.label or spec.name}」的程序（应为 {'、'.join(globs)}）"
+    real, err = tool_discovery.check_path_basics(spec, raw, _filenames(spec, kid))
+    if err is not None or real is None:
+        return PathValidationResult(False, None, "INVALID_PATH", err)
     supported = tuple(getattr(cfg, "supported_versions", ()) or ())
     chk = check_candidate(spec.name, real, supported, from_customer=False,
                           facts=runtime_facts(refresh=True), root=root, runtimes=runtimes)
     if chk.problem:
-        return None, chk.problem
-    return real, None
+        return PathValidationResult(False, None, "INVALID_PATH", chk.problem)
+    prog = tool_discovery.program(kid, root=root) if kid is not None else None
+    if prog is not None and prog.version is not None:
+        vres = verify_probe_version(prog, real, supported=supported, timeout_seconds=timeout_seconds,
+                                    single_binary_suite=_is_single_binary_suite(spec, kid))
+        if not vres.ok:
+            return PathValidationResult(False, None, vres.error_code, vres.message, vres.version,
+                                        vres.reported_version, vres.version_source)
+        return PathValidationResult(True, real, None, None, vres.version or chk.version,
+                                    vres.reported_version, vres.version_source or chk.version_source)
+    return PathValidationResult(True, real, None, None, chk.version, None, chk.version_source)
+
+
+def validate_path(spec: Any, raw: str, cfg: Any = None, *, root: Path | None = None,
+                  runtimes: Mapping[str, str] | None = None) -> tuple[str | None, str | None]:
+    """Return ``(normalised_path, refusal_reason)`` for a user-supplied program path."""
+    res = validate_path_result(spec, raw, cfg, root=root, runtimes=runtimes)
+    return (res.path, None) if res.ok else (None, res.message)
 
 
 def summary(root: Path | None = None) -> dict[str, Any]:
     with _state_lock:                           # one look: the snapshot, its number and the flag agree
         snap, gen, settled = _snapshot, _generation, bool(_snapshot and _committed and _settled == _committed)
-        failed = bool(_failed and _failed == _seq)
+        partial, failed = bool(_partial and _partial == _seq), bool(_failed and _failed == _seq)
     only = set(detect_only())
     rows = [{"tool": c["tool"], "label": getattr(tool_discovery.program(c["tool"]), "label", c["tool"]),
              "path": c["path"], "version": c.get("version"), "reason": DETECT_ONLY_REASON}
             for c in (snap.candidates if snap else ()) if c["tool"] in only]
-    return {"generation": gen, "detected": snap is not None,
-            "complete": bool(snap and snap.complete),
-            # the slow step of the last detection (versions, runtimes) has landed too
-            "settled": settled,
-            "failed": failed,                   # the last detection ended without settling: a named state
-            "seconds": snap.seconds if snap else None,
-            "taken_at": snap.taken_at if snap else None,
+    # External API `complete` means "scan finished without error" (True for limit-stopped partial
+    # scans so the UI stops polling without an error banner), unlike Snapshot.complete (full inventory).
+    api_complete = bool(snap and (snap.complete or partial))
+    return {"generation": gen, "detected": snap is not None, "complete": api_complete,
+            "settled": settled, "partial": partial, "failed": failed,
+            "seconds": snap.seconds if snap else None, "taken_at": snap.taken_at if snap else None,
             "detect_only": rows}
+
+
+if __name__ == "__main__":
+    raise SystemExit(offline_packs.main_tool_supply_cli())

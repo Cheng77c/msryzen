@@ -59,11 +59,13 @@ def test_diann_card_avoids_hardcoded_parquet_conflict_with_18x() -> None:
     assert "FileNotFoundError: report.tsv`" not in text
     assert _has(text, "report.tsv", "report.parquet", "declared_outputs", "find_tools")
 
-    sh = (SKILLS / "bio-proteomics-dia-analysis" / "scripts" / "diann_analysis.sh").read_text(encoding="utf-8")
+    sh = (ROOT / "packs" / "diann" / "1.8.2-beta8" / "skills" / "diann" / "scripts" / "diann_analysis.sh").read_text(
+        encoding="utf-8"
+    )
     assert "NOT report.tsv" not in sh
     assert "report.tsv" in sh and "report.parquet" in sh
 
-    cmds = (SKILLS / "bio-proteomics-dia-analysis" / "references" / "diann-commands.md").read_text(encoding="utf-8")
+    cmds = (SKILLS / "bio-proteomics-dia-analysis" / "references" / "dia-commands.md").read_text(encoding="utf-8")
     assert "report.tsv" in cmds and "report.parquet" in cmds
 
     for skill in ("bio-proteomics-dia-analysis", "bio-proteomics-data-import"):

@@ -4,7 +4,7 @@ from tests.agent.test_edit_workflow import _edit, _tab, adapter  # noqa: F401
 
 async def test_empty_optional_source_returns_preflight_details(adapter):
     result = await _edit(adapter, [
-        {"op": "add_step", "step_id": "upstream", "tool": "topfd"},
+        {"op": "add_step", "step_id": "upstream", "tool": "flashdeconv"},
         {"op": "add_step", "step_id": "convert", "tool": "msconvert"},
         {"op": "connect", "from": "upstream", "to": "convert"},
         {"op": "bind_input", "step_id": "convert", "role": "spectra_bruker_d",

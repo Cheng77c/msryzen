@@ -414,7 +414,7 @@ async def test_partial_budget_without_tool_yaml_or_check_returns_resume_guidance
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Partial/budget receipts with missing tool.yaml or unpassed check guide parent to resume integrate_tool."""
+    """Partial/budget receipts with missing pack manifests or unpassed check guide parent to resume integrate_tool."""
     from tests.agent.test_subagent_integrate import _check_tc, _real_check_envelope, _setup_task, _submit_tc
 
     assert task_integrate.PROFILES["integrate_tool"].max_iterations == 50
@@ -435,15 +435,21 @@ async def test_partial_budget_without_tool_yaml_or_check_returns_resume_guidance
     assert res_budget["data"]["stopped_by"] == "budget"
     _assert_receipt_raw_read_guard(res_budget)
     nxt_low = res_budget["data"]["next"].lower()
-    assert "resume" in nxt_low and "integrate_tool" in nxt_low and "tool.yaml" in nxt_low
+    assert "resume" in nxt_low and "integrate_tool" in nxt_low and "suite.yml" in nxt_low
     assert "bash" in nxt_low and "register_toolpack" in nxt_low
     acts = res_budget["data"]["parent_actions"]
     assert acts and "integrate_tool" in acts[0]["detail"]
 
-    write_yaml = AIMessage(content="", tool_calls=[{"id": "w1", "name": "write_file", "args": {
-        "file_path": ".msryzen/toolpacks/demo-tool/tool.yaml", "text": "name: demo-tool\n",
+    write_suite = AIMessage(content="", tool_calls=[{"id": "w1", "name": "write_file", "args": {
+        "file_path": ".msryzen/toolpacks/demo-tool/1.0/suite.yml",
+        "text": "pack_schema: 1\nid: demo-tool\nversion: '1.0'\n",
     }}])
-    responses_unready = [write_yaml, AIMessage(content="", tool_calls=[_check_tc()]), AIMessage(content="stop")]
+    write_meta = AIMessage(content="", tool_calls=[{"id": "w1b", "name": "write_file", "args": {
+        "file_path": ".msryzen/toolpacks/demo-tool/1.0/tools/demo-tool/meta.yml", "text": "id: demo-tool\n",
+    }}])
+    responses_unready = [
+        write_suite, write_meta, AIMessage(content="", tool_calls=[_check_tc()]), AIMessage(content="stop"),
+    ]
     _, task_unready, _, _, _ = _setup_task(
         tmp_path / "unready", monkeypatch, responses_unready,
         check_handler=lambda _p, _a, _r: _real_check_envelope(ready=False, missing=["example"]),
@@ -452,7 +458,9 @@ async def test_partial_budget_without_tool_yaml_or_check_returns_resume_guidance
     assert res_unready["data"]["status"] == "partial"
     assert "resume" in res_unready["data"]["next"].lower() and "integrate_tool" in res_unready["data"]["next"]
 
-    responses_ready = [write_yaml, AIMessage(content="", tool_calls=[_check_tc()]), _submit_tc("ready_to_register")]
+    responses_ready = [
+        write_suite, write_meta, AIMessage(content="", tool_calls=[_check_tc()]), _submit_tc("ready_to_register"),
+    ]
     _, task_ready, _, _, _ = _setup_task(tmp_path / "ready", monkeypatch, responses_ready)
     res_ready = json.loads(await task_ready.ainvoke(args, config={"configurable": {"thread_id": "t-r-res"}}))
     assert res_ready["data"]["status"] == "ready_to_register"
@@ -469,12 +477,16 @@ async def test_partial_with_tool_yaml_and_no_check_omits_after_edits_wording(
     from tests.agent.test_subagent_integrate import _check_tc, _real_check_envelope, _setup_task
 
     args = {"instruction": "Integrate demo", "profile": "integrate_tool", "tool_name": "demo-tool"}
-    write_yaml = AIMessage(content="", tool_calls=[{"id": "w1", "name": "write_file", "args": {
-        "file_path": ".msryzen/toolpacks/demo-tool/tool.yaml", "text": "name: demo-tool\n",
+    write_suite = AIMessage(content="", tool_calls=[{"id": "w1", "name": "write_file", "args": {
+        "file_path": ".msryzen/toolpacks/demo-tool/1.0/suite.yml",
+        "text": "pack_schema: 1\nid: demo-tool\nversion: '1.0'\n",
+    }}])
+    write_meta = AIMessage(content="", tool_calls=[{"id": "w1b", "name": "write_file", "args": {
+        "file_path": ".msryzen/toolpacks/demo-tool/1.0/tools/demo-tool/meta.yml", "text": "id: demo-tool\n",
     }}])
 
     _, task_no_check, _, _, _ = _setup_task(
-        tmp_path / "no_check", monkeypatch, [write_yaml, AIMessage(content="paused without check")],
+        tmp_path / "no_check", monkeypatch, [write_suite, write_meta, AIMessage(content="paused without check")],
     )
     res_no_check = json.loads(await task_no_check.ainvoke(args, config={"configurable": {"thread_id": "t-nc"}}))
     assert res_no_check["data"]["status"] == "partial"
@@ -484,11 +496,12 @@ async def test_partial_with_tool_yaml_and_no_check_omits_after_edits_wording(
     assert "check" in nxt_no_check and "resume" in nxt_no_check
 
     _, task_failed_check, _, _, _ = _setup_task(
-        tmp_path / "failed_check", monkeypatch, [write_yaml, AIMessage(content="", tool_calls=[_check_tc()])],
+        tmp_path / "failed_check", monkeypatch,
+        [write_suite, write_meta, AIMessage(content="", tool_calls=[_check_tc()])],
         check_handler=lambda _p, _a, _r: _real_check_envelope(ready=False, missing=["example"]),
     )
     short_prof = task_integrate.SubagentProfile(
-        name="integrate_tool", max_iterations=2, wall_clock_s=1800.0, max_checks=6, max_summary_chars=4000,
+        name="integrate_tool", max_iterations=3, wall_clock_s=1800.0, max_checks=6, max_summary_chars=4000,
     )
     with monkeypatch.context() as mp:
         mp.setitem(task_integrate.PROFILES, "integrate_tool", short_prof)
@@ -500,13 +513,14 @@ async def test_partial_with_tool_yaml_and_no_check_omits_after_edits_wording(
         "file_path": ".msryzen/toolpacks/demo-tool/extra.txt", "text": "v2",
     }}])
     _, task_edited, _, _, _ = _setup_task(
-        tmp_path / "edited", monkeypatch, [write_yaml, AIMessage(content="", tool_calls=[_check_tc()]), edit_after],
+        tmp_path / "edited", monkeypatch,
+        [write_suite, write_meta, AIMessage(content="", tool_calls=[_check_tc()]), edit_after],
     )
-    short_prof_3 = task_integrate.SubagentProfile(
-        name="integrate_tool", max_iterations=3, wall_clock_s=1800.0, max_checks=6, max_summary_chars=4000,
+    short_prof_4 = task_integrate.SubagentProfile(
+        name="integrate_tool", max_iterations=4, wall_clock_s=1800.0, max_checks=6, max_summary_chars=4000,
     )
     with monkeypatch.context() as mp:
-        mp.setitem(task_integrate.PROFILES, "integrate_tool", short_prof_3)
+        mp.setitem(task_integrate.PROFILES, "integrate_tool", short_prof_4)
         res_edited = json.loads(await task_edited.ainvoke(args, config={"configurable": {"thread_id": "t-ed"}}))
     assert res_edited["data"]["status"] == "partial"
     assert "after edits" in res_edited["data"]["next"].lower()

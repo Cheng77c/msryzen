@@ -1,0 +1,10 @@
+pack_schema: 1
+id: comet
+label: Comet
+probe:
+  files:
+  - comet.exe
+  - comet.*.exe
+  - comet
+  uninstall_names:
+  - ^comet\b

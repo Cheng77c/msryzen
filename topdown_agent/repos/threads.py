@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import ntpath
 import os
 import posixpath
 import secrets
@@ -10,10 +11,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from topdown_agent.common.timeutil import isoformat_z
+from topdown_agent.db.bootstrap import sqlite_uri_path
 from topdown_agent.db.connection import ReadConn, WriteTx
 from topdown_agent.workspace import WorkspaceNotSelectedError
 
@@ -32,13 +34,35 @@ class DemoWorkspaceLimitError(Exception):
     """Raised when the configured demo workspace count ceiling is reached."""
 
 
+def _is_win_path(path: str) -> bool:
+    return (len(path) >= 2 and path[1] == ":" and path[0].isalpha()) or path.startswith("\\\\")
+
+
+def _win_rel_under(root: str, path: str) -> str | None:
+    r_parts = PureWindowsPath(ntpath.normpath(root.replace("/", "\\"))).parts
+    p_parts = PureWindowsPath(ntpath.normpath(path.replace("/", "\\"))).parts
+    if not r_parts or len(p_parts) < len(r_parts):
+        return None
+    if tuple(p.lower() for p in p_parts[:len(r_parts)]) != tuple(p.lower() for p in r_parts):
+        return None
+    return "/".join(p_parts[len(r_parts):])
+
+
 def root_join(abs_path: str, rel: str) -> str:
     """The absolute path of ``rel`` under the root at ``abs_path`` (``rel`` '' is the root)."""
-    return abs_path if rel == "" else posixpath.join(abs_path, rel)
+    if rel == "":
+        return abs_path
+    if _is_win_path(abs_path):
+        return ntpath.normpath(ntpath.join(abs_path, rel.replace("/", "\\")))
+    return posixpath.join(abs_path, rel)
 
 
 def rel_under(root: str, path: str) -> str | None:
     """``path`` relative to ``root`` when it is the root or lies under it (both normalized)."""
+    if not root or not path:
+        return None
+    if _is_win_path(root) or _is_win_path(path):
+        return _win_rel_under(root, path)
     if path == root:
         return ""
     prefix = root if root.endswith("/") else root + "/"
@@ -362,7 +386,7 @@ def find_demo_workspace(database: Path, condition: str, value: str) -> str | Non
 
     The caller supplies an internal SQL column expression and handles SQLite errors.
     """
-    with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, timeout=2)) as connection:
+    with closing(sqlite3.connect(f"{sqlite_uri_path(database).as_uri()}?mode=ro", uri=True, timeout=2)) as connection:
         row = connection.execute(
             "SELECT root.abs_path FROM demo_sessions AS demo "
             "JOIN threads ON threads.thread_id = demo.thread_id "
@@ -379,7 +403,9 @@ def owns_run(database: Path, thread_id: str, run_id: str, *, sweep: bool = False
         return False
     table, column = ("sweep_runs", "run_id") if sweep else ("runs", "job_group_id")
     try:
-        with closing(sqlite3.connect(f"{database.as_uri()}?mode=ro", uri=True, timeout=2)) as connection:
+        with closing(sqlite3.connect(
+            f"{sqlite_uri_path(database).as_uri()}?mode=ro", uri=True, timeout=2,
+        )) as connection:
             row = connection.execute(
                 f"SELECT 1 FROM {table} WHERE {column} = ? AND thread_id = ?", (run_id, thread_id),
             ).fetchone()

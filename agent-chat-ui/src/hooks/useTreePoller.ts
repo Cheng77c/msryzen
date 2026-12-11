@@ -25,7 +25,7 @@ export interface TreeNode {
   parent_version?: number;
   /** DAG upgrade (docs/design/dag-upgrade.md): canonical multi-parent
    *  representation. For single-parent nodes len==1; for merge nodes
-   *  (e.g. IonQuant across N samples) len>=2. `parent_node_id` /
+   *  (e.g. a multi-sample quantification step across N samples) len>=2. `parent_node_id` /
    *  `parent_version` above mirror [0] for backward-compatible
    *  consumers. Optional in the type so unit-test mocks can omit it;
    *  live /trees payloads always send arrays (server-side default

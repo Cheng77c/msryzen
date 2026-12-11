@@ -16,6 +16,8 @@ import { ArrowLeft, ArrowRight, FileText, X } from "lucide-react";
 
 import { isTranslationKey, useT, type Translator } from "@/i18n";
 import { useNodeDetailT } from "@/i18n/node-detail";
+import { resolvePinRescoringTool } from "@/lib/tool-registry/roles";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 
 import type { NodeRunInfo } from "../../bottom-up/hooks/useDagTabStatus";
 import { describeResolvedInput } from "../../bottom-up/plugins/provenance";
@@ -37,9 +39,10 @@ const UNKNOWN_ROLE = "unknown";
  *  display text. An id the dictionary does not know is shown verbatim: threads
  *  recorded before the change carry a Chinese role there, and those rows must
  *  keep reading correctly. */
-function roleLabel(role: string | null, t: Translator): string {
+function roleLabel(role: string | null, t: Translator, pinToolLabel: string): string {
   const key = `inputRole.${role ?? UNKNOWN_ROLE}`;
-  return isTranslationKey(key) ? t(key) : (role as string);
+  if (!isTranslationKey(key)) return role as string;
+  return key === "inputRole.pin" ? t("inputRole.pin", { tool: pinToolLabel }) : t(key);
 }
 
 function Slot({
@@ -163,6 +166,8 @@ export function InputsSection({
 }) {
   const t = useT();
   const nd = useNodeDetailT();
+  const snap = useToolRegistrySnapshot();
+  const pinToolLabel = resolvePinRescoringTool(snap)?.label ?? "PIN";
   const resolved = run?.resolved_inputs ?? [];
 
   return (
@@ -205,7 +210,7 @@ export function InputsSection({
                 }
               >
                 <div className="nd-read__head">
-                  <span className="nd-read__role">{roleLabel(ri.role, t)}</span>
+                  <span className="nd-read__role">{roleLabel(ri.role, t, pinToolLabel)}</span>
                   <span
                     className="nd-read__src"
                     title={

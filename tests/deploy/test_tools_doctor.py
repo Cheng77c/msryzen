@@ -1,61 +1,40 @@
 from __future__ import annotations
 
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
+import yaml
 
-from topdown_agent.tools_doctor import Probe, REQUIRED_PROBES, run_doctor
+from topdown_agent.tools_doctor import (
+    RUNTIME_PROBES,
+    Probe,
+    build_wine_probes,
+    run_doctor,
+)
 
+REPO = Path(__file__).resolve().parents[2]
 
 
 def _via_launcher(monkeypatch, fake_run) -> None:
-    """Answer the doctor's runs with `fake_run(argv) -> CompletedProcess`.
-
-    The smoke run and ldd go through platform_layer.proc (desk-S2B1), so the
-    stand-in sits there; the doctor's own handling of the result is real."""
+    """Answer the doctor's runs with `fake_run(argv) -> CompletedProcess`."""
     from topdown_agent import tools_doctor
     from topdown_agent.platform_layer import proc
 
     def run_sync(argv, **kwargs):
         done = fake_run(list(argv), **kwargs)
-        return (proc.Outcome(reason=proc.EXITED, exit_code=done.returncode, wall_seconds=0.0),
-                done.stdout.encode(), done.stderr.encode())
+        return (
+            proc.Outcome(reason=proc.EXITED, exit_code=done.returncode, wall_seconds=0.0),
+            done.stdout.encode(),
+            done.stderr.encode(),
+        )
 
     monkeypatch.setattr(tools_doctor.proc, "run_sync", run_sync)
 
-def test_required_inventory_covers_full_release_gate() -> None:
-    names = {probe.name for probe in REQUIRED_PROBES}
-    assert {
-        "wine",
-        "msconvert",
-        "topfd",
-        "toppic",
-        "flashdeconv",
-        "pbfgen",
-        "promex",
-        "mspathfindert",
-        "java",
-        "fragpipe",
-        "msfragger",
-        "ionquant",
-        "diann",
-        "percolator",
-        "philosopher",
-        "msbooster",
-        "dotnet8",
-        "maxquant",
-        "wine-prefix",
-        "openms-data",
-        "toppic-libraries",
-    } <= names
 
-
-def test_msconvert_probe_matches_the_packaged_proteowizard_release() -> None:
-    probe = next(probe for probe in REQUIRED_PROBES if probe.name == "msconvert")
-
-    assert probe.expected_version == "3.0.26058"
-    assert probe.version_output == r"ProteoWizard release:\s*3\.0\.26058\b"
+def test_runtime_probes_cover_generic_runtimes_without_analysis_tools() -> None:
+    names = {spec.name for spec in RUNTIME_PROBES}
+    assert names == {"wine", "java", "dotnet8", "rscript"}
 
 
 @pytest.mark.parametrize("custom_prefix", [False, True], ids=["home-default", "environment"])
@@ -68,7 +47,7 @@ def test_wine_prefix_probe_uses_current_environment(tmp_path, monkeypatch, custo
     else:
         monkeypatch.delenv("WINEPREFIX", raising=False)
     prefix.mkdir(parents=True)
-    probe = next(probe for probe in REQUIRED_PROBES if probe.name == "wine-prefix")
+    probe = next(probe for probe in build_wine_probes() if probe.name == "wine-prefix")
 
     report = run_doctor(probes=(probe,), root=Path("/"), execute=False)
 
@@ -87,7 +66,9 @@ def test_smoke_command_uses_current_wine_prefix(tmp_path, monkeypatch, custom_pr
         monkeypatch.setenv("WINEPREFIX", str(prefix))
     else:
         monkeypatch.delenv("WINEPREFIX", raising=False)
-    binary = tmp_path / "tool"
+    binary_dir = tmp_path / "tool-bin"
+    binary_dir.mkdir()
+    binary = binary_dir / "tool"
     binary.write_text("synthetic tool", encoding="utf-8")
     observed = []
 
@@ -125,7 +106,7 @@ def test_unresolved_dynamic_library_fails_even_when_tool_runs(
 ) -> None:
     binary = tmp_path / "opt" / "example" / "tool"
     binary.parent.mkdir(parents=True)
-    binary.write_text("binary", encoding="utf-8")
+    binary.write_bytes(b"\x7fELFbinary")
     binary.chmod(0o755)
 
     def fake_run(argv, **kwargs):
@@ -229,3 +210,53 @@ def test_version_mismatch_fails_even_when_usage_output_matches(
 
     assert report["ok"] is False
     assert report["checks"][0]["reason"] == "expected version output is missing"
+
+
+@pytest.mark.parametrize(
+    ("stdout", "expect_ok"),
+    [
+        ("sage 0.14.6\n", True),
+        ("sage 0.14.7\n", True),
+        ("sage 0.13.9\n", False),
+    ],
+)
+def test_pack_smoke_regex_handles_sage_patch_skew(
+    tmp_path: Path,
+    monkeypatch,
+    stdout: str,
+    expect_ok: bool,
+) -> None:
+    suite_doc = yaml.safe_load((REPO / "packs/sage/0.14.7/suite.yml").read_text(encoding="utf-8"))
+    smoke = suite_doc["probe"]["smoke"]
+    binary = tmp_path / "bin" / "sage"
+    binary.parent.mkdir(parents=True)
+    binary.write_text("binary", encoding="utf-8")
+    binary.chmod(0o755)
+
+    _via_launcher(
+        monkeypatch,
+        lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, stdout=stdout, stderr=""),
+    )
+    probe = Probe(
+        name="sage",
+        artifact=str(binary),
+        command=("{artifact}", *smoke["args"]),
+        expected_output=smoke["expect_regex"],
+        executable=True,
+    )
+    report = run_doctor(probes=(probe,), root=Path("/"))
+    assert report["ok"] is expect_ok, report
+
+
+def test_unsafe_backreference_smoke_regex_fails_closed(tmp_path: Path, monkeypatch) -> None:
+    binary = tmp_path / "tool"
+    binary.write_text("binary", encoding="utf-8")
+    binary.chmod(0o755)
+    _via_launcher(
+        monkeypatch,
+        lambda argv, **kwargs: subprocess.CompletedProcess(argv, 0, stdout="aa\n", stderr=""),
+    )
+    probe = Probe(name="evil", artifact=str(binary), command=("{artifact}",), expected_output=r"(a+)\1")
+    report = run_doctor(probes=(probe,), root=Path("/"))
+    assert report["ok"] is False
+    assert "backreference" in report["checks"][0]["reason"]

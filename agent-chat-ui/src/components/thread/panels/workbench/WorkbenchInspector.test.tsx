@@ -65,10 +65,26 @@ function tool(name: string, extra: Partial<RegistryTool> = {}): RegistryTool {
 }
 
 const TOOLS = [
-  tool("msconvert"),
-  tool("philosopher-database"),
-  // Its .tsv is a psm_tsv, which the viewer registry shows with its facts.
-  tool("toppic", { declared_outputs: [{ pattern: "*.tsv", type: "psm_tsv" }] }),
+  tool("msconvert", {
+    declared_inputs: [
+      { role: "spectra", type: "raw", extensions: [".raw"], required: false, from: "nearest", as: null },
+      { role: "spectra_mzml", type: "mzml", extensions: [".mzML"], required: false, from: "nearest", as: null },
+    ],
+  }),
+  tool("philosopher-database", {
+    declared_inputs: [
+      { role: "database", type: "fasta", extensions: [".fasta", ".fa"], required: true, from: "nearest", as: null },
+    ],
+    declared_outputs: [{ pattern: "*-decoys-*.fas", type: "fasta.target_decoy", required: true }],
+  }),
+  // Its .tsv is a psm_tsv, which the viewer registry shows with its facts;
+  // it also declares prsm_tsv as a viewer-td-capable output type.
+  tool("toppic", {
+    declared_outputs: [
+      { pattern: "*_prsm*.tsv", type: "prsm_tsv" },
+      { pattern: "*.tsv", type: "psm_tsv" },
+    ],
+  }),
   tool("percolator"),
 ];
 

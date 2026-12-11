@@ -1,0 +1,21 @@
+pack_schema: 1
+id: msfragger
+version: '4.4'
+pack_rev: 1
+license:
+  spdx: proprietary
+  redistributable: false
+  terms_url: https://msfragger-upgrader.nesvilab.org/msfragger/LICENSE-ACADEMIC.pdf
+platforms:
+  linux-64:
+    source: manual
+  win-64:
+    source: manual
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - MSFragger*.jar
+  uninstall_names:
+  - msfragger

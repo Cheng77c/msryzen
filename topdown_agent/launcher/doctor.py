@@ -25,7 +25,7 @@ from topdown_agent.launcher.probes import (
 )
 from topdown_agent.launcher.runner import ProcessRunner, RealProcessRunner
 from topdown_agent.launcher.state import LauncherStatus, read_status
-from topdown_agent.platform_layer import launcher_posix
+from topdown_agent.platform_layer import IS_WINDOWS, bwrap_probe, launcher_posix
 
 _SPOT_CHECK_LIMIT = 16
 
@@ -61,6 +61,7 @@ class DoctorContext:
 
 
 DoctorHook = Callable[[DoctorContext], list[DoctorCheck]]
+BwrapProbeFn = Callable[[], tuple[bool, str]]
 
 #: Extension hook slots reserved for tools (L-4/L-5) and model checks (L-8).
 EXTENSION_SLOTS: tuple[str, ...] = ("tools", "models")
@@ -233,6 +234,27 @@ def check_services_ready(
     return DoctorCheck("services", CheckStatus.PASS, "all 4 services ready")
 
 
+def check_bwrap_sandbox(
+    runner: ProcessRunner,
+    *,
+    probe_fn: BwrapProbeFn | None = None,
+) -> DoctorCheck:
+    """Verify bubblewrap (bwrap) and unprivileged userns availability for custom/workspace packs."""
+    if IS_WINDOWS:
+        return DoctorCheck("bwrap", CheckStatus.SKIP, "not required on Windows")
+
+    if probe_fn is not None:
+        ok, detail = probe_fn()
+    else:
+        def _run(argv: list[str]) -> bwrap_probe.RunResult:
+            return runner.run_oneshot(argv, env={}, cwd=Path("/"), timeout=5.0)
+
+        ok, detail = bwrap_probe.probe_bwrap(run_fn=_run)
+    if ok:
+        return DoctorCheck("bwrap", CheckStatus.PASS, "ok (bubblewrap userns available)")
+    return DoctorCheck("bwrap", CheckStatus.FAIL, f"{detail}. {bwrap_probe.bwrap_remediation(detail)}")
+
+
 def run_doctor(
     paths: LauncherPaths,
     env: LauncherEnv,
@@ -240,6 +262,7 @@ def run_doctor(
     runner: ProcessRunner | None = None,
     port_probe: PortProbe = is_port_free,
     extra_hooks: Sequence[DoctorHook] = (),
+    bwrap_probe_fn: BwrapProbeFn | None = None,
 ) -> list[DoctorCheck]:
     """Execute all built-in launcher diagnostics and registered extension hooks."""
     active_runner = runner or RealProcessRunner()
@@ -252,6 +275,7 @@ def run_doctor(
         check_socket_path(paths),
         check_ports(paths, status, port_probe),
         check_services_ready(paths, runtime, status, active_runner),
+        check_bwrap_sandbox(active_runner, probe_fn=bwrap_probe_fn),
     ]
     ctx = DoctorContext(paths=paths, runtime=runtime, status=status, env=env, runner=active_runner)
     for slot in EXTENSION_SLOTS:

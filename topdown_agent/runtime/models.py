@@ -25,9 +25,9 @@ ToolName = str
 DatasetKind = Literal[
     "raw",             # .raw / .wiff / .d — fresh acquisition
     "converted",       # .mzML / .mzXML — output of any converter
-    "deconv_result",   # *_ms2.msalign + *_ms2.feature pair — topfd/flashdeconv output
-    "pbfgen_result",   # .pbf — pbfgen output
-    "promex_result",   # .pbf + .ms1ft pair — promex output (with sibling pbf)
+    "deconv_result",   # *_ms2.msalign + *_ms2.feature pair — deconvolution output
+    "pbfgen_result",   # .pbf — binary spectra container output
+    "promex_result",   # .pbf + .ms1ft pair — MS1 feature output (with sibling pbf)
 ]
 
 
@@ -37,8 +37,8 @@ class DatasetKindSlot:
     filename-suffix patterns the basename must end with (case-insensitive).
     Use a bare extension (``.msalign``) for permissive slots, or include
     more of the stem (``_ms2.msalign``) when only one variant works
-    downstream — the TopFD/FlashDeconv ``_ms1.*`` outputs are valid files
-    but TopPIC can't consume them, so the deconv_result slots tighten
+    downstream — ``_ms1.*`` outputs are valid files but downstream top-down
+    search cannot consume them, so the deconv_result slots tighten
     here. ``label`` is the user-facing field name in the upload dialog.
     """
     label: str
@@ -55,45 +55,68 @@ class DatasetKindSpec:
     require_matching_stem: bool
 
 
-DATASET_KIND_SPEC: dict[str, DatasetKindSpec] = {
-    "raw": DatasetKindSpec(
-        slots=(DatasetKindSlot("raw spectrum", (".raw", ".wiff", ".d")),),
-        producing_tool=None,
-        require_matching_stem=False,
-    ),
-    "converted": DatasetKindSpec(
-        slots=(DatasetKindSlot("converted spectrum", (".mzml", ".mzxml")),),
-        producing_tool=None,
-        require_matching_stem=False,
-    ),
-    # TopFD / FlashDeconv emit both ``_ms1.*`` and ``_ms2.*`` outputs.
-    # Only the MS2 pair feeds TopPIC — picking ``_ms1.msalign`` here
-    # results in a runtime "TopFD feature file does not exist" error
-    # because TopPIC looks for ``{stem}.feature`` and the matching
-    # ``_ms1.feature`` is not what TopPIC needs. Locking the slot
-    # suffix to ``_ms2.*`` makes the wrong choice unselectable.
-    "deconv_result": DatasetKindSpec(
-        slots=(
-            DatasetKindSlot("MS2 msalign", ("_ms2.msalign",)),
-            DatasetKindSlot("MS2 feature", ("_ms2.feature",)),
+def _producer_by_output_type(output_type: str, *, prefer_tuning: bool = False) -> str | None:
+    """Resolve the canonical builtin producing tool for a dataset kind from TOOL_SPECS."""
+    from topdown_agent.service.specs import TOOL_SPECS
+
+    cands = [
+        (tid, spec)
+        for tid, spec in sorted(TOOL_SPECS.items())
+        if getattr(spec, "origin", "builtin") == "builtin"
+        and output_type in {o.type for o in getattr(spec, "outputs", ())}
+    ]
+    if not cands:
+        return None
+    if prefer_tuning:
+        cands.sort(
+            key=lambda item: (
+                0 if bool((getattr(getattr(item[1], "pack", None), "tuning", None) or {}).get("knobs")) else 1,
+                item[0],
+            )
+        )
+    return cands[0][0]
+
+
+def _build_dataset_kind_spec() -> dict[DatasetKind, DatasetKindSpec]:
+    return {
+        "raw": DatasetKindSpec(
+            slots=(DatasetKindSlot("raw spectrum", (".raw", ".wiff", ".d")),),
+            producing_tool=None,
+            require_matching_stem=False,
         ),
-        producing_tool="topfd",
-        require_matching_stem=True,
-    ),
-    "pbfgen_result": DatasetKindSpec(
-        slots=(DatasetKindSlot(".pbf file", (".pbf",)),),
-        producing_tool="pbfgen",
-        require_matching_stem=False,
-    ),
-    "promex_result": DatasetKindSpec(
-        slots=(
-            DatasetKindSlot(".pbf file", (".pbf",)),
-            DatasetKindSlot(".ms1ft feature", (".ms1ft",)),
+        "converted": DatasetKindSpec(
+            slots=(DatasetKindSlot("converted spectrum", (".mzml", ".mzxml")),),
+            producing_tool=None,
+            require_matching_stem=False,
         ),
-        producing_tool="promex",
-        require_matching_stem=True,
-    ),
-}
+        # Deconvolution emits both ``_ms1.*`` and ``_ms2.*`` outputs. Only the
+        # MS2 pair feeds downstream top-down search; locking the slot suffix to
+        # ``_ms2.*`` makes the wrong choice unselectable.
+        "deconv_result": DatasetKindSpec(
+            slots=(
+                DatasetKindSlot("MS2 msalign", ("_ms2.msalign",)),
+                DatasetKindSlot("MS2 feature", ("_ms2.feature",)),
+            ),
+            producing_tool=_producer_by_output_type("msalign.ms2", prefer_tuning=True),
+            require_matching_stem=True,
+        ),
+        "pbfgen_result": DatasetKindSpec(
+            slots=(DatasetKindSlot(".pbf file", (".pbf",)),),
+            producing_tool=_producer_by_output_type("pbf"),
+            require_matching_stem=False,
+        ),
+        "promex_result": DatasetKindSpec(
+            slots=(
+                DatasetKindSlot(".pbf file", (".pbf",)),
+                DatasetKindSlot(".ms1ft feature", (".ms1ft",)),
+            ),
+            producing_tool=_producer_by_output_type("ms1ft"),
+            require_matching_stem=True,
+        ),
+    }
+
+
+DATASET_KIND_SPEC: dict[DatasetKind, DatasetKindSpec] = _build_dataset_kind_spec()
 
 
 # `os.path.basename`, not `rsplit("/")`: a path recorded on Windows separates
@@ -188,10 +211,10 @@ def infer_dataset_kind_from_path(path: str) -> str:
     if ext in {".raw", ".wiff", ".d"}:
         return "raw"
     if ext == ".msalign":
-        # Standalone .msalign without sibling .feature can't actually run
-        # toppic, but tagging it as deconv_result lets the user pair the
-        # feature file in a later upload. The frontend already disables
-        # toppic submit when feature is missing (input-derivation).
+        # Standalone .msalign without sibling .feature cannot run downstream
+        # search yet, but tagging it as deconv_result lets the user pair the
+        # feature file in a later upload. The frontend disables search submit
+        # when feature is missing (input-derivation).
         return "deconv_result"
     if ext == ".pbf":
         return "pbfgen_result"
@@ -250,7 +273,7 @@ class InputSpec:
     is_required: bool = True
     # When set, the file is staged into output_dir under this name instead of
     # its original filename.  Used when the tool binary expects a specific name
-    # convention (e.g. TopPIC derives the feature file name from the msalign stem).
+    # convention (e.g. a search engine deriving the feature file name from the msalign stem).
     staged_as: str | None = None
 
 
@@ -295,7 +318,7 @@ class NodeFact:
     parent_version: int = 1
     latest_run_id: str | None = None
     # DAG upgrade (docs/design/dag-upgrade.md): a child may reference
-    # multiple parents (merge nodes such as IonQuant across N samples).
+    # multiple parents (merge nodes such as cross-sample quantification across N samples).
     # `parent_node_ids` / `parent_versions` are the canonical multi-parent
     # representation; the legacy `parent_node_id` / `parent_version`
     # fields above mirror the first entry for backward compatibility

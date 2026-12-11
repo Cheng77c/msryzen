@@ -1,0 +1,39 @@
+id: mods_loaded
+kind: modifications_log
+stage_markers:
+- match: 'Zero unexpected shift search - '
+  suffixes:
+  - started.
+  - finished.
+  stage: zero_shift
+- match: 'Variable PTM search - '
+  suffixes:
+  - started.
+  - finished.
+  stage: variable_ptm
+- match: 'One unexpected shift search - '
+  suffixes:
+  - started.
+  - finished.
+  stage: one_shift
+- match: 'Multiple unexpected shifts search - '
+  suffixes:
+  - started.
+  - finished.
+  stage: multiple_shifts
+- match: 'PTM characterization - '
+  suffixes:
+  - started.
+  - finished.
+  stage: local_ptm_characterization
+sections:
+  Variable:
+    begin: Variable modifications BEGIN
+    end: Variable modifications END
+  Fixed:
+    begin: Fixed modifications BEGIN
+    end: Fixed modifications END
+  Localization:
+    begin: Localization modifications BEGIN
+    end: Localization modifications END
+row_regex: ^\s*(?P<name>.*?)\s+(?P<mass>[+-]?(?:\d*\.)?\d+(?:[eE][+-]?\d+)?)\s+(?P<residues>[A-Z*]+)\s*$

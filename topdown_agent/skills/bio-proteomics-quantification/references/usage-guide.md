@@ -13,7 +13,7 @@ pip install numpy pandas scipy
 
 ## Quick Start
 Tell your AI agent what you want to do:
-- "Summarize my MaxQuant peptides to protein level with MSstats"
+- "Summarize my tool:maxquant peptides to protein level with MSstats"
 - "Run the real MaxLFQ algorithm on my peptide intensity matrix"
 - "Extract TMT reporter ions and correct for isotope impurity"
 - "Bridge my multiple TMT plexes with an IRS reference channel"
@@ -22,7 +22,7 @@ Tell your AI agent what you want to do:
 ## Example Prompts
 
 ### Label-Free Summarization
-> "Convert my MaxQuant evidence.txt into normalized protein-level abundances using MSstats Tukey median polish"
+> "Convert my tool:maxquant evidence.txt into normalized protein-level abundances using MSstats Tukey median polish"
 
 > "Run iq::maxLFQ on my peptide quant matrix instead of median centering"
 
@@ -45,7 +45,7 @@ Tell your AI agent what you want to do:
 
 ## What the Agent Will Do
 1. Identify the labeling strategy (LFQ, TMT/iTRAQ, SILAC) and the signal origin it implies
-2. Load peptide/PSM/reporter data and replace MaxQuant zeros with NaN before any transform
+2. Load peptide/PSM/reporter data and replace tool:maxquant zeros with NaN before any transform
 3. Apply normalization appropriate to the data (median centering for LFQ; sample-loading then IRS across TMT plexes)
 4. Summarize peptides to proteins (MSstats Tukey median polish or iq::maxLFQ), reporting the summarizer chosen
 5. For TMT, extract and impurity-correct reporter ions with lot-specific Certificate values
@@ -53,7 +53,7 @@ Tell your AI agent what you want to do:
 7. Run a sensitivity check across at least two summarizers and hand the matrix to differential-abundance
 
 ## Tips
-- Replace MaxQuant zeros with NaN first; log2(0) is -inf and corrupts every transform
+- Replace tool:maxquant zeros with NaN first; log2(0) is -inf and corrupts every transform
 - Median centering is a normalizer, not a summarizer, and it is NOT MaxLFQ; call iq::maxLFQ for the real algorithm
 - Report the summarization method as prominently as the statistical test; it moves the answer more
 - TMT ratio compression is physical and cannot be normalized away; attack it with SPS-MS3, narrow windows, or ion mobility
@@ -62,11 +62,11 @@ Tell your AI agent what you want to do:
 - Spectral counting / NSAF is largely obsolete; keep it as historical context, not a recommendation
 
 ## Related Skills
-- data-import - Parse MaxQuant/DIA-NN outputs and pick the right intensity column before quantifying
+- data-import - Parse tool:maxquant/tool:diann outputs and pick the right intensity column before quantifying
 - protein-inference - Razor/shared-peptide group assignment that determines which protein a peptide counts toward
 - differential-abundance - Statistical testing, missing-value modeling, and the downshift false-positive trap
 - proteomics-qc - CV, correlation, and PCA checks that confirm normalization worked
-- dia-analysis - DIA fragment-level MaxLFQ and DIA-NN execution
+- dia-analysis - DIA fragment-level MaxLFQ and tool:diann execution
 - differential-expression/de-results - Shared empirical-Bayes and FDR conventions for expression matrices
 - data-visualization/heatmaps-clustering - Visualize the normalized abundance matrix
 - workflows/proteomics-pipeline - End-to-end pipeline that calls this skill for the quant step

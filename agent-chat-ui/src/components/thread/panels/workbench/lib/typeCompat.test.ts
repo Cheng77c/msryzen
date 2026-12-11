@@ -2,50 +2,56 @@ import { describe, expect, it } from "vitest";
 
 import type { ArtifactTypeTable } from "@/lib/tool-registry/artifact-types";
 import type { RegistryTool } from "@/lib/tool-registry/registry";
-import {
-  BU_CONNECTION_RULES,
-  isConnectionAllowed,
-} from "../../bottom-up/plugins/connectionRules";
 import { translate, type Translator } from "@/i18n";
-import { canConnect } from "./typeCompat";
+import {
+  canConnect,
+  describeConnectionRejection,
+  wouldCreateCycle,
+} from "./typeCompat";
 
-// 词典的键集合由 i18n 自己的测试盯着；这里只要一个中文翻译函数。
 const t: Translator = (key, params) => translate("zh", key, params);
 
-/** The real manifest declarations (`/api/tools` → declared_inputs /
- *  declared_outputs), trimmed to the type ids: what each tool says it
- *  produces, and each input slot as [role, type]. Generated from
- *  service/specs.py's TOOL_SPECS. */
-type Decl = { out: string[]; in: [string, string][] };
+/** Real manifest declarations (`/api/tools` -> declared_inputs / declared_outputs),
+ *  kept locked to service/specs.py TOOL_SPECS by tests/service/test_connection_rules.py. */
+type DeclInput = [string, string, boolean, string[]];
+type Decl = { out: string[]; in: DeclInput[] };
 
+// DECLARED_START
 const DECLARED: Record<string, Decl> = {
-  "abacus":                { out: ["combined_tsv", "tsv"], in: [["peptides", "pepxml.interact"], ["proteins", "protxml"], ["psms", "psm_tsv"]] },
-  "crystalc":              { out: ["pepxml"], in: [["database", "fasta"], ["psms", "pepxml"], ["spectra", "mzml"]] },
-  "diann":                 { out: ["diann_report", "file", "tsv"], in: [["library", "speclib_tsv"], ["spectra", "mzml"], ["spectra_bruker_d", "bruker_d"], ["spectra_mzxml", "mzxml"], ["spectra_raw", "raw"]] },
-  "diatracer":             { out: ["mzml"], in: [["spectra", "bruker_d"]] },
-  "diaumpire":             { out: ["mzml"], in: [["spectra", "mzml"], ["spectra_mzxml", "mzxml"]] },
-  "easypqp":               { out: ["speclib_tsv"], in: [["pepxml", "pepxml"], ["pepxml_xml", "file"], ["psms", "psm_tsv"], ["spectra", "mzml"], ["spectra_mzxml", "mzxml"]] },
-  "freequant":             { out: ["ion_tsv", "peptide_tsv", "psm_tsv.quant"], in: [["psms", "psm_tsv"], ["spectra", "mzml"], ["spectra_bruker_d", "bruker_d"], ["spectra_mzxml", "mzxml"], ["spectra_raw", "raw"]] },
-  "ionquant":              { out: ["combined_tsv", "file", "ion_tsv", "peptide_tsv", "protein_tsv", "psm_tsv.quant"], in: [["annotation", "annotation_tsv"], ["glyco_masses", "file"], ["psms", "psm_tsv"], ["spectra", "mzml"], ["spectra_mzxml", "mzxml"]] },
-  "iprophet":              { out: ["pepxml.interact"], in: [["psms", "pepxml.interact"]] },
-  "labelquant":            { out: ["ion_tsv", "peptide_tsv", "psm_tsv.quant"], in: [["psms", "psm_tsv"], ["spectra", "mzml"], ["spectra_bruker_d", "bruker_d"], ["spectra_mzxml", "mzxml"], ["spectra_raw", "raw"]] },
-  "maxquant":              { out: ["maxquant_txt"], in: [["database", "fasta"], ["spectra", "raw"], ["spectra_bruker_d", "bruker_d"], ["spectra_mzml", "mzml"]] },
-  "msbooster":             { out: ["pin"], in: [["fragger_params", "fragger_params"], ["pin", "pin"], ["spectra", "mzml"], ["spectra_mzxml", "mzxml"]] },
-  "msconvert":             { out: ["file", "mgf", "mzml", "mzxml"], in: [["spectra", "raw"], ["spectra_bruker_d", "bruker_d"], ["spectra_mzml", "mzml"], ["spectra_mzxml", "mzxml"], ["spectra_wiff", "wiff"]] },
-  "msfragger-closed":      { out: ["fragger_params", "pepxml", "pin"], in: [["database", "fasta"], ["spectra", "mzml"], ["spectra_mzxml", "mzxml"]] },
-  "opair":                 { out: ["psm_tsv"], in: [["psms", "psm_tsv"], ["spectra", "mzml"], ["spectra_mzxml", "mzxml"]] },
-  "peptideprophet":        { out: ["pepxml.interact"], in: [["database", "fasta"], ["psms", "pepxml"]] },
-  "percolator":            { out: ["percolator_tsv"], in: [["pin", "pin"], ["pin_tsv", "tsv"]] },
-  "percolator-to-pepxml":  { out: ["pepxml.interact"], in: [["pepxml", "pepxml"], ["percolator_psms", "percolator_tsv"], ["pin", "pin"], ["spectra", "mzml"]] },
-  "philosopher-database":  { out: ["fasta.target_decoy"], in: [["database", "fasta"]] },
-  "philosopher-report":    { out: ["file", "ion_tsv", "peptide_tsv", "protein_tsv", "psm_tsv"], in: [["database", "fasta"], ["psms", "pepxml.interact"]] },
-  "proteinprophet":        { out: ["protxml"], in: [["psms", "pepxml.interact"]] },
-  "ptmprophet":            { out: ["pepxml.mod"], in: [["psms", "pepxml.interact"], ["spectra", "mzml"], ["spectra_mzxml", "mzxml"]] },
-  "ptmshepherd":           { out: ["file", "ptmshepherd_tsv"], in: [["psms", "psm_tsv"], ["spectra", "mzml"]] },
-  "tmtintegrator":         { out: ["tmt_abundance_tsv", "tsv"], in: [["annotation", "annotation_tsv"], ["psms", "psm_tsv.quant"]] },
-  "topfd":                 { out: ["feature.ms1", "feature.ms2", "file", "msalign.ms1", "msalign.ms2"], in: [["spectra", "mzml"], ["spectra_mzxml", "mzxml"]] },
-  "toppic":                { out: ["file", "proteoform_tsv", "prsm_tsv"], in: [["database", "fasta"], ["feature", "feature.ms2"], ["spectra", "msalign.ms2"]] },
+  "abacus": { "out": ["combined_tsv.peptide", "combined_tsv.protein", "tsv"], "in": [["peptides", "pepxml.interact", false, []], ["proteins", "protxml", false, []], ["psms", "psm_tsv", true, []]] },
+  "crystalc": { "out": ["pepxml"], "in": [["database", "fasta", true, []], ["psms", "pepxml", true, []], ["spectra", "mzml", true, []]] },
+  "decoy-database": { "out": ["fasta.target_decoy"], "in": [["database", "fasta", true, []]] },
+  "diann": { "out": ["diann_pg_matrix", "diann_report", "file", "tsv"], "in": [["library", "speclib_tsv", false, []], ["spectra", "mzml", false, []], ["spectra_bruker_d", "bruker_d", false, []], ["spectra_mzxml", "mzxml", false, []], ["spectra_raw", "raw", false, []]] },
+  "diatracer": { "out": ["mzml"], "in": [["spectra", "bruker_d", true, []]] },
+  "diaumpire": { "out": ["mzml"], "in": [["spectra", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []]] },
+  "easypqp": { "out": ["speclib_tsv"], "in": [["pepxml", "pepxml", false, []], ["pepxml_xml", "file", false, []], ["psms", "psm_tsv", true, []], ["spectra", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []]] },
+  "flashdeconv": { "out": ["feature.ms1", "feature.ms2", "msalign.ms1", "msalign.ms2", "mzml", "tsv"], "in": [["spectra", "mzml", true, []]] },
+  "freequant": { "out": ["ion_tsv", "peptide_tsv", "psm_tsv.quant"], "in": [["psms", "psm_tsv", true, []], ["spectra", "mzml", false, []], ["spectra_bruker_d", "bruker_d", false, []], ["spectra_mzxml", "mzxml", false, []], ["spectra_raw", "raw", false, []]] },
+  "ionquant": { "out": ["combined_tsv", "file", "ion_tsv", "peptide_tsv", "protein_tsv", "psm_tsv.quant"], "in": [["annotation", "annotation_tsv", false, []], ["glyco_masses", "file", false, []], ["psms", "psm_tsv", true, []], ["spectra", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []]] },
+  "iprophet": { "out": ["pepxml.interact"], "in": [["psms", "pepxml.interact", true, []]] },
+  "labelquant": { "out": ["ion_tsv", "peptide_tsv", "psm_tsv.quant"], "in": [["psms", "psm_tsv", true, []], ["spectra", "mzml", false, []], ["spectra_bruker_d", "bruker_d", false, []], ["spectra_mzxml", "mzxml", false, []], ["spectra_raw", "raw", false, []]] },
+  "maxquant": { "out": ["maxquant_txt", "maxquant_txt.evidence", "maxquant_txt.protein_groups"], "in": [["database", "fasta", true, ["fasta.target_decoy"]], ["spectra", "raw", false, []], ["spectra_bruker_d", "bruker_d", false, []], ["spectra_mzml", "mzml", false, []]] },
+  "msbooster": { "out": ["pin"], "in": [["fragger_params", "fragger_params", true, []], ["pin", "pin", true, []], ["spectra", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []]] },
+  "msconvert": { "out": ["file", "mgf", "mzml", "mzxml"], "in": [["spectra", "raw", false, []], ["spectra_bruker_d", "bruker_d", false, []], ["spectra_mzml", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []], ["spectra_wiff", "wiff", false, []]] },
+  "msfragger-closed": { "out": ["fragger_params", "pepxml", "pin"], "in": [["database", "fasta", true, []], ["spectra", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []]] },
+  "mspathfindert": { "out": ["ic_tsv", "mzid"], "in": [["database", "fasta", true, []], ["feature", "ms1ft", false, []], ["spectra", "pbf", false, []], ["spectra_mzml", "mzml", false, []], ["spectra_raw", "raw", false, []]] },
+  "opair": { "out": ["psm_tsv"], "in": [["psms", "psm_tsv", true, []], ["spectra", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []]] },
+  "pbfgen": { "out": ["pbf"], "in": [["spectra", "raw", false, []], ["spectra_mzml", "mzml", false, []]] },
+  "peptideprophet": { "out": ["pepxml.interact"], "in": [["database", "fasta", true, []], ["psms", "pepxml", true, []]] },
+  "percolator": { "out": ["percolator_tsv"], "in": [["pin", "pin", false, []], ["pin_tsv", "tsv", false, []]] },
+  "percolator-to-pepxml": { "out": ["pepxml.interact"], "in": [["pepxml", "pepxml", true, []], ["percolator_psms", "percolator_tsv", true, []], ["pin", "pin", true, []], ["spectra", "mzml", true, []]] },
+  "philosopher-database": { "out": ["fasta.target_decoy"], "in": [["database", "fasta", true, []]] },
+  "philosopher-report": { "out": ["file", "ion_tsv", "peptide_tsv", "protein_tsv", "psm_tsv"], "in": [["database", "fasta", true, []], ["psms", "pepxml", true, []]] },
+  "promex": { "out": ["file", "image", "ms1ft"], "in": [["spectra", "pbf", false, []], ["spectra_mzml", "mzml", false, []], ["spectra_raw", "raw", false, []]] },
+  "proteinprophet": { "out": ["protxml"], "in": [["psms", "pepxml.interact", true, []]] },
+  "ptmprophet": { "out": ["pepxml.mod"], "in": [["psms", "pepxml.interact", true, []], ["spectra", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []]] },
+  "ptmshepherd": { "out": ["file", "psm_tsv", "ptmshepherd_tsv"], "in": [["psms", "psm_tsv", true, []], ["spectra", "mzml", true, []]] },
+  "sage": { "out": ["json", "psm_tsv.sage"], "in": [["database", "fasta", true, []], ["spectra", "mzml", true, []]] },
+  "tmtintegrator": { "out": ["tmt_abundance_tsv", "tsv"], "in": [["annotation", "annotation_tsv", true, []], ["psms", "psm_tsv.quant", true, []]] },
+  "topfd": { "out": ["feature.ms1", "feature.ms2", "file", "msalign.ms1", "msalign.ms2"], "in": [["spectra", "mzml", false, []], ["spectra_mzxml", "mzxml", false, []]] },
+  "toppic": { "out": ["file", "proteoform_tsv", "prsm_tsv"], "in": [["database", "fasta", true, []], ["feature", "feature.ms2", false, []], ["spectra", "msalign.ms2", true, []]] },
 };
+// DECLARED_END
 
 function tool(name: string, decl?: Decl): RegistryTool {
   return {
@@ -55,7 +61,12 @@ function tool(name: string, decl?: Decl): RegistryTool {
     ...(decl
       ? {
           declared_outputs: decl.out.map((type) => ({ pattern: `*.${type}`, type })),
-          declared_inputs: decl.in.map(([role, type]) => ({ role, type })),
+          declared_inputs: decl.in.map(([role, type, required, rejectTypes]) => ({
+            role,
+            type,
+            required,
+            ...(rejectTypes.length > 0 ? { reject_types: rejectTypes } : {}),
+          })),
         }
       : {}),
   };
@@ -65,14 +76,16 @@ const BY_NAME: Record<string, RegistryTool> = {
   ...Object.fromEntries(
     Object.entries(DECLARED).map(([name, decl]) => [name, tool(name, decl)]),
   ),
-  // A workspace pack whose manifest declared no inputs/outputs.
   "ws-demo": tool("ws-demo"),
 };
 
 const TYPES: ArtifactTypeTable = Object.fromEntries(
   [
     ...new Set(
-      Object.values(DECLARED).flatMap((d) => [...d.out, ...d.in.map(([, t]) => t)]),
+      Object.values(DECLARED).flatMap((d) => [
+        ...d.out,
+        ...d.in.flatMap(([, ty, , rej]) => [ty, ...rej]),
+      ]),
     ),
   ].map((id) => [
     id,
@@ -85,123 +98,195 @@ const TYPES: ArtifactTypeTable = Object.fromEntries(
   ]),
 );
 
-describe("canConnect — a declared output filling a declared slot", () => {
-  it("msconvert → topfd on mzml", () => {
+// Shared parity matrix read by tests/service/test_connection_rules.py so
+// backend binding.can_connect and frontend canConnect stay locked together.
+// PARITY_CASES_START
+const PARITY_CASES: ReadonlyArray<[string, string, boolean]> = [
+  ["msconvert", "msfragger-closed", true],
+  ["msconvert", "topfd", true],
+  ["topfd", "toppic", true],
+  ["philosopher-database", "msfragger-closed", true],
+  ["peptideprophet", "philosopher-report", true],
+  ["percolator-to-pepxml", "philosopher-report", true],
+  ["ptmprophet", "philosopher-report", true],
+  ["peptideprophet", "crystalc", true],
+  ["easypqp", "diann", true],
+  ["msconvert", "ionquant", true],
+  ["philosopher-report", "ionquant", true],
+  ["ionquant", "tmtintegrator", true],
+  ["freequant", "tmtintegrator", true],
+  ["labelquant", "tmtintegrator", true],
+  ["ionquant", "abacus", true],
+  ["peptideprophet", "abacus", true],
+  ["proteinprophet", "abacus", true],
+  ["sage", "ionquant", true],
+  ["msconvert", "maxquant", true],
+  ["philosopher-report", "tmtintegrator", false],
+  ["opair", "tmtintegrator", false],
+  ["philosopher-database", "maxquant", false],
+  ["decoy-database", "maxquant", false],
+  ["msfragger-closed", "ptmprophet", false],
+  ["msconvert", "tmtintegrator", false],
+  ["msconvert", "abacus", false],
+  ["diann", "philosopher-database", false],
+  ["proteinprophet", "philosopher-report", false],
+  ["proteinprophet", "ionquant", false],
+  ["abacus", "tmtintegrator", false],
+  ["toppic", "topfd", false],
+  ["maxquant", "ionquant", false],
+  ["nope", "msfragger-closed", false],
+  ["msconvert", "nope", false],
+];
+// PARITY_CASES_END
+
+describe("canConnect — declared output filling a declared slot", () => {
+  it("msconvert -> topfd on mzml", () => {
     expect(canConnect("msconvert", "topfd", BY_NAME, TYPES, t)).toEqual({
       ok: true,
       via: { output_type: "mzml", slot: "spectra" },
     });
   });
 
-  it("topfd → toppic, which it can feed two ways", () => {
+  it("topfd -> toppic feeds required spectra and optional feature slots", () => {
     const verdict = canConnect("topfd", "toppic", BY_NAME, TYPES, t);
     expect(verdict.ok).toBe(true);
-    // topfd satisfies two of toppic's slots — msalign.ms2 → spectra and
-    // feature.ms2 → feature. `via` names whichever declaration matched first,
-    // which depends on the order the manifest lists them in, so accept either
-    // rather than pinning this fixture's (alphabetical) order.
     expect([
       { output_type: "msalign.ms2", slot: "spectra" },
       { output_type: "feature.ms2", slot: "feature" },
     ]).toContainEqual(verdict.via);
   });
 
-  it("philosopher-database → msfragger-closed: fasta.target_decoy refines fasta", () => {
+  it("subtype satisfies parent type (pepxml.interact -> pepxml, fasta.target_decoy -> fasta)", () => {
+    expect(canConnect("peptideprophet", "philosopher-report", BY_NAME, TYPES, t)).toEqual({
+      ok: true,
+      via: { output_type: "pepxml.interact", slot: "psms" },
+    });
     expect(canConnect("philosopher-database", "msfragger-closed", BY_NAME, TYPES, t)).toEqual({
       ok: true,
       via: { output_type: "fasta.target_decoy", slot: "database" },
     });
   });
 
-  it("freequant → tmtintegrator on psm_tsv.quant", () => {
-    // tmtintegrator's psms slot asks for psm_tsv.quant itself, so this is an
-    // exact match rather than the refinement the plan guessed at.
+  it("freequant -> tmtintegrator on psm_tsv.quant", () => {
     expect(canConnect("freequant", "tmtintegrator", BY_NAME, TYPES, t)).toEqual({
       ok: true,
       via: { output_type: "psm_tsv.quant", slot: "psms" },
     });
   });
+
+  it("optional input slot alone allows connection", () => {
+    expect(canConnect("easypqp", "diann", BY_NAME, TYPES, t)).toEqual({
+      ok: true,
+      via: { output_type: "speclib_tsv", slot: "library" },
+    });
+  });
+
+  it("multi-parent merge targets accept every type-compatible upstream", () => {
+    expect(canConnect("msconvert", "percolator-to-pepxml", BY_NAME, TYPES, t).ok).toBe(true);
+    expect(canConnect("msfragger-closed", "percolator-to-pepxml", BY_NAME, TYPES, t).ok).toBe(true);
+    expect(canConnect("percolator", "percolator-to-pepxml", BY_NAME, TYPES, t).ok).toBe(true);
+    expect(canConnect("msconvert", "ionquant", BY_NAME, TYPES, t).ok).toBe(true);
+    expect(canConnect("philosopher-report", "ionquant", BY_NAME, TYPES, t).ok).toBe(true);
+    expect(canConnect("proteinprophet", "ionquant", BY_NAME, TYPES, t).ok).toBe(false);
+  });
+
+  it("works even when the artifact type table is empty (satisfies is pure string logic)", () => {
+    expect(canConnect("msconvert", "topfd", BY_NAME, {}, t).ok).toBe(true);
+    expect(canConnect("toppic", "topfd", BY_NAME, {}, t).ok).toBe(false);
+  });
 });
 
-describe("canConnect — refusals", () => {
-  it("toppic → topfd is refused, naming both sides' types", () => {
+describe("canConnect — refusals and missing declarations", () => {
+  it("toppic -> topfd is refused, naming both sides' types", () => {
     const verdict = canConnect("toppic", "topfd", BY_NAME, TYPES, t);
     expect(verdict.ok).toBe(false);
-    // What the upstream can give…
     expect(verdict.reason).toContain("prsm_tsv");
     expect(verdict.reason).toContain("proteoform_tsv");
-    // …and what the downstream needs.
     expect(verdict.reason).toContain("mzml");
     expect(verdict.reason).toContain("mzxml");
   });
 
-  it("refinement only goes one way: a plain psm_tsv cannot fill a psm_tsv.quant slot", () => {
-    // opair produces psm_tsv; tmtintegrator wants psm_tsv.quant.
+  it("refinement only goes one way: plain psm_tsv cannot fill psm_tsv.quant", () => {
+    expect(canConnect("philosopher-report", "tmtintegrator", BY_NAME, TYPES, t).ok).toBe(false);
     expect(canConnect("opair", "tmtintegrator", BY_NAME, TYPES, t).ok).toBe(false);
+    expect(canConnect("msfragger-closed", "ptmprophet", BY_NAME, TYPES, t).ok).toBe(false);
+  });
+
+  it("reject_types blocks decoy FASTA producers from feeding maxquant", () => {
+    expect(canConnect("philosopher-database", "maxquant", BY_NAME, TYPES, t).ok).toBe(false);
+    expect(canConnect("decoy-database", "maxquant", BY_NAME, TYPES, t).ok).toBe(false);
+  });
+
+  it("rejects unknown or undeclared tools without falling back to any whitelist", () => {
+    expect(canConnect("nope", "msfragger-closed", BY_NAME, TYPES, t).ok).toBe(false);
+    expect(canConnect("msconvert", "nope", BY_NAME, TYPES, t).ok).toBe(false);
+    expect(canConnect("ws-demo", "msfragger-closed", BY_NAME, TYPES, t).ok).toBe(false);
   });
 });
 
-describe("canConnect — falling back to the rule table", () => {
-  // The rule table allows this pair; the declarations do not (see the
-  // divergence list below), which makes it a clean probe for the fallback.
-  const RULE_ALLOWS = ["msfragger-closed", "philosopher-report"] as const;
-
-  it("uses the declarations when both ends have them", () => {
-    expect(canConnect(...RULE_ALLOWS, BY_NAME, TYPES, t).ok).toBe(false);
-  });
-
-  it("falls back when one end declares nothing", () => {
-    const undeclared = { ...BY_NAME, "philosopher-report": tool("philosopher-report") };
-    expect(canConnect(...RULE_ALLOWS, undeclared, TYPES, t).ok).toBe(true);
-  });
-
-  it("falls back while the artifact type table has not loaded", () => {
-    expect(canConnect(...RULE_ALLOWS, BY_NAME, {}, t).ok).toBe(true);
-  });
-
-  it("an undeclared workspace tool keeps exactly the rule table's answer", () => {
-    expect(canConnect("ws-demo", "msfragger-closed", BY_NAME, TYPES, t).ok).toBe(
-      isConnectionAllowed("ws-demo", "msfragger-closed"),
-    );
+describe("canConnect — backend/frontend parity matrix", () => {
+  it.each(PARITY_CASES)("%s -> %s === %s", (from, to, expected) => {
+    expect(canConnect(from, to, BY_NAME, TYPES, t).ok).toBe(expected);
   });
 });
 
-describe("derived type matrix vs dag-connections.json", () => {
-  // Characterisation only — C2a does not change either side. Every edge the
-  // hand-written rule table allows SHOULD also pass the type check; the three
-  // that do not are real gaps in the declarations, left for B1a's difference
-  // table to settle:
-  //   · msfragger-closed → philosopher-report, ptmprophet → philosopher-report
-  //     philosopher-report's psms slot asks for pepxml.interact, which is what
-  //     PeptideProphet/iProphet emit — a raw pepXML or a PTMProphet pepxml.mod
-  //     does not satisfy it, so the rule table is the looser of the two.
-  //   · philosopher-report → tmtintegrator
-  //     philosopher-report emits a plain psm_tsv while tmtintegrator's slot
-  //     asks for psm_tsv.quant; refinement does not work in that direction.
-  it("reproduces every rule-table edge except three known gaps", () => {
-    const notReproduced: string[] = [];
-    for (const [from, tos] of Object.entries(BU_CONNECTION_RULES)) {
-      for (const to of tos) {
-        if (!DECLARED[from] || !DECLARED[to]) continue;
-        if (!canConnect(from, to, BY_NAME, TYPES, t).ok) {
-          notReproduced.push(`${from} → ${to}`);
-        }
-      }
-    }
-    expect(notReproduced.sort()).toEqual([
-      "msfragger-closed → philosopher-report",
-      "philosopher-report → tmtintegrator",
-      "ptmprophet → philosopher-report",
-    ]);
+describe("wouldCreateCycle", () => {
+  it("detects direct and transitive back-edges and self loops", () => {
+    expect(wouldCreateCycle([{ from: "a", to: "b" }], "b", "a")).toBe(true);
+    expect(
+      wouldCreateCycle(
+        [
+          { from: "a", to: "b" },
+          { from: "b", to: "c" },
+        ],
+        "c",
+        "a",
+      ),
+    ).toBe(true);
+    expect(
+      wouldCreateCycle(
+        [
+          { from: "a", to: "b" },
+          { from: "b", to: "c" },
+        ],
+        "a",
+        "c",
+      ),
+    ).toBe(false);
+    expect(wouldCreateCycle([], "a", "a")).toBe(true);
   });
+});
 
-  it("covers the whole rule table — every tool in it declares its slots", () => {
-    const undeclared = new Set<string>();
-    for (const [from, tos] of Object.entries(BU_CONNECTION_RULES)) {
-      for (const name of [from, ...tos]) {
-        if (!DECLARED[name]) undeclared.add(name);
-      }
-    }
-    expect([...undeclared]).toEqual([]);
+describe("describeConnectionRejection", () => {
+  const noFlags = { isSelf: false, isDuplicate: false, isCycle: false };
+
+  it("prioritizes self > duplicate > cycle > incompatible", () => {
+    expect(
+      describeConnectionRejection(
+        "msconvert",
+        "msconvert",
+        { isSelf: true, isDuplicate: true, isCycle: true },
+        t,
+      ).message,
+    ).toContain("它自己");
+    expect(
+      describeConnectionRejection(
+        "msconvert",
+        "MSFragger (closed)",
+        { ...noFlags, isDuplicate: true },
+        t,
+      ).message,
+    ).toContain("已经存在");
+    expect(
+      describeConnectionRejection(
+        "PeptideProphet",
+        "MSFragger (closed)",
+        { ...noFlags, isCycle: true },
+        t,
+      ).message,
+    ).toContain("循环依赖");
+    expect(
+      describeConnectionRejection("msconvert", "PeptideProphet", noFlags, t).message,
+    ).toContain("不能作为");
   });
 });

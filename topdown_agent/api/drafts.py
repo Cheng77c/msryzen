@@ -418,7 +418,7 @@ async def run_draft(node_id: str, request: Request) -> JSONResponse:
         # submit_from_draft already recorded the failure on the node (and
         # its latest NodeRun) before re-raising. Surface the cause at 422
         # instead of a generic 500 so the frontend toast can show the real
-        # reason ("topfd requires exactly one input file" etc.).
+        # reason ("tool requires exactly one input file" etc.).
         return JSONResponse(
             {
                 "error": "submit_failed",

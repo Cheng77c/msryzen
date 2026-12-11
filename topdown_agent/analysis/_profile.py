@@ -5,7 +5,7 @@ from pathlib import Path
 
 
 def detect_ptm_mode_from_params(toppic_params: dict) -> str:
-    """Classify TopPIC search mode from its TSV parameter block.
+    """Classify top-down search mode from its TSV parameter block.
 
     Returns one of "no_ptm", "ptm_light", "ptm_heavy".
     Defaults to "no_ptm" when inputs are missing or ambiguous.
@@ -88,13 +88,13 @@ def detect_instrument_class_from_mzml(path: str) -> str:
     return "unknown"
 
 
-# Suffix strippers that map a TopFD/TopPIC artefact filename back to the
+# Suffix strippers that map a top-down artefact filename back to the
 # original mzML basename.
 _TOPFD_SUFFIXES = ("_ms2.feature", "_ms1.feature", "_ms2.msalign", "_ms1.msalign")
 
 
 def resolve_sibling_mzml_instrument(artefact_path: str) -> str:
-    """Locate a sibling <base>.mzML next to a TopFD/TopPIC artefact and return
+    """Locate a sibling <base>.mzML next to a top-down artefact and return
     its instrument_class. When no sibling is found, return "unknown"."""
     p = Path(artefact_path)
     stem = p.name

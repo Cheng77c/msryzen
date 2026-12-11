@@ -34,7 +34,6 @@ def _spec(*, name: str, megabytes: int) -> ToolSpec:
         param_defs={},
         expected_output_patterns=("payload.bin",),
         build_command=build,
-        hooks={"parse_progress": lambda *args: None, "validate_inputs": lambda inputs, params: None},
     )
 
 

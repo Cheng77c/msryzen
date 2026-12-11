@@ -322,7 +322,12 @@ def test_cmd_logs_and_cmd_doctor_with_sha256_and_extension_hooks(tmp_path: Path)
         rc = cmd_doctor(
             paths,
             LauncherEnv(),
-            deps=CommandDeps(runner=FakeProcessRunner(), port_probe=lambda _p: True, out=out_doc),
+            deps=CommandDeps(
+                runner=FakeProcessRunner(),
+                port_probe=lambda _p: True,
+                bwrap_probe_fn=lambda: (True, "bwrap"),
+                out=out_doc,
+            ),
             extra_hooks=(lambda _ctx: [DoctorCheck("models", CheckStatus.PASS, "models hook ok")],),
         )
         assert rc == 0
@@ -344,7 +349,12 @@ def test_cmd_logs_and_cmd_doctor_with_sha256_and_extension_hooks(tmp_path: Path)
     rc_bad = cmd_doctor(
         paths,
         LauncherEnv(),
-        deps=CommandDeps(runner=FakeProcessRunner(), port_probe=lambda _p: True, out=out_bad),
+        deps=CommandDeps(
+            runner=FakeProcessRunner(),
+            port_probe=lambda _p: True,
+            bwrap_probe_fn=lambda: (True, "bwrap"),
+            out=out_bad,
+        ),
     )
     assert rc_bad == 1
     assert "[FAIL] files.sha256:" in out_bad.getvalue()

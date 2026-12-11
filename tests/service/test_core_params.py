@@ -105,20 +105,15 @@ class TestCoreParamsTable:
 
 
 class TestGeneratedSchemasAgreeWithTheTable:
-    """The UI form reads the generated JSON schema, not ParamDef — its
+    """The UI form reads the live JSON schema from the registry — its
     primary/advanced split must match the same table."""
 
     @pytest.mark.parametrize("tool", sorted(CORE_PARAMS))
     def test_schema_primary_matches_core(self, tool: str) -> None:
-        import json
-        from pathlib import Path
+        from topdown_agent.service.specs import build_json_schema
 
-        path = (Path(__file__).resolve().parents[2] / "topdown_agent" / "schemas"
-                / "tool-params" / f"{tool}.json")
-        if not path.is_file():
-            pytest.skip(f"no committed schema for {tool}")
-        props = json.loads(path.read_text(encoding="utf-8"))["properties"]
+        props = build_json_schema(TOOL_SPECS[tool].param_defs)["properties"]
         flagged = {n for n, v in props.items() if v.get("primary")}
         assert flagged == set(CORE_PARAMS[tool]), (
-            f"{tool}: regenerate schemas — scripts/generate_tool_param_schemas.py"
+            f"{tool}: live schema primary flags disagree with core params"
         )

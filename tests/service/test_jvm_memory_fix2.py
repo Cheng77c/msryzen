@@ -105,13 +105,26 @@ async def test_a_default_heap_cut_when_the_command_was_built_is_a_system_adjustm
     assert res.params_used["ram_gb"] == 6
 
 
-def test_msfragger_heap_cut_by_free_memory_remembers_the_budget_it_was_cut_from(tmp_path, out_dir, cap48, monkeypatch):
+async def test_msfragger_heap_cut_by_free_memory_remembers_the_budget_it_was_cut_from(
+    tmp_path, out_dir, cap48, monkeypatch,
+):
     from tests.service.test_msfragger_memory import _fasta, _params
-    from topdown_agent.service import specs
+    from topdown_agent.runtime import resource_gate
+    from topdown_agent.service import jvm_heap, specs
+    from topdown_agent.service.executors import script as wrapper_exec
     _readings(monkeypatch, 20)                # the budget (cap 48) allows 34; only ~17 fits
-    limits.take_decision()
-    cmd = specs.TOOL_SPECS["msfragger-closed"].build_command(
-        _params(_fasta(tmp_path / "db.fasta")), (tmp_path / "a.mzML",), out_dir)
-    decision = limits.take_decision()
-    assert f"-Xmx{decision.heap_gb}G" in cmd and decision.heap_gb < 20
-    assert decision.wanted == 34
+    spec = specs.TOOL_SPECS["msfragger-closed"]
+    decl = spec.pack.meta["resources"]["jvm_heap"]
+    plan = jvm_heap.evaluate_jvm_heap(decl, jvm_heap.JvmHeapInputs(tool=spec.name, params={}, inputs=()))
+    assert plan.planned_mb == 34 * 1024
+    lease = await resource_gate.GATE.lease_jvm_heap(plan)
+    assert lease is not None
+    try:
+        heap_gb = jvm_heap.heap_mb_to_gb(lease.granted_mb)
+        assert heap_gb < 20
+    finally:
+        lease.release()
+    mz = tmp_path / "a.mzML"
+    mz.write_text("<mzML/>", encoding="utf-8")
+    res = wrapper_exec.dry_run(spec, _params(_fasta(tmp_path / "db.fasta"), ram_gb=heap_gb), (mz,), out_dir)
+    assert f"-Xmx{heap_gb}G" in res.inner_argv

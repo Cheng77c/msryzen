@@ -22,8 +22,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.packs.msfragger.test_wrapper import load_wrapper_module
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import hooks_module
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 OFFICIAL_WORKFLOWS = Path("/opt/fragpipe-tools/fragpipe-24.0/workflows")
@@ -47,7 +47,7 @@ def _render(cfg: dict[str, str]) -> dict[str, str]:
     params = {name: pd.default for name, pd in TOOL_SPECS["msfragger-closed"].param_defs.items()}
     params.update(migrator.map_msfragger(cfg))
     out: dict[str, str] = {}
-    for raw in hooks_module("msfragger-closed")._render_msfragger_closed_params(params, "db.fas", 4).splitlines():
+    for raw in load_wrapper_module().render_params(params, "db.fas", 4).splitlines():
         line = raw.split("#", 1)[0].strip()
         if "=" in line:
             key, _, value = line.partition("=")

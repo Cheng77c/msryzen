@@ -15,7 +15,6 @@ from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 from tests import _trust_doubles
 from tests.helpers.state import seed_thread, state_env
-from tests.service._toolyaml import write_tool_yaml
 from topdown_agent.agent import approval, continuation
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools import build_agent_tools
@@ -41,13 +40,35 @@ def _resolver_for(ws_obj: Workspace, data_roots: list[str] | None = None) -> Sim
     )
 
 
-def _copy_fixture_pack(ws: Path, pack_name: str) -> Path:
-    dst = ws / ".msryzen" / "toolpacks" / pack_name
-    shutil.copytree(_FIXTURES / pack_name, dst)
-    for exe in (dst / "bin").glob("*") if (dst / "bin").is_dir() else ():
+def _copy_fixture_pack(
+    ws: Path,
+    pack_name: str,
+    *,
+    name_override: str | None = None,
+    version_override: str | None = None,
+    manifest_mutator=None,
+) -> Path:
+    src_suite = _FIXTURES / pack_name / "1.0"
+    suite_doc = yaml.safe_load((src_suite / "suite.yml").read_text(encoding="utf-8"))
+    meta_doc = yaml.safe_load((src_suite / "tools" / pack_name / "meta.yml").read_text(encoding="utf-8"))
+    if manifest_mutator is not None:
+        manifest_mutator(meta_doc)
+    target_name = name_override or str(meta_doc["id"])
+    ver = version_override or str(suite_doc.get("version", "1.0"))
+    suite_doc["id"] = target_name
+    suite_doc["version"] = ver
+    meta_doc["id"] = target_name
+    suite_dir = ws / ".msryzen" / "toolpacks" / target_name / ver
+    tool_dir = suite_dir / "tools" / target_name
+    if suite_dir.exists():
+        shutil.rmtree(suite_dir)
+    shutil.copytree(src_suite / "tools" / pack_name, tool_dir)
+    (suite_dir / "suite.yml").write_text(yaml.safe_dump(suite_doc, sort_keys=False), encoding="utf-8")
+    (tool_dir / "meta.yml").write_text(yaml.safe_dump(meta_doc, sort_keys=False), encoding="utf-8")
+    for exe in (tool_dir / "bin").glob("*") if (tool_dir / "bin").is_dir() else ():
         if exe.is_file():
             exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    return dst
+    return suite_dir
 
 
 def _copy_sample_inputs(dest_dir: Path) -> tuple[Path, Path]:
@@ -180,7 +201,7 @@ async def test_failed_and_zero_record_trial_runs_do_not_unlock_registration(
     reg_tool = tools["register_toolpack"]
 
     # 1. Failing draft script -> FAILED workflow run -> registration still refused
-    search_py = draft / "scripts" / "search.py"
+    search_py = draft / "tools" / "trial-steps-engine" / "scripts" / "search.py"
     orig_script = search_py.read_text(encoding="utf-8")
     search_py.write_text("import sys\nraise SystemExit(1)\n", encoding="utf-8")
     fail_env, tab_id = await _run_single_draft_workflow(
@@ -252,7 +273,7 @@ async def test_real_trial_run_unlocks_registration_and_claims_evidence_and_sessi
 
     sess_root = tool_settings.session_registry_root(ws)
     assert sess_root is not None
-    installed_dir = tool_settings.user_packs_dir(sess_root) / "trial-steps-engine"
+    installed_dir = tool_settings.user_packs_dir(sess_root) / "trial-steps-engine" / "1.0"
     assert installed_dir.is_dir()
     assert pack_verification.state_of("trial-steps-engine", installed_dir, root=sess_root) == "passed"
     assessed = pack_verification.assess("trial-steps-engine", installed_dir, root=sess_root)
@@ -283,7 +304,7 @@ async def test_editing_draft_after_trial_run_invalidates_by_content_hash_on_xml_
     assert err_ok is None and card_ok is not None
 
     # Edit only sub-template.xml (bin/run_stub unchanged!) -> old trial digest is stale -> must refuse
-    sub_tpl = draft / "sub-template.xml"
+    sub_tpl = draft / "tools" / "trial-config-engine" / "sub-template.xml"
     sub_tpl.write_text(
         '<defaults db="{{database}}" threads="{{threads}}" mode="edited" />\n',
         encoding="utf-8",
@@ -304,7 +325,7 @@ async def test_editing_draft_after_trial_run_invalidates_by_content_hash_on_xml_
     assert rerun_env["ok"] is True and rerun_env["status"] == "COMPLETED"
     res_final = json.loads(await reg_tool.ainvoke({"path": ".msryzen/toolpacks/trial-config-engine"}, _CFG))
     assert res_final["ok"] is True and res_final["kind"] == "toolpack_registered"
-    installed_dir = tool_settings.user_packs_dir() / "trial-config-engine"
+    installed_dir = tool_settings.user_packs_dir() / "trial-config-engine" / "1.0"
     assert pack_verification.state_of("trial-config-engine", installed_dir) == "passed"
 
 
@@ -339,8 +360,8 @@ async def test_reopen_and_replace_paths_cannot_bypass_trial_gate(
     assert draft.is_dir()
 
     # Edit draft content after reopen -> must NOT bypass gate
-    write_tool_yaml(draft, (draft / "tool.yaml").read_text(encoding="utf-8")
-                    .replace("version: '1.0'", "version: '1.1'"))
+    shutil.rmtree(ws / ".msryzen" / "toolpacks" / "trial-steps-engine")
+    _copy_fixture_pack(ws, "trial-steps-engine", version_override="1.1")
     for args in (
         {"path": ".msryzen/toolpacks/trial-steps-engine"},
         {"path": ".msryzen/toolpacks/trial-steps-engine", "replace": True},
@@ -358,9 +379,7 @@ async def test_reopen_and_replace_paths_cannot_bypass_trial_gate(
     assert json.loads(await reg_tool.ainvoke({"path": ".msryzen/toolpacks/trial-steps-engine"}, _CFG))["ok"] is True
 
     # Now write an altered v1.2 draft directly and try replace=True without running v1.2
-    _copy_fixture_pack(ws, "trial-steps-engine")
-    write_tool_yaml(draft, (draft / "tool.yaml").read_text(encoding="utf-8")
-                    .replace("version: '1.0'", "version: '1.2'"))
+    _copy_fixture_pack(ws, "trial-steps-engine", version_override="1.2")
     card_rep, err_rep = await approval.build_register_toolpack_approval(
         adapter, {"path": ".msryzen/toolpacks/trial-steps-engine", "replace": True}, _TID, "tc-rep-unrun",
     )
@@ -370,10 +389,10 @@ async def test_reopen_and_replace_paths_cannot_bypass_trial_gate(
     ))
     assert exec_rep["ok"] is False
     # Existing v1.1 installation must stay intact
-    installed_manifest = yaml.safe_load(
-        (tool_settings.user_packs_dir() / "trial-steps-engine" / "tool.yaml").read_text(encoding="utf-8")
+    installed_suite = yaml.safe_load(
+        (tool_settings.user_packs_dir() / "trial-steps-engine" / "1.1" / "suite.yml").read_text(encoding="utf-8")
     )
-    assert installed_manifest["version"] == "1.1"
+    assert installed_suite["version"] == "1.1"
 
 
 @pytest.mark.asyncio
@@ -415,8 +434,9 @@ async def test_equivalence_when_no_trial_inputs_or_bundled_example_or_ignored_di
 
     # 2. Bundled example/example.yaml bypasses trial gate even when workspace has .mzML/.fasta inputs
     draft_ex = _copy_fixture_pack(ws, "trial-steps-engine")
-    ex_mzml, ex_fasta = _copy_sample_inputs(draft_ex / "example")
-    (draft_ex / "example" / "example.yaml").write_text(yaml.safe_dump({
+    ex_dir = draft_ex / "tools" / "trial-steps-engine" / "example"
+    ex_mzml, ex_fasta = _copy_sample_inputs(ex_dir)
+    (ex_dir / "example.yaml").write_text(yaml.safe_dump({
         "inputs": [ex_mzml.name, ex_fasta.name],
         "params": {"threads": 1},
     }, sort_keys=False), encoding="utf-8")
@@ -484,28 +504,27 @@ async def _run_replace_v1_to_v2_loop(
     reg_v1 = json.loads(await reg_tool.ainvoke({"path": ".msryzen/toolpacks/trial-steps-engine"}, _CFG))
     assert reg_v1["ok"] is True, reg_v1
 
-    installed_dir = tool_settings.user_packs_dir(installed_root) / "trial-steps-engine"
+    installed_dir = tool_settings.user_packs_dir(installed_root) / "trial-steps-engine" / "1.0"
     assert installed_dir.is_dir()
     v1_digest = pack_verification.digest_tree(installed_dir)
 
     # Create v2 draft in workspace: adds a new parameter and produces a distinct v2 marker output
-    draft_v2 = _copy_fixture_pack(ws, "trial-steps-engine")
-    manifest_data = yaml.safe_load((_FIXTURES / "trial-steps-engine" / "tool.yaml").read_text(encoding="utf-8"))
-    manifest_data["version"] = "2.0"
-    manifest_data.setdefault("params", []).append({
-        "name": "v2_tag",
-        "type": "str",
-        "default": "default_tag",
-        "description": "v2 custom tag",
-    })
-    manifest_data["run"]["steps"]["steps"][0]["args"] = [
-        "binary", "script:scripts/search.py",
-        "const:--threads", "param:threads",
-        "const:--tag", "param:v2_tag",
-        "input:spectra", "input:database", "output_file:{stem}.tsv",
-    ]
-    write_tool_yaml(draft_v2, yaml.safe_dump(manifest_data, sort_keys=False))
-    (draft_v2 / "scripts" / "search.py").write_text(
+    def _mutate_v2(manifest_data: dict) -> None:
+        manifest_data.setdefault("params", []).append({
+            "name": "v2_tag",
+            "type": "str",
+            "default": "default_tag",
+            "description": "v2 custom tag",
+        })
+        manifest_data["run"]["steps"]["steps"][0]["args"] = [
+            "binary", "script:scripts/search.py",
+            "const:--threads", "param:threads",
+            "const:--tag", "param:v2_tag",
+            "input:spectra", "input:database", "output_file:{stem}.tsv",
+        ]
+
+    draft_v2 = _copy_fixture_pack(ws, "trial-steps-engine", version_override="2.0", manifest_mutator=_mutate_v2)
+    (draft_v2 / "tools" / "trial-steps-engine" / "scripts" / "search.py").write_text(
         "import pathlib, sys\n"
         "if len(sys.argv) >= 2 and sys.argv[1] in {'--version', '-v'}:\n"
         "    print('trial-steps-engine 2.0')\n"
@@ -586,8 +605,9 @@ async def _run_replace_v1_to_v2_loop(
     reg_v2 = json.loads(await reg_tool.ainvoke({"path": _STEPS_DRAFT, "replace": True}, _CFG))
     assert reg_v2["ok"] is True and reg_v2["kind"] == "toolpack_registered", reg_v2
     assert not draft_v2.exists()
-    assert pack_verification.digest_tree(installed_dir) == v2_digest
-    assert pack_verification.state_of("trial-steps-engine", installed_dir, root=installed_root) == "passed"
+    installed_v2 = tool_settings.user_packs_dir(installed_root) / "trial-steps-engine" / "2.0"
+    assert pack_verification.digest_tree(installed_v2) == v2_digest
+    assert pack_verification.state_of("trial-steps-engine", installed_v2, root=installed_root) == "passed"
     assert "trial" in reg_v2["message"].lower()
 
 
@@ -635,8 +655,9 @@ async def test_draft_tools_cannot_bypass_disabled_pack_or_shadow_builtin(
     tool_settings.set_enabled("trial-steps-engine", False)
 
     dis_draft = _copy_fixture_pack(ws, "trial-steps-engine")
-    (dis_draft / "scripts" / "search.py").write_text(
-        (dis_draft / "scripts" / "search.py").read_text(encoding="utf-8") + "\n# modified disabled v2\n",
+    dis_search = dis_draft / "tools" / "trial-steps-engine" / "scripts" / "search.py"
+    dis_search.write_text(
+        dis_search.read_text(encoding="utf-8") + "\n# modified disabled v2\n",
         encoding="utf-8",
     )
     # 0. Gate refusal when installed pack is disabled must NOT direct user to run_workflow
@@ -667,11 +688,7 @@ async def test_draft_tools_cannot_bypass_disabled_pack_or_shadow_builtin(
     assert dis_res["ok"] is False
 
     # 3. Attempting to shadow a built-in tool via draft_tools must always fail
-    toppic_draft = ws / ".msryzen" / "toolpacks" / "toppic"
-    shutil.copytree(_FIXTURES / "trial-steps-engine", toppic_draft)
-    m_yaml = yaml.safe_load((_FIXTURES / "trial-steps-engine" / "tool.yaml").read_text(encoding="utf-8"))
-    m_yaml["name"] = "toppic"
-    write_tool_yaml(toppic_draft, yaml.safe_dump(m_yaml, sort_keys=False))
+    _copy_fixture_pack(ws, "trial-steps-engine", name_override="toppic")
 
     # Built-in spec is never overwritten by a workspace draft, and shadow is refused
     from topdown_agent.service import registry as _reg
@@ -723,16 +740,17 @@ async def test_all_zero_records_without_required_true_cannot_satisfy_trial_gate(
 ) -> None:
     """P2-1: optional/unmarked structured output with all_zero_records=True must not unlock registration."""
     ws, _studio, _svc, _jm, adapter = real_env
-    draft = _copy_fixture_pack(ws, "trial-steps-engine")
-    manifest_data = yaml.safe_load((_FIXTURES / "trial-steps-engine" / "tool.yaml").read_text(encoding="utf-8"))
-    manifest_data["outputs"] = [{"pattern": "*.tsv", "type": "tsv"}]
-    write_tool_yaml(draft, yaml.safe_dump(manifest_data, sort_keys=False))
+    draft = _copy_fixture_pack(
+        ws,
+        "trial-steps-engine",
+        manifest_mutator=lambda d: d.update(outputs=[{"pattern": "*.tsv", "type": "tsv"}]),
+    )
     mzml, fasta = _copy_sample_inputs(ws / "data")
     tools = _tools_by_name(adapter)
     reg_tool = tools["register_toolpack"]
 
     # 1. Exit 0 writing a 0-byte TSV (outputs omits required: true -> has_zero_records=False, all_zero_records=True)
-    search_py = draft / "scripts" / "search.py"
+    search_py = draft / "tools" / "trial-steps-engine" / "scripts" / "search.py"
     orig_script = search_py.read_text(encoding="utf-8")
     search_py.write_text(
         "import pathlib, sys\n"
@@ -789,7 +807,7 @@ async def test_all_zero_records_without_required_true_cannot_satisfy_trial_gate(
     assert "Draft registration notice" in ok_env["message"]
     res_ok = json.loads(await reg_tool.ainvoke({"path": ".msryzen/toolpacks/trial-steps-engine"}, _CFG))
     assert res_ok["ok"] is True and res_ok["kind"] == "toolpack_registered"
-    installed_dir = tool_settings.user_packs_dir() / "trial-steps-engine"
+    installed_dir = tool_settings.user_packs_dir() / "trial-steps-engine" / "1.0"
     assert pack_verification.state_of("trial-steps-engine", installed_dir) == "passed"
 
 
@@ -802,12 +820,13 @@ async def test_bruker_dot_d_units_and_bfs_large_workspace_and_symlink_safety(
     from topdown_agent.service import registry
 
     ws, _studio, _svc, _jm, adapter = real_env
-    draft = _copy_fixture_pack(ws, "trial-steps-engine")
-    manifest_data = yaml.safe_load((_FIXTURES / "trial-steps-engine" / "tool.yaml").read_text(encoding="utf-8"))
-    manifest_data["supported_input_extensions"] = [".d", ".fasta"]
-    manifest_data["run"]["steps"]["inputs"]["spectra"]["suffixes"] = [".d"]
-    manifest_data["inputs"][0] = {"role": "spectra", "type": "bruker_d", "extensions": [".d"]}
-    write_tool_yaml(draft, yaml.safe_dump(manifest_data, sort_keys=False))
+
+    def _mutate_dot_d(manifest_data: dict) -> None:
+        manifest_data["supported_input_extensions"] = [".d", ".fasta"]
+        manifest_data["run"]["steps"]["inputs"]["spectra"]["suffixes"] = [".d"]
+        manifest_data["inputs"][0] = {"role": "spectra", "type": "bruker_d", "extensions": [".d"]}
+
+    _copy_fixture_pack(ws, "trial-steps-engine", manifest_mutator=_mutate_dot_d)
 
     view = registry.draft_view(ws)
     d_spec = view.tools["trial-steps-engine"]

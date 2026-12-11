@@ -237,3 +237,74 @@ async def test_register_demo_workspace_rolls_back_thread_on_demo_failure(
         await store.register_demo_workspace("t-demo-fail", str(ws))
     assert await store.get_thread("t-demo-fail") is None
     assert await store.is_demo("t-demo-fail") is False
+
+
+@pytest.mark.asyncio
+async def test_concurrent_claim_demo_workspace_serializes_same_thread_and_cleans_lock(
+    store: ThreadStore, tmp_path: Path,
+) -> None:
+    import asyncio
+
+    dest = tmp_path / "demo-concurrent"
+    active_validates = 0
+    cleanups = 0
+
+    async def validate(existing, _workspaces, _projects) -> bool:
+        nonlocal active_validates
+        active_validates += 1
+        assert active_validates == 1
+        try:
+            await asyncio.sleep(0)
+            if existing is None:
+                dest.mkdir()
+                return True
+            return dest.is_dir()
+        finally:
+            active_validates -= 1
+
+    async def cleanup() -> None:
+        nonlocal cleanups
+        cleanups += 1
+
+    r1, r2 = await asyncio.gather(
+        store.claim_demo_workspace("t-conc", str(dest), validate, mark_demo=True, cleanup=cleanup),
+        store.claim_demo_workspace("t-conc", str(dest), validate, mark_demo=True, cleanup=cleanup),
+    )
+    assert r1 is not None and r2 is not None
+    assert (r1.thread_id, r1.workspace_root, r1.panel_type) == (
+        r2.thread_id, r2.workspace_root, r2.panel_type,
+    )
+    assert cleanups == 0
+    assert store._claim_locks == {}
+
+
+@pytest.mark.asyncio
+async def test_claim_demo_workspace_cancellation_while_waiting_releases_guard(
+    store: ThreadStore, tmp_path: Path,
+) -> None:
+    import asyncio
+
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    dest = tmp_path / "demo-cancel"
+
+    async def first_validate(_existing, _workspaces, _projects) -> bool:
+        entered.set()
+        await release.wait()
+        dest.mkdir()
+        return True
+
+    async def second_validate(_existing, _workspaces, _projects) -> bool:
+        return True
+
+    t1 = asyncio.create_task(store.claim_demo_workspace("t-can", str(dest), first_validate, mark_demo=True))
+    await entered.wait()
+    t2 = asyncio.create_task(store.claim_demo_workspace("t-can", str(dest), second_validate, mark_demo=True))
+    await asyncio.sleep(0)
+    t2.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await t2
+    release.set()
+    rec = await t1
+    assert rec is not None and rec.thread_id == "t-can"
+    assert store._claim_locks == {}

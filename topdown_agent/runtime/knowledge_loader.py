@@ -16,6 +16,7 @@ Only the shipped skills are in scope. Discovery, caching, and validation live in
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from topdown_agent.runtime import skills
@@ -70,21 +71,14 @@ def catalog() -> list[skills.SkillManifest]:
     return [found[n] for n in sorted(found) if found[n].allow_implicit_invocation]
 
 
-#: Lines shipped cards use to mark a section that has nothing in it yet.
-_EMPTY_SECTION_MARKERS = frozenset({
-    "_无（待补充）_",
-    "_无_",
-    "_无（v1 未实证）_",
-    "_无（与 TopFD 同语义 metric，解读规则同 TopFD 卡）_",
-    "_无（与 TopFD 同语义 metric，跨工具诊断同 TopFD 卡）_",
-    "_无（独立 pipeline，与 TopFD/TopPIC 不共享诊断剧本）_",
-})
+#: Pattern for placeholder lines shipped cards use to mark an empty section.
+_EMPTY_SECTION_RE = re.compile(r"^_无(?:（[^）]+）)?_$")
 
 
 def _has_content(body: str) -> bool:
     """True when some section holds more than a heading or an empty-section placeholder."""
     return any(
-        s and not s.startswith("#") and s not in _EMPTY_SECTION_MARKERS
+        s and not s.startswith("#") and not _EMPTY_SECTION_RE.fullmatch(s)
         for s in (line.strip() for line in body.splitlines())
     )
 

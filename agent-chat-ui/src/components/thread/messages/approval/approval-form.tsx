@@ -1,6 +1,7 @@
 import { useState, ReactNode } from "react";
 import { Interrupt } from "@langchain/langgraph-sdk";
 import { useStreamContext } from "@/providers/Stream";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 import { Button } from "@/components/ui/button";
 import { useT, type TranslationKey, type Translator } from "@/i18n";
 import { useSettingsPresetsT, type SettingsPresetsT } from "@/i18n/settings-presets";
@@ -244,6 +245,7 @@ export function ApprovalForm(props: ApprovalFormProps) {
   const t = useT();
   const tp = useSettingsPresetsT();
   const stream = useStreamContext();
+  useToolRegistrySnapshot();
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const iv = interrupt.value;

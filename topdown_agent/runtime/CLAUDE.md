@@ -6,7 +6,7 @@
 - `store.py` / `state_db.py` / `session_data.py` / `session_delete.py` / `deletion_gate.py` — SQLite lifecycle, `_WakeSafeLock`, deletion safety
 - `artifact_store.py` / `compare.py` / `draft_manager.py` / `redaction.py` — artifacts, run comparison, drafts, secret redaction
 - `experimentalist/` (`controller.py`, `agent_bridge.py`, `runner_proc.py`, `stages/`) — AutoSearch closed-loop optimization
-- `search_harness/` (`contracts.py`, `world_state.py`, `tool_adapter.py`, `input_binding.py`, `pipeline_executor.py`, `service_executor.py`, `judges.py`, `engine.py`, `_engine_helpers.py`, `registry.py`, `programs/`) — decoupled search harness core and plugins
+- `search_harness/` (`contracts.py`, `world_state.py`, `tool_adapter.py`, `input_binding.py`, `pipeline_executor.py`, `service_executor.py`, `judges.py`, `engine.py`, `_engine_helpers.py`, `registry.py`, `ptm_catalog.py`, `llm_proposer.py`, `runner_bridge.py`, `programs/param_tuning.py`, `programs/ptm_discovery.py`, `programs/truncation_profiling.py`, `programs/sav_mutation.py`, `programs/deep_characterization.py`) — decoupled search harness core, PTM catalog, live proposer, CLI runner bridge, and composable plugins
 
 ## Rules
 - **Single source of truth (`runs`)**: `runs` table (via `repos/`) is the sole authority for job state and terminal reasons. Never reintroduce duplicate status tables or legacy `CANCELLED`-on-shutdown semantics (shutdown marks interrupted, not user-cancelled).

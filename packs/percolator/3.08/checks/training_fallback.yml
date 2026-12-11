@@ -1,0 +1,15 @@
+id: training_fallback
+kind: log_regex
+mode: facts_only
+pattern: Resetting score vector, using default vector
+fact_key: percolator
+static_facts:
+  training_fallback: true
+  reason: After training, no PSM in the test set passed trainFDR; Percolator reset
+    to its default weights, so the scores and q-values were not rescored by a trained
+    model; with few PSMs this is common and rescoring may be unreliable
+extract:
+- pattern: contains (?P<positives>\d+) positives and (?P<negatives>\d+) negatives
+  types:
+    positives: int
+    negatives: int

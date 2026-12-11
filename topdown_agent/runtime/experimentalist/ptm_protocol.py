@@ -1,4 +1,4 @@
-"""PTM dictionary loader + scenario → TopPIC protocol translator.
+"""PTM dictionary loader + scenario → search-engine protocol translator.
 
 Experimentalist-local PTM contract, kept separate from the knowledge-base
 ``runtime/ptm_loader.py`` (which the chat/knowledge tools use with a different
@@ -10,13 +10,13 @@ ptm_strategy convention:
   - "<scenario>_var_only"    → scenario var-mod, num_shift = 0
   - "<scenario>_hybrid"      → scenario var-mod, num_shift = scenario["num_shift_hybrid"]
 
-The mod-file text follows TopPIC's variable-PTM file format (one row per
+The mod-file text follows the variable-PTM file format (one row per
 modifiable site), exactly 5 comma-separated fields:
   # comment lines start with '#'
   Name,Mass,Residues,Position,UnimodID
 where Residues is concatenated one-letter AA codes (or '*' for all 20, which
 may not be combined with Position=any) and Position is one of any/N-term/C-term.
-UnimodID is an integer (-1 when unknown). See toppic mod_util.cpp::readModTxt.
+UnimodID is an integer (-1 when unknown). See mod_util.cpp::readModTxt.
 """
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ class PTMLoaderError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Protocol:
-    """A materialized PTM strategy ready for TopPIC CLI."""
+    """A materialized PTM strategy ready for the search CLI."""
     num_shift: int
     var_mod_lines: list[str] = field(default_factory=list)
     mod_file_text: str = ""

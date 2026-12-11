@@ -1,0 +1,159 @@
+id: iprophet
+label: iProphet
+summary: Combine peptide-level evidence across searches
+family:
+- bottom-up
+- validation
+suggests_next:
+- proteinprophet
+- philosopher-report
+- abacus
+binary:
+  under:
+    root: fragpipe
+    path: philosopher/philosopher
+  shares_program_with: philosopher
+supported_input_extensions:
+- .pepXML
+- .pep.xml
+inputs:
+- role: psms
+  extensions:
+  - .pepXML
+  - .pep.xml
+  multiple: true
+  type: pepxml.interact
+  exists:
+    mode: path
+    message: 'pepXML does not exist: {path}'
+  checks:
+  - id: pepxml.closed
+    message: 'pepXML missing closing tag </msms_pipeline_analysis> (empty or truncated input): {path}'
+input_rules:
+  count:
+    min: 1
+    message: iprophet requires at least one .pep.xml input
+  reject_unmatched:
+    message: iprophet inputs must be .pep.xml, got {name}
+outputs:
+- pattern: interact.iproph.pep.xml
+  type: pepxml.interact
+  required: true
+params:
+- name: decoy_prefix
+  type: str
+  default: rev_
+  core: true
+  description: Decoy sequence tag (--decoy)
+- name: min_prob
+  type: float
+  default: 0.0
+  core: true
+  min: 0
+  max: 1
+  description: Minimum probability of results to report (--minProb)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Worker threads (--threads)
+- name: output_prefix
+  type: str
+  default: interact.iproph
+  description: Output name prefix (--output); produces <prefix>.pep.xml
+- name: length
+  type: bool
+  default: false
+  description: Use Peptide Length model (--length)
+- name: sharpnse
+  type: bool
+  default: false
+  description: Use more discriminating NSE model for SWATH (--sharpnse)
+- name: no_fpkm
+  type: bool
+  default: false
+  description: Disable FPKM model (--nofpkm)
+- name: no_nrs
+  type: bool
+  default: false
+  description: Disable NRS model (--nonrs)
+- name: no_nse
+  type: bool
+  default: false
+  description: Disable NSE model (--nonse)
+- name: no_nsi
+  type: bool
+  default: false
+  description: Disable NSI model (--nonsi)
+- name: no_nsm
+  type: bool
+  default: false
+  description: Disable NSM model (--nonsm)
+- name: no_nsp
+  type: bool
+  default: false
+  description: Disable NSP model (--nonsp)
+- name: no_nss
+  type: bool
+  default: false
+  description: Disable NSS model (--nonss)
+resources:
+  progress:
+    patterns:
+    - regex: level=info msg="(?P<message>[^"]*Done[^"]*)"
+      status: completed
+      max_log_line: 200
+    - regex: level=info msg="(?P<message>[^"]*(?:InterProphet|iProphet|Computing|Writing)[^"]*)"
+      max_log_line: 200
+run:
+  form: steps
+  kind: steps
+  steps:
+    keep_null:
+    - min_prob
+    inputs:
+      psms:
+        suffixes:
+        - .pep.xml
+        - .pepxml
+        required: false
+    prepare:
+    - init_workspace
+    build_guards:
+    - id: REQUIRE_PSMS
+      when:
+        missing_input: psms
+      error: input
+      message: iprophet requires at least one .pep.xml input
+    - id: MIN_PROB_NULL
+      when:
+        min_prob: null
+      error: param
+      message: float() argument must be a string or a real number, not 'NoneType'
+    steps:
+    - args:
+      - binary
+      - const:iprophet
+      - flag:--decoy=str:decoy_prefix
+      - flag:--threads=int:threads|4
+      - flag:--output=str:output_prefix
+      - when:
+          min_prob:
+            gt: 0
+        args:
+        - flag:--minProb=float:min_prob
+      - switch:--length=length
+      - switch:--sharpnse=sharpnse
+      - switch:--nofpkm=no_fpkm
+      - switch:--nonrs=no_nrs
+      - switch:--nonse=no_nse
+      - switch:--nonsi=no_nsi
+      - switch:--nonsm=no_nsm
+      - switch:--nonsp=no_nsp
+      - switch:--nonss=no_nss
+      - inputs:psms
+    chain: none
+dag:
+  multi_parent: optional

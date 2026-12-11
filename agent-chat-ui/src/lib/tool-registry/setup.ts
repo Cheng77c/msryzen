@@ -1,6 +1,6 @@
 // Typed client and pure helpers for /api/tools setup endpoints (catalog, async
 // module installation, restricted tool acquisition, local directory scanning,
-// background tasks, local academic profile, and first-run wizard state).
+// background tasks, and first-run wizard state).
 
 import { READ_MS, SCAN_MS, ToolSetupError, WRITE_MS, requestJson } from "./setup-http";
 
@@ -29,6 +29,7 @@ export type DiscoveredRuntime = {
 
 export type DiscoveredOpenTool = {
   tool: string;
+  label?: string;
   path: string;
   version: string | null;
   source: string;
@@ -122,16 +123,10 @@ export type ToolsCatalog = {
   product_version: string | null;
   wizard_completed: boolean;
   discovery?: ToolsDiscoverySnapshot;
+  suite_labels?: Record<string, string>;
   scenarios: SetupScenarioSpec[];
   modules: CatalogModuleSpec[];
   restricted: RestrictedToolCatalogSpec[];
-};
-
-export type AcademicProfile = {
-  first_name: string;
-  last_name: string;
-  email: string;
-  institution: string;
 };
 
 export type ModuleInstallRequest = {
@@ -141,34 +136,17 @@ export type ModuleInstallRequest = {
   offline?: string | null;
 };
 
-export type RestrictedAcquireMode =
-  | "direct_license"
-  | "nesvilab_upgrader"
-  | "url"
-  | "local_path";
+export type RestrictedAcquireMode = "direct_license" | "url" | "local_path";
 
 export type RestrictedAcquireRequest = {
   mode: RestrictedAcquireMode;
-  action?: "request_code" | "download";
   accepted_licenses?: boolean;
-  accepted_agreements?: string[];
   accepted_vendor_licenses?: string[];
-  profile?: AcademicProfile | null;
-  verification_code?: string | null;
   url?: string | null;
   path?: string | null;
   link?: boolean;
-  save_profile?: boolean;
   mirror?: string | null;
   offline?: string | null;
-};
-
-export type RequestCodeResponse = {
-  ok: true;
-  email_sent: true;
-  tool: string;
-  email: string;
-  message: string;
 };
 
 export type ScanDirRequest = {
@@ -208,10 +186,11 @@ export type RefreshDiscoveryResponse = {
   status: DiscoveryStatus;
 };
 
-export type ToolTaskKind = "module_install" | "restricted_acquire";
-export type ToolTaskStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type ToolTaskKind = "module_install" | "restricted_acquire" | "pack_acquire";
+export type ToolTaskStatus = "queued" | "running" | "awaiting_user" | "completed" | "failed" | "cancelled";
 export type ToolTaskStage =
   | "queued"
+  | "awaiting_user"
   | "downloading"
   | "verifying"
   | "extracting"
@@ -238,11 +217,27 @@ export type ToolTaskSnapshot = {
   created_at: string;
   updated_at: string;
   finished_at: string | null;
+  awaiting_reason?: string | null;
+  awaiting_payload?: Record<string, unknown> | null;
 };
 
 export type SetupStateResponse = {
   wizard_completed: boolean;
 };
+
+let cachedSuiteLabels: Record<string, string> = {};
+
+export function setSuiteLabels(labels: Record<string, string> | undefined): void {
+  cachedSuiteLabels = labels ? { ...labels } : {};
+}
+
+export function lookupSuiteLabel(id: string): string | null {
+  return cachedSuiteLabels[id] ?? null;
+}
+
+export function resetSuiteLabels(): void {
+  cachedSuiteLabels = {};
+}
 
 export async function fetchToolsCatalog(): Promise<ToolsCatalog | null> {
   try {
@@ -254,6 +249,9 @@ export async function fetchToolsCatalog(): Promise<ToolsCatalog | null> {
       !Array.isArray(raw.scenarios)
     ) {
       return null;
+    }
+    if (raw.suite_labels && typeof raw.suite_labels === "object") {
+      setSuiteLabels(raw.suite_labels);
     }
     return raw as ToolsCatalog;
   } catch (err) {
@@ -268,12 +266,11 @@ export const installToolModules = (req: ModuleInstallRequest): Promise<ToolTaskS
 export const acquireRestrictedTool = (
   name: string,
   req: RestrictedAcquireRequest,
-): Promise<ToolTaskSnapshot | RequestCodeResponse> =>
-  requestJson<ToolTaskSnapshot | RequestCodeResponse>(
-    "POST",
-    `/restricted/${encodeURIComponent(name)}/acquire`,
-    { body: req, timeoutMs: WRITE_MS },
-  );
+): Promise<ToolTaskSnapshot> =>
+  requestJson<ToolTaskSnapshot>("POST", `/restricted/${encodeURIComponent(name)}/acquire`, {
+    body: req,
+    timeoutMs: WRITE_MS,
+  });
 
 export const scanToolsDirectory = (req: ScanDirRequest): Promise<ScanDirResponse> =>
   requestJson<ScanDirResponse>("POST", "/scan-dir", { body: req, timeoutMs: SCAN_MS });
@@ -327,26 +324,6 @@ export const cancelToolTask = (taskId: string): Promise<ToolTaskSnapshot> =>
     timeoutMs: WRITE_MS,
   });
 
-export async function fetchAcademicProfile(): Promise<AcademicProfile | null> {
-  try {
-    const data = await requestJson<{ profile?: AcademicProfile | null }>("GET", "/academic-profile", {
-      timeoutMs: READ_MS,
-    });
-    return data.profile ?? null;
-  } catch (err) {
-    if (err instanceof ToolSetupError && err.status === 404) return null;
-    throw err;
-  }
-}
-
-export async function saveAcademicProfile(profile: AcademicProfile): Promise<AcademicProfile> {
-  const data = await requestJson<{ profile: AcademicProfile }>("PUT", "/academic-profile", {
-    body: profile,
-    timeoutMs: WRITE_MS,
-  });
-  return data.profile;
-}
-
 export async function fetchSetupState(): Promise<SetupStateResponse | null> {
   try {
     return await requestJson<SetupStateResponse>("GET", "/setup-state", { timeoutMs: READ_MS });
@@ -364,10 +341,6 @@ export const saveSetupState = (completed: boolean): Promise<SetupStateResponse> 
 
 export const isTaskActive = (task: Pick<ToolTaskSnapshot, "status">): boolean =>
   task.status === "queued" || task.status === "running";
-
-export const isRequestCodeResponse = (
-  value: ToolTaskSnapshot | RequestCodeResponse,
-): value is RequestCodeResponse => "email_sent" in value && value.email_sent === true;
 
 export function isSafeHttpUrl(url: string | null | undefined): url is string {
   if (!url) return false;

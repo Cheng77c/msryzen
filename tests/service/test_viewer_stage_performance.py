@@ -315,3 +315,27 @@ def test_protect_index_gives_the_same_verdicts_as_the_per_source_path(tmp_path):
     assert verdict(s1, [s1, s2], True) == "refused"
     assert verdict(hard, [s1, s2], True) == "refused"
     assert verdict(other, [s1, s2], True) == "ok"
+
+
+def test_place_batch_without_dir_fd_verifies_stage_dir_once_per_directory(tmp_path, monkeypatch):
+    ws = tmp_path / "ws"
+    run = ws / layout.PRODUCT_RUNS_DIR / "job-10"
+    own = run / "toppic"
+    own.mkdir(parents=True)
+    srcs = []
+    for i in range(12):
+        f = own / f"prsm{i}.js"
+        f.write_text(f"data-{i}", encoding="utf-8")
+        srcs.append(f)
+    stage = run / ".viewer-stage" / "n1"
+    items = [(f, stage / "toppic" / f.name) for f in srcs]
+    scope = vs.SessionScope("t1", str(ws))
+    scope.roots.append(run.resolve())
+    stage_dir_calls = _count_calls(monkeypatch, vs, "_stage_dir")
+    orig_stage_dir = vs._stage_dir
+    monkeypatch.setattr(vs, "_open_stage_dir_fd", lambda r, d, stage=None: (orig_stage_dir(r, d, stage=stage), None)[1])
+
+    with vs.staging.run_scope(stage, srcs, None, {}):
+        vs._place_batch(items, stage, srcs, scope)
+
+    assert len(stage_dir_calls) == 2

@@ -1,0 +1,252 @@
+id: peptideprophet
+label: PeptideProphet
+summary: PSM-level probability scoring; writes probabilities only, no FDR cut-off (FDR filtering is a separate report step)
+family:
+- bottom-up
+- validation
+suggests_next:
+- philosopher-report
+- ptmprophet
+- easypqp
+- iprophet
+- proteinprophet
+capabilities:
+- psm_validation
+- decoy_prefix_reader
+binary:
+  under:
+    root: fragpipe
+    path: philosopher/philosopher
+  shares_program_with: philosopher
+supported_input_extensions:
+- .pepXML
+- .pep.xml
+- .fas
+- .fasta
+inputs:
+- role: psms
+  extensions:
+  - .pepXML
+  - .pep.xml
+  multiple: true
+  type: pepxml
+  exists:
+    mode: path
+    message: 'pepXML does not exist: {path}'
+- role: database
+  extensions:
+  - .fas
+  - .fasta
+  match_extensions:
+  - .fa
+  type: fasta
+  exists:
+    mode: path
+    message: 'decoy fasta does not exist: {path}'
+  checks:
+  - id: fasta.has_decoys
+    prefix_param: decoy_prefix
+    message: "database '{name}' has no decoy sequences (no '>{prefix}' headers): PeptideProphet FDR needs a target+decoy database whose decoy prefix matches this step's decoy_prefix ('{prefix}'). Wire the decoy FASTA produced upstream, or align decoy_prefix with how it was built."
+input_rules:
+  groups:
+  - group: psms
+    count:
+      min: 1
+      message: peptideprophet requires a .pepXML or .pep.xml input, got {all_names}
+  - group: database
+    count:
+      min: 1
+      message: peptideprophet requires a .fas/.fasta (target+decoy database) input, got {all_names}
+outputs:
+- pattern: interact.pep.xml
+  type: pepxml.interact
+- pattern: interact-*.pep.xml
+  type: pepxml.interact
+required_any:
+- - interact.pep.xml
+  - interact-*.pep.xml
+params:
+- name: decoy_prefix
+  type: str
+  default: rev_
+  core: true
+  description: Decoy sequence tag (--decoy); must match upstream MSFragger / database setting
+- name: output_prefix
+  type: str
+  default: interact
+  description: Prefix for the combined interact-*.pep.xml output filename (--output); with combine=false every run is written
+    as interact-<run>.pep.xml
+- name: ppm
+  type: bool
+  default: true
+  core: true
+  description: Mass model in ppm units (--ppm)
+- name: accmass
+  type: bool
+  default: true
+  core: true
+  description: Use accurate-mass binning (--accmass)
+- name: nonparam
+  type: bool
+  default: true
+  core: true
+  description: Semiparametric mixture model (--nonparam)
+- name: decoyprobs
+  type: bool
+  default: true
+  description: Compute probabilities for decoy hits too (--decoyprobs)
+- name: combine
+  type: bool
+  default: true
+  core: true
+  description: 'Combine all input pepXMLs into one model and one output file (--combine). Set false when a downstream philosopher-report
+    groups runs into experiments: a combined file can no longer be split per run'
+- name: min_prob
+  type: float
+  core: true
+  min: 0
+  max: 1
+  description: Report only PSMs above this probability (--minprob); unset = PeptideProphet default 0.05
+- name: min_pep_len
+  type: int
+  min: 1
+  description: Minimum peptide length not rejected (--minpeplen); unset = 7
+- name: mass_width
+  type: float
+  min: 0
+  description: Mass model width (--masswidth); unset = 5
+- name: clevel
+  type: int
+  description: Conservative level in neg_stdev from neg_mean (--clevel); higher = more conservative
+- name: enzyme
+  type: str
+  default: ''
+  description: Enzyme used in the sample (--enzyme); empty = inferred from the pepXML
+- name: ignore_charges
+  type: str
+  default: ''
+  description: Comma-separated charge states excluded from modelling (--ignorechg), e.g. `1,5`
+- name: phospho
+  type: bool
+  default: false
+  core: true
+  description: Enable the phospho motif model (--phospho)
+- name: glyc
+  type: bool
+  default: false
+  core: true
+  description: Enable the glyco motif model (--glyc)
+- name: expectscore
+  type: bool
+  default: true
+  description: Use the expectation value as the only f-value contributor (--expectscore)
+- name: no_mass_model
+  type: bool
+  default: false
+  description: Disable the mass model (--nomass)
+- name: no_nmc_model
+  type: bool
+  default: false
+  description: Disable the missed-cleavage model (--nonmc)
+- name: no_ntt_model
+  type: bool
+  default: false
+  description: Disable the enzymatic-termini model (--nontt)
+checks:
+- id: scored_psms
+  kind: artifact
+  glob: '*.pep.xml'
+  scope: any
+  require_contains: <peptideprophet_result
+  fail_run: true
+  message: "PeptideProphet scored no PSMs (no peptideprophet_result in {files}; the log reads 'read in no data'). A Comet pepXML has no deltacnstar score, which PeptideProphet needs: rescore it with Percolator (Comet's .pin output) instead, or add the score."
+resources:
+  progress:
+    patterns:
+    - regex: level=info msg="(?P<message>[^"]*Done[^"]*)"
+      status: completed
+      max_log_line: 200
+    - regex: level=info msg="(?P<message>[^"]*(?:PeptideProphet|Reading|Modeling|Writing)[^"]*)"
+      max_log_line: 200
+run:
+  form: steps
+  kind: steps
+  steps:
+    keep_null:
+    - combine
+    inputs:
+      pepxml:
+        suffixes:
+        - .pepxml
+        - .pep.xml
+        required: false
+        sort:
+          by: name
+          last_contains:
+          - _calibrated
+      fasta:
+        suffixes:
+        - .fas
+        - .fasta
+        required: false
+    prepare:
+    - init_workspace
+    - stage: pepxml
+    - stage_ascii:
+        group: fasta
+        fallback: database
+    build_guards:
+    - id: REQUIRE_PEPXML
+      when:
+        missing_input: pepxml
+      error: input
+      message: peptideprophet requires a pepXML input
+    - id: REQUIRE_FASTA
+      when:
+        missing_input: fasta
+      error: input
+      message: peptideprophet requires a decoy fasta input
+    steps:
+    - args:
+      - binary
+      - const:database
+      - const:--custom
+      - staged_input:fasta
+      - flag:--prefix=str:decoy_prefix
+      - const:--nodecoys
+    - args:
+      - binary
+      - const:peptideprophet
+      - const:--database
+      - staged_input:fasta
+      - flag:--decoy=str:decoy_prefix
+      - switch:--ppm=ppm
+      - switch:--accmass=accmass
+      - switch:--nonparam=nonparam
+      - switch:--decoyprobs=decoyprobs
+      - switch:--combine=combine
+      - present:--minprob=float:min_prob
+      - present:--minpeplen=int:min_pep_len
+      - present:--masswidth=float:mass_width
+      - present:--clevel=int:clevel
+      - opt:--enzyme=str:enzyme
+      - opt:--ignorechg=str:ignore_charges
+      - switch:--phospho=phospho
+      - switch:--glyc=glyc
+      - switch:--expectscore=expectscore
+      - switch:--nomass=no_mass_model
+      - switch:--nonmc=no_nmc_model
+      - switch:--nontt=no_ntt_model
+      - when:
+          combine:
+            truthy: true
+        args:
+        - flag:--output=str:output_prefix|interact
+      - when:
+          combine:
+            truthy: false
+        args:
+        - const:--output
+        - const:interact
+      - staged_inputs:pepxml
+    chain: bash

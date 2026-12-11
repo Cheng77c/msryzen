@@ -1,4 +1,4 @@
-"""ProMex ``.ms1ft`` quality analyzer (compact metrics).
+"""Binary ``.ms1ft`` feature quality analyzer (compact metrics).
 
 Coverage:
 
@@ -8,7 +8,7 @@ Coverage:
   feature_mono_mass_p50
 - deconvolution: feature_likelihood_ratio_p50
 
-ProMex output format (17 columns)::
+MS1 feature table output format (17 columns)::
 
     FeatureID  MinScan  MaxScan  MinCharge  MaxCharge  MonoMass  RepScan
     RepCharge  RepMz  Abundance  ApexScanNum  ApexIntensity

@@ -1,8 +1,10 @@
 import asyncio
+from contextlib import suppress
 import json
 import os
 import shutil
 import time
+import uuid
 
 import psutil
 import pytest
@@ -715,3 +717,62 @@ async def test_subagent_scope_forbids_background_bash_and_leaves_parent_unchange
             assert "run_in_background" not in probe_sub
     finally:
         HUMAN_APPROVED_EXECUTION.reset(token)
+
+
+async def test_timeout_kills_background_descendants_of_command(tmp_path, unsandboxed):
+    from pathlib import Path
+
+    token = f"bg-leak-{uuid.uuid4().hex[:12]}"
+
+    def _pids() -> list[int]:
+        found = []
+        for d in Path("/proc").iterdir():
+            if not d.name.isdigit():
+                continue
+            with suppress(OSError):
+                if (d / "cmdline").read_bytes().split(b"\0")[0].decode(errors="ignore") == token:
+                    found.append(int(d.name))
+        return found
+
+    try:
+        out = await run_sandboxed(f"(exec -a {token} sleep 60) & wait", workspace=str(tmp_path), timeout_s=1)
+        assert "timed out" in out
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and _pids():
+            await asyncio.sleep(0.1)
+        assert not _pids(), f"background descendant survived: {_pids()}"
+    finally:
+        for pid in _pids():
+            with suppress(OSError):
+                os.kill(pid, 9)
+
+
+async def test_terminate_skips_process_group_kill_when_already_reaped(monkeypatch):
+    from topdown_agent.platform_layer import process_ops
+
+    called = []
+
+    class _ReapedProc:
+        pid = 424242
+        returncode = 0
+
+        def __init__(self):
+            self.killed = False
+
+        class _Stream:
+            async def read(self, n):
+                return b""
+
+        stdout = _Stream()
+
+        def kill(self):
+            self.killed = True
+
+        async def wait(self):
+            return 0
+
+    monkeypatch.setattr(process_ops, "kill_process_group", lambda pid, **kw: called.append(pid) or True)
+    proc = _ReapedProc()
+    await _terminate(proc)
+    assert called == []
+    assert proc.killed is False

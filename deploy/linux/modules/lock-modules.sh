@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Regenerate explicit linux-64 conda lock files (URL + sha256) for all tool modules
+# Regenerate explicit linux-64 conda lock files (URL + sha256) for runtime modules
 # from deploy/linux/modules/specs/*.spec.yml using pinned micromamba 2.10.0.
 set -euo pipefail
 
@@ -62,8 +62,8 @@ if [ "$#" -gt 0 ]; then
     lock_one "$target"
   done
 else
-  for target in openms sage philosopher easypqp stats-r java21 dotnet8; do
+  for target in stats-r java21 dotnet8; do
     lock_one "$target"
   done
 fi
-printf '==> Module lock files updated under %s\n' "$SPECS_DIR"
+printf '==> Runtime module lock files updated under %s\n' "$SPECS_DIR"

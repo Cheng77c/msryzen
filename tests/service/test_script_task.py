@@ -18,7 +18,7 @@ from tests._links import symlink_or_skip
 from topdown_agent.service import toolsandbox
 from topdown_agent.service.service import ToolService
 from topdown_agent.service.toolpacks import ToolpackError, load_workspace_pack
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 
 needs_bwrap = pytest.mark.skipif(not toolsandbox.available(), reason="bubblewrap not installed")
 
@@ -51,11 +51,11 @@ def _manifest(script: str = "script:scripts/qc.py", **extra) -> dict:
 
 
 def _pack(ws: Path, data: dict | None = None) -> Path:
-    d = ws / ".msryzen" / "toolpacks" / "pg-demo"
-    (d / "scripts").mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump(data or _manifest(), sort_keys=False))
-    (d / "scripts" / "qc.py").write_text(QC)
-    return d
+    return write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        data or _manifest(),
+        tool_files={"scripts/qc.py": QC},
+    )
 
 
 def _table(tmp_path: Path) -> Path:
@@ -71,7 +71,7 @@ class TestTheDeclaration:
         spec = load_workspace_pack(tmp_path, "pg-demo")
         table, out = _table(tmp_path), tmp_path / "out"
         cmd = spec.build_command({"binary_path": "python3"}, (table,), out)
-        assert cmd == ["python3", str((d / "scripts" / "qc.py").resolve()), str(table), str(out)]
+        assert cmd == ["python3", str((d / "tools" / "pg-demo" / "scripts" / "qc.py").resolve()), str(table), str(out)]
 
     @pytest.mark.parametrize("script", [
         "script:../x.py", "script:/etc/passwd", "script:scripts/missing.py",
@@ -83,14 +83,14 @@ class TestTheDeclaration:
 
     def test_a_symlink_out_of_scripts_is_refused(self, tmp_path):
         d = _pack(tmp_path, _manifest("script:scripts/evil"))
-        symlink_or_skip(d / "scripts" / "evil", "/etc/passwd")
-        with pytest.raises(ToolpackError, match="script:"):
+        symlink_or_skip(d / "tools" / "pg-demo" / "scripts" / "evil", "/etc/passwd")
+        with pytest.raises(ToolpackError, match=r"script:|symbolic links"):
             load_workspace_pack(tmp_path, "pg-demo")
 
     def test_one_run_declaration(self, tmp_path):
         """A steps run carries no argv section: which one runs is never a question."""
-        _pack(tmp_path, _manifest())
-        f = tmp_path / ".msryzen" / "toolpacks" / "pg-demo" / "tool.yaml"
+        d = _pack(tmp_path, _manifest())
+        f = d / "tools" / "pg-demo" / "meta.yml"
         data = yaml.safe_load(f.read_text())
         data["run"]["argv"] = {"inputs": [{"role": "t", "extensions": [".tsv"]}], "output": {"name": "qc.tsv"}}
         f.write_text(yaml.safe_dump(data, sort_keys=False))

@@ -177,12 +177,14 @@ class TestValidateInputs:
             for _ in range(16):
                 fh.write(b" " * (1 << 20))
             fh.write(b"</msms_run_summary></msms_pipeline_analysis>" + tail)
+        import os
+
         size = pep.stat().st_size
         # One block may overlap the end of the body, but long XML tails must
         # not cause a scan through the 16 MiB body or an unbounded read.
         closure_size = len(b"</msms_pipeline_analysis>")
         first_tail_block = max(0, size - len(tail) - closure_size - 4096)
-        original = Path.open
+        original = os.fdopen
         reads = []
 
         class TailReader:
@@ -210,11 +212,10 @@ class TestValidateInputs:
                 assert len(data) <= 4096
                 return data
 
-        def watch(path, *args, **kwargs):
-            fh = original(path, *args, **kwargs)
-            return TailReader(fh) if path == pep else fh
+        def watch(fd, *args, **kwargs):
+            return TailReader(original(fd, *args, **kwargs))
 
-        monkeypatch.setattr(Path, "open", watch)
+        monkeypatch.setattr(os, "fdopen", watch)
         checks.validate_inputs(TOOL_SPECS[tool], (pep,), _defaults())
         assert reads
         assert sum(length for _, length in reads) <= len(tail) + closure_size + 4096
@@ -224,12 +225,13 @@ class TestValidateInputs:
         import threading
 
         from tests import _trust_doubles
+        from topdown_agent.service import beneath_read
         from topdown_agent.service.models import ToolBinaryConfig, ToolServiceConfig
         from topdown_agent.service.service import ToolService
 
         pep = _seed_pepxmls(tmp_path, n=1)[0]
         loop_thread = threading.get_ident()
-        original = Path.open
+        original = beneath_read.open_regular_fd
         reads = []
 
         def watch(path, *args, **kwargs):
@@ -241,7 +243,7 @@ class TestValidateInputs:
         _trust_doubles.confirm(monkeypatch, tmp_path / "trust", _trust_doubles.STAND_IN)
         service = ToolService(ToolServiceConfig(binaries={
             "iprophet": ToolBinaryConfig(binary=_trust_doubles.STAND_IN)}))
-        monkeypatch.setattr(Path, "open", watch)
+        monkeypatch.setattr(beneath_read, "open_regular_fd", watch)
         result = await service.validate("iprophet", [str(pep)])
         assert result.valid, result.errors
         assert reads and all(thread != loop_thread for thread in reads)

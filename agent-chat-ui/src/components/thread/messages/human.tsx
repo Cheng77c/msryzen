@@ -12,12 +12,8 @@ import { isBase64ContentBlock } from "@/lib/multimodal-utils";
 import { File } from "lucide-react";
 import { FileChip } from "@/components/thread/chat/FileChip";
 import { splitFileRefs } from "@/components/thread/chat/file-open-context";
-import { TOOL_LABELS } from "@/components/thread/jobs-panel/utils";
-import { registryCache } from "@/lib/tool-registry/registry";
+import { useToolLabel } from "@/lib/tool-registry/useToolRegistry";
 import type { ContentBlock } from "@langchain/core/messages";
-
-const formatToolName = (tool: string): string =>
-  registryCache.byName[tool]?.label ?? TOOL_LABELS[tool.toLowerCase()] ?? tool;
 
 interface StructuredNodeContext {
   nodeId: string;
@@ -141,6 +137,7 @@ function HumanMessageImpl({
   const [value, setValue] = useState("");
   const kwargs = readKwargs(message);
   const nodeContext = readNodeContext(kwargs);
+  const nodeToolLabel = useToolLabel(nodeContext?.tool);
   const uploadRefs = readUploadRefs(kwargs);
   const contentString =
     typeof kwargs?.display_text === "string"
@@ -211,7 +208,7 @@ function HumanMessageImpl({
               <div className="ml-auto flex items-center gap-1.5 text-[11px] text-fg-subtle">
                 <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-0.5 font-mono text-[10px] font-medium text-fg-muted">
                   <span className="inline-block size-1.5 rounded-full bg-brand" />
-                  {formatToolName(nodeContext.tool)}
+                  {nodeToolLabel}
                   <span className="text-fg-subtle">·</span>
                   {nodeContext.nodeId.slice(0, 8)}
                 </span>
@@ -294,6 +291,7 @@ function readPlatformAction(
 
 function PlatformActionPill({ action }: { action: StructuredPlatformAction }) {
   const t = useT();
+  const actionToolLabel = useToolLabel(action.tool);
   const label = action.label || t("chat.action.analyzeNode");
   return (
     <div className="ml-auto flex items-center gap-1.5 text-[11px] text-fg-subtle">
@@ -304,7 +302,7 @@ function PlatformActionPill({ action }: { action: StructuredPlatformAction }) {
         <span className="inline-block size-1.5 rounded-full bg-brand" />
         <span>{label}</span>
         <span className="text-fg-subtle">·</span>
-        {formatToolName(action.tool)}
+        {actionToolLabel}
         {action.nodeId ? (
           <>
             <span className="text-fg-subtle">·</span>

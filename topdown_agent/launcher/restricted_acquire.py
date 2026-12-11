@@ -5,7 +5,6 @@ import errno
 import http.client
 import ipaddress
 import re
-import secrets
 import shutil
 import socket
 import ssl
@@ -13,12 +12,11 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from topdown_agent.launcher.academic_profile import AcademicProfile, validate_academic_profile
 from topdown_agent.launcher.generations import read_current_pointer
 from topdown_agent.launcher.installer import InstallerDeps
 from topdown_agent.launcher.manifest import (
@@ -29,7 +27,6 @@ from topdown_agent.launcher.manifest import (
     is_valid_domain_host,
     load_release_manifest,
 )
-from topdown_agent.launcher.nesvilab_response import classify_nesvilab_verification_body
 from topdown_agent.launcher.paths import InstallLockError, LauncherError, LauncherPaths
 from topdown_agent.launcher.tool_import import (
     ImportResult,
@@ -44,7 +41,6 @@ DEFAULT_MAX_DOWNLOAD_BYTES = 1 << 30
 DEFAULT_MAX_REDIRECTS = 5
 _DEFAULT_TIMEOUT_S = 120.0
 _DOWNLOAD_CHUNK_BYTES = 1 << 16
-_MAX_TEXT_RESPONSE_BYTES = 64 << 10
 _ERROR_SNIPPET_BYTES = 4096
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _ERROR_CONTENT_TYPES = frozenset({"text/html", "text/plain", "application/xhtml+xml"})
@@ -74,15 +70,6 @@ class AcquireError(LauncherError):
         self.next_step = next_step
         self.official_url = official_url
         self.license_url = license_url
-
-
-@dataclass(frozen=True)
-class VerificationRequestResult:
-    """Confirmation returned after submitting a Nesvilab verification request."""
-
-    tool: str
-    email: str
-    message: str
 
 
 def _default_resolve_host(host: str, port: int) -> tuple[str, ...]:
@@ -456,10 +443,10 @@ def _check_error_content(content_type: str, first_chunk: bytes, spec: Restricted
     snippet = head.decode("utf-8", errors="replace").strip()
     if "expired" in snippet.lower():
         raise _acquire_error(
-            "TOKEN_EXPIRED",
-            f"Verification code or download link for {spec.name} has expired.",
+            "DOWNLOAD_LINK_EXPIRED",
+            f"The download link for {spec.name} has expired.",
             spec,
-            next_step="Request a new verification code or download manually from the official site.",
+            next_step="Get a fresh download link from the official site, or download the file there and import it.",
         )
     raise _acquire_error(
         "UNEXPECTED_ERROR_PAGE",
@@ -605,46 +592,6 @@ def _import_downloaded_artifact(
         raise _acquire_error("IMPORT_VERIFICATION_FAILED", str(exc), spec) from exc
 
 
-def _check_required_agreements(spec: RestrictedToolSpec, accepted_agreements: Collection[str]) -> None:
-    accepted = set(accepted_agreements)
-    missing = [ag.id for ag in spec.agreements if ag.id not in accepted]
-    if missing:
-        raise _acquire_error(
-            "AGREEMENTS_NOT_ACCEPTED",
-            f"All required agreements for {spec.name} must be explicitly accepted; missing: {', '.join(missing)}",
-            spec,
-            next_step="Review and accept every required license agreement before continuing.",
-        )
-
-
-def _encode_multipart_form(fields: Sequence[tuple[str, str]]) -> tuple[bytes, str]:
-    boundary = f"----MSRyzenForm{secrets.token_hex(12)}"
-    parts: list[bytes] = []
-    for name, value in fields:
-        header = f"--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n"
-        parts.append(header.encode("utf-8") + value.encode("utf-8") + b"\r\n")
-    parts.append(f"--{boundary}--\r\n".encode())
-    return b"".join(parts), f"multipart/form-data; boundary={boundary}"
-
-
-def _check_nesvilab_verification_body(body_text: str, spec: RestrictedToolSpec) -> str:
-    classified = classify_nesvilab_verification_body(body_text)
-    if classified.status == "institutional_email":
-        raise _acquire_error(
-            "INSTITUTIONAL_EMAIL_REQUIRED",
-            f"Nesvilab requires an institutional email address for {spec.name}: {classified.message}",
-            spec,
-            next_step="Use your academic/institutional email address, or download manually from the official site.",
-        )
-    if classified.status == "rejected":
-        raise _acquire_error(
-            "VERIFICATION_REJECTED",
-            f"Verification request for {spec.name} was rejected: {classified.message}",
-            spec,
-        )
-    return classified.message
-
-
 def acquire_direct_license(
     paths: LauncherPaths,
     tool_name: str,
@@ -671,95 +618,6 @@ def acquire_direct_license(
     stage_dir = Path(tempfile.mkdtemp(prefix=f".acquire-{spec.name}."))
     try:
         artifact = _download_to_temp(spec.download_url, spec, stage_dir, active)
-        return _import_downloaded_artifact(paths, spec, artifact, active)
-    finally:
-        shutil.rmtree(stage_dir, ignore_errors=True)
-
-
-def request_nesvilab_verification(
-    paths: LauncherPaths,
-    tool_name: str,
-    profile: AcademicProfile,
-    accepted_agreements: Collection[str],
-    *,
-    deps: AcquireDeps | None = None,
-) -> VerificationRequestResult:
-    """Submit user-confirmed academic profile and agreements to request a Nesvilab verification code."""
-    active = deps or AcquireDeps()
-    _, spec = _load_restricted_spec(paths, tool_name)
-    if spec.acquire != "nesvilab_upgrader" or not spec.endpoint or not spec.download_id:
-        raise _acquire_error(
-            "UNSUPPORTED_ACQUIRE_MODE",
-            f"Tool {spec.name!r} uses acquire={spec.acquire!r}, not 'nesvilab_upgrader'.",
-            spec,
-        )
-    try:
-        normalized = validate_academic_profile(profile)
-    except LauncherError as exc:
-        raise _acquire_error(
-            "INVALID_ACADEMIC_PROFILE",
-            str(exc),
-            spec,
-            next_step="Correct your academic profile fields and try again.",
-        ) from exc
-    _check_required_agreements(spec, accepted_agreements)
-    form_fields: list[tuple[str, str]] = [
-        ("first_name", normalized.first_name),
-        ("last_name", normalized.last_name),
-        ("email", normalized.email),
-        ("organization", normalized.institution),
-        *((ag.field, ag.value) for ag in spec.agreements),
-        ("download", spec.download_id),
-        ("is_fragpipe", "true"),
-    ]
-    body, content_type = _encode_multipart_form(form_fields)
-    url = urllib.parse.urljoin(spec.endpoint, "upgrade_download.php")
-    req_spec = _HttpRequestSpec(
-        url=url,
-        spec=spec,
-        method="POST",
-        body=body,
-        headers=(("Content-Type", content_type),),
-    )
-    _, resp = _ssrf_open(req_spec, active)
-    with resp:
-        raw = _read_response_chunk(resp, _MAX_TEXT_RESPONSE_BYTES, spec)
-    text = raw.decode("utf-8", errors="replace")
-    message = _check_nesvilab_verification_body(text, spec)
-    return VerificationRequestResult(tool=spec.name, email=normalized.email, message=message)
-
-
-def acquire_nesvilab_download(
-    paths: LauncherPaths,
-    tool_name: str,
-    verification_code: str,
-    accepted_agreements: Collection[str],
-    *,
-    deps: AcquireDeps | None = None,
-) -> ImportResult:
-    """Download, verify, and register a Nesvilab tool using the user's emailed verification code."""
-    active = deps or AcquireDeps()
-    _, spec = _load_restricted_spec(paths, tool_name)
-    if spec.acquire != "nesvilab_upgrader" or not spec.endpoint or not spec.download_id:
-        raise _acquire_error(
-            "UNSUPPORTED_ACQUIRE_MODE",
-            f"Tool {spec.name!r} uses acquire={spec.acquire!r}, not 'nesvilab_upgrader'.",
-            spec,
-        )
-    code = verification_code.strip()
-    if not code or _CTRL_CHAR_RE.search(code) or any(ch.isspace() for ch in code):
-        raise _acquire_error(
-            "INVALID_VERIFICATION_CODE",
-            "Verification code must be a non-empty token without whitespace.",
-            spec,
-            next_step="Enter the verification code sent to your institutional email.",
-        )
-    _check_required_agreements(spec, accepted_agreements)
-    query = urllib.parse.urlencode({"token": code, "download": spec.download_id})
-    url = f"{spec.endpoint}download.php?{query}"
-    stage_dir = Path(tempfile.mkdtemp(prefix=f".acquire-{spec.name}."))
-    try:
-        artifact = _download_to_temp(url, spec, stage_dir, active)
         return _import_downloaded_artifact(paths, spec, artifact, active)
     finally:
         shutil.rmtree(stage_dir, ignore_errors=True)

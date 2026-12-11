@@ -1,10 +1,10 @@
 ---
 name: bio-proteomics-data-import
-description: Loads mass-spectrometry data into Python/R and strips the search engine's bookkeeping before any number is trusted -- removes decoys (REV__/Reverse), contaminants (CON__/Potential contaminant), Only-identified-by-site groups, and resolves semicolon razor/leading protein-ID ambiguity in MaxQuant proteinGroups.txt, DIA-NN report.tsv (1.8.x) / report.parquet (1.9+/2.0), and mzML/mzXML. Distinguishes Intensity (raw) vs LFQ intensity (MaxLFQ) vs iBAQ, treats a MaxQuant zero as missing (NaN, not log2(-inf)), and inherits the acquisition mode's missingness contract (DDA MNAR vs DIA MCAR). Use when starting an analysis from raw spectra or a search engine output. Downstream normalization and stats are differential-abundance; reporter-ion/MaxLFQ quant is quantification; protein grouping is protein-inference.
+description: Loads mass-spectrometry data into Python/R and strips the search engine's bookkeeping before any number is trusted -- removes decoys (REV__/Reverse), contaminants (CON__/Potential contaminant), Only-identified-by-site groups, and resolves semicolon razor/leading protein-ID ambiguity in tool:maxquant proteinGroups.txt, tool:diann report.tsv (1.8.x) / report.parquet (1.9+/2.0), and mzML/mzXML. Distinguishes Intensity (raw) vs LFQ intensity (MaxLFQ) vs iBAQ, treats a tool:maxquant zero as missing (NaN, not log2(-inf)), and inherits the acquisition mode's missingness contract (DDA MNAR vs DIA MCAR). Use when starting an analysis from raw spectra or a search engine output. Downstream normalization and stats are differential-abundance; reporter-ion/MaxLFQ quant is quantification; protein grouping is protein-inference.
 compatibility: "需要 Python：pandas、numpy、pyopenms（标准分析环境已含）。"
 metadata:
   pack: bottomup
-  index-line: "质谱数据载入与清洗：MaxQuant/DIA-NN/mzML 读取、去 decoy 与污染物、强度类型与缺失值约定"
+  index-line: "质谱数据载入与清洗：tool:maxquant/tool:diann/mzML 读取、去 decoy 与污染物、强度类型与缺失值约定"
   tool-type: "mixed"
   primary-tool: "pyOpenMS"
 ---
@@ -16,7 +16,7 @@ Tested on pyOpenMS 3.1+, pandas 2.2+, numpy 1.26+, MSnbase 2.28+. Check installe
 # Mass Spectrometry Data Import -- Inheriting the Acquisition Contract and Stripping the Bookkeeping
 
 **"Load my mass spec data into Python"** -> Parse spectra or a search-engine table AND immediately enforce two contracts -- which quant column carries real biology, and which rows are search-engine bookkeeping that must be deleted -- because the same proteinGroups.txt yields different conclusions depending on the column read and the rows kept.
-- Python: `pyopenms.MzMLFile().load(path, exp)` for raw spectra; `pandas.read_csv(sep='\t')` for MaxQuant and DIA-NN 1.8.x `report.tsv`; `pandas.read_parquet` for DIA-NN 1.9+/2.0 `report.parquet`
+- Python: `pyopenms.MzMLFile().load(path, exp)` for raw spectra; `pandas.read_csv(sep='\t')` for tool:maxquant and tool:diann 1.8.x `report.tsv`; `pandas.read_parquet` for tool:diann 1.9+/2.0 `report.parquet`
 - R: `Spectra::Spectra()` / `QFeatures::readQFeatures()` for raw and quantified data (MSnbase still works but is in maintenance mode)
 
 Scope: this skill owns reading spectra/search outputs into memory, deleting decoy/contaminant/site-only rows, picking the correct quant column, and characterizing missingness. Format conversion (RAW -> mzML) -> peptide-identification. MaxLFQ/TMT reporter quant computation -> quantification. Protein-group parsimony -> protein-inference. Normalization and imputation -> differential-abundance and expression-matrix/normalization. OUT OF SCOPE: statistical testing, batch correction, and the actual imputation step (this skill only diagnoses the missingness so the right imputer is chosen later).
@@ -27,28 +27,28 @@ Scope: this skill owns reading spectra/search outputs into memory, deleting deco
 
 2. **The search engine's bookkeeping must be stripped before any number is trusted.** A proteinGroups.txt carries decoy rows (`Reverse == '+'`, `REV__` prefix in the ID) from the target-decoy FDR machinery, contaminant rows (`Potential contaminant == '+'`, `CON__` prefix), and Only-identified-by-site rows (the protein has no unmodified-peptide evidence, only a modified site). Keeping any of these leaks non-biological signal into the intensity matrix and inflates IDs. The catastrophic error: reporting differential abundance on a matrix where decoy or keratin rows survived.
 
-3. **The same proteinGroups.txt yields different biology from different columns, and a zero is not a measurement.** `Intensity` is raw summed precursor signal (not normalized, not comparable across samples for ratios). `LFQ intensity` is MaxLFQ-normalized and is the column for between-sample comparison. `iBAQ` is intensity divided by the number of observable tryptic peptides -- a within-sample molar proxy, not a between-sample quant. MaxQuant writes 0 for "not quantified", so log2(0) = -inf; replace 0 -> NaN before any transform. The catastrophic error: log2-transforming raw `Intensity` (or iBAQ) and reading the ratios as biology.
+3. **The same proteinGroups.txt yields different biology from different columns, and a zero is not a measurement.** `Intensity` is raw summed precursor signal (not normalized, not comparable across samples for ratios). `LFQ intensity` is MaxLFQ-normalized and is the column for between-sample comparison. `iBAQ` is intensity divided by the number of observable tryptic peptides -- a within-sample molar proxy, not a between-sample quant. tool:maxquant writes 0 for "not quantified", so log2(0) = -inf; replace 0 -> NaN before any transform. The catastrophic error: log2-transforming raw `Intensity` (or iBAQ) and reading the ratios as biology.
 
 ## Tool Taxonomy
 
 | Tool / method | Citation | Mechanism / role | When |
 |---|---|---|---|
 | pyOpenMS `MzMLFile().load` | Chambers 2012 (ProteoWizard lineage) | Loads mzML/mzXML into an MSExperiment in memory; iterate spectra by MS level | Programmatic access to raw peaks, precursor m/z, isolation windows |
-| pandas `read_csv`/`read_parquet` | -- | Tabular ingest of MaxQuant TSV and DIA-NN `report.tsv` / `report.parquet` | All search-engine output tables |
-| DIA-NN report | Demichev 2020 | Long-format precursor table; `report.tsv` (1.8.x) or `report.parquet` (default in 1.9+/2.0; confirm actual filename first) | DIA quant; pivot on `PG.MaxLFQ` after q-filtering |
-| MaxQuant `txt/` outputs | Cox 2014 (MaxLFQ) | `proteinGroups.txt` (group level), `evidence.txt` (per-PSM) | DDA label-free / TMT search results |
+| pandas `read_csv`/`read_parquet` | -- | Tabular ingest of tool:maxquant TSV and tool:diann `report.tsv` / `report.parquet` | All search-engine output tables |
+| tool:diann report | Demichev 2020 | Long-format precursor table; `report.tsv` (1.8.x) or `report.parquet` (default in 1.9+/2.0; confirm actual filename first) | DIA quant; pivot on `PG.MaxLFQ` after q-filtering |
+| tool:maxquant `txt/` outputs | Cox 2014 (MaxLFQ) | `proteinGroups.txt` (group level), `evidence.txt` (per-PSM) | DDA label-free / TMT search results |
 | Spectra + QFeatures (R) | -- | Current Bioconductor raw + quantified-feature containers; `readQFeatures`, `aggregateFeatures` | R pipelines; preferred over MSnbase going forward |
 | MSnbase `readMSData` (R) | -- | On-disk raw reading; maintenance mode (route OUT to Spectra/QFeatures) | Legacy R code only |
-| ThermoRawFileParser / msconvert | Hulstaert 2020 / Chambers 2012 | RAW -> mzML conversion (route OUT) | File conversion is peptide-identification |
+| ThermoRawFileParser / tool:msconvert | Hulstaert 2020 / Chambers 2012 | RAW -> mzML conversion (route OUT) | File conversion is peptide-identification |
 
 ## Decision Tree by Scenario
 
 | Scenario | Recommended | Why |
 |---|---|---|
-| MaxQuant DDA label-free, between-sample comparison | Read `LFQ intensity` columns from proteinGroups.txt | MaxLFQ-normalized; the only MaxQuant column valid for cross-sample ratios |
-| MaxQuant, absolute/molar abundance within one sample | Read `iBAQ` columns | iBAQ is a within-sample molar proxy; do not use across samples |
+| tool:maxquant DDA label-free, between-sample comparison | Read `LFQ intensity` columns from proteinGroups.txt | MaxLFQ-normalized; the only tool:maxquant column valid for cross-sample ratios |
+| tool:maxquant, absolute/molar abundance within one sample | Read `iBAQ` columns | iBAQ is a within-sample molar proxy; do not use across samples |
 | Need raw uncorrected signal for a custom normalization | Read `Intensity` columns, normalize yourself | `Intensity` is raw summed precursor area, not comparable as-is |
-| DIA-NN output (`report.tsv` / `report.parquet`) | Read the file produced by the installed version (`pd.read_csv(sep='\t')` for 1.8.x `report.tsv`; `pd.read_parquet` for 1.9+/2.0 `report.parquet`), filter q-values, pivot `PG.MaxLFQ` | Inspect the actual output directory or DIA-NN CLI flags first; q-filter before pivot or low-confidence rows leak in |
+| tool:diann output (`report.tsv` / `report.parquet`) | Read the file produced by the installed version (`pd.read_csv(sep='\t')` for 1.8.x `report.tsv`; `pd.read_parquet` for 1.9+/2.0 `report.parquet`), filter q-values, pivot `PG.MaxLFQ` | Inspect the actual output directory or tool:diann CLI flags first; q-filter before pivot or low-confidence rows leak in |
 | Raw spectra, need peaks/precursor/isolation window | pyOpenMS `MzMLFile().load` | Programmatic peak and isolation-window access for QC and co-isolation reasoning |
 | R-based pipeline, quantified features | QFeatures `readQFeatures` + `aggregateFeatures` | Current Bioconductor; MSnbase is maintenance-only |
 | Data came from DDA, planning imputation | Diagnose missingness as MNAR -> route to left-censored imputation | DDA top-N sampling makes missingness abundance-dependent |
@@ -62,7 +62,7 @@ Scope: this skill owns reading spectra/search outputs into memory, deleting deco
 - If a metadata-reading tool is available, use it to gather this evidence; otherwise inspect the spectra with pyOpenMS as below. Report the observed widths, ratio and cycling pattern when justifying the mode.
 - If uncertain (missing, insufficient or conflicting metadata), keep the template default acquisition mode and engine and state the uncertainty. Never change the engine based on a filename or a subjective guess.
 
-Default when uncertain: read `LFQ intensity` (MaxQuant) or `PG.MaxLFQ` after q-filtering (DIA-NN), strip Reverse/contaminant/site-only rows, set 0 -> NaN, then diagnose missingness before choosing an imputer.
+Default when uncertain: read `LFQ intensity` (tool:maxquant) or `PG.MaxLFQ` after q-filtering (tool:diann), strip Reverse/contaminant/site-only rows, set 0 -> NaN, then diagnose missingness before choosing an imputer.
 
 ## Loading mzML/mzXML with pyOpenMS
 
@@ -165,7 +165,7 @@ def inspect_mzml_stream(path: str) -> dict:
             "rt_max_minutes": max(rts_min) if valid_rt else None, "binary_decode_errors": decode_errors}
 ```
 
-## Loading and Cleaning MaxQuant proteinGroups.txt
+## Loading and Cleaning tool:maxquant proteinGroups.txt
 
 **Goal:** Get a trustworthy log2 intensity matrix with bookkeeping rows removed and missing values represented as NaN.
 
@@ -187,21 +187,21 @@ pg['leading_gene'] = pg['Gene names'].where(pg['Gene names'].notna(), '').str.sp
 
 lfq_cols = [c for c in pg.columns if c.startswith('LFQ intensity ')]  # MaxLFQ-normalized, between-sample comparable
 matrix = pg[['leading_protein', 'leading_gene'] + lfq_cols].copy()
-matrix[lfq_cols] = matrix[lfq_cols].replace(0, np.nan)  # MaxQuant writes 0 for missing; log2(0) = -inf
+matrix[lfq_cols] = matrix[lfq_cols].replace(0, np.nan)  # tool:maxquant writes 0 for missing; log2(0) = -inf
 matrix[lfq_cols] = np.log2(matrix[lfq_cols])
 ```
 
-## Loading DIA-NN reports (`report.parquet` / `report.tsv`)
+## Loading tool:diann reports (`report.parquet` / `report.tsv`)
 
-**Goal:** Reshape the long DIA-NN report into a confident protein-by-run matrix.
+**Goal:** Reshape the long tool:diann report into a confident protein-by-run matrix.
 
-**Approach:** Load whichever format the DIA-NN version produced (`report.parquet` in 1.9+/2.0, `report.tsv` in 1.8.x or when TSV output was requested), filter precursor- AND protein-group q-values to 1% FDR BEFORE pivoting on `PG.MaxLFQ`.
+**Approach:** Load whichever format the tool:diann version produced (`report.parquet` in 1.9+/2.0, `report.tsv` in 1.8.x or when TSV output was requested), filter precursor- AND protein-group q-values to 1% FDR BEFORE pivoting on `PG.MaxLFQ`.
 
 ```python
 from pathlib import Path
 import pandas as pd
 
-# DIA-NN 1.9+/2.0 default to report.parquet; 1.8.x defaults to report.tsv.
+# tool:diann 1.9+/2.0 default to report.parquet; 1.8.x defaults to report.tsv.
 report = pd.read_parquet('report.parquet') if Path('report.parquet').exists() else pd.read_csv('report.tsv', sep='\t')
 report = report[(report['Q.Value'] <= 0.01) & (report['PG.Q.Value'] <= 0.01)]  # 1% FDR before quant
 
@@ -228,7 +228,7 @@ def assess_missingness(matrix, sample_cols):
 
 ## Per-Method Failure Modes
 
-### MaxQuant wrong quant column
+### tool:maxquant wrong quant column
 
 **Trigger:** Reading `Intensity` (raw) or `iBAQ` when between-sample ratios are intended.
 **Mechanism:** `Intensity` is un-normalized summed precursor signal; `iBAQ` is a within-sample molar proxy. Neither is comparable across samples the way `LFQ intensity` is.
@@ -237,8 +237,8 @@ def assess_missingness(matrix, sample_cols):
 
 ### Zero treated as a measurement
 
-**Trigger:** `np.log2` applied directly to a MaxQuant matrix still containing 0.
-**Mechanism:** MaxQuant encodes "not quantified" as 0; log2(0) = -inf, which then propagates into means and tests.
+**Trigger:** `np.log2` applied directly to a tool:maxquant matrix still containing 0.
+**Mechanism:** tool:maxquant encodes "not quantified" as 0; log2(0) = -inf, which then propagates into means and tests.
 **Symptom:** -inf values, NaN means, proteins silently dropped or skewed.
 **Fix:** `replace(0, np.nan)` before any transform; then diagnose missingness.
 
@@ -256,12 +256,12 @@ def assess_missingness(matrix, sample_cols):
 **Symptom:** Merges fail, NaN gene labels, ambiguous identity downstream.
 **Fix:** Split on `;` and take the first entry; guard `Gene names` with `.notna()`. Group parsimony details -> protein-inference.
 
-### Stale DIA-NN parsing
+### Stale tool:diann parsing
 
-**Trigger:** Hard-coding `report.tsv` or `report.parquet` regardless of DIA-NN version, or pivoting before q-filtering.
-**Mechanism:** DIA-NN 1.8.x defaults to `report.tsv` whereas 1.9+/2.0 default to `report.parquet` (or the path passed to `--out`); pivoting unfiltered rows includes precursors above 1% FDR.
+**Trigger:** Hard-coding `report.tsv` or `report.parquet` regardless of tool:diann version, or pivoting before q-filtering.
+**Mechanism:** tool:diann 1.8.x defaults to `report.tsv` whereas 1.9+/2.0 default to `report.parquet` (or the path passed to `--out`); pivoting unfiltered rows includes precursors above 1% FDR.
 **Symptom:** `FileNotFoundError` on the assumed report filename; or low-confidence quant inflating the matrix.
-**Fix:** Check which report file exists (or match the DIA-NN version / `--out` flag: `report.tsv` vs `report.parquet`) and filter `Q.Value <= 0.01 & PG.Q.Value <= 0.01` before pivoting `PG.MaxLFQ`.
+**Fix:** Check which report file exists (or match the tool:diann version / `--out` flag: `report.tsv` vs `report.parquet`) and filter `Q.Value <= 0.01 & PG.Q.Value <= 0.01` before pivoting `PG.MaxLFQ`.
 
 ### MNAR imputed as MCAR
 
@@ -274,31 +274,28 @@ def assess_missingness(matrix, sample_cols):
 
 | Threshold | Source | Rationale |
 |---|---|---|
-| DIA-NN import filter `Q.Value <= 0.01` AND `PG.Q.Value <= 0.01` | Demichev 2020; target-decoy convention | Precursor- and protein-group-level 1% FDR enforced before any quant value is used |
+| tool:diann import filter `Q.Value <= 0.01` AND `PG.Q.Value <= 0.01` | Demichev 2020; target-decoy convention | Precursor- and protein-group-level 1% FDR enforced before any quant value is used |
 | Peptide/protein FDR 1% (q <= 0.01) | Target-decoy convention | Standard ID confidence at both peptide and protein levels |
-| MaxQuant zero -> NaN | MaxQuant output convention | 0 encodes "not quantified"; log2(0) = -inf corrupts every transform |
+| tool:maxquant zero -> NaN | tool:maxquant output convention | 0 encodes "not quantified"; log2(0) = -inf corrupts every transform |
 | Min peptides per protein for quant >= 2 | Community quant practice | Single-peptide ("one-hit-wonder") proteins are ID/quant-unreliable |
 | Valid-value filter >= 50-70% per group | Modeling choice (document per study) | Caps imputation burden; the exact cutoff is a study decision, not a universal constant |
-| Take FIRST semicolon entry as leading protein/gene | MaxQuant proteinGroups convention | The leading/razor protein is the group identifier; trailing entries are shared-peptide members |
+| Take FIRST semicolon entry as leading protein/gene | tool:maxquant proteinGroups convention | The leading/razor protein is the group identifier; trailing entries are shared-peptide members |
 
 ## Common Errors
 
 | Error / symptom | Cause | Solution |
 |---|---|---|
 | `-inf` values after log2 | Zeros not converted to NaN | `df.replace(0, np.nan)` before `np.log2` |
-| `FileNotFoundError` on DIA-NN report | Assumed `report.tsv` on 1.9+/2.0 or `report.parquet` on 1.8.x | Inspect actual output directory (`report.tsv` vs `report.parquet`) before loading |
+| `FileNotFoundError` on tool:diann report | Assumed `report.tsv` on 1.9+/2.0 or `report.parquet` on 1.8.x | Inspect actual output directory (`report.tsv` vs `report.parquet`) before loading |
 | `KeyError: 'Only identified by site'` | That column exists ONLY in proteinGroups.txt | Use `df.get('Only identified by site', '')` or guard the column lookup |
-| Mixed-type / DtypeWarning on MaxQuant load | Wide TSV with mixed column types | `pd.read_csv(..., low_memory=False)` |
+| Mixed-type / DtypeWarning on tool:maxquant load | Wide TSV with mixed column types | `pd.read_csv(..., low_memory=False)` |
 | NaN gene labels break a merge | `Gene names` is a semicolon list, sometimes blank | `.where(notna(), '').str.split(';').str[0]` |
 | Ratios track loading not biology | Read `Intensity` (raw) instead of `LFQ intensity` | Use `LFQ intensity` for between-sample comparison |
 | `get_peaks()` unpacking error | Expecting a 2D array | It returns a tuple `(mz, intensity)` of two numpy arrays |
 
 ## References
 
-- Cox J, Hein MY, Luber CA, Paron I, Nagaraj N, Mann M. 2014. Accurate proteome-wide label-free quantification by delayed normalization and maximal peptide ratio extraction, termed MaxLFQ. *Mol Cell Proteomics* 13(9):2513-2526.
-- Demichev V, Messner CB, Vernardis SI, Lilley KS, Ralser M. 2020. DIA-NN: neural networks and interference correction enable deep proteome coverage in high throughput. *Nat Methods* 17(1):41-44.
-- Chambers MC, Maclean B, Burke R, et al. 2012. A cross-platform toolkit for mass spectrometry and proteomics. *Nat Biotechnol* 30(10):918-920.
-- Hulstaert N, Shofstahl J, Sachsenberg T, et al. 2020. ThermoRawFileParser: modular, scalable, and cross-platform RAW file conversion. *J Proteome Res* 19(1):537-542.
+Full citations (Cox 2014, Demichev 2020, Chambers 2012, Hulstaert 2020) live in `references/usage-guide.md`.
 
 ## Related Skills
 
@@ -307,6 +304,6 @@ def assess_missingness(matrix, sample_cols):
 - protein-inference - resolve protein-group parsimony and razor assignment
 - differential-abundance - normalize, impute (per the missingness diagnosis), and test
 - proteomics-qc - assess run-level identification and quant quality
-- dia-analysis - run DIA-NN to produce the report this skill imports
+- dia-analysis - run tool:diann to produce the report this skill imports
 - expression-matrix/normalization - general intensity-matrix normalization patterns
 - workflows/proteomics-pipeline - end-to-end pipeline that begins with this import step

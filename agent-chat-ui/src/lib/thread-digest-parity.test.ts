@@ -31,7 +31,7 @@ import { summarizeTokenUsage } from "@/lib/token-usage";
 import { countRegistrations } from "@/lib/tool-registry/useRefreshOnRegistration";
 
 const SRC = path.resolve(__dirname, "..");
-const FIXTURES = path.join(__dirname, "__fixtures__");
+const FIXTURES = path.join(__dirname, "__tests__", "__fixtures__");
 
 /** 从 `file` 里摘出名为 `names` 的顶层函数声明，转译后返回可调用对象。 */
 function extractFunctions(file: string, names: string[]): Record<string, (...a: any[]) => any> {

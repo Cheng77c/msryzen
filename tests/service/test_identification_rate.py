@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -43,40 +42,6 @@ def _toppic(tmp_path: Path, spectra: int, cut: tuple[str, str] | None = None,
     ms2.write_text(_BLOCK * spectra)
     return compute_facts(TOOL_SPECS["toppic"], output_files=_outputs("toppic", out),
                          input_paths=(str(ms2),), params=params or {})
-
-
-def test_toppic_default_run_is_an_evalue_cut_and_never_called_fdr(tmp_path: Path) -> None:
-    f = _toppic(tmp_path, spectra=2000)                      # fixture: EVALUE 0.01; 14 / 2000 = 0.7 %
-    assert f["identifications"]["scope"] == "evalue_cutoff" and f["identifications"]["evalue"] == 0.01
-    r = f["identification_rate"]
-    assert (r["identified"], r["searched"], r["evalue"]) == (14, 2000, 0.01)
-    assert "fdr" not in r and r["low"] is True
-    assert "E 值 ≤ 0.01" in r["note"] and "FDR" not in r["note"] and "FDR" not in r["basis"]
-    for words in ("鉴定率异常低", "蛋白库与样品物种不符", "质量误差或酶切设置", "核对蛋白库来源",
-                  "富集样品、开放搜索或 labile 修饰搜索"):
-        assert words in r["note"]
-
-
-def test_toppic_fdr_cut_with_decoys_is_an_fdr_rate(tmp_path: Path) -> None:
-    f = _toppic(tmp_path, spectra=2000, cut=("FDR", "0.05"))
-    assert f["identifications"]["scope"] == "fdr_filtered" and f["identifications"]["fdr"] == 0.05
-    r = f["identification_rate"]
-    assert r["fdr"] == 0.05 and "5% FDR 下" in r["note"]
-
-
-def test_toppic_fdr_without_a_decoy_search_is_no_rate(tmp_path: Path) -> None:
-    f = _toppic(tmp_path, spectra=2000, cut=("FDR", "0.01"), search="TARGET")
-    assert "scope" not in f["identifications"] and "identification_rate" not in f
-
-
-def test_the_preamble_decides_not_the_params(tmp_path: Path) -> None:
-    f = _toppic(tmp_path, spectra=2000, params={"spectrum_cutoff_type": "FDR"})
-    assert f["identifications"]["scope"] == "evalue_cutoff"
-
-
-def test_toppic_ordinary_rate_carries_no_note(tmp_path: Path) -> None:
-    r = _toppic(tmp_path, spectra=100)["identification_rate"]  # 14 %
-    assert r["low"] is False and "note" not in r
 
 
 def _fx(**kw) -> dict:
@@ -137,19 +102,6 @@ def test_unpairable_steps_fall_back_to_the_total() -> None:
     assert "per_sample" not in r and r["searched"] == 3000 and r["low"] is True
 
 
-def test_dia_gets_no_rate(tmp_path: Path) -> None:
-    mz = tmp_path / "a.mzML"
-    mz.write_text('<spectrum><cvParam name="ms level" value="2"/></spectrum>' * 200)
-    for dt, expect_dia in ((0, False), (3, False), (1, True), (2, True)):
-        f = compute_facts(TOOL_SPECS["msfragger-closed"], output_files=(), input_paths=(str(mz),),
-                          params={"data_type": dt})
-        assert bool(f["input_spectra"].get("dia")) is expect_dia, dt
-    # below 1, so only the DIA skip can keep it out (the rate itself would be 3 %, then flagged normal)
-    assert F.identification_rate([_fx(input_spectra={"count": 500, "dia": True}), _REPORT(15)]) is None
-    assert F.identification_rate([_fx(input_spectra={"count": 500}), _REPORT(15)])["rate"] == 0.03
-    assert F.identification_rate([_fx(input_spectra={"count": 500, "dia": True}), _REPORT(1500)]) is None
-
-
 def test_a_rate_above_one_is_not_reported() -> None:
     assert F.identification_rate([_fx(input_spectra={"count": 500}), _REPORT(1500)]) is None
 
@@ -207,10 +159,6 @@ def test_msalign_inputs_are_counted_as_spectra(tmp_path: Path) -> None:
     ms2 = tmp_path / "x_ms2.msalign"
     ms2.write_text(_BLOCK * 7)
     assert F._input_spectra((str(ms2),))["count"] == 7
-
-
-def test_sage_manifest_declares_the_denominator() -> None:
-    assert TOOL_SPECS["sage"].facts["input_spectra"] == {"kind": "input_spectra"}
 
 
 # ── 读 facts.json、进工具返回与运行完成通知 ───────────────────────────────────

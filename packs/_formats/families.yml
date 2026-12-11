@@ -1,0 +1,17 @@
+schema_version: 1
+families:
+  - {key: top-down, label_zh: top-down, order: 1}
+  - {key: bottom-up, label_zh: bottom-up, order: 2}
+  - {key: convert, label_zh: 转换, order: 3}
+  - {key: database, label_zh: 数据库, order: 3}
+  - {key: deconvolution, label_zh: 去卷积, order: 3}
+  - {key: dia, label_zh: DIA, order: 3}
+  - {key: feature, label_zh: 特征检测, order: 3}
+  - {key: glyco, label_zh: 糖基化, order: 3}
+  - {key: library, label_zh: 谱图库, order: 3}
+  - {key: ptm, label_zh: 修饰, order: 3}
+  - {key: quant, label_zh: 定量, order: 3}
+  - {key: report, label_zh: 报告, order: 3}
+  - {key: rescoring, label_zh: 重打分, order: 3}
+  - {key: search-engine, label_zh: 搜索引擎, order: 3}
+  - {key: validation, label_zh: 验证, order: 3}

@@ -37,7 +37,7 @@ from topdown_agent.service.service import ToolService
 from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.workspace import Workspace
 from tests.helpers.state import make_thread_store, seed_thread, state_env
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy, write_user_pack
 
 
 def _write_pack(
@@ -49,8 +49,6 @@ def _write_pack(
     extra_files: dict[str, str] | None = None,
     manifest_overrides: dict | None = None,
 ) -> Path:
-    d = root / name
-    d.mkdir(parents=True, exist_ok=True)
     manifest = {
         **PACK,
         "name": name,
@@ -59,12 +57,21 @@ def _write_pack(
         "default_binary": sys.executable,
         **(manifest_overrides or {}),
     }
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
+    suite_files: dict[str, str] = {}
+    tool_files: dict[str, str] = {}
     for rel, text in (extra_files or {}).items():
-        target = d / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(text, encoding="utf-8")
-    return d
+        if rel == "hooks.py":
+            suite_files[rel] = text
+        else:
+            tool_files[rel] = text
+    return write_pack_from_legacy(
+        root,
+        manifest,
+        suite=name,
+        version=version,
+        files=suite_files or None,
+        tool_files=tool_files or None,
+    )
 
 
 def _snapshot(root: Path) -> dict[str, bytes]:
@@ -158,7 +165,7 @@ async def test_reopen_restores_registered_pack_for_rework_and_allows_re_registra
     assert "reopen" in edit_err["next_step"] and "replace=True" in edit_err["next_step"], edit_err
 
     read_err = await file_tools["read_file"].ainvoke({
-        "file_path": ".msryzen/toolpacks/alpha-pack/tool.yaml",
+        "file_path": ".msryzen/toolpacks/alpha-pack/1.0/suite.yml",
     })
     read_err = json.loads(read_err)
     assert read_err["error_code"] == "FILE_NOT_FOUND", read_err
@@ -167,13 +174,14 @@ async def test_reopen_restores_registered_pack_for_rework_and_allows_re_registra
     # Reopen restores the pack into workspace toolpacks/ and unregisters the installed copy cleanly.
     reopened = await _call_tool(adapter, {"path": ".msryzen/toolpacks/alpha-pack", "action": "reopen"})
     assert reopened["ok"] is True, reopened
-    assert (draft / "tool.yaml").is_file()
-    assert (draft / "tool.params.template").read_text(encoding="utf-8") == "threshold = 1\n"
+    assert (draft / "suite.yml").is_file()
+    assert (draft / "tools" / "alpha-pack" / "meta.yml").is_file()
+    assert (draft / "tools" / "alpha-pack" / "tool.params.template").read_text(encoding="utf-8") == "threshold = 1\n"
     assert not (tool_settings.user_packs_dir() / "alpha-pack").exists()
 
     # Now edit the reopened draft; registry sees workspace version immediately.
     edited = await file_tools["edit_file"].ainvoke({
-        "file_path": ".msryzen/toolpacks/alpha-pack/tool.yaml",
+        "file_path": ".msryzen/toolpacks/alpha-pack/1.0/tools/alpha-pack/meta.yml",
         "old_string": "Alpha v1",
         "new_string": "Alpha v2",
     })
@@ -202,7 +210,7 @@ async def test_replace_true_overwrites_existing_user_pack_after_full_validation_
     first = await _call_tool(adapter, {"path": ".msryzen/toolpacks/alpha-pack"})
     assert first["ok"] is True
     # Simulate an earlier verified smoke pass on v1 that MUST NOT carry over blindly to v2.
-    installed_dir = tool_settings.user_packs_dir() / "alpha-pack"
+    installed_dir = tool_settings.user_packs_dir() / "alpha-pack" / "1.0"
     pack_verification.record(
         "alpha-pack",
         state="passed",
@@ -228,7 +236,7 @@ async def test_replace_true_overwrites_existing_user_pack_after_full_validation_
     assert registry.view(None).tools["alpha-pack"].label == "Alpha v1"
 
     # Fix v2 draft and test graph approval flow with replace=True.
-    (ws / ".msryzen" / "toolpacks" / "alpha-pack" / "hooks.py").unlink()
+    (ws / ".msryzen" / "toolpacks" / "alpha-pack" / "2.0" / "hooks.py").unlink()
     _write_pack(ws / ".msryzen" / "toolpacks", "alpha-pack", label="Alpha v2", version="2.0")
 
     monkeypatch.setattr(toolpack, "_locator", lambda _adapter: registry.default_locator)
@@ -269,7 +277,7 @@ async def test_replace_true_overwrites_existing_user_pack_after_full_validation_
     assert registry.view(None).tools["alpha-pack"].version == "2.0"
     assert registry.view(None).tools["alpha-pack"].label == "Alpha v2"
     # Replaced pack without example smoke did not inherit v1's passed verification record.
-    assert pack_verification.state_of("alpha-pack", installed_dir) != "passed"
+    assert pack_verification.state_of("alpha-pack", tool_settings.user_packs_dir() / "alpha-pack" / "2.0") != "passed"
 
 
 @pytest.mark.asyncio
@@ -300,7 +308,7 @@ async def test_replace_true_runs_smoke_and_keeps_old_pack_on_smoke_failure(
     assert res["ok"] is False and res["error_code"] == "EXAMPLE_RUN_FAILED", res
     assert registry.view(None).tools["alpha-pack"].version == "1.0"
     assert registry.view(None).tools["alpha-pack"].label == "Good v1"
-    assert (ws / ".msryzen" / "toolpacks" / "alpha-pack" / "tool.yaml").is_file()
+    assert (ws / ".msryzen" / "toolpacks" / "alpha-pack" / "2.0" / "suite.yml").is_file()
 
 
 # ── Hard Condition (a): Ownership, Built-in Protection, Demo Session Isolation ─
@@ -434,7 +442,7 @@ async def test_replace_and_reopen_roll_back_atomically_on_failure(
     hits = {"rename": 0, "remove": 0}
 
     def fail_second_rename(src, dst):
-        if Path(src).name.startswith("alpha-pack.tmp-") and Path(dst).name == "alpha-pack":
+        if Path(src).name.startswith("2.0.tmp-") and Path(dst).name == "2.0":
             hits["rename"] += 1
             raise OSError("simulated rename failure")
         return real_rename(src, dst)
@@ -452,7 +460,8 @@ async def test_replace_and_reopen_roll_back_atomically_on_failure(
     monkeypatch.undo()
     monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path / "studio"))
 
-    def fail_remove(name: str, *, root=None):
+    def fail_remove(name: str, *, root=None, target_dir=None):
+        del name, root, target_dir
         hits["remove"] += 1
         raise PermissionError(13, "cannot uninstall")
 
@@ -675,7 +684,7 @@ async def test_default_register_call_preserves_exact_baseline_card_and_envelope_
     )
     assert err is None and card is not None
     assert "replace" not in card["toolpack"]
-    assert "operation" not in card["toolpack"]
+    assert card["toolpack"]["operation"] == "register"
 
     res = await _call_tool(adapter, {"path": ".msryzen/toolpacks/alpha-pack"})
     assert res["ok"] is True and res["kind"] == "toolpack_registered"
@@ -785,3 +794,76 @@ async def test_register_toolpack_approval_rejects_confirmed_params_tampering(
     assert msgs and msgs[-1]["error_code"] == "APPROVAL_EXPIRED", msgs
     assert registry.view(None).tools["existing-pack"].label == "Existing v1"
     assert "fresh-pack" not in registry.view(None).tools
+
+
+@pytest.mark.asyncio
+async def test_reopen_suite_with_distinct_id_and_sibling_copies_to_suite_version_layout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path / "studio"))
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    packs_dir = tool_settings.user_packs_dir()
+    write_user_pack(
+        packs_dir,
+        "alpha-suite",
+        "1.0",
+        tools={
+            "tool-a": {"label": "Tool A"},
+            "tool-b": {"label": "Tool B"},
+        },
+        binary=sys.executable if sys.platform == "win32" else "/bin/true",
+    )
+    adapter = _adapter_for(ws)
+
+    reopened = await _call_tool(adapter, {"path": ".msryzen/toolpacks/tool-a", "action": "reopen"})
+    assert reopened["ok"] is True, reopened
+    assert reopened["data"]["draft_path"] == ".msryzen/toolpacks/alpha-suite/1.0"
+
+    draft_suite = ws / ".msryzen" / "toolpacks" / "alpha-suite" / "1.0"
+    assert (draft_suite / "suite.yml").is_file()
+    assert (draft_suite / "tools" / "tool-a" / "meta.yml").is_file()
+    assert (draft_suite / "tools" / "tool-b" / "meta.yml").is_file()
+    assert not (ws / ".msryzen" / "toolpacks" / "tool-a").exists()
+    assert not (packs_dir / "alpha-suite").exists()
+
+    view = registry.view(ws)
+    assert view.invalid == {}
+    assert view.tools["tool-a"].origin == "workspace"
+    assert view.tools["tool-b"].origin == "workspace"
+    assert view.tools["tool-a"].pack.suite_dir.resolve() == draft_suite.resolve()
+    assert view.tools["tool-b"].pack.suite_dir.resolve() == draft_suite.resolve()
+
+
+@pytest.mark.asyncio
+async def test_reopen_refuses_when_different_version_draft_already_exists_in_suite(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reopen must refuse TOOLPACK_DRAFT_EXISTS if another version draft already sits under the suite folder."""
+    monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path / "studio"))
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    packs_dir = tool_settings.user_packs_dir()
+    installed = write_user_pack(
+        packs_dir,
+        "alpha-suite",
+        "1.0",
+        tools={"tool-a": {"label": "Tool A v1"}},
+        binary=sys.executable if sys.platform == "win32" else "/bin/true",
+    )
+    draft_v2 = write_user_pack(
+        ws / ".msryzen" / "toolpacks",
+        "alpha-suite",
+        "2.0",
+        tools={"tool-a": {"label": "Tool A v2"}},
+        binary=sys.executable if sys.platform == "win32" else "/bin/true",
+    )
+    adapter = _adapter_for(ws)
+
+    res = await _call_tool(adapter, {"path": ".msryzen/toolpacks/tool-a", "action": "reopen"})
+    assert res["ok"] is False and res["error_code"] == "TOOLPACK_DRAFT_EXISTS", res
+    assert ".msryzen/toolpacks/alpha-suite/2.0" in res["message"], res
+    assert "draft_tools=['tool-a']" in res["next_step"] and "replace=True" in res["next_step"], res
+    assert installed.is_dir() and draft_v2.is_dir()
+    assert not (ws / ".msryzen" / "toolpacks" / "alpha-suite" / "1.0").exists()
+

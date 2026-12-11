@@ -490,9 +490,39 @@ class SupervisorController:
             raise LauncherError(f"wine prefix initialization failed: {result.reason}")
         logger.info("wine prefix %s in %.2fs", result.status, elapsed)
 
+    def _import_bundled_offline_packs(self) -> None:
+        offline_dir = self.runtime.packs_offline_dir
+        if not offline_dir.is_dir():
+            return
+        from topdown_agent.launcher import offline_packs
+        from topdown_agent.service import tool_supply
+
+        synced, manifest_sha = offline_packs.is_bundled_manifest_synced(
+            offline_dir,
+            state_dir=self.paths.state_dir,
+            tools_root=self.paths.tools_dir,
+        )
+        if synced:
+            logger.info("bundled offline packs already synced (manifest sha256=%s)", manifest_sha)
+            return
+        try:
+            summary = tool_supply.import_offline_packs(
+                offline_dir,
+                state_dir=self.paths.state_dir,
+                tools_root=self.paths.tools_dir,
+            )
+        except tool_supply.OfflineImportError as exc:
+            hint = f" {exc.next_step}" if exc.next_step else ""
+            raise LauncherError(f"bundled offline pack import failed: {exc}{hint}") from exc
+        for item in summary["imported"]:
+            logger.info("offline pack %s@%s (imported) -> %s", item["suite"], item["version"], item["root"])
+        for item in summary["skipped"]:
+            logger.info("offline pack %s@%s (skipped) -> %s", item["suite"], item["version"], item["root"])
+
     def start_all(self) -> LauncherStatus:
         """Initialize state, generate configs, and start all four services in order."""
         self._prepare_directories()
+        self._import_bundled_offline_packs()
         self._token = self.deps.token_factory()
         write_text_atomic(self.paths.token_file, self._token, mode=0o600)
         ports = select_port_group(probe=self.deps.port_probe)

@@ -3,8 +3,8 @@ binary .pbf working buffer consumed by ProMex / MSPathFinderT.
 
 Invoked via a launcher (mono/wine) over a Windows-style PRISM CLI: every
 path-bearing flag uses the ``key=value`` form (``-i=...``, ``-o=...``) so an
-absolute ``/path`` is not mis-parsed as a flag. ``validate_inputs`` raises
-plain ``ValueError`` (not ``InputError``).
+absolute ``/path`` is not mis-parsed as a flag. Input refusals come from the
+declarative ``input_rules`` as ``InputError`` (a ``ValueError`` subclass).
 """
 from __future__ import annotations
 

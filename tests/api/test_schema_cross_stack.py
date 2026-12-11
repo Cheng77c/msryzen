@@ -1,113 +1,151 @@
-"""Phase 4 INT-1: cross-stack schema consistency guard.
+"""Cross-stack schema contract: live registry API + remaining frontend sync artifacts.
 
-The JSON Schemas live in ``topdown_agent/schemas/tool-params/`` and are
-read directly by the backend ``jsonschema`` validator. The frontend's
-ajv validator reads the SAME files after a build-time sync into
-``agent-chat-ui/src/generated/tool-params/``.
-
-This test ensures the two locations stay byte-identical so a dev who
-edits a schema but forgets to resync the frontend bundle gets caught
-before merge. Uses the read-only --check entry point; generation is an explicit prerequisite.
+Tool parameter schemas are served directly from the live backend registry via
+``GET /api/tools/{name}`` (no static ``schemas/tool-params/`` copies exist).
+``sync-tool-schemas.mjs`` continues to mirror ``data-kinds.json`` and
+``contracts/`` and fails if a stale ``src/generated/tool-params/`` directory
+reappears.
 """
 from __future__ import annotations
 
-
-import hashlib
-import json
-import subprocess
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
+
+from tests.helpers.user_pack import write_pack_from_legacy
+from topdown_agent.service.specs import TOOL_SPECS, build_json_schema
 
 REPO = Path(__file__).resolve().parent.parent.parent
-SOURCE = REPO / "topdown_agent" / "schemas" / "tool-params"
 SYNC_SCRIPT = REPO / "agent-chat-ui" / "scripts" / "sync-tool-schemas.mjs"
 
 
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def test_static_tool_params_directory_is_absent() -> None:
+    assert not (REPO / "topdown_agent" / "schemas" / "tool-params").exists()
 
 
-def _check_generated(repo_root: Path) -> None:
-    script = repo_root / "agent-chat-ui" / "scripts" / "sync-tool-schemas.mjs"
-    result = subprocess.run(
-        ["node", str(script), "--check"], capture_output=True, text=True, timeout=120,
+def test_api_tools_list_exposes_labels_and_typed_slots_for_frontend(api_client: TestClient) -> None:
+    resp = api_client.get("/api/tools")
+    assert resp.status_code == 200, resp.text
+    by_name = {row["name"]: row for row in resp.json()["tools"]}
+    assert set(TOOL_SPECS).issubset(by_name)
+
+    for name, spec in TOOL_SPECS.items():
+        row = by_name[name]
+        assert row["label"] == (spec.label or spec.name)
+        assert isinstance(row["summary"], str)
+        assert row.get("declared_inputs"), f"{name} missing declared_inputs for frontend slot derivation"
+        for slot in row["declared_inputs"]:
+            assert {"role", "type", "extensions", "required", "from", "as"} <= slot.keys()
+
+    # Param-stored FASTA and annotation slots plus upstream FASTA producers are projected directly.
+    msfragger_db = next(
+        s for s in by_name["msfragger-closed"]["declared_inputs"] if s["type"] == "fasta"
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert msfragger_db["as"] == "param:database_path"
+    maxquant_db = next(s for s in by_name["maxquant"]["declared_inputs"] if s["type"] == "fasta")
+    assert maxquant_db["as"] == "param:fasta_path"
+    assert any(
+        o["type"] == "fasta.target_decoy"
+        for o in by_name["philosopher-database"].get("declared_outputs", [])
+    )
 
 
-def test_source_dir_has_every_tool() -> None:
-    """Single source of truth: every tool ships exactly one schema file."""
-    from topdown_agent.service.specs import TOOL_SPECS
-
-    on_disk = {p.stem for p in SOURCE.glob("*.json")}
-    expected = set(TOOL_SPECS)
-    assert on_disk == expected, {
-        "missing": expected - on_disk,
-        "extra": on_disk - expected,
+def test_api_tools_labels_preserve_legacy_frontend_display_names(api_client: TestClient) -> None:
+    legacy_labels = {
+        "msconvert": "MSConvert",
+        "topfd": "TopFD",
+        "toppic": "TopPIC",
+        "flashdeconv": "FlashDeconv",
+        "pbfgen": "PbfGen",
+        "promex": "ProMex",
+        "mspathfindert": "MSPathFinderT",
     }
+    resp = api_client.get("/api/tools")
+    assert resp.status_code == 200, resp.text
+    by_name = {row["name"]: row["label"] for row in resp.json()["tools"]}
+    for tool_id, expected in legacy_labels.items():
+        assert by_name.get(tool_id) == expected, f"{tool_id}: {by_name.get(tool_id)!r} != {expected!r}"
 
 
-def test_generated_mirror_is_byte_identical_to_source(generated_frontend_schemas: Path) -> None:
-    """The sync script must mirror every backend schema file byte-identically in an isolated workspace."""
-    _check_generated(generated_frontend_schemas)
-    generated = generated_frontend_schemas / "agent-chat-ui" / "src" / "generated" / "tool-params"
-    src_files = {p.name: p for p in SOURCE.glob("*.json")}
-    gen_files = {p.name: p for p in generated.glob("*.json")}
+def test_api_tools_detail_serves_live_schema_core_and_escape_hatches(api_client: TestClient) -> None:
+    resp = api_client.get("/api/tools/percolator")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    spec = TOOL_SPECS["percolator"]
+    expected_schema = build_json_schema(spec.param_defs)
+    Draft202012Validator.check_schema(body["params_schema"])
+    assert body["params_schema"]["properties"].keys() == expected_schema["properties"].keys()
+    assert body["core_params"] == [n for n, p in spec.param_defs.items() if p.primary]
+    assert body["escape_hatches"] == [{"param": "extra_cmdline", "style": "argv"}]
 
-    missing_in_gen = set(src_files) - set(gen_files)
-    extra_in_gen = set(gen_files) - set(src_files)
-    assert not missing_in_gen, (
-        f"{missing_in_gen} present in source but not in frontend bundle — "
-        "run `npm run sync-schemas` in agent-chat-ui"
+    # Tool without escape hatches exposes an empty list.
+    msconvert = api_client.get("/api/tools/msconvert")
+    assert msconvert.status_code == 200
+    assert msconvert.json()["escape_hatches"] == []
+
+
+def test_api_tools_detail_serves_user_pack_schema(
+    api_client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path))
+    write_pack_from_legacy(tmp_path / ".msryzen/state/registry/toolpacks", {
+        "schema_version": 1,
+        "name": "api-user-demo",
+        "version": "0.1.0",
+        "default_binary": "true",
+        "supported_input_extensions": [".mzML"],
+        "expected_output_patterns": ["*.tsv"],
+        "params": [
+            {"name": "threads", "type": "int", "default": 2, "min": 1, "max": 16,
+             "primary": True, "description": "worker threads"},
+            {"name": "threshold", "type": "float", "default": 0.05, "min": 0.0,
+             "exclusive_min": True, "max": 1.0, "description": "cutoff"},
+            {"name": "extra_cmdline", "type": "str", "default": "",
+             "description": "extra native flags"},
+        ],
+        "escape_hatch": {"param": "extra_cmdline", "style": "argv"},
+        "adapter": {
+            "kind": "steps",
+            "inputs": {"spectra": {"suffixes": [".mzml"]}},
+            "steps": [{"args": ["binary", "input:spectra", "extra:extra_cmdline"]}],
+        },
+    })
+
+    resp = api_client.get("/api/tools/api-user-demo")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    props = body["params_schema"]["properties"]
+    assert props["threads"]["minimum"] == 1 and props["threads"]["maximum"] == 16
+    assert props["threshold"]["exclusiveMinimum"] == 0.0 and props["threshold"]["maximum"] == 1.0
+    assert body["core_params"] == ["threads"]
+    assert body["escape_hatches"] == [{"param": "extra_cmdline", "style": "argv"}]
+
+
+def test_api_check_passthrough_rejects_protected_option(api_client: TestClient) -> None:
+    bad = api_client.get(
+        "/api/tools/percolator/check-passthrough",
+        params={"param": "extra_cmdline", "value": "--testFDR 0.05"},
     )
-    assert not extra_in_gen, (
-        f"{extra_in_gen} in frontend bundle without a backend source — "
-        "stale generated files"
+    assert bad.status_code == 200, bad.text
+    body = bad.json()
+    assert body["valid"] is False
+    assert body["errors"] and "--testFDR" in body["errors"][0]["message"]
+
+    ok = api_client.get(
+        "/api/tools/percolator/check-passthrough",
+        params={"param": "extra_cmdline", "value": "--Cpos 1.0"},
     )
-
-    drifted: list[tuple[str, str, str]] = []
-    for name, src in src_files.items():
-        src_hash = _sha256(src)
-        gen_hash = _sha256(gen_files[name])
-        if src_hash != gen_hash:
-            drifted.append((name, src_hash[:12], gen_hash[:12]))
-    assert not drifted, (
-        "schema drift detected:\n" + "\n".join(
-            f"  {name}: src={sh} gen={gh}" for name, sh, gh in drifted
-        ) + "\nRun `npm run sync-schemas` inside agent-chat-ui/."
-    )
-
-
-def test_every_schema_is_valid_draft_2020_12() -> None:
-    """Sanity check — bad JSON or malformed Schema would have surfaced in
-    test_tool_param_schemas already, but re-assert here at the boundary
-    so the cross-stack guarantee doesn't silently rot."""
-    from jsonschema import Draft202012Validator
-
-    for p in SOURCE.glob("*.json"):
-        schema = json.loads(p.read_text())
-        # Raises SchemaError on malformed schema
-        Draft202012Validator.check_schema(schema)
-
-
-def test_generated_schemas_load_in_same_validator_shape(generated_frontend_schemas: Path) -> None:
-    """Both sides must use the same Draft identifier so ajv vs. jsonschema
-    interpret keywords identically. Mismatched $schema would silently
-    accept/reject different payloads."""
-    _check_generated(generated_frontend_schemas)
-    generated = generated_frontend_schemas / "agent-chat-ui" / "src" / "generated" / "tool-params"
-    for gen in generated.glob("*.json"):
-        schema = json.loads(gen.read_text())
-        assert schema.get("$schema") == \
-            "https://json-schema.org/draft/2020-12/schema", (
-            f"{gen.name} carries wrong $schema: {schema.get('$schema')}"
-        )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["valid"] is True
+    assert ok.json()["errors"] == []
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs node on PATH")
-@pytest.mark.parametrize("mutation", ["changed", "orphan", "missing"])
+@pytest.mark.parametrize("mutation", ["changed", "orphan", "missing", "stale_tool_params"])
 def test_check_detects_drift_without_repairing(tmp_path: Path, mutation: str) -> None:
     repo = tmp_path / "repo"
     script = repo / "agent-chat-ui/scripts/sync-tool-schemas.mjs"
@@ -115,17 +153,29 @@ def test_check_detects_drift_without_repairing(tmp_path: Path, mutation: str) ->
     shutil.copyfile(SYNC_SCRIPT, script)
     shutil.copytree(REPO / "topdown_agent/schemas", repo / "topdown_agent/schemas")
     subprocess.run(["node", str(script)], check=True, capture_output=True, timeout=30)
+    assert not (repo / "agent-chat-ui/src/generated/tool-params").exists()
+
     generated = repo / "agent-chat-ui/src/generated/contracts"
-    target = generated / ("orphan.txt" if mutation == "orphan" else "api-tools.json")
-    if mutation == "missing":
-        assert target.resolve().is_relative_to(tmp_path.resolve())
-        target.unlink()
+    if mutation == "stale_tool_params":
+        stale_dir = repo / "agent-chat-ui/src/generated/tool-params"
+        stale_dir.mkdir(parents=True)
+        target = stale_dir / "legacy.json"
+        target.write_text("{}", encoding="utf-8")
     else:
-        target.write_text("manual change", encoding="utf-8")
+        target = generated / ("orphan.txt" if mutation == "orphan" else "api-tools.json")
+        if mutation == "missing":
+            assert target.resolve().is_relative_to(tmp_path.resolve())
+            target.unlink()
+        else:
+            target.write_text("manual change", encoding="utf-8")
+
     result = subprocess.run(["node", str(script), "--check"], capture_output=True, text=True, timeout=30)
     assert result.returncode != 0, "--check silently repaired drift"
-    assert target.name in result.stderr
+    expected_name = "tool-params" if mutation == "stale_tool_params" else target.name
+    assert expected_name in result.stderr
     if mutation == "missing":
         assert not target.exists()
+    elif mutation == "stale_tool_params":
+        assert target.exists()
     else:
         assert target.read_text("utf-8") == "manual change"

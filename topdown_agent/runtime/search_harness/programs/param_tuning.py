@@ -15,8 +15,10 @@ from ..contracts import (
     TuneParamsAction,
 )
 from ..judges import JudgeConfig, PairedMetricCascadeJudge
-from ..protocols import CascadeJudge, Policy, ToolAdapter
+from ..protocols import CascadeJudge, Policy, ResultParser, ToolAdapter
 from ..world_state import WorldState
+from ._ic_parser import IcEvidenceParser
+from ._ptm_parser import PtmEvidenceParser
 
 ProposerHook = Callable[[dict[str, Any], tuple[SearchAxis, ...], int], Awaitable[Sequence[Action]]]
 
@@ -152,11 +154,19 @@ class ParamTuningProgram:
             title="Parameter Tuning",
             description="Declarative coordinate and model-assisted parameter optimization over unlocked tool axes.",
             supported_objectives=("balanced", "depth", "annotation"),
+            metric_dimensions=("proteoform_pass_count", "named_ptm_count"),
         )
 
     @property
     def metadata(self) -> ProgramMetadata:
         return self._metadata
+
+    def extra_parsers(self) -> dict[str, ResultParser]:
+        """Mount confined proteoform and IC parsers so param_tuning gets real paired metrics."""
+        return {
+            "proteoform_table": PtmEvidenceParser(),
+            "ic_identification_tables": IcEvidenceParser(),
+        }
 
     def build_policy(self, adapter: ToolAdapter, request: SearchRequest) -> Policy:
         if self._proposer is not None:

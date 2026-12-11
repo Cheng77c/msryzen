@@ -15,14 +15,15 @@ from pathlib import Path
 
 import pytest
 
+from tests.packs.msfragger.test_wrapper import load_wrapper_module
+from topdown_agent.service import checks
+from topdown_agent.service.executors import script as wrapper_exec
 from topdown_agent.service.models import (
     InputError,
     MultiParentPolicy,
     ParamError,
 )
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import hooks_module
-from topdown_agent.service import checks
 
 pytestmark = pytest.mark.usefixtures("roomy_host_memory")
 
@@ -64,7 +65,7 @@ class TestSpecRegistration:
 
 class TestParamsRendering:
     def test_closed_search_signature(self) -> None:
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(_defaults(), db="/db.fasta", threads=4)
+        text = load_wrapper_module().render_params(_defaults(), db="/db.fasta", threads=4)
         # Closed-search means narrow precursor window + no mass offsets + DDA.
         assert "precursor_mass_lower = -20" in text
         assert "precursor_mass_upper = 20" in text
@@ -74,35 +75,35 @@ class TestParamsRendering:
         assert "data_type = 0" in text
 
     def test_database_and_threads(self) -> None:
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(_defaults(), db="/db.fasta", threads=16)
+        text = load_wrapper_module().render_params(_defaults(), db="/db.fasta", threads=16)
         assert "database_name = /db.fasta" in text
         assert "num_threads = 16" in text
 
     def test_default_variable_mods(self) -> None:
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(_defaults(), db="/db.fasta", threads=4)
+        text = load_wrapper_module().render_params(_defaults(), db="/db.fasta", threads=4)
         # Met oxidation + N-term acetylation are common defaults.
         assert "variable_mod_01 = 15.9949 M 3" in text
         assert "variable_mod_02 = 42.0106 [^ 1" in text
 
     def test_carbamidomethyl_fixed_default(self) -> None:
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(_defaults(), db="/db.fasta", threads=4)
+        text = load_wrapper_module().render_params(_defaults(), db="/db.fasta", threads=4)
         assert "add_C_cysteine = 57.02146" in text
 
     def test_tmt_label_propagates_to_K_and_nterm(self) -> None:
         # TMT-6/10/11plex monoisotopic = 229.16293
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(
+        text = load_wrapper_module().render_params(
             _defaults({"tmt_label_mass": 229.16293}), db="/db.fasta", threads=4
         )
         assert "add_K_lysine = 229.16293" in text
         assert "add_Nterm_peptide = 229.16293" in text
 
     def test_lfq_mode_omits_tmt_lines(self) -> None:
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(_defaults(), db="/db.fasta", threads=4)
+        text = load_wrapper_module().render_params(_defaults(), db="/db.fasta", threads=4)
         assert "add_K_lysine" not in text
         assert "add_Nterm_peptide" not in text
 
     def test_custom_tolerance_overrides_default(self) -> None:
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(
+        text = load_wrapper_module().render_params(
             _defaults({"precursor_tolerance_ppm": 50.0, "fragment_tolerance_ppm": 30.0}),
             db="/db.fasta",
             threads=4,
@@ -112,7 +113,7 @@ class TestParamsRendering:
         assert "fragment_mass_tolerance = 30.0" in text
 
     def test_open_search_true_tolerance_stays_ppm(self) -> None:
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(
+        text = load_wrapper_module().render_params(
             _defaults({
                 "precursor_mass_lower_da": -200.0,
                 "precursor_mass_upper_da": 4000.0,
@@ -125,7 +126,7 @@ class TestParamsRendering:
         assert "precursor_true_tolerance = 20.0" in text
 
     def test_decoy_prefix_round_trip(self) -> None:
-        text = hooks_module("msfragger-closed")._render_msfragger_closed_params(
+        text = load_wrapper_module().render_params(
             _defaults({"decoy_prefix": "DECOY_"}), db="/db.fasta", threads=4
         )
         assert "decoy_prefix = DECOY_" in text
@@ -136,10 +137,14 @@ class TestBuildCommand:
         # Create a real fasta path so validate_inputs upstream would pass.
         fasta = tmp_path / "db.fasta"
         fasta.write_text(">x\nMSEQ\n")
-        params = _defaults({"binary_path": "/opt/msfragger.jar", "database_path": str(fasta), "ram_gb": 16})
+        params = _defaults({
+            "binary_path": "/opt/msfragger.jar", "database_path": str(fasta),
+            "ram_gb": 16, "_workspace_root": str(tmp_path),
+        })
         mzml = tmp_path / "sample.mzML"
-        mzml.write_text("")  # build_command doesn't read; just need a Path
-        cmd = TOOL_SPECS["msfragger-closed"].build_command(params, (mzml,), tmp_path)
+        mzml.write_text("")
+        res = wrapper_exec.dry_run(TOOL_SPECS["msfragger-closed"], params, (mzml,), tmp_path)
+        cmd = res.inner_argv
 
         assert cmd[0] == "java"
         assert "-Xmx16G" in cmd
@@ -156,21 +161,26 @@ class TestBuildCommand:
         # bundled JRE) since there is no `java` on PATH there.
         fasta = tmp_path / "db.fasta"
         fasta.write_text(">x\nMSEQ\n")
+        mzml = tmp_path / "s.mzML"
+        mzml.write_text("")
         params = _defaults({
             "binary_path": "/opt/msfragger.jar", "database_path": str(fasta),
             "launcher_path": r"C:\Topdown\tools\jre\bin\java.exe",
+            "_workspace_root": str(tmp_path),
         })
-        cmd = TOOL_SPECS["msfragger-closed"].build_command(params, (tmp_path / "s.mzML",), tmp_path)
-        assert cmd[0] == r"C:\Topdown\tools\jre\bin\java.exe"
+        res = wrapper_exec.dry_run(TOOL_SPECS["msfragger-closed"], params, (mzml,), tmp_path)
+        assert res.inner_argv[0] == r"C:\Topdown\tools\jre\bin\java.exe"
 
     def test_writes_fragger_params_file(self, tmp_path: Path) -> None:
         fasta = tmp_path / "db.fasta"
         fasta.write_text(">x\nM\n")
-        params = _defaults({"binary_path": "/jar", "database_path": str(fasta)})
-        TOOL_SPECS["msfragger-closed"].build_command(params, (tmp_path / "s.mzML",), tmp_path)
-        params_file = tmp_path / "fragger.params"
-        assert params_file.exists()
-        assert "database_name" in params_file.read_text()
+        mzml = tmp_path / "s.mzML"
+        mzml.write_text("")
+        params = _defaults({
+            "binary_path": "/jar", "database_path": str(fasta), "_workspace_root": str(tmp_path),
+        })
+        res = wrapper_exec.dry_run(TOOL_SPECS["msfragger-closed"], params, (mzml,), tmp_path)
+        assert "database_name" in res.files["fragger.params"]
 
 
 class TestValidateInputs:

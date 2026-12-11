@@ -14,7 +14,6 @@ import logging
 import os
 import re
 import sqlite3
-import stat
 import sys
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import datetime, timezone
@@ -22,8 +21,11 @@ from pathlib import Path
 from typing import Any
 
 from topdown_agent.agent import wake
+from topdown_agent.db.bootstrap import sqlite_uri_path
+from topdown_agent.platform_layer import fd as fd_helpers
 from topdown_agent.repos import agent_requests, wake_outbox
 from topdown_agent.runtime import deletion_gate, run_table
+from topdown_agent.runtime.node_origin import attach_run_verification
 from topdown_agent.runtime.state_db import get_job_store
 from topdown_agent.runtime.verify_step import apply_wake_verify
 
@@ -127,12 +129,11 @@ def pending_for(thread_id: str) -> bool:
     if db_path is None or not db_path.is_file():
         return False
     try:
-        with sqlite3.connect(f"{db_path.as_uri()}?mode=ro", uri=True, timeout=2.0) as conn:
-            row = conn.execute(
-                "SELECT 1 FROM wake_outbox WHERE thread_id = ? AND delivered_at IS NULL LIMIT 1",
-                (thread_id,),
-            ).fetchone()
-            return row is not None
+        sql = "SELECT 1 FROM wake_outbox WHERE thread_id = ? AND delivered_at IS NULL LIMIT 1"
+        with contextlib.closing(
+            sqlite3.connect(f"{sqlite_uri_path(db_path).as_uri()}?mode=ro", uri=True, timeout=2.0)
+        ) as conn:
+            return conn.execute(sql, (thread_id,)).fetchone() is not None
     except sqlite3.Error:
         return False
 
@@ -570,7 +571,7 @@ async def batch_envelope(*, batch_id: str, thread_id: str, store: Any, runs: lis
             **({"tab_title": titles[r["tab_id"]]} if titles.get(r["tab_id"]) else {}),
             # no status: the runner task raised (an error envelope), which is a failure
             "status": env.get("status") or "FAILED", "message": env.get("message"),
-            **{k: d[k] for k in ("output_dir", "failed_at", "facts_batch", "identification_rate", "key_parameters")
+            **{k: d[k] for k in ("output_dir", "failed_at", "facts_batch", "identification_rate", "key_parameters", "verification")
                if d.get(k)}})
     statuses = [p["status"] for p in per_run]
     if not not_started and all(st == "COMPLETED" for st in statuses):
@@ -781,7 +782,7 @@ async def _envelope_from_store(get_store: Callable[[], Any], ob: dict) -> dict:
     if status == "COMPLETED":
         from topdown_agent.agent.tools._shared import (
             trial_result_plausibility_hint, unregistered_draft_registration_hint)
-
+        await attach_run_verification(detail, nodes, store)
         message = apply_wake_verify(nodes, status, detail, message)
         draft_note = await unregistered_draft_registration_hint(nodes, ws_root, store=store)
         if draft_note:
@@ -1405,21 +1406,12 @@ def _read_safe_subagent_result(ws_root: str, rel: str) -> dict[str, Any] | None:
     parts = [p for p in Path(rel).parts if p not in ("", ".")] if rel and not Path(rel).is_absolute() else []
     if not ws_root or not parts or any(p == ".." for p in parts):
         return None
-    flags, odir, dfd = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), getattr(os, "O_DIRECTORY", 0), -1
     try:
-        dfd = os.open(os.path.realpath(ws_root), flags | odir)
-        for part in parts[:-1]:
-            dfd, prev = os.open(part, flags | odir, dir_fd=dfd), dfd
-            os.close(prev)
-        with os.fdopen(os.open(parts[-1], flags, dir_fd=dfd), "rb") as fh:
-            raw = fh.read(512 * 1024) if stat.S_ISREG(os.fstat(fh.fileno()).st_mode) else b""
+        raw = fd_helpers.read_beneath_bytes(ws_root, parts, max_bytes=512 * 1024)
         obj = json.loads(raw.decode("utf-8")) if raw else None
         return obj if isinstance(obj, dict) and ("kind" in obj or "data" in obj) else None
     except (OSError, UnicodeDecodeError, ValueError):
         return None
-    finally:
-        if dfd >= 0:
-            os.close(dfd)
 
 
 async def _enrich_subagent_facts(facts: dict[str, Any], db: Any, run_row: Any) -> dict[str, Any]:
@@ -1484,7 +1476,7 @@ async def _enrich_workflow_facts(
         enriched["status"] = str(env["status"])
     data = env.get("data") if isinstance(env, dict) else {}
     if isinstance(data, dict):
-        for k in ("output_dir", "counts", "key_parameters", "verify_warnings", "error", "error_code"):
+        for k in ("output_dir", "counts", "key_parameters", "verify_warnings", "verification", "error", "error_code"):
             if k in data:
                 enriched.setdefault(k, data[k])
         if data.get("error"):
@@ -1495,9 +1487,9 @@ async def _enrich_workflow_facts(
 
 
 async def resume(get_store: Callable[[], Any], client: Any = None) -> int:
-    """Reap dead autosearch runners if any and start outbox wake delivery."""
+    """Reap dead autosearch runners, reconcile interrupted tool tasks, and start wake delivery."""
     from topdown_agent.agent import wake_delivery
-
+    from topdown_agent.runtime.tool_tasks import reconcile_startup_safe
     store = get_store() if callable(get_store) else None
     if store is not None and hasattr(store, "database"):
         try:
@@ -1506,12 +1498,11 @@ async def resume(get_store: Callable[[], Any], client: Any = None) -> int:
         except Exception:
             logger.exception("run_wake: failed reaping dead autosearch runs on resume")
     db = await wake_delivery.resolve_database(get_store)
+    await reconcile_startup_safe(db)
     async with db.read() as conn:
         deleting = {str(r[0]) for r in await (await conn.execute("SELECT thread_id FROM pending_deletions")).fetchall()}
         rows = await wake_outbox.pending(conn)
-        pending_count = sum(
-            1 for r in rows if str(r["thread_id"]) not in deleting and not deletion_gate.is_deleting(r["thread_id"])
-        )
+        pending_count = sum(1 for r in rows if str(r["thread_id"]) not in deleting and not deletion_gate.is_deleting(r["thread_id"]))
         has_outbox = await (await conn.execute("SELECT 1 FROM wake_outbox WHERE delivered_at IS NULL LIMIT 1")).fetchone() is not None
     wake_delivery.ensure_started(get_store, client=client, poll_immediately=has_outbox)
     return pending_count

@@ -1,15 +1,14 @@
-"""Judgement and products after the tool-name branches moved into tool.yaml (L2b §2 J1–J4)."""
+"""Judgement and products after the tool-name branches moved into meta.yml (L2b §2 J1–J4)."""
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-import yaml
 
 from topdown_agent.analysis import AnalysisResult
 from topdown_agent.analysis.registry import ANALYZERS
-from topdown_agent.service import tooldefs
 from topdown_agent.service.claiming import judge
 from topdown_agent.service.execution.post import _run_analysis
 from topdown_agent.service.specs import TOOL_SPECS
@@ -38,10 +37,14 @@ def test_j1_a_preferred_suffix_wins_over_output_order(monkeypatch, tmp_path):
     assert seen == [tda]
 
 
+_FACTS_SNAPSHOT = Path(__file__).resolve().parents[1] / "fixtures" / "facts_spec_snapshot.json"
+
+
 @pytest.mark.parametrize("tool", sorted(n for n, s in TOOL_SPECS.items() if s.facts))
 def test_j2_facts_keep_the_declared_order(tool):
-    declared = yaml.safe_load((tooldefs.BUILTIN_DIR / tool / "tool.yaml").read_text())["facts"]
+    declared = json.loads(_FACTS_SNAPSHOT.read_text(encoding="utf-8"))[tool]
     assert list(TOOL_SPECS[tool].facts) == list(declared)
+    assert json.dumps(TOOL_SPECS[tool].facts, ensure_ascii=False) == json.dumps(declared, ensure_ascii=False)
 
 
 def _no_required(tool: str):

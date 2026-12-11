@@ -50,10 +50,14 @@ from .bridge_views import (
     _cycle_trials_done as _cycle_trials_done,
 )
 from .bridge_views import (
+    _evidence_view as _evidence_view,
+)
+from .bridge_views import (
     _list_summary as _list_summary,
 )
 from .bridge_views import (
     _load_latest_safe,
+    _load_world_state_safe,
 )
 from .bridge_views import (
     _load_yaml as _load_yaml,
@@ -77,7 +81,13 @@ from .bridge_views import (
     _trials_view as _trials_view,
 )
 from .bridge_views import (
+    _v2_results_enrichment as _v2_results_enrichment,
+)
+from .bridge_views import (
     _wall_clock_overview as _wall_clock_overview,
+)
+from .bridge_views import (
+    _world_state_view as _world_state_view,
 )
 from .bridge_views import (
     _write_abort_reason as _write_abort_reason,
@@ -356,7 +366,11 @@ class SweepManager:
             with (multi_anchor_scope(anchors), host_read_scope_for_run(
                 scope_ws, scope_out, db_path=self._db_path, registered_workspaces=registered,
             )):
-                RunConfig.from_dict(yaml.safe_load(config_yaml))
+                cfg = RunConfig.from_dict(yaml.safe_load(config_yaml))
+                if cfg.harness == "v2" or cfg.program_name or cfg.pipeline or cfg.template or cfg.phases:
+                    from topdown_agent.runtime.search_harness.runner_bridge import preflight_v2_run_config
+
+                    preflight_v2_run_config(cfg, anchor=scope_ws)
 
         await asyncio.to_thread(_parse)
 
@@ -406,39 +420,29 @@ class SweepManager:
         depth_gate: int | None = None, proposer: str | None = None, split_salt: str | None = None,
         request_id: str | None = None, notify: int = 0, ui_lang: str | None = None,
         idempotency_key: str | None = None,
+        program_name: str | None = None, harness: str | None = None,
+        pipeline: dict[str, Any] | None = None, template: str | None = None,
+        phases: list[dict[str, Any]] | None = None, variant_table_path: str | None = None,
     ) -> StartResult:
-        """Spawn a detached sweep process. Returns immediately.
-
-        ``outputs_root`` overrides where this run's files land (the caller
-        passes the thread's workspace/.msryzen/runs);
-        ``thread_id`` is recorded so the panel can scope the run.
-        """
+        """Spawn a detached sweep process. Returns immediately."""
         deletion_gate.ensure_not_deleting(thread_id)   # P0-11
         run_id = run_id or "autosearch-" + uuid.uuid4().hex[:10]
-        check_ident(run_id, "run_id")      # before the duplicate check and before any directory exists
-        # Reject a duplicate run_id BEFORE spawning. run_id is the global PK;
-        # without this the child crashes on the UNIQUE constraint while the
-        # parent (which only waits for the row to appear) sees the pre-existing
-        # row and falsely reports success — and the spawn would clobber the
-        # existing run's output dir. Surface a clear error instead.
-        # Case-insensitive: on Windows (and macOS) Run-A and run-a are one directory.
+        check_ident(run_id, "run_id")
         folded = run_id.casefold()
-        if any(r["run_id"].casefold() == folded
-               for r in await self._store.list_runs(include_deleted=True)):
+        if any(r["run_id"].casefold() == folded for r in await self._store.list_runs(include_deleted=True)):
             raise ValueError(
-                f"run_id '{run_id}' 已存在（可能在另一个对话里创建过）；"
-                f"请换一个唯一的 run_id，或不指定让系统自动生成。"
+                f"run_id '{run_id}' 已存在（可能在另一个对话里创建过）；请换一个唯一的 run_id，或不指定让系统自动生成。"
             )
         root = Path(outputs_root) if outputs_root is not None else self._outputs_root
         outputs_dir = root / run_id
-
         config_yaml = _build_config_yaml(
             run_id=run_id, dataset_path=dataset_path, fasta_path=fasta_path, feature_path=feature_path,
             goal=goal, max_cpu_hours=max_cpu_hours, max_wall_clock_hours=max_wall_clock_hours,
             max_disk_gb=max_disk_gb, aggregate=aggregate, mzml_path=mzml_path,
             confirmation_runs=confirmation_runs, thread_id=thread_id, mode=mode, objective=objective,
             validation=validation, fixed_params=fixed_params, depth_gate=depth_gate, proposer=proposer,
-            split_salt=split_salt,
+            split_salt=split_salt, program_name=program_name, harness=harness,
+            pipeline=pipeline, template=template, phases=phases, variant_table_path=variant_table_path,
         )
         # Parse before spawning: an invalid config must not leave a dead process and success receipt.
         await self._parse_start_config(
@@ -518,6 +522,8 @@ class SweepManager:
             "log_path": str(outputs_dir / "runner.log"),
         }
         out.update(await asyncio.to_thread(call_with_anchors, anchors, _run_overview, outputs_dir, latest_state))
+        if out.get("harness") == "v2" and out["best_proteoform_pass_count"] is None:
+            out["best_proteoform_pass_count"] = out.get("best_pfm")
         out["cycle_progress"] = await self._cycle_progress(r, cycles, out, outputs_dir, anchors=anchors)
         if latest and latest.get("status") == "degraded":
             records = await self._store.get_stage_outputs_for_cycle(run_id, latest["cycle_id"])
@@ -542,6 +548,8 @@ class SweepManager:
         """
         if run["state"] != "RUNNING":
             return None
+        if overview.get("harness") == "v2":
+            return await self._v2_cycle_progress(cycles, overview, outputs_dir, anchors=anchors)
         latest = cycles[-1] if cycles else None
         if latest is not None and not latest["finished_at"]:
             phase = "cycle"
@@ -573,6 +581,33 @@ class SweepManager:
             call_with_anchors, anchors, _cycle_trials_done, outputs_dir, cycle_id,
         )
         return out
+
+    async def _v2_cycle_progress(
+        self, cycles: list[dict[str, Any]], overview: dict[str, Any], outputs_dir: Path, *,
+        anchors: tuple[Path, ...] = (),
+    ) -> dict[str, Any]:
+        meta = overview.get("program_metadata") or {}
+        phases = list(meta.get("phase_names") or ())
+        if not phases and overview.get("program_name"):
+            phases = [str(overview["program_name"])]
+        completed = list(overview.get("completed_phases") or ())
+        cur_phase = overview.get("phase") or (phases[0] if phases else "running")
+        ws = await asyncio.to_thread(call_with_anchors, anchors, _load_world_state_safe, outputs_dir)
+        latest = cycles[-1] if cycles else None
+        return {
+            "harness": "v2",
+            "phase": cur_phase,
+            "completed_phases": completed,
+            "cycle_id": latest["cycle_id"] if latest else (ws.cycle if ws is not None else 0),
+            "stages": phases,
+            "stages_done": completed,
+            "stage_current": cur_phase,
+            "stage_since": latest["started_at"] if latest else None,
+            "block": cur_phase,
+            "trials_planned": None,
+            "trials_done": len(ws.query_trials()) if ws is not None else 0,
+            "trial_changes": [],
+        }
 
     async def _row_anchors(
         self, cache: dict[str | None, Path | None], row: dict[str, Any], run_dir: Path | None,
@@ -1071,7 +1106,35 @@ class SweepManager:
             reason = await asyncio.to_thread(call_with_anchors, anchors, _stop_reason, d, results)
             if reason != results.get("stop_reason"):
                 results = {**results, "stop_reason": reason}
+            results = await asyncio.to_thread(call_with_anchors, anchors, _v2_results_enrichment, d, results)
         return attach_autosearch_eligibility(row, results, workspace_root=workspace_root)
+
+    async def get_world_state(self, run_id: str) -> dict[str, Any] | None:
+        """Return confined Search Harness v2 WorldState dict for *run_id*, or None if absent."""
+        row = await self._store.get_run(run_id)
+        if row is None:
+            return None
+        d = self._dir_for(run_id, row)
+        return await self._to_thread_anchored(_world_state_view, d, thread_id=row.get("thread_id"), outputs_dir=d)
+
+    async def get_evidence(self, run_id: str, *, kind: str | None = None) -> dict[str, Any] | None:
+        """Return confined faceted Search Harness v2 evidence for *run_id*, optionally filtered by *kind*."""
+        row = await self._store.get_run(run_id)
+        if row is None:
+            return None
+        d = self._dir_for(run_id, row)
+        ev = await self._to_thread_anchored(_evidence_view, d, kind, thread_id=row.get("thread_id"), outputs_dir=d)
+        if ev is not None:
+            return ev
+        return {
+            "run_id": run_id,
+            "program_name": None,
+            "kind_filter": kind,
+            "count": 0,
+            "total_count": 0,
+            "by_kind": {},
+            "evidence": [],
+        }
 
     async def get_candidate_modifications(self, run_id: str) -> dict[str, Any] | None:
         """Open-search output (FR-6): recovered known PTMs + candidate-novel masses."""
@@ -1160,9 +1223,13 @@ def _build_config_yaml(
     depth_gate: int | None = None,
     proposer: str | None = None,
     split_salt: str | None = None,
+    program_name: str | None = None, harness: str | None = None,
+    pipeline: dict[str, Any] | None = None, template: str | None = None,
+    phases: list[dict[str, Any]] | None = None, variant_table_path: str | None = None,
 ) -> str:
     """Render YAML from validated params. Goal is a dict matching goal_dsl parser."""
     import yaml
+
     payload: dict[str, Any] = {
         "run_id": run_id,
         "fasta_path": fasta_path,
@@ -1173,31 +1240,27 @@ def _build_config_yaml(
         },
         "aggregate": aggregate,
         "confirmation_runs": confirmation_runs,
+        "validation": validation or "holdout",
     }
-    if goal is not None:
-        payload["goal"] = goal
-    if thread_id:
-        payload["thread_id"] = thread_id
-    if dataset_path:
-        payload["dataset_path"] = dataset_path
-    if feature_path:
-        payload["feature_path"] = feature_path
-    if mzml_path:
-        payload["mzml_path"] = mzml_path
-    if mode:
-        payload["mode"] = mode
-    if objective:
-        payload["objective"] = objective
-    # Select on half the spectra and verify on the other half unless told otherwise.
-    payload["validation"] = validation or "holdout"
-    if fixed_params:
-        payload["fixed_params"] = fixed_params
-    if depth_gate is not None:
-        payload["depth_gate"] = depth_gate
-    if proposer:
-        payload["proposer"] = proposer
-    if split_salt:
-        payload["split_salt"] = split_salt
+    implies_v2 = bool(
+        program_name is not None or pipeline is not None or template is not None or phases is not None
+    )
+    optional_truthy = (
+        ("thread_id", thread_id), ("dataset_path", dataset_path), ("feature_path", feature_path),
+        ("mzml_path", mzml_path), ("mode", mode), ("objective", objective),
+        ("fixed_params", fixed_params), ("proposer", proposer), ("split_salt", split_salt),
+        ("harness", harness or ("v2" if implies_v2 else None)),
+        ("variant_table_path", variant_table_path),
+    )
+    for key, val in optional_truthy:
+        if val:
+            payload[key] = val
+    for key, val in (
+        ("goal", goal), ("depth_gate", depth_gate), ("program_name", program_name),
+        ("pipeline", pipeline), ("template", template), ("phases", phases),
+    ):
+        if val is not None:
+            payload[key] = val
     return yaml.safe_dump(payload, sort_keys=False, allow_unicode=True)
 
 

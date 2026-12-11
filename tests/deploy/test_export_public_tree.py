@@ -266,3 +266,29 @@ def test_checked_in_public_tree_configs_are_valid() -> None:
     assert len(cfg.exclude) >= 10
     assert all(rule.reason for rule in cfg.exclude)
     assert all(entry.reason for entry in allow)
+
+
+def test_checked_in_public_tree_includes_packs_and_excludes_unlisted_roots() -> None:
+    ept = _load_exporter()
+    cfg = ept.load_export_config(DEPLOY_LINUX / "public-tree.toml")
+    selected, excluded = ept.select_paths(
+        [
+            "packs/_formats/types.yaml",
+            "packs/example-suite/1.0/suite.yml",
+            "unlisted-root/notes.txt",
+        ],
+        cfg,
+    )
+    assert selected == [
+        "packs/_formats/types.yaml",
+        "packs/example-suite/1.0/suite.yml",
+    ]
+    assert excluded == 1
+
+
+def test_checked_in_public_tree_includes_templates_policy_json() -> None:
+    ept = _load_exporter()
+    cfg = ept.load_export_config(DEPLOY_LINUX / "public-tree.toml")
+    selected, excluded = ept.select_paths(["templates/policy.json"], cfg)
+    assert selected == ["templates/policy.json"]
+    assert excluded == 0

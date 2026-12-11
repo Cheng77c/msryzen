@@ -12,16 +12,13 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from . import tool_settings, tooldefs
+from . import tool_settings, toolpacks
 from topdown_agent.path_bounds import is_within
 from .pack_check import Availability, check_environment
 from .specs import TOOL_SPECS
 from .toolpacks import (
     WORKSPACE_SUBDIR,
-    ToolpackError,
     format_static_errors,
-    load_user_pack,
-    load_workspace_pack,
     validate_draft_pack,
 )
 
@@ -59,33 +56,8 @@ def is_pack_dir(d: Path) -> bool:
     return d.is_dir() and not d.name.startswith((".", "_")) and ".tmp-" not in d.name
 
 
-def _scan(root: Path, load: Callable[[str], Any], tools: dict[str, Any],
-          invalid: dict[str, str], invalid_roots: dict[str, str] | None = None) -> None:
-    """Load every pack directory under `root` into `tools`, refusals into `invalid`."""
-    if not root.is_dir():
-        return
-    for d in sorted(root.iterdir()):
-        # `<name>.tmp-*` is a pack being copied in or deleted (service/user_packs.py).
-        if not is_pack_dir(d):
-            continue
-        try:
-            spec = load(d.name)
-        except Exception as exc:  # noqa: BLE001
-            # Catch more than ToolpackError: packs are untrusted user/agent input,
-            # so a malformed shape can raise bare ValueError/TypeError (e.g.
-            # `param_flags` written as a list). Letting it escape would break
-            # every subsequent `discover` turn; treat any load failure as `invalid`.
-            invalid[d.name] = (str(exc) if isinstance(exc, ToolpackError)
-                               else f"{type(exc).__name__}: {exc}")
-            if invalid_roots is not None:
-                invalid_roots[d.name] = str(d)
-            continue
-        if spec is not None:
-            tools[spec.name] = spec
-
-
 def view(workspace: str | Path | None, *, draft_tools: tuple[str, ...] | list[str] = ()) -> RegistryView:
-    """The global registry (in-tree, repo toolpacks, user packs) plus the workspace's own packs.
+    """The global registry (builtin packs + user packs) plus the workspace's own packs.
 
     Sync (scans directories, reads YAML): call through asyncio.to_thread.
     A pack that fails to load is reported in `invalid`, never silently
@@ -93,36 +65,34 @@ def view(workspace: str | Path | None, *, draft_tools: tuple[str, ...] | list[st
     settings move to `disabled`; workspace packs are not under global management.
     """
     tools: dict[str, Any] = dict(TOOL_SPECS)
-    invalid: dict[str, str] = {}
-    roots: dict[str, str] = {}
     base = tool_settings.registry_root()
     packs = tool_settings.user_packs_dir(base)
-    _scan(packs, lambda name: load_user_pack(packs, name), tools, invalid, roots)
+    u_tools, invalid, roots = toolpacks.scan_packs_root(packs, origin="user")
+    tools.update(u_tools)
     disabled = {n: tools.pop(n) for n in sorted(tool_settings.read_disabled(base)) if n in tools}
     if workspace is not None:
         session = tool_settings.session_registry_root(workspace)
         if session is not None:
             session_packs = tool_settings.user_packs_dir(session)
-            session_tools: dict[str, Any] = {}
-            _scan(session_packs, lambda name: load_user_pack(session_packs, name),
-                  session_tools, invalid, roots)
-            for name, spec in session_tools.items():
+            s_tools, s_inv, s_roots = toolpacks.scan_packs_root(session_packs, origin="user")
+            invalid.update(s_inv)
+            roots.update(s_roots)
+            for name, spec in s_tools.items():
                 tools[name] = spec
                 disabled.pop(name, None)
                 invalid.pop(name, None)
             disabled.update({n: tools.pop(n) for n in sorted(tool_settings.read_disabled(session))
-                             if n in session_tools})
-        # A name collision refuses the workspace copy, so when both fail the
-        # row describes the workspace one — which is the one in front of the user.
-        draft_set = frozenset(n for n in draft_tools if isinstance(n, str) and n)
-        _scan(Path(workspace) / WORKSPACE_SUBDIR,
-              lambda name: load_workspace_pack(
-                  workspace, name,
-                  allow_user_shadow=(name in draft_set and name not in disabled and name not in TOOL_SPECS),
-              ),
-              tools, invalid, roots)
-    return RegistryView(tools=tools, invalid=invalid, disabled=disabled,
-                        invalid_roots=roots)
+                             if n in s_tools})
+        draft_set = frozenset(
+            n for n in draft_tools if isinstance(n, str) and n and n not in disabled and n not in TOOL_SPECS
+        )
+        w_tools, w_inv, w_roots = toolpacks.scan_packs_root(
+            Path(workspace) / WORKSPACE_SUBDIR, origin="workspace", allow_user_shadow=draft_set,
+        )
+        tools.update(w_tools)
+        invalid.update(w_inv)
+        roots.update(w_roots)
+    return RegistryView(tools=tools, invalid=invalid, disabled=disabled, invalid_roots=roots)
 
 
 def validate_workspace_drafts(workspace: str | Path, v: RegistryView) -> RegistryView:
@@ -139,30 +109,31 @@ def validate_workspace_drafts(workspace: str | Path, v: RegistryView) -> Registr
     for name, spec in list(tools.items()):
         if getattr(spec, "origin", None) != "workspace":
             continue
-        pack_dir = draft_root / name
-        if (pack_dir / tooldefs.FILENAME).is_file():
-            candidates[name] = pack_dir
+        suite_dir = toolpacks.pack_suite_dir(spec)
+        if suite_dir is not None and (suite_dir / toolpacks.SUITE_FILENAME).is_file():
+            candidates[name] = suite_dir
     if isinstance(invalid, dict):
         for name, reason in list(invalid.items()):
-            if name in candidates or "would shadow" in str(reason):
+            reason_s = str(reason)
+            if name in candidates or "would shadow" in reason_s or toolpacks.LEGACY_PACK_FORMAT in reason_s:
                 continue
             raw_root = roots.get(name) if isinstance(roots, dict) else None
-            pack_dir = draft_root / name
-            if raw_root and not is_within(draft_root, raw_root):
+            if not raw_root or not is_within(draft_root, raw_root):
                 continue
-            if (pack_dir / "hooks.py").is_file() or not (pack_dir / tooldefs.FILENAME).is_file():
+            suite_dir, _, _ = toolpacks.resolve_suite_dir(Path(raw_root))
+            if suite_dir is None or toolpacks.python_file_violations(suite_dir)[0]:
                 continue
-            candidates[name] = pack_dir
+            candidates[name] = suite_dir
 
-    for name, pack_dir in candidates.items():
-        kept, overflow = validate_draft_pack(pack_dir, origin="workspace")
+    for name, suite_dir in candidates.items():
+        kept, overflow = validate_draft_pack(suite_dir, origin="workspace")
         if not kept:
             continue
         tools.pop(name, None)
         if isinstance(invalid, dict):
             invalid[name] = format_static_errors(kept, overflow=overflow)
         if isinstance(roots, dict):
-            roots[name] = str(pack_dir)
+            roots[name] = str(suite_dir)
     return v
 
 

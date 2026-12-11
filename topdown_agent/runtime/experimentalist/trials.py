@@ -1,11 +1,12 @@
 """Pipeline configurations and the trial ledger.
 
-A configuration is one parameter dict per tool, `{"topfd": {...}, "toppic": {...}}`.
-It used to be a flat TopPIC dict with the deconvolution smuggled in as a nested
-`topfd_params` key, which every consumer then had to remember to pop, carry or
-ignore — and the ones that forgot dropped the TopFD half of the best
-configuration, fingerprinted two different deconvolutions as the same plan, and
-anchored "single-variable" probes on a deconvolution nobody had chosen.
+A configuration is one parameter dict per tool, mapping each registered tool id
+to its parameter dict. It used to be a flat search-tool dict with deconvolution
+parameters smuggled in under a nested key, which every consumer then had to
+remember to pop, carry or ignore — and the ones that forgot dropped the upstream
+half of the best configuration, fingerprinted two different deconvolutions as
+the same plan, and anchored "single-variable" probes on a deconvolution nobody
+had chosen.
 
 Every measurement is a `Trial` in one ledger. The reasoning stages used to
 rebuild history by zipping a list of plan fingerprints (one per chosen plan)
@@ -22,6 +23,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Iterable
 
 from . import knobs
+from .tool_roles import SEARCH_TOOL
 
 Config = dict[str, dict[str, Any]]
 
@@ -35,7 +37,7 @@ def _is_default(tool: str, param: str, value: Any) -> bool:
     k = knobs.get(tool, param)
     if k is None:
         return False
-    if value in _UNSET_SYMBOLIC.get(param, ()) and tool == "toppic":
+    if value in _UNSET_SYMBOLIC.get(param, ()) and tool == SEARCH_TOOL:
         return True
     if k.default is None:
         return False
@@ -279,8 +281,9 @@ def n_changes(config: Config) -> int:
 _n_changes = n_changes
 
 
-COMPOSITE_SHIFT_KNOB = "toppic.min_shift+toppic.max_shift"
-_PAIRED_SHIFT_KEYS = frozenset({("toppic", "min_shift"), ("toppic", "max_shift")})
+_COMPOSITE_SHIFT_PARAM = f"min_shift+{SEARCH_TOOL}.max_shift"
+COMPOSITE_SHIFT_KNOB = f"{SEARCH_TOOL}.{_COMPOSITE_SHIFT_PARAM}"
+_PAIRED_SHIFT_KEYS = frozenset({(SEARCH_TOOL, "min_shift"), (SEARCH_TOOL, "max_shift")})
 
 
 def attributed_diff(new: Config, old: Config) -> list[tuple[str, str, Any, Any]]:
@@ -290,19 +293,19 @@ def attributed_diff(new: Config, old: Config) -> list[tuple[str, str, Any, Any]]
         by_p = {p: (a, b) for _t, p, a, b in rows}
         old_pair = f"{by_p['min_shift'][0]}/{by_p['max_shift'][0]}"
         new_pair = f"{by_p['min_shift'][1]}/{by_p['max_shift'][1]}"
-        return [("toppic", "min_shift+toppic.max_shift", old_pair, new_pair)]
+        return [(SEARCH_TOOL, _COMPOSITE_SHIFT_PARAM, old_pair, new_pair)]
     return rows
 
 
 def knob_name(tool: str, param: str) -> str:
     """Format `(tool, param)` from ``attributed_diff`` as a knob key."""
-    if (tool, param) == ("toppic", "min_shift+toppic.max_shift"):
+    if (tool, param) == (SEARCH_TOOL, _COMPOSITE_SHIFT_PARAM):
         return COMPOSITE_SHIFT_KNOB
     return f"{tool}.{param}"
 
 
 def _pop_attributed_param(background: Config, tool: str, param: str) -> None:
-    if (tool, param) == ("toppic", "min_shift+toppic.max_shift"):
+    if (tool, param) == (SEARCH_TOOL, _COMPOSITE_SHIFT_PARAM):
         for sub in ("min_shift", "max_shift"):
             background.get(tool, {}).pop(sub, None)
     else:

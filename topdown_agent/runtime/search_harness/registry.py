@@ -31,9 +31,8 @@ class HarnessRegistry:
         """Return sorted ProgramMetadata entries for API and UI discovery."""
         return tuple(self._programs[k].metadata for k in sorted(self._programs))
 
-    def preflight(self, name: str, adapter: RegistryToolAdapter, pipeline: PipelineSpec) -> None:
-        """Validate pipeline and verify all capabilities/families declared by *name* are present."""
-        program = self.get(name)
+    def preflight_program(self, program: SearchProgram, adapter: RegistryToolAdapter, pipeline: PipelineSpec) -> None:
+        """Validate pipeline and verify all capabilities/families declared by *program* are present."""
         adapter.validate_pipeline(pipeline)
         available_caps: set[str] = set()
         available_fams: set[str] = set()
@@ -49,15 +48,34 @@ class HarnessRegistry:
         missing_fams = set(meta.required_families) - available_fams
         if missing_caps or missing_fams:
             raise CapabilityError(
-                f"program {name!r} preflight failed: missing capabilities={sorted(missing_caps)} "
+                f"program {meta.name!r} preflight failed: missing capabilities={sorted(missing_caps)} "
                 f"families={sorted(missing_fams)}"
             )
+        preflight_hook = getattr(program, "preflight", None)
+        if callable(preflight_hook):
+            preflight_hook(adapter, pipeline)
+        for _phase_spec, sub_prog in getattr(program, "phases", ()):
+            sub_hook = getattr(sub_prog, "preflight", None)
+            if callable(sub_hook):
+                sub_hook(adapter, pipeline)
+
+    def preflight(self, name: str, adapter: RegistryToolAdapter, pipeline: PipelineSpec) -> None:
+        """Validate pipeline and verify all capabilities/families declared by *name* are present."""
+        self.preflight_program(self.get(name), adapter, pipeline)
 
 
 def default_registry() -> HarnessRegistry:
     """Create a HarnessRegistry pre-populated with built-in search programs."""
+    from .programs.deep_characterization import DeepCharacterizationProgram
     from .programs.param_tuning import ParamTuningProgram
+    from .programs.ptm_discovery import PtmDiscoveryProgram
+    from .programs.sav_mutation import SavMutationProgram
+    from .programs.truncation_profiling import TruncationProfilingProgram
 
     reg = HarnessRegistry()
     reg.register(ParamTuningProgram())
+    reg.register(PtmDiscoveryProgram())
+    reg.register(TruncationProfilingProgram())
+    reg.register(SavMutationProgram())
+    reg.register(DeepCharacterizationProgram())
     return reg

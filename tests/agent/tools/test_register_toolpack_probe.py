@@ -17,7 +17,6 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-import yaml
 
 from tests.api.conftest import _FakeService
 from topdown_agent.agent.adapter import AgentAdapter
@@ -25,7 +24,7 @@ from topdown_agent.agent.tools import toolpack
 from topdown_agent.service import pack_verification, tool_settings, toolsandbox
 
 from tests.agent.tools.test_register_toolpack import PACK
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 
 pytestmark = pytest.mark.skipif(not toolsandbox.available(), reason="bubblewrap not installed")
 
@@ -42,13 +41,15 @@ def _studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _draft(ws: Path, name: str, binary: str, files: dict[str, str] | None = None) -> Path:
-    d = ws / ".msryzen" / "toolpacks" / name
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": name, "default_binary": binary}, sort_keys=False))
-    for rel, text in (files or {}).items():
-        f = d / rel
-        f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(text)
+    d = write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        {**PACK, "name": name, "default_binary": binary},
+        suite=name,
+        tool_files=files,
+    )
+    tool_dir = d / "tools" / name
+    for rel in (files or {}):
+        f = tool_dir / rel
         f.chmod(f.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return d
 
@@ -91,7 +92,7 @@ async def test_an_interpreter_that_cannot_start_is_said_with_its_own_output(tmp_
     assert "did not start in the tool sandbox" in msg
     assert "START-UP CHECK FAILED" in msg and "No module named 'encodings'" in msg
     assert "nothing about it has been verified" not in msg
-    where = tool_settings.user_packs_dir() / "broken-py"
+    where = tool_settings.user_packs_dir() / "broken-py" / "0.3"
     assert pack_verification.state_of("broken-py", where) == "failed"
 
 
@@ -202,18 +203,26 @@ def test_the_start_up_check_does_not_pass_a_dotdot_interpreter(tmp_path: Path) -
 
 
 def test_a_start_up_check_that_times_out_keeps_the_end_of_its_output(tmp_path: Path, monkeypatch) -> None:
+    import time
     from types import SimpleNamespace
 
     from topdown_agent.service import user_packs
+    fast = tmp_path / "pack" / "bin" / "fast"
+    fast.parent.mkdir(parents=True)
+    fast.write_text("#!/bin/sh\nexit 0\n")
+    fast.chmod(0o755)
+    t0 = time.monotonic()
+    user_packs.startup_probe(SimpleNamespace(name="fast"), str(tmp_path / "pack"), lambda spec: (str(fast), None))
+    base_s = time.monotonic() - t0
+    probe_timeout = max(2, int(base_s * 3) + 2)
     tool = tmp_path / "pack" / "bin" / "slow"
-    tool.parent.mkdir(parents=True)
-    tool.write_text("#!/bin/sh\nfor i in 1 2 3; do echo line-$i; done\nexec sleep 30\n")
+    tool.write_text(f"#!/bin/sh\nfor i in 1 2 3; do echo line-$i; done\nexec sleep {probe_timeout + 25}\n")
     tool.chmod(0o755)
-    monkeypatch.setattr(user_packs, "PROBE_TIMEOUT_S", 2)
+    monkeypatch.setattr(user_packs, "PROBE_TIMEOUT_S", probe_timeout)
     probe = user_packs.startup_probe(SimpleNamespace(name="slow"), str(tmp_path / "pack"),
                                      lambda spec: (str(tool), None))
     assert probe["ok"] is None and probe["exit_code"] is None, probe
-    assert "did not exit within 2 s" in probe["output"]
+    assert f"did not exit within {probe_timeout} s" in probe["output"]
     assert "line-3" in probe["output"], probe["output"]
 
 

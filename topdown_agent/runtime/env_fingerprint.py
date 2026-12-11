@@ -30,6 +30,8 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any, Callable
 
+from topdown_agent.platform_layer import sacprobe
+
 from . import run_records
 from .redaction import Redactor
 
@@ -342,11 +344,7 @@ def _on_onedrive(path: str) -> bool:
 
 
 def _long_paths_enabled() -> bool | None:
-    if sys.platform != "win32":
-        return None
-    import winreg
-    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem") as k:
-        return bool(winreg.QueryValueEx(k, "LongPathsEnabled")[0])
+    return sacprobe.long_paths_enabled()
 
 
 def _short_names_in_use(path: str) -> bool | None:

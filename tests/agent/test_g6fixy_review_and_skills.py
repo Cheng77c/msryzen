@@ -6,7 +6,7 @@ from pathlib import Path
 
 from langchain_core.messages import AIMessage, ToolMessage
 
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_user_pack
 from topdown_agent.agent import continuation
 
 SKILLS = Path(continuation.__file__).resolve().parents[1] / "skills"
@@ -16,10 +16,8 @@ def _skill(name: str) -> str:
     return (SKILLS / name / "SKILL.md").read_text(encoding="utf-8")
 
 
-def _draft(root: Path, name: str = "demo_tool") -> None:
-    pack = root / ".msryzen" / "toolpacks" / name
-    pack.mkdir(parents=True)
-    write_tool_yaml(pack, f"name: {name}\n")
+def _draft(root: Path, name: str = "demo-tool") -> None:
+    write_user_pack(root / ".msryzen" / "toolpacks", name, "1.0")
 
 
 def _registered(name: str) -> list:
@@ -57,8 +55,7 @@ def _numbers_missing(tmp_path, report: str, reply: str, name: str = "report.md")
 # Y1c
 def test_tool_integration_states_tarball_root_name_rule():
     text = (SKILLS / "tool-integration" / "SUBAGENT.md").read_text(encoding="utf-8")
-    assert "根目录名必须等于 tool.yaml 的 `name`" in text
-    assert "与所在目录名一致" in text
+    assert "`suite.id`/`version` 与 `meta.id` 匹配目录名" in text
 
 
 # Y2
@@ -93,8 +90,8 @@ def test_skills_use_the_exact_exit_code_path_and_a_usable_self_check():
     ti_sub = (SKILLS / "tool-integration" / "SUBAGENT.md").read_text(encoding="utf-8")
     assert "observation.exit_code" in ti_sub
     assert "observation.exit_code" in _skill("result-analysis")
-    assert "`trial_report.py` 读自 `.run/execution.json`" in ti_sub
-    assert "tar -tzf" in ti_sub and "action='check'" in ti_sub
+    assert "平台 `check` 读自 `.run/execution.json`" in ti_sub
+    assert "action='check'" in ti_sub
     combined = _skill("tool-integration") + "\n" + ti_sub
     assert "不要用 `register_toolpack` 做校验" not in combined
     assert "与草稿不同名" not in combined

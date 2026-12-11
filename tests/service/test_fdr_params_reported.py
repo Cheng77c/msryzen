@@ -1,4 +1,4 @@
-"""FDR / q-value params in the other tooldefs: reported when non-default, held to 0..1 (L2b-F5)."""
+"""FDR / q-value params in builtin packs: reported when non-default, held to 0..1 (L2b-F5)."""
 from __future__ import annotations
 
 import pytest

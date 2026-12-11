@@ -9,8 +9,8 @@ that is stored can be damaged by parsing.
   A line ``#plexes <json>`` carries the plex definitions (the columns cannot) and is how a
   manifest with plexes survives export and import.
 * FragPipe manifest: no header, four tab separated columns ``file experiment bioreplicate
-  data_type``, lines separated by newline and no newline at the end (byte for byte what
-  FragPipe writes, ``/share/jubao/fp-dryrun/wds/iTRAQ4/fragpipe-files.fp-manifest``).
+  data_type``, lines separated by newline and no newline at the end (matching
+  ``/share/jubao/fp-dryrun/wds/iTRAQ4/fragpipe-files.fp-manifest``).
 """
 from __future__ import annotations
 
@@ -54,7 +54,7 @@ def detect_format(text: str) -> str:
         if cols[0].strip() in ROW_FIELDS:
             return "samples.tsv"
         if len(cols) == 4 and cols[3].strip() in DATA_TYPES:
-            return "fragpipe"
+            return FORMATS[1]
         raise ManifestError(
             "SAMPLES_FORMAT_UNKNOWN",
             f"无法识别格式：第一行既不是 samples.tsv 的表头（应以 {', '.join(ROW_FIELDS)} 之一开头），"
@@ -67,7 +67,7 @@ def parse(text: str, fmt: str | None = None) -> tuple[list[dict[str, Any]], dict
     fmt = fmt or detect_format(text)
     if fmt == "samples.tsv":
         rows, plexes = parse_samples_tsv(text)
-    elif fmt == "fragpipe":
+    elif fmt == FORMATS[1]:
         rows, plexes = parse_fragpipe(text), {}
     else:
         raise ManifestError("SAMPLES_FORMAT_UNKNOWN", f"format must be one of {', '.join(FORMATS)}")
@@ -156,7 +156,7 @@ def parse_fragpipe(text: str) -> list[dict[str, Any]]:
                          "message": f"第 {n} 行有 {len(cols)} 列，FragPipe manifest 应为 4 列（文件、实验、重复、数据类型）"})
             continue
         f, exp, bio, dt = (c.strip() for c in cols)
-        # FragPipe calls its experiment the condition (experiment_annotation.tsv); the sample key
+        # This manifest format calls its experiment the condition (experiment_annotation.tsv); the sample key
         # is the run name, a clash is reported by validation and never renamed
         rows.append({"file": f, "experiment": exp, "condition": exp, "bio_rep": bio, "data_type": dt})
     if errs:
@@ -178,7 +178,7 @@ FRAGPIPE_DROPPED = ("sample_key", "condition", "tech_rep", "fraction", "plex", "
 
 
 def export_fragpipe(rows: list[dict[str, Any]], project_root: str | None = None) -> str:
-    """Files as absolute paths (FragPipe resolves them from its own working directory): a file
+    """Files as absolute paths (downstream runners resolve them from their working directory): a file
     stored relative to the project is joined to ``project_root``."""
     def path(f: str) -> str:
         return absolute_file(f, project_root) if project_root and f else f

@@ -69,7 +69,7 @@ class Rig:
                 lines.append(f"cp {shlex.quote(body)} {shlex.quote(name)}" if kind == "copy"
                              else f"printf %s {shlex.quote(body)} > {shlex.quote(name)}")
             return ["/bin/sh", "-c", "\n".join(lines)]
-        return dataclasses.replace(real, build_command=build, hooks={**real.hooks, "validate_inputs": lambda *a: None})
+        return dataclasses.replace(real, build_command=build)
 
     def of(self, tool: str) -> list[dict]:
         return [c for c in self.calls if c["tool"] == tool]
@@ -111,12 +111,16 @@ async def store(tmp_path: Path) -> JobStore:
     await s.close()
 
 
+def _mzml(content: str) -> str:
+    return f'<?xml version="1.0"?><mzML>{content}</mzML>'
+
+
 def _files(tmp_path: Path, rel_to_content: dict[str, str]) -> dict[str, str]:
     out = {}
     for rel, content in rel_to_content.items():
         p = tmp_path / "data" / rel
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(f"<mzML>{content}</mzML>")      # a complete document: the runner checks it
+        p.write_text(_mzml(content))                 # valid XML + complete mzML document
         out[rel] = str(p)
     return out
 
@@ -190,9 +194,9 @@ async def test_two_files_with_one_name_in_two_folders_are_two_samples(tmp_path, 
     assert ref.ok, [(s.step_id, s.status, s.error) for s in ref.steps]
     # each folder's x.raw went to its own shard, and each deconvolution read its own sample's x.mzML
     assert {c["shard"]: c["texts"][0] for c in rig.of("msconvert")} == {
-        "a_x": "<mzML>from-a</mzML>", "b_x": "<mzML>from-b</mzML>"}
+        "a_x": _mzml("from-a"), "b_x": _mzml("from-b")}
     assert {c["shard"]: c["texts"][0] for c in rig.of("topfd")} == {
-        "a_x": "<mzML>from-a</mzML>", "b_x": "<mzML>from-b</mzML>"}
+        "a_x": _mzml("from-a"), "b_x": _mzml("from-b")}
 
 
 @pytest.mark.asyncio

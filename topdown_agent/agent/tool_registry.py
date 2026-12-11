@@ -195,11 +195,28 @@ OP_POLICY: dict[str, ToolPolicy] = {
     "visualize.list":            ToolPolicy(risk="low", read_only=True),
     "visualize.open":            ToolPolicy(risk="low", read_only=True),
     "register_toolpack.check":   ToolPolicy(risk="medium"),
+    # Onboarding steps that only read the registry or the disk, or draft in the workspace
+    # (05-tool-packs §6.3); acquire/link/register/remove/reopen keep the tool's ask-every-call.
+    "register_toolpack.catalog":  ToolPolicy(risk="low", read_only=True),
+    "register_toolpack.help":     ToolPolicy(risk="low", read_only=True),
+    "register_toolpack.plan":     ToolPolicy(risk="low", read_only=True),
+    "register_toolpack.detect":   ToolPolicy(risk="low", read_only=True),
+    "register_toolpack.scaffold": ToolPolicy(risk="low"),
+    "register_toolpack.verify":   ToolPolicy(risk="medium"),
     "task.investigate":          ToolPolicy(risk="medium", background="never"),
     "task.integrate_tool":       ToolPolicy(risk="medium", background="auto"),
 }
 
 ALL_TOOL_NAMES: frozenset[str] = frozenset(TOOL_POLICY)
+#: register_toolpack actions that need no approval card; every other action asks on every call.
+TOOLPACK_ACTIONS_WITHOUT_APPROVAL: frozenset[str] = frozenset({
+    "catalog", "help", "plan", "detect", "scaffold", "verify", "check",
+})
+#: Approval-gated actions the integrate_tool sub-agent may propose; the parent issues them through approval.
+PROPOSABLE_ACTIONS: frozenset[str] = frozenset({"acquire", "link"})
+#: Of those, the ones that run the program (an example or start-up run); the sandbox tier may
+#: relax them like run_workflow.start, so approval_tiers derives its downgrades from this set.
+TOOLPACK_SANDBOX_RUN_ACTIONS: frozenset[str] = frozenset({"check", "verify"})
 
 
 def policy_for(name: str) -> ToolPolicy:

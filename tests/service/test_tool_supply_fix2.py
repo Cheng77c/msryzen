@@ -89,7 +89,7 @@ def test_the_older_cache_write_never_lands_after_a_newer_one(tmp_path):
     tool_supply._reset_for_tests()
     tool_supply.load_cache()
     again = tool_supply.snapshot()
-    assert again is not None and any(c["tool"] == "toppic" for c in again.candidates)
+    assert again is not None and any(c["tool"] == "toppic-suite" for c in again.candidates)
 
 
 # ── 2. runtime facts commit with the snapshot, in the same generation ─────

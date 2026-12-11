@@ -45,6 +45,7 @@ def test_wine_startup_probe_rejects_pyinstaller_and_wine_bootloader_failures(
     )
 
     monkeypatch.setattr(toolsandbox, "available", lambda: True)
+    monkeypatch.setattr(toolsandbox, "bwrap_functional", lambda: (True, "bwrap"))
     monkeypatch.setattr(toolsandbox, "display_launcher", lambda: "/usr/bin/Xvfb", raising=False)
     monkeypatch.setattr(toolsandbox, "build_argv", lambda command, **kwargs: [str(fake_runner)])
 
@@ -73,6 +74,7 @@ def test_wine_startup_probe_still_allows_nonzero_flag_rejection_when_program_sta
     )
 
     monkeypatch.setattr(toolsandbox, "available", lambda: True)
+    monkeypatch.setattr(toolsandbox, "bwrap_functional", lambda: (True, "bwrap"))
     monkeypatch.setattr(toolsandbox, "display_launcher", lambda: "/usr/bin/Xvfb", raising=False)
     monkeypatch.setattr(toolsandbox, "build_argv", lambda command, **kwargs: [str(fake_runner)])
 

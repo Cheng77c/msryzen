@@ -42,5 +42,5 @@ def build_callbacks(manifest_dir: Path, name: str, adapter: dict,
         extra["validate"] = True
     if staged_roles:
         extra["staged_roles"] = staged_roles
-    return callbacks(Path(manifest_dir) / "tool.yaml", name, adapter,
+    return callbacks(Path(manifest_dir) / "meta.yml", name, adapter,
                      from_adapter=True, **extra)

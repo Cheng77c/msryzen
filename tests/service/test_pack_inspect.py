@@ -14,12 +14,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests import _trust_doubles
 from tests._links import symlink_or_skip
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.service import declarative, registry, user_packs
-from tests.service._toolyaml import write_tool_yaml
 
 PACK = {
     "schema_version": 1,
@@ -49,15 +48,10 @@ def _studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _pack(tmp_path: Path, command: dict, *, params: list | None = None,
           files: dict[str, str] | None = None) -> Path:
-    d = tmp_path / "picked" / "carrier-demo"
-    d.mkdir(parents=True)
     data = {**PACK, "command": command}
     if params is not None:
         data["params"] = params
-    write_tool_yaml(d, yaml.safe_dump(data, sort_keys=False))
-    for rel, text in (files or {}).items():
-        (d / rel).write_text(text)
-    return d
+    return write_pack_from_legacy(tmp_path / "picked", data, tool_files=files)
 
 
 def _errors(d: Path) -> list[str]:
@@ -172,7 +166,7 @@ def test_that_is_the_same_judgement_the_renderer_makes_on_the_first_run(tmp_path
     with pytest.raises(declarative.DeclarationError, match="max_missed_cleavages"):
         declarative.render_config(
             {**CONFIG, "fields": [{"key": "max_missed_cleavages", "from": "param:threads"}]},
-            {}, {"threads": 2}, out, d)
+            {}, {"threads": 2}, out, d / "tools" / "carrier-demo")
 
 
 def test_keys_the_template_carries_pass(tmp_path: Path) -> None:

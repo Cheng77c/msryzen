@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import fcntl
 import fnmatch
 import json
 import os
@@ -16,6 +15,8 @@ from typing import Any, BinaryIO
 from uuid import uuid4
 
 from topdown_agent.common.atomic import commit_atomic
+from topdown_agent.platform_layer import fd as fd_helpers
+from topdown_agent.platform_layer import file_lock
 from topdown_agent.runtime import run_io, run_records
 from topdown_agent.service import beneath_io
 
@@ -191,7 +192,7 @@ def conserved(pair: dict[str, Any], metric_a: Any, metric_b: Any) -> bool:
 
 
 def declared_compare(tool: str | None) -> dict[str, Any]:
-    """Return the ``compare`` configuration section declared in tool.yaml."""
+    """Return the ``compare`` configuration section declared in meta.yml."""
     from topdown_agent.service.specs import TOOL_SPECS
 
     return getattr(TOOL_SPECS.get(str(tool)), "compare", {})
@@ -373,14 +374,14 @@ def render_md(doc: dict[str, Any]) -> str:
 def _stage(directory: int, name: str, content: bytes | BinaryIO) -> str:
     """Sync a temporary file relative to the held comparison directory."""
     tmp = f".{name}.{uuid4().hex}.tmp"
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600, dir_fd=directory)
+    fd = beneath_io.open_file(directory, tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
         with os.fdopen(fd, "wb") as stream:
             if isinstance(content, bytes):
                 stream.write(content)
             else:
                 shutil.copyfileobj(content, stream)
-                os.fchmod(fd, stat.S_IMODE(os.fstat(content.fileno()).st_mode))
+                fd_helpers.safe_fchmod(fd, stat.S_IMODE(os.fstat(content.fileno()).st_mode))
             stream.flush()
             os.fsync(fd)
     except BaseException:
@@ -392,13 +393,13 @@ def _stage(directory: int, name: str, content: bytes | BinaryIO) -> str:
 def _unlink(path: str, directory: int) -> None:
     """Remove ``path`` inside ``directory``, ignoring missing files."""
     with suppress(OSError):
-        os.unlink(path, dir_fd=directory)
+        beneath_io.drop_child(directory, path)
 
 
 def _stage_previous(directory: int, name: str) -> str | None:
     """Copy an existing comparison file to a temporary backup inside ``directory``."""
     try:
-        fd = os.open(name, os.O_RDONLY | _NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+        fd = beneath_io.open_read(directory, name)
     except FileNotFoundError:
         return None
     with os.fdopen(fd, "rb") as stream:
@@ -410,7 +411,7 @@ def _stage_previous(directory: int, name: str) -> str | None:
 def _undo_compare_file(directory: int, name: str, temporary: str, backup: str | None) -> None:
     """Restore ``name`` from ``backup`` or unlink it if a previous stage succeeded."""
     try:
-        os.stat(temporary, dir_fd=directory, follow_symlinks=False)
+        beneath_io.stat_entry(directory, temporary, follow=False)
     except FileNotFoundError:
         if backup is None:
             _unlink(name, directory)
@@ -441,7 +442,10 @@ def write_files(
         deletion_gate.ensure_not_deleting(doc.get("thread_id"))
         directory = beneath_io.open_dir(group_dir, rel, mode=0o755)
         cleanup.callback(os.close, directory)
-        fcntl.flock(directory, fcntl.LOCK_EX)
+        if fd_helpers.use_dir_fd():
+            file_lock.lock_fd(directory)
+        else:
+            cleanup.enter_context(file_lock.locked_directory(fd_helpers.fd_real_path(directory), nofollow=True))
         staged = {}
         for name, text in texts.items():
             staged[name] = _stage(directory, name, text.encode("utf-8"))

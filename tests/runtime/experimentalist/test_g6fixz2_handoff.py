@@ -116,7 +116,7 @@ def test_the_http_body_and_tool_schema_accept_no_goal():
     fn = convert_to_openai_tool(tool)["function"]
     assert "goal_value" not in fn["parameters"].get("required", [])
     text = fn["parameters"]["properties"]["goal_value"]["description"]
-    assert "省略" in text and "不要填" in text
+    assert "省略" in text and "无明确目标" in text
 
 
 async def test_start_autosearch_without_goal_value_passes_no_goal(fake_adapter, monkeypatch):

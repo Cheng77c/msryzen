@@ -293,21 +293,22 @@ async def test_submit_result_absent_and_explicit_integrate_allowlist(
 
 
 @pytest.mark.asyncio
-async def test_unsandboxed_refuses_integrate_tool(
+async def test_unsandboxed_starts_integrate_tool_without_bash(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    ws, task_tool, _, _, model = _setup_task(tmp_path, monkeypatch, [AIMessage(content="never")])
-    monkeypatch.setattr(bash_rules, "unsandboxed", lambda: True)
-
-    res = json.loads(
-        await task_tool.ainvoke(
-            {"instruction": "integrate", "profile": "integrate_tool", "tool_name": "demo-tool"},
-            config={"configurable": {"workspace_root": str(ws), "thread_id": "t1"}},
-        )
+    ws, task_tool, _, seen_names, model = _setup_task(
+        tmp_path, monkeypatch, [_submit_tc("needs_user", note="desktop mode")],
     )
-    assert res["ok"] is False
-    assert res["error_code"] == "SUBAGENT_SANDBOX_REQUIRED"
-    assert model.calls == []
+    monkeypatch.setattr(bash_rules, "unsandboxed", lambda: True)
+    res = json.loads(await task_tool.ainvoke(
+        {"instruction": "integrate", "profile": "integrate_tool", "tool_name": "demo-tool"},
+        config={"configurable": {"workspace_root": str(ws), "thread_id": "t1"}},
+    ))
+    assert res["ok"] is True and res["kind"] == "subagent_result"
+    assert "bash" not in seen_names[0] and len(model.calls) == 1
+    assert set(seen_names[0]) == {
+        "read_file", "list_directory", "file_search", "write_file", "edit_file", "register_toolpack", "submit_result",
+    }
 
 
 @pytest.mark.asyncio
@@ -324,7 +325,7 @@ async def test_system_prompt_sandbox_scope_and_resume_state(
     integ_dir = ws / layout.INTEGRATIONS_DIR / "demo-tool"
     draft_dir.mkdir(parents=True)
     integ_dir.mkdir(parents=True)
-    (draft_dir / "tool.yaml").write_text("name: demo-tool\n", encoding="utf-8")
+    (draft_dir / "suite.yml").write_text("id: demo-tool\n", encoding="utf-8")
     (integ_dir / "check-1").mkdir()
     (integ_dir / "trial-1.json").write_text(json.dumps({"verdict": "passed"}), encoding="utf-8")
 
@@ -345,10 +346,12 @@ async def test_system_prompt_sandbox_scope_and_resume_state(
     assert not hasattr(task_integrate, "_INTEGRATE_SYSTEM_PROMPT")
     assert "demo-tool" in sys_msg
     assert "register_toolpack" in sys_msg
-    for marker in ("probe_tool.py", "scaffold_manifest.py", "lint_pack.py", "trial_report.py", "submit_result"):
+    for marker in ("action='plan'", "action='help'", "action='scaffold'", "action='check'", "submit_result"):
         assert marker in sys_msg, marker
+    for gone in ("probe_tool.py", "scaffold_manifest.py", "lint_pack.py", "trial_report.py"):
+        assert gone not in sys_msg, gone
     assert "续跑状态" in human_msg
-    assert "tool.yaml" in human_msg
+    assert "suite.yml" in human_msg
     assert "check-1" in human_msg
     assert "trial-1.json" in human_msg
 
@@ -369,7 +372,7 @@ async def test_write_scope_gate_blocks_outside_dotdot_and_symlink_escape(
     draft = ".msryzen/toolpacks/demo-tool"
     integ = ".msryzen/integrations/demo-tool"
     tool_calls = [
-        {"id": "w_ok1", "name": "write_file", "args": {"file_path": f"{draft}/tool.yaml", "text": "v1"}},
+        {"id": "w_ok1", "name": "write_file", "args": {"file_path": f"{draft}/suite.yml", "text": "v1"}},
         {
             "id": "w_ok2",
             "name": "edit_file",
@@ -379,7 +382,7 @@ async def test_write_scope_gate_blocks_outside_dotdot_and_symlink_escape(
         {
             "id": "w_bad2",
             "name": "write_file",
-            "args": {"file_path": ".msryzen/toolpacks/other-tool/tool.yaml", "text": "x"},
+            "args": {"file_path": ".msryzen/toolpacks/other-tool/suite.yml", "text": "x"},
         },
         {
             "id": "w_bad3",
@@ -422,7 +425,7 @@ async def test_write_scope_gate_blocks_outside_dotdot_and_symlink_escape(
     assert not (outside / "pwn.txt").exists()
 
     executed = {(n, a["file_path"]) for n, a in calls if n in {"write_file", "edit_file"}}
-    assert executed == {("write_file", f"{draft}/tool.yaml"), ("edit_file", f"{integ}/probe.json")}
+    assert executed == {("write_file", f"{draft}/suite.yml"), ("edit_file", f"{integ}/probe.json")}
 
     tool_msgs = {m.tool_call_id: json.loads(m.content) for m in model.calls[1] if getattr(m, "type", "") == "tool"}
     for bad_id in ("w_bad1", "w_bad2", "w_bad3", "w_bad4", "w_bad5", "w_bad6", "w_bad7", "c_bad"):
@@ -499,11 +502,8 @@ async def test_real_toolpack_check_receipt_flows_into_contract(
         _submit_tc("needs_user", note="checked with real toolpack_check"),
     ]
     ws, task_tool, _, _, _ = _setup_task(tmp_path, monkeypatch, responses, use_real_check=True)
-    draft = ws / layout.TOOLPACK_DRAFTS_DIR / "demo-tool"
-    (draft / "scripts").mkdir(parents=True)
-    sh = draft / "scripts" / "run.sh"
-    sh.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
-    sh.chmod(sh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    from tests.helpers.user_pack import write_pack_from_legacy
+
     manifest = {
         "schema_version": 2,
         "name": "demo-tool",
@@ -524,8 +524,13 @@ async def test_real_toolpack_check_receipt_flows_into_contract(
             },
         },
     }
-    (draft / "tool.yaml").write_text(yaml.safe_dump(manifest, sort_keys=False), encoding="utf-8")
-    ex = draft / "example"
+    suite_dir = write_pack_from_legacy(ws / layout.TOOLPACK_DRAFTS_DIR, manifest)
+    tool_dir = suite_dir / "tools" / "demo-tool"
+    (tool_dir / "scripts").mkdir(parents=True)
+    sh = tool_dir / "scripts" / "run.sh"
+    sh.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
+    sh.chmod(sh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    ex = tool_dir / "example"
     ex.mkdir()
     (ex / "sample.tsv").write_text("col_a\n1\n", encoding="utf-8")
     (ex / "example.yaml").write_text(yaml.safe_dump({"inputs": ["sample.tsv"]}), encoding="utf-8")
@@ -616,7 +621,7 @@ async def test_mechanical_ready_to_register_truth_table(
     w_init = {
         "id": "w0",
         "name": "write_file",
-        "args": {"file_path": ".msryzen/toolpacks/demo-tool/tool.yaml", "text": "v1"},
+        "args": {"file_path": ".msryzen/toolpacks/demo-tool/suite.yml", "text": "v1"},
     }
     _, t_c2, _, _, _ = _setup_task(
         tmp_path / "c2",
@@ -971,7 +976,7 @@ async def test_subagent_prompt_and_resume_state_scope_check_limit_to_current_del
     integ_dir = ws / layout.INTEGRATIONS_DIR / "demo-tool"
     draft_dir.mkdir(parents=True)
     integ_dir.mkdir(parents=True)
-    (draft_dir / "tool.yaml").write_text("name: demo-tool\n", encoding="utf-8")
+    (draft_dir / "suite.yml").write_text("id: demo-tool\n", encoding="utf-8")
     for idx in range(1, 7):
         (integ_dir / f"check-{idx}").mkdir()
 

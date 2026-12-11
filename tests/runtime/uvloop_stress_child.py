@@ -13,22 +13,24 @@ import time
 
 import uvloop
 
-uvloop.install()
-sys.path.insert(0, os.environ["REPO_ROOT"])
-from topdown_agent import tools_doctor  # noqa: E402
+if __name__ == "__main__":
+    uvloop.install()
+if repo_root := os.environ.get("REPO_ROOT"):
+    sys.path.insert(0, repo_root)
+from topdown_agent import tools_doctor, wine_prefix
 from topdown_agent.platform_layer import proc  # noqa: E402
 from topdown_agent.runtime.experimentalist.stages.execute import SubprocessToppicRunner  # noqa: E402
 from topdown_agent.service import hookkit, stepplan  # noqa: E402
 from topdown_agent.service.limits import ResourceLimits  # noqa: E402
 
-DUR = float(sys.argv[1])
+DUR = float(sys.argv[1]) if __name__ == "__main__" and len(sys.argv) > 1 else 0.0
 ENV = {"PATH": os.environ.get("PATH", "")}
 CMDS = [["/bin/true"], ["/bin/sh", "-c", "echo hi; sleep 0.02"], ["/bin/sh", "-c", "exit 3"]]
 stats: collections.Counter = collections.Counter()
 errors: dict[str, str] = {}
 lock = threading.Lock()
 stop_at = time.time() + DUR
-FD_BEFORE = len(os.listdir("/proc/self/fd"))
+FD_BEFORE = len(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else 0
 
 
 def note(key: str, exc: BaseException | None = None) -> None:
@@ -87,6 +89,11 @@ def toppic() -> None:
     assert res.returncode == 0 and "hi" in res.stdout, res
 
 
+def wine_prefix_run() -> None:
+    res = wine_prefix._run_via_proc(["/bin/true"], ENV, __import__("pathlib").Path("/tmp"), 20)
+    assert res.returncode == 0 and not res.timed_out, res
+
+
 async def lane(i: int) -> None:
     with open(f"/tmp/uvloop-stress-{os.getpid()}-{i}.log", "w") as log:   # this child's own file
         while time.time() < stop_at:
@@ -111,10 +118,12 @@ async def main() -> None:
         proc.register_main_loop(asyncio.get_running_loop())
     await asyncio.gather(*[lane(i) for i in range(8)], caller("doctor", doctor),
                          caller("hookkit", hook), caller("toppic", toppic),
+                         caller("wine_prefix", wine_prefix_run),
                          caller("doctor2", doctor), caller("hookkit2", hook), caller("toppic2", toppic),
                          caller("doctor3", doctor), caller("hookkit3", hook))
 
 
-asyncio.run(main())
-print(json.dumps({"stats": dict(stats), "errors": errors,
-                  "fd_before": FD_BEFORE, "fd_after": len(os.listdir("/proc/self/fd"))}))
+if __name__ == "__main__":
+    asyncio.run(main())
+    print(json.dumps({"stats": dict(stats), "errors": errors,
+                      "fd_before": FD_BEFORE, "fd_after": len(os.listdir("/proc/self/fd"))}))

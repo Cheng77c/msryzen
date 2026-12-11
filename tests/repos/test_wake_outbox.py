@@ -333,3 +333,141 @@ async def test_undelivered_queries_include_backoff_and_dedup_run_ids(database: D
         assert await wake_outbox.undelivered_run_ids(conn, "t-null-run") == []
         assert await wake_outbox.undelivered_run_ids(conn, "t-done") == []
         assert await wake_outbox.undelivered_threads(conn) == {"t-backoff", "t-null-run"}
+
+
+async def _seed_tool_task(
+    tx: WriteTx,
+    task_id: str,
+    request_id: str | None,
+    status: str = "running",
+    stage: str = "downloading",
+) -> None:
+    now = utcnow()
+    finished = now if status in ("completed", "failed", "cancelled") else None
+    effective_stage = "awaiting_user" if status == "awaiting_user" else stage
+    await tx.execute(
+        "INSERT INTO tool_tasks "
+        "(task_id, kind, targets_json, thread_id, request_id, status, stage, created_at, updated_at, finished_at) "
+        "VALUES (?, 'pack_acquire', '[\"pack-alpha\"]', 'thread', ?, ?, ?, ?, ?, ?)",
+        (task_id, request_id, status, effective_stage, now, now, finished),
+    )
+
+
+@pytest.mark.parametrize("event", [
+    "tool_acquire_completed",
+    "tool_acquire_failed",
+    "tool_acquire_awaiting_user",
+])
+async def test_enqueue_tool_acquire_events_requires_tool_task_id_and_null_run_id(
+    database: Database, event: str,
+) -> None:
+    from topdown_agent.repos import wake_outbox
+
+    async with database.write() as tx:
+        await _seed_request(tx, "request")
+        await _seed_run(tx, "job-1", "request", "COMPLETED")
+        await _seed_tool_task(tx, "tool-1", "request", "completed", "done")
+        assert await wake_outbox.enqueue(
+            tx,
+            notice_id=f"tool-1-a1-{event}",
+            thread_id="thread",
+            event=event,
+            request_id="request",
+            tool_task_id="tool-1",
+        )
+        # Duplicate notice_id preserves the first row and returns False.
+        assert not await wake_outbox.enqueue(
+            tx,
+            notice_id=f"tool-1-a1-{event}",
+            thread_id="thread",
+            event=event,
+            request_id="request",
+            tool_task_id="tool-1",
+            facts_json='{"dup":true}',
+        )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            await wake_outbox.enqueue(
+                tx, notice_id=f"bad-null-{event}", thread_id="thread", event=event,
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
+            await wake_outbox.enqueue(
+                tx,
+                notice_id=f"bad-both-{event}",
+                thread_id="thread",
+                event=event,
+                run_id="job-1",
+                tool_task_id="tool-1",
+            )
+        rows = await wake_outbox.pending(tx)
+    assert [(r["notice_id"], r["run_id"], r["tool_task_id"], r["is_last"]) for r in rows] == [
+        (f"tool-1-a1-{event}", None, "tool-1", 1),
+    ]
+
+
+@pytest.mark.parametrize(("tool_status", "expected_is_last"), [
+    ("queued", 0),
+    ("running", 0),
+    ("awaiting_user", 1),
+    ("completed", 1),
+    ("failed", 1),
+    ("cancelled", 1),
+])
+async def test_is_last_for_run_considers_sibling_tool_tasks(
+    database: Database, tool_status: str, expected_is_last: int,
+) -> None:
+    from topdown_agent.repos import wake_outbox
+
+    async with database.write() as tx:
+        await _seed_request(tx, "request")
+        await _seed_run(tx, "job-1", "request", "COMPLETED")
+        await _seed_tool_task(tx, "tool-1", "request", tool_status)
+        await wake_outbox.enqueue(
+            tx, notice_id="job-1-a1-final", thread_id="thread", event="final", request_id="request", run_id="job-1",
+        )
+        rows = await wake_outbox.pending(tx)
+    assert [r["is_last"] for r in rows] == [expected_is_last]
+
+
+@pytest.mark.parametrize(("run_state", "expected_is_last"), [
+    ("QUEUED", 0),
+    ("RUNNING", 0),
+    ("CANCEL_REQUESTED", 0),
+    ("NEEDS_DECISION", 1),
+    ("INTERRUPTED", 1),
+    ("COMPLETED", 1),
+    ("FAILED", 1),
+    ("CANCELLED", 1),
+])
+async def test_is_last_for_tool_task_considers_sibling_runs(
+    database: Database, run_state: str, expected_is_last: int,
+) -> None:
+    from topdown_agent.repos import wake_outbox
+
+    async with database.write() as tx:
+        await _seed_request(tx, "request")
+        await _seed_run(tx, "job-1", "request", run_state)
+        await _seed_tool_task(tx, "tool-1", "request", "completed", "done")
+        await wake_outbox.enqueue(
+            tx,
+            notice_id="tool-1-a1-completed",
+            thread_id="thread",
+            event="tool_acquire_completed",
+            request_id="request",
+            tool_task_id="tool-1",
+        )
+        rows = await wake_outbox.pending(tx)
+    assert [r["is_last"] for r in rows] == [expected_is_last]
+
+
+async def test_goal_notice_remains_is_last_when_tool_task_in_flight(database: Database) -> None:
+    from topdown_agent.repos import wake_outbox
+
+    async with database.write() as tx:
+        await _seed_request(tx, "request")
+        await _seed_tool_task(tx, "tool-1", "request", "running", "downloading")
+        assert await wake_outbox.enqueue(
+            tx, notice_id="goal-1-continue", thread_id="thread", event="goal_continue", request_id="request",
+        )
+        rows = await wake_outbox.pending(tx)
+    assert [(r["run_id"], r["tool_task_id"], r["is_last"]) for r in rows] == [(None, None, 1)]
+

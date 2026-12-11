@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-import yaml
 
 from tests import _trust_doubles
 from topdown_agent.runtime.dag_runner import submit_workflow
@@ -25,7 +24,7 @@ from topdown_agent.service.models import ValidationError
 from topdown_agent.service.service import ToolService
 from topdown_agent.templates.loader import validate
 from tests.helpers.state import make_job_store, seed_thread
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 
 TH = "t-test"
 
@@ -129,9 +128,7 @@ def test_a_leftover_workspace_draft_does_not_revive_a_disabled_user_pack(studio:
     from topdown_agent.service.toolpacks import ToolpackError
 
     for root in (studio / ".msryzen/state/registry", studio / "ws" / ".msryzen"):
-        d = root / "toolpacks" / "user-demo"
-        d.mkdir(parents=True)
-        write_tool_yaml(d, yaml.safe_dump(USER_PACK, sort_keys=False))
+        write_pack_from_legacy(root / "toolpacks", USER_PACK)
     tool_settings.set_enabled("user-demo", False)
 
     view = registry.view(studio / "ws")
@@ -144,9 +141,7 @@ def test_a_leftover_workspace_draft_does_not_revive_a_disabled_user_pack(studio:
 
 async def test_a_user_pack_runs_with_its_directory_mounted_read_only(
         studio: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    d = studio / ".msryzen/state/registry" / "toolpacks" / "user-demo"
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump(USER_PACK, sort_keys=False))
+    d = write_pack_from_legacy(studio / ".msryzen/state/registry" / "toolpacks", USER_PACK)
     fasta = studio / "db.fasta"
     fasta.write_text(">p\nPEPTIDE\n")
     seen: dict = {}

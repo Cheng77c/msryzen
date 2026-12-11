@@ -5,11 +5,14 @@ from pathlib import Path
 
 import pytest
 
+from topdown_agent.runtime import skills
+
 SKILLS = Path(__file__).resolve().parents[3] / "topdown_agent" / "skills"
 
 
 def _guidance_lines(card: str, section: str = "结果怎么解读") -> list[str]:
-    directory = SKILLS / card
+    found = skills.discover()
+    directory = found[card].dir if card in found else SKILLS / card
     markdown = (directory / "SKILL.md").read_text(encoding="utf-8")
     body = markdown.partition(f"## {section}\n")[2].partition("\n## ")[0]
     references = re.findall(r"references/[\w-]+\.md", body)
@@ -43,7 +46,7 @@ def test_analysis_environment_and_correction_rules(concepts: tuple[str, ...]) ->
     assert _has_concepts("result-analysis", concepts), concepts
 
 
-@pytest.mark.parametrize("card", ["result-analysis", "toppic", "topfd", "flashdeconv"])
+@pytest.mark.parametrize("card", ["result-analysis", "tool:toppic", "tool:topfd", "flashdeconv"])
 @pytest.mark.parametrize(
     "concepts",
     [
@@ -58,7 +61,7 @@ def test_context_questions_respect_existing_answers(card: str, concepts: tuple[s
 
 def test_toppic_single_low_prsm_does_not_justify_failure_or_cutoff_change() -> None:
     assert _has_concepts(
-        "toppic", (r"prsm_pass_count", r"单(?:项|个|值|独|样本)|仅凭", r"偏低|低", r"失败", r"放宽", r"cutoff"),
+        "tool:toppic", (r"prsm_pass_count", r"单(?:项|个|值|独|样本)|仅凭", r"偏低|低", r"失败", r"放宽", r"cutoff"),
     )
 
 
@@ -72,7 +75,7 @@ def test_toppic_single_low_prsm_does_not_justify_failure_or_cutoff_change() -> N
             (r"evalue_cutoff", r"(?:1\s*%|百分之一)\s*FDR", r"未估计|未估算|未计算", r"0\s*个"),
             id="analysis-evalue-scope",
         ),
-        pytest.param("toppic", (r"evalue_cutoff", r"1\s*%\s*FDR", r"未估计|未估算|未计算", r"0\s*个"),
+        pytest.param("tool:toppic", (r"evalue_cutoff", r"1\s*%\s*FDR", r"未估计|未估算|未计算", r"0\s*个"),
                      id="toppic-evalue-scope"),
         pytest.param("result-analysis", (r"Percolator", r"Philosopher", r"差异|分歧", r"样本.{0,6}(?:小|少)|样本量"),
                      id="divergent-fdr-routes"),
@@ -126,36 +129,44 @@ def test_result_analysis_preserves_evidence_discipline(section: str, concepts: t
 @pytest.mark.parametrize(
     ("card", "concepts"),
     [
-        pytest.param("toppic", (r"proteoform_pass_count", r"PrSM", r"Proteoform ID", r"蛋白形式表", r"去重"),
+        pytest.param("tool:toppic", (r"proteoform_pass_count", r"PrSM", r"Proteoform ID", r"蛋白形式表", r"去重"),
                      id="two-proteoform-count-definitions"),
-        pytest.param("toppic", (r"protein_pass_count", r"(?:除以|/)", r"FASTA", r"覆盖"),
+        pytest.param("tool:toppic", (r"protein_pass_count", r"(?:除以|/)", r"FASTA", r"覆盖"),
                      id="protein-coverage-by-library-size"),
-        pytest.param("toppic", (r"proteoform_per_prsm_ratio", r"同一张|同一份", r"倒数", r"谱图"),
+        pytest.param("tool:toppic", (r"proteoform_per_prsm_ratio", r"同一张|同一份", r"倒数", r"谱图"),
                      id="proteoform-redundancy-denominator"),
-        pytest.param("toppic", (r"prsm_evalue_summary", r"分位", r"空间", r"配对"),
+        pytest.param("tool:toppic", (r"prsm_evalue_summary", r"分位", r"空间", r"配对"),
                      id="evalue-summary-and-cutoff"),
-        pytest.param("toppic", (r"avg_proteoforms_per_protein", r"通过", r"去重", r"N\s*端切"),
+        pytest.param("tool:toppic", (r"avg_proteoforms_per_protein", r"通过", r"去重", r"N\s*端切"),
                      id="proteoform-diversity"),
-        pytest.param("toppic", (r"precursor_correction_mean_ppm", r"Adjusted precursor mass", r"1e6|10\^6",
+        pytest.param("tool:toppic", (r"precursor_correction_mean_ppm", r"Adjusted precursor mass", r"1e6|10\^6",
                                 r"两条|至少\s*2"), id="precursor-ppm"),
-        pytest.param("toppic", (r"经验\s*FDR", r"逐级|walk.down", r"前体窗口", r"竞争"), id="independent-fdr"),
-        pytest.param("toppic", (r"lookup_table", r"配对", r"基线|历史", r"指标.{0,3}关系"), id="protocol-baseline"),
-        pytest.param("toppic", (r"PTM", r"param-suggester", r"歧义", r"时间"), id="ptm-parameter-specialist"),
-        pytest.param("topfd", (r"feature_linked_ratio", r"Fraction_feature_score", r"Spectrum_ID", r"mzML",
-                               r"不报|缺失|未定义"), id="feature-linkage-denominator"),
-        pytest.param("topfd", (r"feature_dynamic_range_p95_p5", r"p95\s*/\s*p5", r"背景|上下文"),
-                     id="dynamic-range-as-context"),
-        pytest.param("topfd", (r"peaks_per_spectrum_summary", r"分位", r"\bBU\b|bottom.up|自下而上"),
-                     id="top-down-peak-counts"),
-        pytest.param("topfd", (r"feature_rt_span_minutes", r"峰顶", r"最大.{0,5}最小", r"梯度"), id="rt-span"),
-        pytest.param("topfd", (r"empty_block_ratio", r"下游", r"优先", r"峰", r"cutoff|阈值"), id="upstream-first"),
+        pytest.param("tool:toppic", (r"经验\s*FDR", r"逐级|walk.down", r"前体窗口", r"竞争"), id="independent-fdr"),
         pytest.param(
-            "topfd", (r"EnvCNN", r"\b0\b", r"信噪", r"减少空块|空块.{0,5}(?:降|减|少)", r"噪声"), id="loose-topfd",
+            "tool:toppic", (r"lookup_table", r"配对", r"基线|历史", r"指标.{0,3}关系"), id="protocol-baseline",
         ),
-        pytest.param("topfd", (r"native", r"抗体", r"复合物", r"截断", r"配对", r"param-suggester"), id="topfd-limits"),
-        pytest.param("topfd", (r"mzML", r"元数据", r"缺失|有误", r"采集", r"无法|不能"), id="activation-metadata"),
-        pytest.param("topfd", (r"FAIMS", r"元数据", r"谱图数", r"envelope"), id="faims-context"),
-        pytest.param("topfd", (r"ONNX", r"启动", r"127", r"use_msdeconv"), id="onnx-startup"),
+        pytest.param("tool:toppic", (r"PTM", r"param-suggester", r"歧义", r"时间"), id="ptm-parameter-specialist"),
+        pytest.param("tool:topfd", (r"feature_linked_ratio", r"Fraction_feature_score", r"Spectrum_ID", r"mzML",
+                               r"不报|缺失|未定义"), id="feature-linkage-denominator"),
+        pytest.param("tool:topfd", (r"feature_dynamic_range_p95_p5", r"p95\s*/\s*p5", r"背景|上下文"),
+                     id="dynamic-range-as-context"),
+        pytest.param("tool:topfd", (r"peaks_per_spectrum_summary", r"分位", r"\bBU\b|bottom.up|自下而上"),
+                     id="top-down-peak-counts"),
+        pytest.param("tool:topfd", (r"feature_rt_span_minutes", r"峰顶", r"最大.{0,5}最小", r"梯度"), id="rt-span"),
+        pytest.param(
+            "tool:topfd", (r"empty_block_ratio", r"下游", r"优先", r"峰", r"cutoff|阈值"), id="upstream-first",
+        ),
+        pytest.param(
+            "tool:topfd", (r"EnvCNN", r"\b0\b", r"信噪", r"减少空块|空块.{0,5}(?:降|减|少)", r"噪声"), id="loose-topfd",
+        ),
+        pytest.param(
+            "tool:topfd", (r"native", r"抗体", r"复合物", r"截断", r"配对", r"param-suggester"), id="topfd-limits",
+        ),
+        pytest.param(
+            "tool:topfd", (r"mzML", r"元数据", r"缺失|有误", r"采集", r"无法|不能"), id="activation-metadata",
+        ),
+        pytest.param("tool:topfd", (r"FAIMS", r"元数据", r"谱图数", r"envelope"), id="faims-context"),
+        pytest.param("tool:topfd", (r"ONNX", r"启动", r"127", r"use_msdeconv"), id="onnx-startup"),
         pytest.param("flashdeconv", (r"反卷积.{0,8}正常", r"FASTA", r"PTM", r"重跑|放宽"), id="flashdeconv-diagnosis"),
         pytest.param("flashdeconv", (r"native", r"抗体", r"质量", r"电荷", r"截断", r"配对"), id="flashdeconv-limits"),
         pytest.param("flashdeconv", (r"TopFD", r"单跑|单次|未配对", r"优劣|排名", r"配对"), id="no-engine-ranking"),

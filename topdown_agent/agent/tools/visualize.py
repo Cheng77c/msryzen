@@ -14,7 +14,7 @@ Four operations, one job each:
 * ``open``     a link straight to one view, or one entity inside it
 
 What the tool refuses to do is guess. A tool whose products have no viewer
-(TopFD's msalign, FragPipe's psm.tsv, MaxQuant's txt) is answered with "there
+(deconvolution msalign, bottom-up psm.tsv, text-export tables) is answered with "there
 is no interactive view for this, here is what you can do instead" — not with an
 import that fails minutes later inside the viewer's own parser.
 """
@@ -26,7 +26,6 @@ import logging
 import os
 import threading
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any, Literal
 
 from langchain_core.runnables import RunnableConfig
@@ -48,7 +47,7 @@ from topdown_agent.agent.tools._shared import (
     tool_error,
 )
 from topdown_agent.runtime.node_origin import resolve_origin
-from topdown_agent.service import beneath_io, viewer_stage
+from topdown_agent.service import beneath_io, role_labels, viewer_stage
 from topdown_agent.service import viewer_client as vc
 from topdown_agent.workspace import WorkspaceError, layout
 from topdown_agent.workspace.paths import resolve_user_path
@@ -85,6 +84,7 @@ _NEXT_TIMEOUT = ("Narrow the scope (such as a single step or smaller directory),
 _NEXT_WAIT_NODE = "Wait for the step to finish (check it with query_job_status), then call visualize again."
 _NEXT_VIEWER = "Follow what the message says; if it names no fix, show the results in tables instead."
 _NEXT_STAGE = "Tell the user the outputs could not be staged for the viewer; show the results in tables instead."
+_visualize_labels = role_labels.visualize_labels
 
 
 class VisualizeSchema(ToolArgsSchema):
@@ -161,7 +161,7 @@ class VisualizeSchema(ToolArgsSchema):
     )
     scan: ToolOptionalStr = Field(
         default=None,
-        description="open: MS2 scan number in TopPIC prsms / proteoforms",
+        description=f"open: MS2 scan number in {_visualize_labels()[1]} prsms / proteoforms",
     )
 
     @field_validator("view", mode="before")
@@ -488,8 +488,11 @@ def build_visualize_tools(adapter: AgentAdapter) -> list[BaseTool]:
                 return await _finish_prepare(scope, result)
             candidates = vc.path_candidates(path, import_type)
             if not candidates:
+                unsupported = import_type in vc._UNSUPPORTED_IMPORT_TYPES
+                dia_id = role_labels.dia_engine_tool_and_label()[0] if unsupported else None
+                msg = vc.viewer_of(dia_id).no_view_hint or vc._NO_VIEW_DEFAULT
                 return _json(_make_envelope(
-                    ok=True, kind="query", message=vc.no_view_hint(SimpleNamespace(tool="diann")),
+                    ok=True, kind="query", message=msg,
                     data={"viewable": False, "import_type": import_type},
                 ))
             candidates, reason = await viewer_stage.plan_path_import(path, import_type, candidates, scope)
@@ -782,9 +785,10 @@ def build_visualize_tools(adapter: AgentAdapter) -> list[BaseTool]:
             description=(
                 "Open finished outputs in the interactive viewer and return a link. "
                 "Not for: chat cards/tables (use show_result) or scripts/reports (use create_artifact)."
-                "\n- prepare: node_id/path + import_type/recipe_id "
-                "(msconvert, TopPIC/AutoSearch final, saved recipes). Deconvolution, FragPipe, "
-                "DIA-NN TSV, MaxQuant, and Informed Proteomics have no interactive view at present."
+                f"\n- prepare: node_id/path + import_type/recipe_id "
+                f"({_visualize_labels()[0]}, {_visualize_labels()[1]}/AutoSearch final, saved recipes). "
+                f"Deconvolution, {_visualize_labels()[2]}, {_visualize_labels()[3]} TSV, "
+                f"{_visualize_labels()[4]}, and Informed Proteomics have no interactive view at present."
                 "\n- adapt / status / reply / list: start/follow adaptation case (case_id/message), "
                 "check dataset (slug), or list."
                 "\n- open: slug + view (+ entity_id/scan); verifies row summary and names the correct id on mismatch."

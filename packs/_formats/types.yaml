@@ -1,0 +1,65 @@
+# 产物类型表（docs/design/tool-layer-unification.md §7）。第 1 批只提供数据与
+# /api/artifact-types；输入槽改用类型、按类型接线在第 2 批。
+# 带点的 id 表示"细化"：a.b 能满足要求 a 的输入槽，反过来不行。只有一层。
+#
+# 这里**只按后缀定型，不读文件内容**。设计稿 §7.2 的 sniff 与 sniff_matches 随第 2 批
+# 落过地，两年里没有一个调用方，周期 2（债务 D6）连同这两条规则一起删掉。原因是它
+# 要接的那个「后缀歧义」判定路径并不存在：produced 文件由生产者 outputs 的模式直接
+# 给出精确类型（binding.artifact_type），工作流原始输入按 _RAW_TYPES 定型而那几个
+# 后缀本就不歧义，binding 模块又明写「Pure: no IO, no content sniffing」——dag_plan
+# 在文件还不存在时就要编译出计划，读内容根本无从谈起。唯一真有歧义的
+# fasta / fasta.target_decoy，其内容检查已经由下游工具的
+# validate_inputs 在提交时做掉（declarative 的 fasta.decoys_present）。
+# 要重新引入内容判定，先说清楚它在哪一步、文件那时是否已落盘。
+schema_version: 1
+types:
+  - {id: raw, extensions: [.raw], description: Thermo 原始数据}
+  - {id: bruker_d, extensions: [.d], description: Bruker 原始数据目录}
+  - {id: wiff, extensions: [.wiff], description: SCIEX 原始数据}
+  - {id: mzml, extensions: [.mzml], description: mzML 谱图, viewers: [viewer-td, table], facts: {spectra: {kind: mzml_spectra}}}
+  - {id: mzxml, extensions: [.mzxml], description: mzXML 谱图, facts: {spectra: {kind: mzml_spectra}}}
+  - {id: mgf, extensions: [.mgf], description: MGF 峰列表}
+  - {id: fasta, extensions: [.fasta, .fa, .fas], description: 蛋白序列库}
+  - {id: fasta.target_decoy, extensions: [.fasta, .fa, .fas], description: 含 decoy 的序列库}
+  - {id: msalign, extensions: [.msalign], description: 去卷积后的谱峰列表}
+  - {id: msalign.ms1, extensions: [.msalign], description: MS1 谱峰列表}
+  - {id: msalign.ms2, extensions: [.msalign], description: MS2 谱峰列表, facts: {spectra: {}}}
+  - {id: feature, extensions: [.feature], description: 去卷积特征}
+  - {id: feature.ms1, extensions: [.feature], description: MS1 特征, facts: {features: {}}}
+  - {id: feature.ms2, extensions: [.feature], description: MS2 特征}
+  - {id: pbf, extensions: [.pbf], description: 二进制谱图容器（.pbf）, facts: {outputs: {kind: file_stats}}}
+  - {id: ms1ft, extensions: [.ms1ft], description: MS1 特征表（.ms1ft）, facts: {features: {}}}
+  - {id: prsm_tsv, extensions: [.tsv], description: Top-down PrSM 鉴定表, viewers: [viewer-td, facts_table, table]}
+  - {id: proteoform_tsv, extensions: [.tsv], description: Top-down proteoform 鉴定表, viewers: [viewer-td, table]}
+  - {id: ic_tsv, extensions: [.tsv], description: Top-down IC 鉴定结果表}
+  - {id: mzid, extensions: [.mzid], description: mzIdentML 鉴定结果}
+  - {id: pepxml, extensions: [.pepxml, .pep.xml], description: pepXML 搜索结果, facts: {psm: {kind: xml_tag, tag: '<spectrum_query', scope: all_hits}}, compare: {metrics: [{metric: 'psm@all_hits', level: psm, fact: psm, value: count, definition: '工具写出的全部命中（未做 FDR 截断）'}]}}
+  - {id: pepxml.interact, extensions: [.pepxml, .pep.xml], description: 经肽段验证模型处理后的 pepXML}
+  - {id: pepxml.mod, extensions: [.pep.xml], description: 经修饰位点定位后的 pepXML}
+  - {id: pin, extensions: [.pin], description: PIN 特征输入表, facts: {psm: {kind: table_rows}}}
+  - {id: percolator_tsv, extensions: [.tsv], description: 重打分结果表}
+  - {id: protxml, extensions: [.prot.xml], description: 蛋白推断 protXML, facts: {proteins: {kind: xml_tag, tag: '<protein '}}}
+  - {id: psm_tsv, extensions: [.tsv], description: PSM 表, viewers: [facts_table, table]}
+  - {id: psm_tsv.quant, extensions: [.tsv], description: 带定量列的 PSM 表}
+  - {id: peptide_tsv, extensions: [.tsv], description: 肽段表}
+  - {id: protein_tsv, extensions: [.tsv], description: 蛋白表, viewers: [facts_table, table]}
+  - {id: ion_tsv, extensions: [.tsv], description: 离子表}
+  - {id: combined_tsv, extensions: [.tsv], description: 多实验合并表}
+  # Refined subtypes below keep explicit parent output_type + pattern so resolved facts stay parity-identical while subtype outputs still satisfy the parent in facts._collect.
+  - {id: combined_tsv.protein, extensions: [.tsv], description: 多实验合并蛋白表, facts: {proteins: {kind: table_rows, output_type: combined_tsv, pattern: combined_protein.tsv}}}
+  - {id: combined_tsv.peptide, extensions: [.tsv], description: 多实验合并肽段表, facts: {peptides: {kind: table_rows, output_type: combined_tsv, pattern: combined_peptide.tsv}}}
+  - {id: speclib_tsv, extensions: [.tsv], description: DIA 谱图库, facts: {transitions: {kind: table_rows}}}
+  - {id: diann_report, extensions: [.tsv], description: DIA 鉴定报告, viewers: [table], facts: {precursors: {kind: table_rows}}}
+  - {id: diann_pg_matrix, extensions: [.tsv], description: DIA 蛋白组丰度矩阵, viewers: [table], facts: {protein_groups: {kind: table_rows}}}
+  - {id: tmt_abundance_tsv, extensions: [.tsv], description: TMT 丰度表, facts: {abundance: {kind: table_rows}}}
+  - {id: maxquant_txt, extensions: [.txt], description: 文本结果汇总表}
+  - {id: maxquant_txt.protein_groups, extensions: [.txt], description: 蛋白组汇总结果表, facts: {protein_groups: {kind: table_rows, output_type: maxquant_txt, pattern: combined/txt/proteinGroups.txt}}}
+  - {id: maxquant_txt.evidence, extensions: [.txt], description: 肽段证据结果表, facts: {peptides: {kind: table_rows, output_type: maxquant_txt, pattern: combined/txt/evidence.txt}}}
+  - {id: ptmshepherd_tsv, extensions: [.tsv], description: PTM-Shepherd 汇总表, facts: {reports: {kind: table_rows}}}
+  - {id: fragger_params, extensions: [.params], description: MSFragger 参数文件}
+  - {id: philosopher_workspace, extensions: [], description: Philosopher 工作区状态目录}
+  - {id: annotation_tsv, extensions: [.tsv, .txt], description: TMT 通道注释}
+  - {id: tsv, extensions: [.tsv], description: 任意制表符分隔表}
+  - {id: json, extensions: [.json], description: JSON}
+  - {id: image, extensions: [.png, .svg], description: 图片}
+  - {id: file, extensions: [], description: 任意文件}

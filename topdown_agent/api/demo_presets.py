@@ -16,6 +16,7 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import FileResponse, JSONResponse
 
+from topdown_agent.platform_layer import file_lock
 from topdown_agent.runtime import demo_presets as dp
 
 router = APIRouter()
@@ -73,17 +74,8 @@ class DemoScheduler:
         root.mkdir(parents=True, exist_ok=True)
         lock_file = (root / ".studio-demo-scheduler.lock").open("a+b")
         try:
-            if os.name == "nt":
-                import msvcrt
-                lock_file.seek(0)
-                if not lock_file.read(1):
-                    lock_file.write(b"0")
-                    lock_file.flush()
-                lock_file.seek(0)
-                msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if not file_lock.lock_handle(lock_file, blocking=False):
+                raise BlockingIOError("lock held")
         except OSError as exc:
             lock_file.close()
             raise RuntimeError("A demo scheduler is already active for this workspace root") from exc

@@ -63,7 +63,7 @@ Tell your AI agent what you want to do:
 ## Missing-Value Handling
 
 The dominant statistical problem is missingness, and in label-free MS it is left-censored MNAR -- missing because the intensity is low. Imputing it injects directional bias:
-- Perseus/MaxQuant downshift manufactures systematic false positives (the volcano "anchor/wing" artifact) by giving on/off proteins an inflated mean offset and a collapsed within-group variance.
+- Perseus/tool:maxquant downshift manufactures systematic false positives (the volcano "anchor/wing" artifact) by giving on/off proteins an inflated mean offset and a collapsed within-group variance.
 - kNN/mean imputation is mean-reverting and compresses real down-regulation.
 - The correct approach models the dropout: proDA (probabilistic dropout), msqrob2, or MSstats with AFT censoring. Report on/off proteins as "undetected in group X", not as a giant fold change.
 

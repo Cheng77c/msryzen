@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from topdown_agent.analysis import analyze_mspathfindert_results
-from topdown_agent.analysis.mspathfindert import (
+from topdown_agent.analysis.ic_tsv import (
     FDR_STATUS_NO_RESULTS,
     FDR_STATUS_TARGET_DECOY_MERGED,
     FDR_STATUS_TARGET_ONLY,

@@ -73,7 +73,7 @@ Speed: every process of a ``task`` or ``service`` tree is opted out of execution
 throttling (EcoQoS: SetProcessInformation(ProcessPowerThrottling), control
 EXECUTION_SPEED, state 0) — the main process before it runs, each descendant
 when the job reports it (JOB_OBJECT_MSG_NEW_PROCESS); the setting is not
-inherited. On a hybrid laptop CPU (i7-13850HX, desk-S5 2222) MaxQuant's
+inherited. On a hybrid laptop CPU (i7-13850HX) heavy multi-thread search
 workers otherwise ran on the efficiency cores: "Preparing searches" 512 s,
 with the opt-out 253 s (Linux 383 s) (D153). Services got the same opt-out after
 winpc (i7-14650HX) showed the backend's import of its own modules taking 11.2 s

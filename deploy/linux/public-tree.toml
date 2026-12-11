@@ -20,15 +20,18 @@ include = [
   "tool_service.toml",
   "models.example.yaml",
 
-  # Core Python product, read-only MCP package, and official tool templates
+  # Core Python product, read-only MCP package, official tool templates, and shared artifact formats
   "topdown_agent/**",
   "templates/official/**",
+  "templates/policy.json",
+  "packs/**",
 
   # Frontend sources and config (build/test outputs excluded below)
   "agent-chat-ui/**",
 
-  # Linux release pipeline, locks, installer, licenses, and viewer ASGI wrapper
+  # Linux release pipeline, offline packer, locks, installer, licenses, and viewer ASGI wrapper
   "deploy/linux/**",
+  "deploy/packer/**",
   "deploy/viewer/viewer_spa.py",
   "docs/linux/**",
 
@@ -130,7 +133,7 @@ reason = "Raw mzML binary exceeds 5 MiB public snapshot file-size limit."
 
 [[exclude]]
 pattern = "tests/data/micro/td/**"
-reason = "Top-down micro dataset includes >5 MiB mzML and TopFD outputs with internal host paths."
+reason = "Top-down micro dataset includes >5 MiB mzML and deconvolution outputs with internal host paths."
 
 [[exclude]]
 pattern = "tests/data/micro/README.md"
@@ -169,7 +172,7 @@ pattern = "tests/templates/test_upstream_workflow_contradictions.py"
 reason = "Upstream workflow check reads captured FragPipe runs from internal lab storage."
 
 [[exclude]]
-pattern = "tests/fixtures/seed_cases/toppic-index-race/repro/*.sh"
+pattern = "tests/fixtures/seed_cases/*/repro/*.sh"
 reason = "Internal reproduction shell scripts hardcode lab data-cache paths."
 
 [[exclude]]

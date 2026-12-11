@@ -17,9 +17,11 @@ import pytest
 
 from tests._links import stands_for
 from tests.service._plans import carry_out, chain, main_argvs
-from topdown_agent.service.models import InputError, MultiParentPolicy
-from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.service import checks
+from topdown_agent.service.models import InputError, MultiParentPolicy
+from topdown_agent.service.result_checks import l4
+from topdown_agent.service.result_checks.models import CheckStatus, L4Input
+from topdown_agent.service.specs import TOOL_SPECS
 
 
 def _build(params, inputs, out):
@@ -350,10 +352,18 @@ def test_a_run_that_scored_nothing_is_not_complete(tmp_path):
                      "</spectrum_query></msms_pipeline_analysis>")
     log = tmp_path / "pp.log"
     log.write_text("read in no data\nDone\n")
-    problems = TOOL_SPECS["peptideprophet"].hook("verify_run")((str(empty),), log)
-    assert problems and "deltacnstar" in problems[0] and "Percolator" in problems[0]
+    spec = TOOL_SPECS["peptideprophet"]
+    failed = l4.run_l4_checks(L4Input(spec=spec, output_root=tmp_path, output_files=(str(empty),), log_file=log))
+    assert len(failed.results) == 1
+    assert failed.results[0].status is CheckStatus.FAILED
+    assert failed.results[0].fail_run is True
+    assert "deltacnstar" in failed.results[0].reason and "Percolator" in failed.results[0].reason
 
     scored = tmp_path / "interact-b.pep.xml"
     scored.write_text('<msms_pipeline_analysis><peptideprophet_result probability="0.9"/>'
                       "</msms_pipeline_analysis>")
-    assert TOOL_SPECS["peptideprophet"].hook("verify_run")((str(empty), str(scored)), log) == []
+    passed = l4.run_l4_checks(
+        L4Input(spec=spec, output_root=tmp_path, output_files=(str(empty), str(scored)), log_file=log),
+    )
+    assert len(passed.results) == 1
+    assert passed.results[0].status is CheckStatus.PASSED

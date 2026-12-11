@@ -1,7 +1,7 @@
 """securehome: private, immutable, ACL-protected component home directories.
 
 D159 (cx review of desk-D158, full text /share/jubao/c3-logs/d158/cx-review.md).
-D158 copied PG/TopPIC into a shared, default-ACL location under %PROGRAMDATA%
+Prior code copied database/tool binaries into a shared, default-ACL location under %PROGRAMDATA%
 or %SystemDrive%, then tightened permissions with two `icacls` commands after
 the fact. cx found that approach unfixable in place, not just buggy:
 
@@ -78,7 +78,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+from pathlib import Path
 
 # ── pure logic (unit-tested on Linux; tests/runtime/test_securehome.py) ─────
 
@@ -131,6 +133,51 @@ def expected_sddl(owner_sid: str) -> str:
     is already in place)."""
     aces = "".join(f"(A;OICI;{rights};;;{sid})" for sid, rights in expected_aces(owner_sid))
     return f"O:{owner_sid}D:P{aces}"
+
+
+ERROR_ALREADY_EXISTS = 183
+
+
+def private_dir_aces(owner_sid: str) -> list[tuple[str, str]]:
+    """Return owner-only ACE list (SYSTEM, Administrators, owner; excludes BUILTIN\\Users)."""
+    return [
+        (SYSTEM_SID, FULL_CONTROL_SDDL),
+        (ADMINS_SID, FULL_CONTROL_SDDL),
+        (owner_sid, FULL_CONTROL_SDDL),
+    ]
+
+
+def private_dir_ace_masks(owner_sid: str) -> set[tuple[str, int]]:
+    """Return the numeric (SID, access mask) set expected for an owner-only private dir."""
+    return {
+        (SYSTEM_SID, FULL_CONTROL_MASK),
+        (ADMINS_SID, FULL_CONTROL_MASK),
+        (owner_sid, FULL_CONTROL_MASK),
+    }
+
+
+def private_dir_sddl(owner_sid: str) -> str:
+    """Build protected SDDL allowing SYSTEM, Administrators, and ``owner_sid`` full control."""
+    aces = "".join(f"(A;OICI;{rights};;;{sid})" for sid, rights in private_dir_aces(owner_sid))
+    return f"O:{owner_sid}D:P{aces}"
+
+
+def can_use_private_dir(info: dict, owner_sid: str) -> tuple[bool, str]:
+    """Validate queried security info against owner-only private directory policy."""
+    if not info.get("exists", True):
+        return False, "directory does not exist"
+    if info.get("reparse_point"):
+        return False, "path is a symlink or reparse point"
+    if not info.get("is_directory", True):
+        return False, "path is not a directory"
+    if info.get("owner_sid") != owner_sid:
+        return False, "directory is not owned by current user"
+    if not info.get("protected"):
+        return False, "DACL is not protected against parent inheritance"
+    aces = {(a.get("sid"), a.get("mask")) for a in (info.get("aces") or [])}
+    if aces != private_dir_ace_masks(owner_sid):
+        return False, "DACL does not match private owner-only policy"
+    return True, "acl private"
 
 
 def can_reuse(info: dict, owner_sid: str) -> tuple[bool, str]:
@@ -252,6 +299,17 @@ def _current_user_sid() -> str:
         _CloseHandle(cur)
 
 
+def _create_dir_with_sddl(path: str, sddl: str) -> None:
+    sd = ctypes.c_void_p()
+    _check(_ConvertSD(sddl, SDDL_REVISION_1, ctypes.byref(sd), None),
+           "ConvertStringSecurityDescriptorToSecurityDescriptor")
+    try:
+        sa = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), sd, False)
+        _check(_CreateDirectoryW(path, ctypes.byref(sa)), f"CreateDirectoryW({path})")
+    finally:
+        _LocalFree(sd)
+
+
 def _create_protected_dir(path: str, owner_sid: str) -> None:
     """CreateDirectoryW with a security descriptor already attached — the DACL
     is in effect from the instant the object exists, so there is no window
@@ -260,14 +318,40 @@ def _create_protected_dir(path: str, owner_sid: str) -> None:
     including when `path` already exists (ERROR_ALREADY_EXISTS): callers must
     `verify` an existing path themselves rather than call this on top of it —
     this function never adopts, inspects, or touches a pre-existing object."""
-    sd = ctypes.c_void_p()
-    _check(_ConvertSD(expected_sddl(owner_sid), SDDL_REVISION_1, ctypes.byref(sd), None),
-           "ConvertStringSecurityDescriptorToSecurityDescriptor")
+    _create_dir_with_sddl(path, expected_sddl(owner_sid))
+
+
+def _ensure_new_private_dir(target: Path, owner_sid: str) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
     try:
-        sa = SECURITY_ATTRIBUTES(ctypes.sizeof(SECURITY_ATTRIBUTES), sd, False)
-        _check(_CreateDirectoryW(path, ctypes.byref(sa)), f"CreateDirectoryW({path})")
-    finally:
-        _LocalFree(sd)
+        _create_dir_with_sddl(os.fspath(target), private_dir_sddl(owner_sid))
+    except WinError as exc:
+        if exc.code != ERROR_ALREADY_EXISTS:
+            raise PermissionError(f"cannot create private directory {target}: {exc}") from exc
+
+
+def verify_private_dir(path: str | os.PathLike[str], *, owner_sid: str | None = None) -> tuple[bool, str]:
+    """Verify ``path`` on Windows is an owner-only ACL-protected directory."""
+    if sys.platform != "win32":
+        raise NotImplementedError("securehome private dir verification is Windows-only")
+    sid = owner_sid or _current_user_sid()
+    return can_use_private_dir(_query_security(os.fspath(path)), sid)
+
+
+def create_private_dir(path: str | os.PathLike[str], *, owner_sid: str | None = None) -> None:
+    """Create ``path`` on Windows with owner-only protected DACL and verify its ACL."""
+    if sys.platform != "win32":
+        raise NotImplementedError("securehome private dir creation is Windows-only")
+    target = Path(path)
+    info = _query_security(os.fspath(target))
+    if info.get("reparse_point"):
+        raise PermissionError(f"refusing symlink or reparse point for private directory: {target}")
+    sid = owner_sid or _current_user_sid()
+    if not info.get("exists"):
+        _ensure_new_private_dir(target, sid)
+    ok, reason = verify_private_dir(target, owner_sid=sid)
+    if not ok:
+        raise PermissionError(f"private directory check failed for {target}: {reason}")
 
 
 def _read_aces(dacl) -> list[dict]:

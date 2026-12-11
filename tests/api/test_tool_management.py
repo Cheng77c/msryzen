@@ -11,12 +11,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-import yaml
 from fastapi.testclient import TestClient
 
 from tests import _trust_doubles
 from tests._links import symlink_or_skip
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.api.deps import clear_job_manager, get_job_manager, get_thread_store
 from topdown_agent.service import tool_settings
 from topdown_agent.service.service import ToolService
@@ -54,17 +53,15 @@ def _confirmed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _src(tmp_path: Path, name: str = "user-demo", *, files: dict[str, str] | None = None,
          example: dict | None = None) -> Path:
-    d = tmp_path / "picked" / name
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": name}, sort_keys=False))
-    for rel, text in (files or {}).items():
-        (d / rel).parent.mkdir(parents=True, exist_ok=True)
-        (d / rel).write_text(text)
-    if example is not None:
-        (d / "example").mkdir()
-        (d / "example" / "input.fasta").write_text(">p\nPEPTIDE\n")
-        (d / "example" / "example.yaml").write_text(yaml.safe_dump(example))
-    return d
+    ex_files = {"input.fasta": ">p\nPEPTIDE\n"} if example is not None else None
+    return write_pack_from_legacy(
+        tmp_path / "picked",
+        {**PACK, "name": name},
+        suite=name,
+        files=files,
+        example=example,
+        example_files=ex_files,
+    )
 
 
 def _installed(tmp_path: Path) -> list[str]:
@@ -104,9 +101,7 @@ def test_switching_an_unknown_tool_is_404(api_client: TestClient) -> None:
 
 def test_a_workspace_tool_is_not_under_global_management(api_client: TestClient, tmp_path: Path) -> None:
     ws = tmp_path / "ws"
-    d = ws / ".msryzen" / "toolpacks" / "ws-demo"
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": "ws-demo"}, sort_keys=False))
+    write_pack_from_legacy(ws / ".msryzen" / "toolpacks", {**PACK, "name": "ws-demo"})
 
     async def _seed() -> None:
         store = get_thread_store()
@@ -170,8 +165,7 @@ def test_inspect_lists_what_is_wrong(api_client: TestClient, tmp_path: Path, cas
     elif case == "clash":
         path = _src(tmp_path, "toppic")
     else:
-        path = _src(tmp_path)
-        write_tool_yaml(path, yaml.safe_dump({**PACK, "bogus": 1}))
+        path = write_pack_from_legacy(tmp_path / "picked", {**PACK, "bogus": 1})
     body = api_client.post("/api/tools/packs/inspect", json={"path": str(path)}).json()
     assert body["ok"] is False and len(body["errors"]) == 1, body["errors"]
     assert _installed(tmp_path) == []
@@ -318,10 +312,8 @@ def test_a_user_pack_that_failed_to_load_is_listed_and_can_be_deleted(
 ) -> None:
     """A broken pack has no spec, so it is in no palette and no tool list — the
     only place it can still be reached is the invalid list in settings."""
-    broken = tmp_path / ".msryzen/state/registry" / "toolpacks" / "broken-demo"
-    broken.mkdir(parents=True)
-    write_tool_yaml(broken, yaml.safe_dump({**PACK, "name": "broken-demo",
-                                                         "bogus": 1}, sort_keys=False))
+    broken = tmp_path / ".msryzen/state/registry" / "toolpacks"
+    write_pack_from_legacy(broken, {**PACK, "name": "broken-demo", "bogus": 1})
 
     invalid = api_client.get("/api/tools").json()["invalid"]
     assert [p["name"] for p in invalid] == ["broken-demo"]
@@ -357,12 +349,10 @@ def _workspace_draft(tmp_path: Path, name: str, thread_id: str,
                      api_client: TestClient, *, broken: bool = True) -> Path:
     """工作区里放一个（默认坏掉的）同名草稿，并把线程指向这个工作区。"""
     ws = tmp_path / "ws"
-    d = ws / ".msryzen" / "toolpacks" / name
-    d.mkdir(parents=True)
     data = {**PACK, "name": name}
     if broken:
         data["bogus"] = 1
-    write_tool_yaml(d, yaml.safe_dump(data, sort_keys=False))
+    d = write_pack_from_legacy(ws / ".msryzen" / "toolpacks", data)
 
     async def _seed() -> None:
         store = get_thread_store()
@@ -387,7 +377,7 @@ def test_a_workspace_draft_is_not_reported_as_a_user_pack(
     rows = {p["name"]: p for p in body["invalid"]}
 
     assert rows["user-demo"]["origin"] == "workspace"
-    assert Path(rows["user-demo"]["path"]).parts[-4:] == ("ws", ".msryzen", "toolpacks", "user-demo")
+    assert Path(rows["user-demo"]["path"]).parts[-5:] == ("ws", ".msryzen", "toolpacks", "user-demo", "0.1")
     assert "user-demo" in _tools(api_client, thread_id="t-draft"), "注册的那份还在"
     assert _installed(tmp_path) == ["user-demo"]
 
@@ -409,9 +399,10 @@ def test_deleting_a_workspace_row_does_not_touch_the_registered_pack(
 def test_deleting_a_broken_user_pack_still_works(
     api_client: TestClient, tmp_path: Path,
 ) -> None:
-    broken = tmp_path / ".msryzen/state/registry" / "toolpacks" / "broken-demo"
-    broken.mkdir(parents=True)
-    write_tool_yaml(broken, yaml.safe_dump({**PACK, "name": "broken-demo", "bogus": 1}, sort_keys=False))
+    write_pack_from_legacy(
+        tmp_path / ".msryzen/state/registry" / "toolpacks",
+        {**PACK, "name": "broken-demo", "bogus": 1},
+    )
 
     assert api_client.delete("/api/tools/packs/broken-demo",
                              params={"origin": "user"}).status_code == 204

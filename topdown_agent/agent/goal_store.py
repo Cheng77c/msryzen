@@ -6,6 +6,7 @@ import concurrent.futures
 import copy
 import json
 import logging
+import os
 import sqlite3
 import threading
 import time
@@ -28,7 +29,7 @@ from topdown_agent.agent.goal_state import (
     transition,
 )
 from topdown_agent.common.timeutil import isoformat_z, utcnow
-from topdown_agent.db.bootstrap import ensure_open
+from topdown_agent.db.bootstrap import ensure_open, sqlite_uri_path
 from topdown_agent.db.connection import Database, WriteTx
 from topdown_agent.path_bounds import PathBoundsError, check_ident
 from topdown_agent.platform_layer import proc
@@ -81,7 +82,7 @@ def db_path() -> Path:
 
 
 def _connect_ro(database: Path) -> sqlite3.Connection:
-    resolved = database.resolve()
+    resolved = sqlite_uri_path(database.resolve())
     conn = sqlite3.connect(f"{resolved.as_uri()}?mode=ro", uri=True, timeout=2.0)
     conn.row_factory = sqlite3.Row
     return conn
@@ -114,19 +115,37 @@ def _resolve_target_loop() -> asyncio.AbstractEventLoop | None:
     return None
 
 
+def _resolve_db_paths(current: Database | None, want_raw: Path) -> tuple[Path | None, Path]:
+    return (current.db_path.resolve(strict=False) if current is not None else None), want_raw.resolve(strict=False)
+
+
+def _same_db(
+    current: Database | None, expected: Path, cur_real: Path | None, want_raw: Path, want_real: Path,
+) -> bool:
+    if current is None:
+        return False
+    if current.matches_path(expected) or cur_real == expected:
+        return True
+    return want_real == expected and current.matches_path(want_raw)
+
+
 async def _resolve_main_db(expected_path: Path | None) -> Database:
     if _database is not _ORIG_DATABASE or expected_path is None:
         return _database()
     if state_db.get_job_store is not _ORIG_GET_JOB_STORE:
         return state_db.get_job_store().database
     current = state_db._database
-    if current is not None and current.db_path == expected_path:
+    if current is not None and current.matches_path(expected_path):
         return current
-    candidate = await asyncio.to_thread(Database, expected_path)
+    want_raw = Path(os.path.normpath(state_db.studio_db_path()))
+    cur_real, want_real = await asyncio.to_thread(_resolve_db_paths, current, want_raw)
     current = state_db._database
-    if current is None or current.db_path != candidate.db_path:
-        state_db._database = candidate
-    return state_db._database
+    db = current if _same_db(current, expected_path, cur_real, want_raw, want_real) else Database(expected_path)
+    db.remember_path(expected_path)
+    if want_real == expected_path:
+        db.remember_path(want_raw)
+    state_db._database = db
+    return db
 
 
 async def _exec_on_db(

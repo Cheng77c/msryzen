@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 
+import os
 import shutil
 import signal
 
@@ -28,7 +29,6 @@ def _fsize_bomb_spec() -> ToolSpec:
         build_command=lambda params, inputs, out: [
             "dd", "if=/dev/zero", "bs=1M", "count=10", f"of={out / 'big.bin'}",
         ],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
     )
 
 
@@ -63,7 +63,6 @@ def _mem_hog_spec() -> ToolSpec:
             "    print('alloc', flush=True)\n"
             "    time.sleep(0.6)\n",
         ],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
     )
 
 
@@ -98,13 +97,18 @@ def _cpu_hog_spec() -> ToolSpec:
         build_command=lambda params, inputs, out: [
             "python3", "-c", "\nwhile True:\n    pass\n",
         ],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
     )
 
 
 @pytest.mark.skipif(not shutil.which("prlimit"), reason="prlimit not installed")
 @pytest.mark.asyncio
-async def test_cpu_limit_classified_as_resource_limit(tmp_path) -> None:
+async def test_cpu_limit_classified_as_resource_limit(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Pin host core count to 1 so cpu_seconds=1 stays 1s on high-core hosts.
+    if hasattr(os, "sched_getaffinity"):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda _pid: {0})
+    monkeypatch.setattr(os, "cpu_count", lambda: 1)
     spec = _cpu_hog_spec()
     config = ToolServiceConfig(limits_default={"cpu_seconds": 1})
     result = await run_tool_process(

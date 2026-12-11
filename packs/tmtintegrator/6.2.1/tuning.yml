@@ -1,0 +1,8 @@
+pack_schema: 1
+tools:
+  tmtintegrator:
+    comparability_locks:
+      locked:
+        - glyco_qval
+    path_params:
+      - combined_protein

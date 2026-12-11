@@ -30,7 +30,7 @@ def test_list_confirm_revoke(api_client: TestClient, exe: str, tmp_path: Path):
     body = api_client.get("/api/tool-trust/programs").json()
     assert "applies" not in body
     assert [(c["tool"], c["path"], c["state"]) for c in body["candidates"]] == [
-        ("toppic", exe, "unconfirmed")]
+        ("toppic-suite", exe, "unconfirmed")]
     assert body["records"] == []
 
     r = api_client.post("/api/tool-trust/programs/confirm", json={"path": exe, "label": "TopPIC"})

@@ -19,10 +19,11 @@ import {
   type ToolsCatalog,
 } from "@/lib/tool-registry/setup";
 import type { AdoptRestrictedRequest, AdoptRestrictedResponse } from "@/lib/tool-registry/setup-adopt";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 import { cn } from "@/lib/utils";
 import { StatusPill } from "./shared";
 import { WizardHostSummaryBar } from "./WizardHostSummaryBar";
-import { SCENARIO_KEYS, displayToolName } from "./tool-setup-helpers";
+import { displayToolName, resolveScenarioText } from "./tool-setup-helpers";
 import { isRestrictedUsable } from "./wizard-plan";
 
 type Step1ModelProps = {
@@ -122,11 +123,13 @@ function ScenarioCard(props: {
   checked: boolean;
   moduleByName: ReadonlyMap<string, CatalogModuleSpec>;
   restrictedByName: ReadonlyMap<string, RestrictedToolCatalogSpec>;
+  suiteLabels?: Readonly<Record<string, string>>;
   onToggle: (id: string) => void;
 }) {
-  const { scenario, checked, moduleByName, restrictedByName, onToggle } = props;
+  const { scenario, checked, moduleByName, restrictedByName, suiteLabels, onToggle } = props;
   const t = useToolSetupT();
-  const meta = SCENARIO_KEYS[scenario.id];
+  const snap = useToolRegistrySnapshot();
+  const text = resolveScenarioText(scenario, snap, t, suiteLabels);
   const badge = scenarioBadgeState(scenario, moduleByName, restrictedByName, t);
 
   return (
@@ -140,7 +143,7 @@ function ScenarioCard(props: {
       <input type="checkbox" className="mt-1" checked={checked} onChange={() => onToggle(scenario.id)} />
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
-          <span className="font-medium text-foreground">{meta ? t(meta.title) : scenario.id}</span>
+          <span className="font-medium text-foreground">{text.title}</span>
           <span
             data-testid={`wizard-scenario-status-${scenario.id}`}
             data-ready={badge.ready ? "true" : "false"}
@@ -152,7 +155,7 @@ function ScenarioCard(props: {
             />
           </span>
         </div>
-        {meta && <div className="text-[12px] text-fg-muted">{t(meta.desc)}</div>}
+        {text.desc && <div className="text-[12px] text-fg-muted">{text.desc}</div>}
       </div>
     </label>
   );
@@ -162,9 +165,10 @@ function ModuleOverrideSection(props: {
   candidatePendingModules: readonly CatalogModuleSpec[];
   pendingNames: ReadonlySet<string>;
   requiredByMap: ReadonlyMap<string, string[]>;
+  suiteLabels?: Readonly<Record<string, string>>;
   onToggleModule: (modName: string, checked: boolean) => void;
 }) {
-  const { candidatePendingModules, pendingNames, requiredByMap, onToggleModule } = props;
+  const { candidatePendingModules, pendingNames, requiredByMap, suiteLabels, onToggleModule } = props;
   const t = useToolSetupT();
   const [expanded, setExpanded] = useState(false);
 
@@ -210,12 +214,12 @@ function ModuleOverrideSection(props: {
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-medium text-foreground">{displayToolName(mod.name, t)}</span>
+                      <span className="font-medium text-foreground">{displayToolName(mod.name, t, suiteLabels)}</span>
                       <span className="font-mono text-[11px] text-fg-muted">{mod.version}</span>
                       {locked && (
                         <span className="rounded bg-brand/10 px-1.5 py-0.5 text-[10px] text-brand">
                           {t("setup.wizard.step3.requiredBy", {
-                            deps: dependents.map((d) => displayToolName(d, t)).join(", "),
+                            deps: dependents.map((d) => displayToolName(d, t, suiteLabels)).join(", "),
                           })}
                         </span>
                       )}
@@ -223,7 +227,7 @@ function ModuleOverrideSection(props: {
                     {hostFound.length > 0 && (
                       <div className="text-[11px] text-fg-subtle">
                         {t("setup.wizard.step3.hostPartial", {
-                          tools: hostFound.map((n) => displayToolName(n, t)).join(", "),
+                          tools: hostFound.map((n) => displayToolName(n, t, suiteLabels)).join(", "),
                         })}
                       </div>
                     )}
@@ -329,6 +333,7 @@ export function WizardStepScenarios(props: WizardStepScenariosProps) {
                 checked={selectedScenarios.has(sc.id)}
                 moduleByName={moduleByName}
                 restrictedByName={restrictedByName}
+                suiteLabels={catalog.suite_labels}
                 onToggle={onToggleScenario}
               />
             ))}
@@ -345,6 +350,7 @@ export function WizardStepScenarios(props: WizardStepScenariosProps) {
             candidatePendingModules={candidatePendingModules}
             pendingNames={pendingNames}
             requiredByMap={requiredByMap}
+            suiteLabels={catalog.suite_labels}
             onToggleModule={onToggleModule}
           />
         </>

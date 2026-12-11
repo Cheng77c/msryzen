@@ -49,6 +49,11 @@ def has_thread_workspace_root() -> bool:
     return bool(os.environ.get("STUDIO_THREAD_WORKSPACE_ROOT", "").strip())
 
 
+def review_snapshots_enabled() -> bool:
+    """True unless completion-review snapshot directories are explicitly disabled."""
+    return os.environ.get("STUDIO_REVIEW_SNAPSHOTS", "1").strip().lower() not in {"0", "false", "off", "no"}
+
+
 class AnomalySettings(BaseModel):
     """User-confirmed anomaly detection thresholds (U-047)."""
 
@@ -348,6 +353,11 @@ def env_var(name: str) -> str | None:
     return os.environ.get(name) or None
 
 
+def env_copy() -> dict[str, str]:
+    """Return a shallow copy of the current process environment."""
+    return os.environ.copy()
+
+
 def secret_env(name: str) -> str | None:
     """Read a secret environment variable by name without caching (returns None when unset/empty)."""
     return os.environ.get(name) or None
@@ -476,6 +486,12 @@ def msryzen_data_dir_env() -> Path | None:
 def studio_state_dir_env() -> Path | None:
     """Read explicit ``$STUDIO_STATE_DIR`` when set and absolute."""
     return _abs_env_path("STUDIO_STATE_DIR")
+
+
+def studio_tools_root_env() -> Path | None:
+    """Raw ``$STUDIO_TOOLS_ROOT`` (stripped) when set; ``launcher/tools_root.py`` validates and refuses it."""
+    raw = (os.environ.get("STUDIO_TOOLS_ROOT") or "").strip()
+    return Path(raw) if raw else None
 
 
 def launcher_env() -> LauncherEnv:

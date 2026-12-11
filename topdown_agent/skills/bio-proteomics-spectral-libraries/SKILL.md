@@ -1,6 +1,6 @@
 ---
 name: bio-proteomics-spectral-libraries
-description: Builds and manages DIA spectral libraries as peptide query parameters (precursor m/z, a few fragment m/z plus relative intensities, normalized RT, optional CCS), covering experimental DDA, chromatogram, and in-silico predicted libraries via Koina-served Prosit, AlphaPeptDeep, MS2PIP, and DeepLC, with iRT/CiRT RT calibration, NCE tuning, format conversion (DIA-NN tsv/speclib/parquet, OpenSWATH pqp/TraML, Spectronaut, blib/dlib/elib), and library QC/merge. Use when generating, calibrating, converting, or merging a spectral library to drive a DIA search. Running the actual DIA search is dia-analysis; building from DDA identifications depends on peptide-identification; modified-peptide libraries route to ptm-analysis; quantifying the result is quantification.
+description: Builds and manages DIA spectral libraries as peptide query parameters (precursor m/z, a few fragment m/z plus relative intensities, normalized RT, optional CCS), covering experimental DDA, chromatogram, and in-silico predicted libraries via Koina-served Prosit, AlphaPeptDeep, MS2PIP, and DeepLC, with iRT/CiRT RT calibration, NCE tuning, format conversion (tool:diann tsv/speclib/parquet, OpenSWATH pqp/TraML, Spectronaut, blib/dlib/elib), and library QC/merge. Use when generating, calibrating, converting, or merging a spectral library to drive a DIA search. Running the actual DIA search is dia-analysis; building from DDA identifications depends on peptide-identification; modified-peptide libraries route to ptm-analysis; quantifying the result is quantification.
 compatibility: "需要 Python：pandas、numpy、scipy、koinapy（标准分析环境已含）；koinapy 调用远程 Koina 预测服务，需要沙箱网络。"
 metadata:
   pack: bottomup
@@ -26,7 +26,7 @@ package and adapt the example to match the actual API rather than retrying.
 - Python: `koinapy.Koina(...).predict(df)` for Prosit/AlphaPeptDeep/MS2PIP/UniSpec fragment intensities and iRT served from Koina
 - Python: `deeplc.DeepLC().calibrate_preds(); .make_preds()` for RT prediction of any modification
 - Python: `ms2pip.predict_batch(psms, model='HCD')` for local fragment-intensity prediction
-- CLI: EncyclopeDIA for empirical chromatogram libraries; EasyPQP/FragPipe for DDA-based libraries
+- CLI: EncyclopeDIA for empirical chromatogram libraries; tool:easypqp/FragPipe for DDA-based libraries
 
 Scope: this skill owns library generation (experimental, chromatogram, predicted, empirically-corrected), RT/CCS/NCE calibration, format conversion, and library QC/merge. Running the DIA search against the library is dia-analysis. Generating the DDA peptide identifications a DDA library is built from depends on peptide-identification. Modified-peptide and PTM-resolved library design routes to ptm-analysis. Quantifying and rolling up the search output is quantification. OUT OF SCOPE: acquisition-window design (fixed/variable/staggered/diaPASEF) and demultiplexing -- those belong to dia-analysis.
 
@@ -42,7 +42,7 @@ Scope: this skill owns library generation (experimental, chromatogram, predicted
 
 | Library type / tool | Citation | Mechanism / role | When |
 |---------------------|----------|------------------|------|
-| Experimental DDA (EasyPQP, FragPipe) | -- | Consensus spectra from DDA runs of the same/pooled sample | Deep DDA already in hand; gold-standard real intensities |
+| Experimental DDA (tool:easypqp, FragPipe) | -- | Consensus spectra from DDA runs of the same/pooled sample | Deep DDA already in hand; gold-standard real intensities |
 | Chromatogram library (EncyclopeDIA, GPF) | Searle 2018 | GPF-DIA of pooled sample, narrow staggered windows -> empirical RT + real fragments in the actual LC | One project, maximum depth without fractionated DDA |
 | In-silico predicted (Prosit, AlphaPeptDeep, MS2PIP+DeepLC) | Gessulat 2019; Zeng 2022 | Deep learning predicts fragment intensities + RT (+CCS) for the whole FASTA digest | No wet-lab library; the default modern route |
 | Empirically-corrected predicted (EncyclopeDIA) | Searle 2020 | Predict whole-proteome library, search one GPF-DIA pass, rewrite intensities + RT with observed values | Non-model organisms, variant DBs; best of predicted + empirical |
@@ -51,13 +51,13 @@ Scope: this skill owns library generation (experimental, chromatogram, predicted
 | MS2PIP (intensity) | -- | Fast HCD/CID/TMT/immuno intensity models; RT via DeepLC | Local prediction without a server; pairs with DeepLC |
 | DeepLC (RT, any modification) | Bouwmeester 2021 | RT prediction for novel/modified peptides; needs calibration peptides | RT for peptidoforms carrying unseen modifications |
 | UniSpec (NIST) | -- | Full-range intensity including internal/immonium ions | Available on Koina when richer fragment sets are needed |
-| SpectraST (TPP) | -- | Legacy DDA consensus library builder | Legacy only; prefer EasyPQP/FragPipe instead |
+| SpectraST (TPP) | -- | Legacy DDA consensus library builder | Legacy only; prefer tool:easypqp/FragPipe instead |
 | Acquisition window design / demux | -- | Fixed/variable/staggered/diaPASEF schemes | route OUT -> dia-analysis |
 
 ## Export to the installed search adapter
 
 Check the consuming tool's `input_compatibility` and actual version before
-selecting the library format. The product's DIA-NN adapter is validated with
+selecting the library format. The product's tool:diann adapter is validated with
 1.8.2-beta8. Format inspection provides hints without blocking execution. Only
 suggest conversion when Parquet metadata has been read and the installed engine
 declares no native support. Unknown formats and versions remain unverified.
@@ -77,7 +77,7 @@ specific limitation and leave a required new installation to the user.
 | Need ion mobility (timsTOF/diaPASEF) | AlphaPeptDeep (intensity + RT + CCS) | Only predictor here that emits CCS; calibrate CCS to measured 1/K0 |
 | Non-model organism or custom/variant DB | Empirically-corrected predicted (Searle 2020) | One GPF-DIA pass rewrites predicted intensities/RT with observed values |
 | Maximum depth for one project, have pooled sample | Chromatogram library (EncyclopeDIA + GPF) | Empirical RT and real fragmentation in the actual LC |
-| Deep fractionated DDA already acquired | Experimental DDA library (EasyPQP/FragPipe) | Real consensus spectra; gold-standard intensities |
+| Deep fractionated DDA already acquired | Experimental DDA library (tool:easypqp/FragPipe) | Real consensus spectra; gold-standard intensities |
 | Library for OpenSWATH | Any source, then OpenSwathDecoyGenerator | OpenSWATH needs decoys IN the library; target-only has no null |
 | Modified/PTM peptidoforms required | Include mods in digest; DeepLC for RT of unseen mods | route to ptm-analysis for PTM-resolved design |
 
@@ -134,14 +134,14 @@ def fit_irt_to_rt(anchor_irt, observed_rt):
 
 ### Convert Library Formats
 
-**Goal:** Move a library between DIA-NN, OpenSWATH, and Spectronaut conventions without silently corrupting RT, intensity, modification, or decoy content.
+**Goal:** Move a library between tool:diann, OpenSWATH, and Spectronaut conventions without silently corrupting RT, intensity, modification, or decoy content.
 
 **Approach:** Conversion is renaming columns AND reconciling units, not a copy. Check RT units (iRT ~ -25..150 vs normalized 0-1 vs minutes), intensity scaling (relative vs absolute), and modification notation (UniMod:35 vs +15.9949 vs Oxidation). For OpenSWATH, generate decoys with OpenSwathDecoyGenerator -- a target-only library has no null.
 
 ```python
 import pandas as pd
 
-# Spectronaut -> DIA-NN column mapping; iRT and RelativeIntensity are renamed, not recomputed.
+# Spectronaut -> tool:diann column mapping; iRT and RelativeIntensity are renamed, not recomputed.
 SPECTRONAUT_TO_DIANN = {'ModifiedPeptide': 'ModifiedPeptide', 'iRT': 'iRT',
                         'RelativeIntensity': 'LibraryIntensity', 'FragmentMz': 'ProductMz',
                         'FragmentNumber': 'FragmentSeriesNumber', 'PrecursorMz': 'PrecursorMz',
@@ -199,7 +199,7 @@ def library_stats(lib):
 **Trigger:** A target-only library handed to OpenSWATH.
 **Mechanism:** Peptide-centric scoring needs a decoy null; OpenSWATH does not invent one.
 **Symptom:** FDR cannot be estimated or is meaningless.
-**Fix:** Run OpenSwathDecoyGenerator to append decoys; do NOT also supply decoys to DIA-NN/Spectronaut, which generate their own.
+**Fix:** Run OpenSwathDecoyGenerator to append decoys; do NOT also supply decoys to tool:diann/Spectronaut, which generate their own.
 
 ### Modification mismatch between library and data
 **Trigger:** Library lacks the sample's variable mods, or carries too many.
@@ -219,7 +219,7 @@ def library_stats(lib):
 |-----------|--------|-----------|
 | 6 fragments per precursor | OpenSWATH/EncyclopeDIA defaults | Enough for confident peak-group scoring; more invites interference |
 | Fragment m/z > precursor m/z, and > ~200 | Practice | Avoids the low-mass region dense with shared/uninformative ions |
-| Library FDR 1% (peptide and protein) | EasyPQP defaults | A dirty library poisons every downstream search |
+| Library FDR 1% (peptide and protein) | tool:easypqp defaults | A dirty library poisons every downstream search |
 | iRT regression R^2 > 0.95 | Practice | Below this RT alignment is untrustworthy and windows misplace |
 | NCE chosen by spectral-contrast scan | Practice | Matches the predictor's training to the instrument's effective NCE |
 

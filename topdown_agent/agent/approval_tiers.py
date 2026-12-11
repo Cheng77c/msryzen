@@ -23,6 +23,7 @@ from topdown_agent.agent.bash_wrappers import (
     unparsed_verdict,
     unwrap_command,
 )
+from topdown_agent.agent.tool_registry import TOOLPACK_SANDBOX_RUN_ACTIONS
 from topdown_agent.runtime import memory_paths
 from topdown_agent.runtime.memory.path_scope import Category, classify_path
 from topdown_agent.service import sandbox
@@ -243,7 +244,7 @@ def attach_demo_plan(
 _SANDBOX_ONLY_DOWNGRADES = frozenset({
     "run_workflow.start", "start_autosearch", "control_autosearch.resume",
     "terminal", "terminal.open", "python_kernel", "python_kernel.exec",
-    "register_toolpack.check",
+    *(f"register_toolpack.{a}" for a in TOOLPACK_SANDBOX_RUN_ACTIONS),
 })
 
 

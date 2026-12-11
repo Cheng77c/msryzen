@@ -89,11 +89,11 @@ def records(tmp_path):
 
 
 def test_snapshot_path_failure_does_not_break_workspace_protection(tmp_path, monkeypatch, caplog):
-    from topdown_agent.agent import review_snapshot
     from topdown_agent.service import sandbox
+    from topdown_agent.workspace import review_snapshot_paths
     db = state_db_file(tmp_path)
     state_env(monkeypatch, tmp_path)
-    monkeypatch.setattr(review_snapshot, "path_for", Mock(side_effect=OSError("state path unavailable")))
+    monkeypatch.setattr(review_snapshot_paths, "path_for", Mock(side_effect=OSError("state path unavailable")))
     assert str(db) in sandbox.product_secret_paths()
     assert "review snapshot" in caplog.text.lower()
 
@@ -153,8 +153,9 @@ async def test_p1_1_relative_env_paths_under_blockbuster_keep_protection(monkeyp
     or degrade review snapshot protection on the event loop."""
     from langgraph_runtime_inmem.queue import _enable_blockbuster
 
-    from topdown_agent.agent import review_snapshot, sensitive_paths
+    from topdown_agent.agent import sensitive_paths
     from topdown_agent.service import sandbox
+    from topdown_agent.workspace import review_snapshot_paths
 
     monkeypatch.setenv("STUDIO_WORKSPACE", "rel-ws")
     monkeypatch.setenv("STUDIO_STATE_DIR", "rel-state")
@@ -164,12 +165,12 @@ async def test_p1_1_relative_env_paths_under_blockbuster_keep_protection(monkeyp
         secret_strs = sandbox.product_secret_paths()
         deny_strs = sandbox.default_deny_read()
         agent_secrets = sensitive_paths.product_secret_paths()
-        assert review_snapshot.storage_directories()
+        assert review_snapshot_paths.storage_directories()
     finally:
         bb.deactivate()
 
-    expected_dir = str(review_snapshot.Path(review_snapshot._INITIAL_CWD)
-                       / data_dir_of(review_snapshot.Path("rel-state"))
+    expected_dir = str(review_snapshot_paths.Path(review_snapshot_paths._INITIAL_CWD)
+                       / data_dir_of(review_snapshot_paths.Path("rel-state"))
                        / "completion_reviews")
     assert expected_dir in secret_strs
     assert expected_dir in deny_strs
@@ -179,8 +180,8 @@ async def test_p1_1_relative_env_paths_under_blockbuster_keep_protection(monkeyp
 def test_p1_1_sandbox_product_secret_paths_does_not_swallow_unexpected_error(monkeypatch, tmp_path: Path):
     """P1-1: unexpected errors (such as BlockingError or RuntimeError) in storage_directories
     must propagate instead of silently dropping snapshot protection."""
-    from topdown_agent.agent import review_snapshot
     from topdown_agent.service import sandbox
+    from topdown_agent.workspace import review_snapshot_paths
 
     state_env(monkeypatch, tmp_path)
     monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path / "ws"))
@@ -188,7 +189,7 @@ def test_p1_1_sandbox_product_secret_paths_does_not_swallow_unexpected_error(mon
     def boom():
         raise RuntimeError("unexpected failure")
 
-    monkeypatch.setattr(review_snapshot, "storage_directories", boom)
+    monkeypatch.setattr(review_snapshot_paths, "storage_directories", boom)
     with pytest.raises(RuntimeError, match="unexpected failure"):
         sandbox.product_secret_paths()
 
@@ -198,17 +199,18 @@ def test_p2_2_lexical_dotdot_normalization_and_locked_read(monkeypatch, tmp_path
     from pathlib import PureWindowsPath
 
     from topdown_agent.agent import review_snapshot
+    from topdown_agent.workspace import review_snapshot_paths
 
     # .. folds inside ws -> native-path error on non-Windows host
     with pytest.raises(ValueError, match="native path"):
-        review_snapshot.path_for(
+        review_snapshot_paths.path_for(
             "t1",
             db_path=PureWindowsPath(r"C:\other\..\ws\jobs.db"),
             workspace=PureWindowsPath(r"C:\ws"),
         )
 
     # .. folds outside ws -> uses configured db directory directly
-    out = review_snapshot.path_for(
+    out = review_snapshot_paths.path_for(
         "t1",
         db_path=PureWindowsPath(r"C:\ws\..\outside\jobs.db"),
         workspace=PureWindowsPath(r"C:\ws"),

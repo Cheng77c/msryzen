@@ -13,6 +13,7 @@ from typing import Any
 import aiosqlite
 
 from topdown_agent.common.timeutil import utcnow
+from topdown_agent.db.bootstrap import sqlite_uri_path
 from topdown_agent.db.connection import ReadConn, WriteTx
 
 _REQ_NUM = re.compile(r"^R(\d+)$")
@@ -438,7 +439,7 @@ async def record_claim_result(
 
 async def run_ro[T](database: Path, fn: Callable[[Any], Awaitable[T]]) -> T:
     """Run an async read-only callback against an existing SQLite database file."""
-    resolved = database.resolve()
+    resolved = sqlite_uri_path(database.resolve())
     async with aiosqlite.connect(f"{resolved.as_uri()}?mode=ro", uri=True, timeout=2.0) as conn:
         conn.row_factory = sqlite3.Row
         return await fn(conn)

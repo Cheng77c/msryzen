@@ -28,6 +28,16 @@ describe("findMentionAtCaret", () => {
     expect(findMentionAtCaret("/", 1)).toEqual({ start: 0, end: 1, query: "" });
   });
 
+  it("supports namespaced tool:<id> mentions with colons", () => {
+    expect(findMentionAtCaret("/tool:top", 9)).toEqual({ start: 0, end: 9, query: "tool:top" });
+    expect(findMentionAtCaret("use $tool:topfd", 15)).toEqual({
+      start: 4,
+      end: 15,
+      query: "tool:topfd",
+    });
+    expect(findMentionAtCaret("/data/tool:top", 14)).toBeNull();
+  });
+
   it("ignores slashes inside paths and words", () => {
     expect(findMentionAtCaret("/data/top", 9)).toBeNull();
     expect(findMentionAtCaret("a/top", 5)).toBeNull();
@@ -47,6 +57,25 @@ describe("rankSkills", () => {
     ]);
   });
 
+  it("filters namespaced tool:<id> skills by both full name and <id> substring", () => {
+    const namespaced: SkillEntry[] = [
+      { name: "tool:toppic", description: "TopPIC metrics", scope: "seed", implicit: true },
+      { name: "tool:topfd", description: "TopFD deconvolution", scope: "seed", implicit: true },
+      { name: "ptm", description: "mass shift rules for toppic", scope: "seed", implicit: true },
+      { name: "result-analysis", description: "default report", scope: "seed", implicit: true },
+    ];
+    expect(rankSkills(namespaced, "topfd").map((s) => s.name)).toEqual(["tool:topfd"]);
+    expect(rankSkills(namespaced, "top").map((s) => s.name)).toEqual([
+      "tool:topfd",
+      "tool:toppic",
+      "ptm",
+    ]);
+    expect(rankSkills(namespaced, "tool:top").map((s) => s.name)).toEqual([
+      "tool:topfd",
+      "tool:toppic",
+    ]);
+  });
+
   it("caps the list", () => {
     expect(rankSkills(skills, "", 2)).toHaveLength(2);
   });
@@ -58,6 +87,19 @@ describe("insertSkillMention", () => {
     expect(insertSkillMention("请 /top 解读", m, "toppic")).toEqual({
       value: "请 /toppic 解读",
       caret: 9,
+    });
+  });
+
+  it("inserts the full tool:<id> token whether filtered by <id> or tool:<id>", () => {
+    const byId = findMentionAtCaret("请 /topfd 解读", 8)!;
+    expect(insertSkillMention("请 /topfd 解读", byId, "tool:topfd")).toEqual({
+      value: "请 /tool:topfd 解读",
+      caret: 13,
+    });
+    const byFull = findMentionAtCaret("/tool:top", 9)!;
+    expect(insertSkillMention("/tool:top", byFull, "tool:toppic")).toEqual({
+      value: "/tool:toppic ",
+      caret: 13,
     });
   });
 

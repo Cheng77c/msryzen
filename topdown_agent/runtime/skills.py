@@ -11,9 +11,14 @@ under ``metadata``, as the spec asks. They used to sit at the top level, which
 the spec's reference validator rejects; that layout is still read, and
 ``spec_problems`` reports it.
 
-Skills come from one place: ``topdown_agent/skills/``, shipped with the
-package. Nothing at runtime writes a skill; shipped skills change by a
-reviewed change to the package.
+Skills come from two read-only sources:
+1. General domain/platform skills under ``topdown_agent/skills/``.
+2. Tool-specific skills shipped inside registered tool packs under
+   ``<pack_root>/skills/<tool_id>/``, exposed under the ``tool:<tool_id>``
+   namespace.
+
+Nothing at runtime writes a skill; shipped skills change by a reviewed change
+to the package.
 
 This module only parses/validates/loads manifests, with discovery and caching
 layered on top.
@@ -23,17 +28,25 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from threading import Lock
+from typing import Any
 
 import yaml
+
+from topdown_agent import path_bounds
 
 logger = logging.getLogger(__name__)
 
 # Resolves to ``topdown_agent/skills`` (package-level, first-class — skills are
 # a superset of knowledge cards, so they live beside knowledge/, not under it).
-_DEFAULT_DIR = Path(__file__).resolve().parent.parent / "skills"
+_SHIPPED_DIR = Path(__file__).resolve().parent.parent / "skills"
+_DEFAULT_DIR = _SHIPPED_DIR
+
+# Namespace prefix for tool-specific skills loaded from tool packs.
+TOOL_SKILL_PREFIX = "tool:"
 
 # Level-3 resource dirs (Agent Skills spec): supporting files a skill ships
 # alongside its instructions. Their *paths* are surfaced to the LLM; their
@@ -94,10 +107,10 @@ _FOREIGN_TOOLS = {
     "ls": "list_directory",
 }
 
-# Cache keyed by skills root → (signature, {name: manifest}). The
+# Cache keyed by (skills root, workspace) → (signature, {name: manifest}). The
 # signature is a frozenset of (skill_dir, SKILL.md mtime_ns, resource paths)
 # so edits, additions and resource churn all invalidate.
-_cache: dict[Path, tuple[frozenset, dict[str, "SkillManifest"]]] = {}
+_cache: dict[tuple[Path, Path | None], tuple[frozenset, dict[str, "SkillManifest"]]] = {}
 _cache_lock = Lock()
 
 
@@ -158,40 +171,81 @@ def _split_frontmatter(text: str) -> tuple[dict, str]:
     return data, body
 
 
-def _list_files(root: Path) -> list[Path]:
-    """Every file under ``root``, walked with ``os.listdir``.
+def _list_files(root: Path, *, reject_symlinks: bool = False) -> list[Path]:
+    """Every file under ``root``, walked with ``os.listdir`` without following symlinks.
 
     Not ``rglob``: that iterates ``os.scandir``, which langgraph dev's
-    blockbuster refuses on the event loop. The prompt's skill catalog is built
-    on that loop, and the builder swallows errors — so a single skill shipping
-    a ``scripts/`` directory made the whole catalog disappear, silently, on
-    every turn. ``os.listdir`` and ``os.stat`` are on the allowed side.
+    blockbuster refuses on the event loop. ``os.listdir`` and ``os.stat`` are on
+    the allowed side.
     """
+    if path_bounds.is_link_or_junction(root):
+        if reject_symlinks:
+            raise SkillManifestError(f"{root.name}: symlink not allowed in skill directory")
+        return []
     found: list[Path] = []
     stack = [(root, 0)]
     while stack:
         d, depth = stack.pop()
         for entry in os.listdir(d):
             p = d / entry
-            if p.is_dir():
-                if depth < _MAX_RESOURCE_DEPTH:
-                    stack.append((p, depth + 1))
+            if path_bounds.is_link_or_junction(p):
+                if reject_symlinks:
+                    raise SkillManifestError(f"{entry}: symlink not allowed in skill directory")
+                continue
+            if p.is_dir() and depth < _MAX_RESOURCE_DEPTH:
+                stack.append((p, depth + 1))
             elif p.is_file():
                 found.append(p)
     return found
 
 
-def _scan_resources(skill_dir: Path) -> list[str]:
+def _scan_resources(skill_dir: Path, *, reject_symlinks: bool = False) -> list[str]:
     """Relative paths of a skill's level-3 resources (contents NOT read)."""
     found: list[str] = []
     for sub in _RESOURCE_DIRS:
         root = skill_dir / sub
+        if path_bounds.is_link_or_junction(root):
+            if reject_symlinks:
+                raise SkillManifestError(f"{skill_dir.name}: resource dir {sub!r} must not be a symlink")
+            continue
         if not root.is_dir():
             continue
         # Always "/": these are resource names handed to the model and joined
         # back onto skill_dir, and Path accepts "/" on every platform.
-        found.extend(p.relative_to(skill_dir).as_posix() for p in _list_files(root))
+        found.extend(
+            p.relative_to(skill_dir).as_posix()
+            for p in _list_files(root, reject_symlinks=reject_symlinks)
+        )
     return sorted(found)
+
+
+def _walk_resource_signature(
+    skill_dir: Path,
+    root: Path,
+    entries: list[tuple[str, bool]],
+) -> None:
+    stack = [(root, 0)]
+    while stack:
+        d, depth = stack.pop()
+        for name in os.listdir(d):
+            p = d / name
+            is_link = path_bounds.is_link_or_junction(p)
+            if is_link or p.is_file():
+                entries.append((p.relative_to(skill_dir).as_posix(), is_link))
+            elif p.is_dir() and depth < _MAX_RESOURCE_DEPTH:
+                stack.append((p, depth + 1))
+
+
+def _resource_signature(skill_dir: Path) -> tuple[tuple[str, bool], ...]:
+    """Snapshot resource entries and symlink presence without following symlinks."""
+    entries: list[tuple[str, bool]] = []
+    for sub in _RESOURCE_DIRS:
+        root = skill_dir / sub
+        if path_bounds.is_link_or_junction(root):
+            entries.append((sub, True))
+        elif root.is_dir():
+            _walk_resource_signature(skill_dir, root, entries)
+    return tuple(sorted(entries))
 
 
 def _parse_allowed_tools(raw: object) -> list[str]:
@@ -246,7 +300,10 @@ def parse_manifest(skill_dir: Path) -> SkillManifest:
     the spec forbids is reported by :func:`spec_problems`; the shipped skills are
     held to the spec by a test.
     """
-    text = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    skill_md = skill_dir / "SKILL.md"
+    if path_bounds.is_link_or_junction(skill_md):
+        raise SkillManifestError(f"{skill_dir.name}: SKILL.md must not be a symlink")
+    text = skill_md.read_text(encoding="utf-8")
     data, body = _split_frontmatter(text)
 
     name = data.get("name")
@@ -276,7 +333,7 @@ def parse_manifest(skill_dir: Path) -> SkillManifest:
         families=families,
         last_updated=str(last_updated) if last_updated is not None else None,
         sources=_as_list(meta.get("sources")),
-        resources=_scan_resources(skill_dir),
+        resources=_scan_resources(skill_dir, reject_symlinks=True),
         license=str(license_) if license_ is not None else None,
         compatibility=str(compatibility).strip() if compatibility else None,
         metadata={
@@ -345,39 +402,245 @@ def spec_problems(skill_dir: Path) -> list[str]:
     return problems
 
 
+@dataclass(frozen=True)
+class _PackSkillSource:
+    tool_id: str
+    origin: str
+    pack_root: Path
+
+
+def _spec_pack_root(spec: Any, tool_id: str, origin: str) -> Path | None:
+    del tool_id, origin
+    pack = getattr(spec, "pack", None)
+    suite_dir = getattr(pack, "suite_dir", None) if pack is not None else None
+    return Path(suite_dir) if suite_dir is not None else None
+
+
+def _pack_sources_from_specs(
+    specs: Iterable[Any] | Mapping[str, Any],
+) -> tuple[list[_PackSkillSource], frozenset[str]]:
+    items = list(specs.values()) if isinstance(specs, Mapping) else list(specs)
+    builtin_ids: set[str] = set()
+    sources: list[_PackSkillSource] = []
+    for spec in items:
+        tool_id = str(getattr(spec, "name", "") or "")
+        origin = str(getattr(spec, "origin", "builtin") or "builtin")
+        if not tool_id:
+            continue
+        if origin == "builtin":
+            builtin_ids.add(tool_id)
+        if origin not in ("builtin", "user", "workspace"):
+            continue
+        pack_root = _spec_pack_root(spec, tool_id, origin)
+        if pack_root is not None:
+            sources.append(_PackSkillSource(tool_id=tool_id, origin=origin, pack_root=pack_root))
+    sources.sort(key=lambda s: (0 if s.origin == "builtin" else 1, s.tool_id, str(s.pack_root)))
+    return sources, frozenset(builtin_ids)
+
+
+def _user_pack_sources(
+    builtin_ids: frozenset[str],
+    *,
+    workspace: str | Path | None = None,
+) -> list[_PackSkillSource]:
+    """Return admitted, enabled user/workspace pack skill sources from the registry."""
+    from topdown_agent.service import registry
+
+    view = registry.view(workspace)
+    sources: list[_PackSkillSource] = []
+    for name, spec in sorted(view.tools.items()):
+        origin = str(getattr(spec, "origin", "builtin") or "builtin")
+        if origin not in ("user", "workspace"):
+            continue
+        if name in builtin_ids:
+            logger.warning("skills: ignoring %s pack %s that collides with builtin tool", origin, name)
+            continue
+        pack_root = _spec_pack_root(spec, name, origin)
+        if pack_root is not None:
+            sources.append(_PackSkillSource(tool_id=name, origin=origin, pack_root=pack_root))
+    return sources
+
+
+def _registered_pack_sources(
+    *,
+    workspace: str | Path | None = None,
+) -> tuple[list[_PackSkillSource], frozenset[str]]:
+    from topdown_agent.service.specs import TOOL_SPECS
+
+    builtin_sources, builtin_ids = _pack_sources_from_specs(TOOL_SPECS)
+    user_sources = _user_pack_sources(builtin_ids, workspace=workspace)
+    return [*builtin_sources, *user_sources], builtin_ids
+
+
+def builtin_pack_skill_roots() -> tuple[Path, ...]:
+    """Return existing ``skills/`` directories of registered builtin packs (never user packs)."""
+    from topdown_agent.service.specs import TOOL_SPECS
+
+    seen: set[Path] = set()
+    roots: list[Path] = []
+    for spec in TOOL_SPECS.values():
+        if getattr(spec, "origin", None) != "builtin":
+            continue
+        pack = getattr(spec, "pack", None)
+        suite_dir = getattr(pack, "suite_dir", None) if pack is not None else None
+        if suite_dir is None:
+            continue
+        skills_dir = Path(suite_dir) / "skills"
+        if path_bounds.is_link_or_junction(skills_dir) or not os.path.isdir(skills_dir):
+            continue
+        if not path_bounds.is_within(suite_dir, skills_dir):
+            continue
+        if skills_dir not in seen:
+            seen.add(skills_dir)
+            roots.append(skills_dir)
+    return tuple(sorted(roots, key=str))
+
+
+def builtin_pack_skill_dirs() -> dict[str, Path]:
+    """Enumerate every ``skills/<name>/SKILL.md`` under builtin packs without skipping invalid cards."""
+    out: dict[str, Path] = {}
+    for skills_root in builtin_pack_skill_roots():
+        for name in sorted(os.listdir(skills_root)):
+            cand = skills_root / name
+            if os.path.isfile(cand / "SKILL.md"):
+                out[f"{TOOL_SKILL_PREFIX}{name}"] = cand
+    return out
+
+
+def _validate_pack_skill_dir(pack_root: Path, tool_id: str) -> Path | None:
+    """Resolve ``<pack_root>/skills/<tool_id>`` with strict symlink and containment checks."""
+    skills_root = pack_root / "skills"
+    if path_bounds.is_link_or_junction(skills_root):
+        raise SkillManifestError(f"{tool_id}: pack skills directory must not be a symlink")
+    if not skills_root.is_dir():
+        return None
+    skill_dir = skills_root / tool_id
+    if path_bounds.is_link_or_junction(skill_dir):
+        raise SkillManifestError(f"{tool_id}: pack skill directory must not be a symlink")
+    if not skill_dir.is_dir():
+        return None
+    skill_md = skill_dir / "SKILL.md"
+    if path_bounds.is_link_or_junction(skill_md):
+        raise SkillManifestError(f"{tool_id}: SKILL.md must not be a symlink")
+    if not skill_md.is_file():
+        return None
+    if not path_bounds.is_within(pack_root, skill_dir) or not path_bounds.is_within(skill_dir, skill_md):
+        raise SkillManifestError(f"{tool_id}: pack skill escapes pack root")
+    for entry in os.listdir(skill_dir):
+        if path_bounds.is_link_or_junction(skill_dir / entry):
+            raise SkillManifestError(f"{tool_id}: symlink {entry!r} not allowed in pack skill directory")
+    return skill_dir
+
+
+def _dir_signature_entry(kind: str, tag: str, skill_dir: Path) -> tuple[Any, ...]:
+    skill_md = skill_dir / "SKILL.md"
+    is_link = path_bounds.is_link_or_junction(skill_dir) or path_bounds.is_link_or_junction(skill_md)
+    mtime_ns = 0 if is_link else skill_md.stat().st_mtime_ns
+    return (kind, tag, skill_dir, is_link, mtime_ns, _resource_signature(skill_dir))
+
+
+def _build_signature(
+    dirs: list[Path],
+    sources: list[_PackSkillSource],
+) -> frozenset[tuple[Any, ...]] | None:
+    entries: list[tuple[Any, ...]] = []
+    try:
+        for p in dirs:
+            entries.append(_dir_signature_entry("seed", p.name, p))
+        for src in sources:
+            skill_dir = src.pack_root / "skills" / src.tool_id
+            skill_md = skill_dir / "SKILL.md"
+            if path_bounds.is_link_or_junction(src.pack_root / "skills") or path_bounds.is_link_or_junction(skill_dir):
+                entries.append(("pack-link", src.tool_id, src.origin, skill_dir))
+            elif skill_md.is_file() or path_bounds.is_link_or_junction(skill_md):
+                entries.append(_dir_signature_entry("pack", f"{src.origin}:{src.tool_id}", skill_dir))
+    except OSError:
+        return None
+    return frozenset(entries)
+
+
+def _load_pack_skills(
+    sources: list[_PackSkillSource],
+    builtin_ids: frozenset[str],
+    manifests: dict[str, SkillManifest],
+) -> None:
+    for src in sources:
+        skill_name = f"{TOOL_SKILL_PREFIX}{src.tool_id}"
+        if src.origin != "builtin" and src.tool_id in builtin_ids:
+            logger.warning("skills: refusing user pack skill %s shadowing builtin tool", skill_name)
+            continue
+        if skill_name in manifests:
+            logger.warning("skills: skipping duplicate pack skill %s from %s", skill_name, src.pack_root)
+            continue
+        try:
+            skill_dir = _validate_pack_skill_dir(src.pack_root, src.tool_id)
+        except (SkillManifestError, OSError) as exc:
+            logger.warning("skills: skipping unsafe pack skill %s: %s", skill_name, exc)
+            continue
+        if skill_dir is None:
+            continue
+        if src.tool_id in manifests and src.origin != "builtin":
+            logger.warning("skills: refusing user pack skill %s colliding with general skill", skill_name)
+            continue
+        try:
+            manifest = parse_manifest(skill_dir)
+        except (SkillManifestError, OSError, yaml.YAMLError) as exc:
+            logger.warning("skills: skipping invalid pack skill %s: %s", skill_name, exc)
+            continue
+        manifests[skill_name] = replace(
+            manifest,
+            name=skill_name,
+            tool=manifest.tool or src.tool_id,
+            scope="seed" if src.origin == "builtin" else "user",
+        )
+
+
 def _scan_dir(base: Path) -> list[Path]:
-    if not base.is_dir():
+    if not os.path.isdir(base):
         return []
-    return sorted(p for p in base.iterdir() if (p / "SKILL.md").is_file())
+    out: list[Path] = []
+    for name in sorted(os.listdir(base)):
+        cand = base / name
+        if os.path.isfile(cand / "SKILL.md"):
+            out.append(cand)
+    return out
 
 
-def discover(*, base_dir: Path | None = None) -> dict[str, SkillManifest]:
-    """Scan ``*/SKILL.md`` under the shipped skills dir → ``{name: manifest}``.
+def discover(
+    *,
+    base_dir: Path | None = None,
+    pack_tools: Iterable[Any] | Mapping[str, Any] | None = None,
+    workspace: str | Path | None = None,
+) -> dict[str, SkillManifest]:
+    """Scan shipped general skills and registered pack skills → ``{name: manifest}``.
 
-    An explicit ``base_dir`` scans that directory instead (tests /
-    knowledge_router).
+    An explicit ``base_dir`` scans that directory instead of the shipped skills
+    dir (tests / knowledge_router). Registered tool-pack skills are merged as
+    ``tool:<tool_id>`` when running against the shipped skills dir or when
+    ``pack_tools`` is passed explicitly.
 
     Invalid skills are logged and skipped (knowledge is supplementary, never a
     critical path). Cached on the set of (dir, SKILL.md mtime_ns, resources),
     so an edit or addition invalidates.
     """
     root = base_dir if base_dir is not None else _DEFAULT_DIR
+    ws_key = Path(workspace).resolve() if workspace is not None else None
+    cache_key = (root, ws_key)
+    if pack_tools is not None:
+        sources, builtin_ids = _pack_sources_from_specs(pack_tools)
+        use_cache = False
+    elif base_dir is None and root == _SHIPPED_DIR:
+        sources, builtin_ids = _registered_pack_sources(workspace=workspace)
+        use_cache = True
+    else:
+        sources, builtin_ids = [], frozenset()
+        use_cache = True
+
     dirs = _scan_dir(root)
-
-    try:
-        # The resource *list* (not its mtimes) is part of the signature: a
-        # SKILL.md mtime alone cannot see a file added under scripts/, which
-        # would leave the manifest advertising a stale resource index.
-        signature = frozenset(
-            (p, (p / "SKILL.md").stat().st_mtime_ns, tuple(_scan_resources(p)))
-            for p in dirs
-        )
-    except OSError:
-        signature = None
-
+    signature = _build_signature(dirs, sources) if use_cache else None
     if signature is not None:
         with _cache_lock:
-            cached = _cache.get(root)
+            cached = _cache.get(cache_key)
             if cached is not None and cached[0] == signature:
                 return cached[1]
 
@@ -389,11 +652,71 @@ def discover(*, base_dir: Path | None = None) -> dict[str, SkillManifest]:
             logger.warning("skills: skipping invalid skill %s: %s", d.name, exc)
             continue
         manifests[m.name] = m
+    _load_pack_skills(sources, builtin_ids, manifests)
 
     if signature is not None:
         with _cache_lock:
-            _cache[root] = (signature, manifests)
+            _cache[cache_key] = (signature, manifests)
     return manifests
+
+
+def _foreign_pack_skill_dirs(sources: list[_PackSkillSource]) -> list[str]:
+    registered_by_root: dict[Path, set[str]] = {}
+    for src in sources:
+        registered_by_root.setdefault(src.pack_root, set()).add(src.tool_id)
+    conflicts: list[str] = []
+    for pack_root, allowed_ids in sorted(registered_by_root.items(), key=lambda kv: str(kv[0])):
+        skills_root = pack_root / "skills"
+        if path_bounds.is_link_or_junction(skills_root) or not skills_root.is_dir():
+            continue
+        for entry in sorted(os.listdir(skills_root)):
+            cand = skills_root / entry
+            if entry in allowed_ids or path_bounds.is_link_or_junction(cand):
+                continue
+            if (cand / "SKILL.md").is_file():
+                conflicts.append(
+                    f"foreign skill directory '{entry}' under {skills_root} does not match any tool in pack"
+                )
+    return conflicts
+
+
+def skill_conflicts(
+    *,
+    base_dir: Path | None = None,
+    pack_tools: Iterable[Any] | Mapping[str, Any] | None = None,
+    workspace: str | Path | None = None,
+) -> list[str]:
+    """Detect skill name collisions and unauthorized pack skill shadowing."""
+    root = base_dir if base_dir is not None else _DEFAULT_DIR
+    if pack_tools is not None:
+        sources, builtin_ids = _pack_sources_from_specs(pack_tools)
+    elif base_dir is None and root == _SHIPPED_DIR:
+        sources, builtin_ids = _registered_pack_sources(workspace=workspace)
+    else:
+        sources, builtin_ids = [], frozenset()
+
+    general_names = {d.name for d in _scan_dir(root)}
+    seen_pack_skills: dict[str, Path] = {}
+    conflicts: list[str] = []
+    for src in sources:
+        skill_name = f"{TOOL_SKILL_PREFIX}{src.tool_id}"
+        skill_dir = src.pack_root / "skills" / src.tool_id
+        has_skill = not path_bounds.is_link_or_junction(skill_dir) and (skill_dir / "SKILL.md").is_file()
+        if src.origin != "builtin" and src.tool_id in builtin_ids:
+            conflicts.append(f"user pack at {src.pack_root} attempts to shadow builtin tool '{src.tool_id}'")
+            continue
+        if not has_skill:
+            continue
+        if src.tool_id in general_names:
+            conflicts.append(f"general skill '{src.tool_id}' duplicates pack skill '{skill_name}'")
+        if skill_name in seen_pack_skills:
+            conflicts.append(
+                f"duplicate pack skill '{skill_name}' in {src.pack_root} (already in {seen_pack_skills[skill_name]})"
+            )
+            continue
+        seen_pack_skills[skill_name] = src.pack_root
+    conflicts.extend(_foreign_pack_skill_dirs(sources))
+    return conflicts
 
 
 def render_skill_for_llm(manifest: SkillManifest) -> str:
@@ -447,13 +770,17 @@ __all__ = [
     "PACKS",
     "PACK_KEY",
     "SPEC_FIELDS",
+    "TOOL_SKILL_PREFIX",
     "SkillManifest",
     "SkillManifestError",
+    "builtin_pack_skill_dirs",
+    "builtin_pack_skill_roots",
     "discover",
     "load_body",
     "parse_manifest",
     "render_skill_for_llm",
     "reset_cache_for_tests",
+    "skill_conflicts",
     "spec_problems",
     "validate_allowed_tools",
 ]

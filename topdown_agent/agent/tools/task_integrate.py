@@ -20,7 +20,10 @@ from pydantic import BaseModel
 from topdown_agent import path_bounds
 from topdown_agent.agent import bash_rules
 from topdown_agent.agent.permissions import PermissionFacts
+from topdown_agent.agent.tools import task_integrate_actions as _actions
+from topdown_agent.agent.tools import task_integrate_lint as _lint
 from topdown_agent.agent.tools import task_subagent_job as _subjob
+from topdown_agent.agent.tools import toolpack_actions
 from topdown_agent.agent.tools._shared import (
     Field,
     StableStructuredTool,
@@ -30,25 +33,20 @@ from topdown_agent.agent.tools._shared import (
     exception_to_error,
     tool_error,
 )
-from topdown_agent.agent.tools.task_integrate_lint import bash_commands
-from topdown_agent.agent.tools.task_integrate_lint import collect_lint_warnings as _collect_lint_warnings
 from topdown_agent.obs.usage import read_usage
-from topdown_agent.service import pack_verification, sandbox_subagent
+from topdown_agent.service import pack_verification, sandbox_subagent, toolpacks
 from topdown_agent.workspace import layout
 
-_MAX_Q_LEN = 300
-_MAX_NOTE_LEN = 1500
-_MAX_QUESTIONS = 5
-_MAX_ACTIONS = 6
-_MAX_PARAMS = 12
-_MAX_LIST_ITEMS = 12
-_MAX_SMOKE_BYTES = 262144
+_MAX_Q_LEN, _MAX_NOTE_LEN, _MAX_QUESTIONS, _MAX_ACTIONS = 300, 1500, 5, 6
+_MAX_PARAMS, _MAX_LIST_ITEMS, _MAX_SMOKE_BYTES = 12, 12, 262144
 _TRIAL_FILE_RE = re.compile(r"^trial-(\d+)\.json$")
 _CHECK_DIR_RE = re.compile(r"^check-(\d+)$")
 
-_INTEGRATE_ALLOWED_TOOLS = frozenset({
-    "read_file", "list_directory", "file_search", "write_file", "edit_file", "bash", "register_toolpack",
+_INTEGRATE_PLATFORM_TOOLS = frozenset({
+    "read_file", "list_directory", "file_search", "write_file", "edit_file", "register_toolpack",
 })
+_INTEGRATE_ALLOWED_TOOLS = _INTEGRATE_PLATFORM_TOOLS | frozenset({"bash"})
+_collect_lint_warnings = _lint.collect_lint_warnings
 
 _SUBAGENT_CARD_PATH = Path(__file__).resolve().parents[2] / "skills" / "tool-integration" / "SUBAGENT.md"
 _PARENT_ISOLATION_NEXT = (
@@ -139,7 +137,8 @@ class ParamItem(BaseModel):
 class SubmitResultSchema(ToolArgsSchema):
     """Schema for the closing ``submit_result`` tool inside ``integrate_tool``."""
 
-    status: Literal["ready_to_register", "needs_user", "needs_parent", "cannot_integrate"] = Field(
+    status: Literal["ready_to_register", "needs_confirmation", "needs_user", "needs_parent",
+                    "cannot_integrate"] = Field(
         description="Proposed completion status; mechanically verified against check results.",
     )
     questions: list[QuestionItem] = Field(default_factory=list, description="Up to 5 concise questions.")
@@ -162,6 +161,8 @@ class IntegrationTracker:
     check_draft_digest: str | None = None
     draft_modified_after_check: bool = False
     submitted: dict[str, Any] | None = None
+    proposed_calls: list[dict[str, Any]] = field(default_factory=list)
+    proposal_attempts: int = 0
     lint_warnings: list[str] = field(default_factory=list)
     example_sources: list[str] = field(default_factory=list)
     input_tokens: int = 0
@@ -182,6 +183,7 @@ class _LoopContext:
     ws_real_str: str
     tool_name: str
     prof: SubagentProfile
+    adapter: Any
 
 
 def _clamp_str(text: Any, limit: int) -> str:
@@ -244,6 +246,9 @@ def _build_submit_result_tool(tracker: IntegrationTracker) -> BaseTool:
         status: str, questions: list[QuestionItem] | None = None, parent_actions: list[ActionItem] | None = None,
         exposed_params: list[ParamItem] | None = None, note: str = "",
     ) -> str:
+        if status == "needs_confirmation" and not tracker.proposed_calls:
+            return tool_error("NO_PROPOSED_ACTION", "needs_confirmation requires a proposed acquire or link.",
+                              "Propose it with register_toolpack first, or submit another status.", field="status")
         tracker.submitted = _normalize_submission({
             "status": status, "questions": questions or [], "parent_actions": parent_actions or [],
             "exposed_params": exposed_params or [], "note": note,
@@ -338,11 +343,6 @@ def _is_writable_target(args: dict[str, Any], tracker: IntegrationTracker) -> bo
     return in_draft or in_integ
 
 
-def _is_draft_check_path(args: dict[str, Any], tracker: IntegrationTracker) -> bool:
-    target = _resolve_in_ws(args.get("path"), tracker.ws_real)
-    return target is not None and path_bounds.is_within(tracker.draft_dir, target)
-
-
 def _gate_integrate_call(tc: dict[str, Any], ctx: _LoopContext) -> tuple[str | None, dict[str, Any] | None]:
     name, args = str(tc.get("name") or ""), tc.get("args") or {}
     if name not in ctx.allowed_names:
@@ -353,7 +353,7 @@ def _gate_integrate_call(tc: dict[str, Any], ctx: _LoopContext) -> tuple[str | N
     if name in {"write_file", "edit_file"} and not _is_writable_target(args, ctx.tracker):
         err = tool_error("WRITE_OUT_OF_SCOPE_IN_SUBAGENT", "Write out of scope.", "Stay inside draft/integ dirs.")
         return err, None
-    if name == "register_toolpack" and (reg_err := _gate_register_call(args, ctx)) is not None:
+    if name == "register_toolpack" and (reg_err := _actions.gate_register_call(args, ctx, _resolve_in_ws)):
         return reg_err, None
     tid_raw = (ctx.sub_cfg.get("configurable") or {}).get("thread_id")
     thread_id = str(tid_raw) if tid_raw else None
@@ -361,6 +361,8 @@ def _gate_integrate_call(tc: dict[str, Any], ctx: _LoopContext) -> tuple[str | N
         ctx.hooks.decide, (name, args, ctx.parent_state), workspace_root=ctx.ws_real_str,
         thread_id=thread_id, facts=PermissionFacts(subagent_draft_dir=ctx.tracker.draft_dir),
     )
+    if decision.behavior == "ask" and _actions.is_proposal(name, args):
+        return None, None  # the approval it asks for is the parent's; a proposal is never run here
     if decision.behavior == "ask":
         err = tool_error("TOOL_NEEDS_APPROVAL", decision.reason or f"'{name}' needs ask.", "Report via submit_result.")
         return err, None
@@ -368,16 +370,6 @@ def _gate_integrate_call(tc: dict[str, Any], ctx: _LoopContext) -> tuple[str | N
         err = tool_error("PERMISSION_DENIED", decision.reason or f"'{name}' refused.", "Report via submit_result.")
         return err, None
     return None, getattr(decision, "demo_sandbox_plan", None)
-
-
-def _gate_register_call(args: dict[str, Any], ctx: _LoopContext) -> str | None:
-    if args.get("action") != "check":
-        return tool_error("REGISTER_ACTION_FORBIDDEN_IN_SUBAGENT", "Only check allowed.", "Call submit_result.")
-    if not _is_draft_check_path(args, ctx.tracker):
-        return tool_error("WRITE_OUT_OF_SCOPE_IN_SUBAGENT", "check path out of scope.", f"Use {ctx.tool_name} draft.")
-    if ctx.tracker.checks_run >= ctx.prof.max_checks:
-        return tool_error("CHECK_BUDGET_EXHAUSTED", "Maximum check calls reached.", "Call submit_result now.")
-    return None
 
 
 def _parse_json_dict(raw: Any) -> dict[str, Any] | None:
@@ -408,10 +400,10 @@ def _extract_digest(payload: dict[str, Any] | None) -> str | None:
 
 def _record_example_path(raw: str, tracker: IntegrationTracker) -> None:
     target = _resolve_in_ws(raw, tracker.ws_real)
-    if target is None:
+    if target is None or not path_bounds.is_within(tracker.draft_dir, target):
         return
-    ex_root = tracker.draft_dir / "example"
-    if path_bounds.is_within(ex_root, target) and target != ex_root:
+    rel_in_draft = target.relative_to(tracker.draft_dir)
+    if "example" in rel_in_draft.parts[:-1]:
         rel = target.relative_to(tracker.ws_real).as_posix()
         if rel not in tracker.example_sources and len(tracker.example_sources) < _MAX_LIST_ITEMS:
             tracker.example_sources.append(rel)
@@ -425,13 +417,14 @@ def _record_tool_outcome(name: str, args: dict[str, Any], result_str: str, track
         if target is not None:
             _record_example_path(str(target), tracker)
         return
-    if name == "register_toolpack":
+    if name == "register_toolpack" and _actions.counts_as_check(args):
         tracker.checks_run += 1
         tracker.last_check_raw = _parse_json_dict(result_str)
         tracker.draft_modified_after_check = False
         tracker.has_disk_snapshot = True
         tracker.disk_digest_after_check = pack_verification.digest_tree(tracker.draft_dir)
         tracker.check_draft_digest = _extract_digest(tracker.last_check_raw) or tracker.disk_digest_after_check
+        tracker.lint_warnings = _lint.extract_check_lint_codes(tracker.last_check_raw)
         return
     if name == "bash":
         if (
@@ -439,13 +432,13 @@ def _record_tool_outcome(name: str, args: dict[str, Any], result_str: str, track
             and pack_verification.digest_tree(tracker.draft_dir) != tracker.disk_digest_after_check
         ):
             tracker.draft_modified_after_check = True
-        _collect_lint_warnings(result_str, tracker, commands=bash_commands(args))
+        _lint.collect_lint_warnings(result_str, tracker, commands=_lint.bash_commands(args))
 
 
 def _collect_disk_examples(tracker: IntegrationTracker) -> list[str]:
     out = list(tracker.example_sources)
-    for rel in _list_safe_files(tracker.draft_dir / "example", tracker.ws_real, limit=_MAX_LIST_ITEMS):
-        if rel not in out and len(out) < _MAX_LIST_ITEMS:
+    for rel in _list_safe_files(tracker.draft_dir, tracker.ws_real, limit=_MAX_LIST_ITEMS * 4):
+        if "/example/" in rel and rel not in out and len(out) < _MAX_LIST_ITEMS:
             out.append(rel)
     return out
 
@@ -633,8 +626,6 @@ def _validate_integrate_request(req: IntegrateRequest, ws_root: str | None) -> t
         sandbox_subagent.validate_tool_name(req.tool_name)
     except ValueError as exc:
         return _req_err("INVALID_NAME", str(exc), "Pass a lowercase kebab-case tool_name.")
-    if bash_rules.unsandboxed():
-        return _req_err("SUBAGENT_SANDBOX_REQUIRED", "integrate_tool requires sandbox.", "Enable sandbox first.")
     if not ws_root or not os.path.isdir(ws_root):
         return _req_err("INVALID_ARGS", "Workspace directory is unavailable.", "Ensure workspace exists.")
     try:
@@ -650,14 +641,15 @@ def _build_initial_messages(req: IntegrateRequest, ws_real: Path, prof: Subagent
     integ_rel = f"{layout.INTEGRATIONS_DIR}/{req.tool_name}"
     header = (
         f"You are the tool-integration sub-agent for `{req.tool_name}`.\n"
-        f"Writable paths inside the sandbox are strictly `{draft_rel}`, `{integ_rel}`, and `/tmp`.\n"
-        "Workspace customer files outside those directories are read-only; never attempt to edit them.\n"
-        f"Run `register_toolpack(action='check', path='{draft_rel}')` (at most {prof.max_checks} check calls "
-        "per delegation; prior `check-*` dirs do not count; never call action='register').\n"
-        "Never ask the user mid-run; stop via `submit_result` when ready or blocked. "
-        f"Max rounds: {prof.max_iterations}.\n\n"
+        f"Writable paths are strictly `{draft_rel}` and `{integ_rel}`; all other workspace files are read-only.\n"
+        "Use `register_toolpack` actions (`plan`, `catalog`, `detect`, `help`, `scaffold`, `check`, `verify`; "
+        "`acquire`/`link` are recorded as proposals) and file tools (`read_file`, `write_file`, `edit_file`, "
+        "`list_directory`, `file_search`). Start with `register_toolpack(action='plan', suite=...)` and follow "
+        f"`next_action`. Check/lint/smoke the draft via register_toolpack(action='check', path='{draft_rel}') "
+        f"(at most {prof.max_checks} check/verify calls per delegation; prior `check-*` dirs do not count). "
+        f"Never ask the user mid-run; stop via `submit_result`. Max rounds: {prof.max_iterations}.\n\n"
     )
-    sys_prompt = header + _load_subagent_card().replace("{skill_dir}", str(_SUBAGENT_CARD_PATH.parent.resolve()))
+    sys_prompt = header + _load_subagent_card()
     brief = req.instruction if not req.expect.strip() else f"{req.instruction}\n\n期望的答案形状：{req.expect}"
     resume_block = build_resume_state(ws_real, str(req.tool_name), prior_summary=prior_summary)
     human_text = brief if not resume_block else f"{brief}\n\n{resume_block}"
@@ -666,7 +658,7 @@ def _build_initial_messages(req: IntegrateRequest, ws_real: Path, prof: Subagent
 
 def _resume_gap(has_yaml: bool, chk: dict[str, Any] | None, *, modified: bool) -> str:
     if not has_yaml:
-        return "draft tool.yaml and pass check"
+        return "draft suite.yml and meta.yml and pass check"
     if chk is None:
         return "run and pass check"
     return "pass check after edits" if modified else "fix check errors and pass check"
@@ -675,9 +667,9 @@ def _resume_gap(has_yaml: bool, chk: dict[str, Any] | None, *, modified: bool) -
 def _resume_guidance(
     ctx: _LoopContext, final_status: str, stopped_by: str, chk: dict[str, Any] | None, submitted: dict[str, Any],
 ) -> tuple[str, list[dict[str, Any]]]:
-    """Append parent resume rules on partial/budget/timeout when tool.yaml or check is incomplete."""
+    """Append parent resume rules on partial/budget/timeout when pack manifest or check is incomplete."""
     actions = list(submitted.get("parent_actions") or [])
-    has_yaml = (ctx.tracker.draft_dir / "tool.yaml").is_file()
+    has_yaml = toolpacks.has_draft_manifest(ctx.tracker.draft_dir)
     ok = bool(chk and chk.get("ready_to_register")) and not ctx.tracker.draft_modified_after_check
     if (final_status != "partial" and stopped_by not in {"budget", "timeout"}) or (has_yaml and ok):
         return _PARENT_ISOLATION_NEXT, actions
@@ -706,6 +698,7 @@ async def _build_payload(
         "smoke": _summarize_smoke(tr.integ_dir), "lint_warnings": tr.lint_warnings,
         "example_sources": _collect_disk_examples(tr), "parent_actions": p_act, "next": nxt,
         "register_args": {"path": pack_rel} if final_status == "ready_to_register" else None,
+        "proposed_calls": list(tr.proposed_calls),
         "questions": list(submitted.get("questions") or []), "note": str(submitted.get("note") or ""),
         "exposed_params": list(submitted.get("exposed_params") or []), "rounds": iterations, "stopped_by": stopped_by,
         "checks_run": tr.checks_run, "record_dir": f"{layout.INTEGRATIONS_DIR}/{ctx.tool_name}", "transcript": tx,
@@ -726,7 +719,8 @@ async def run_integrate_tool(
     ws_real = Path(ws_real_str)
     draft_dir, integ_dir = sandbox_subagent.scope_dirs(ws_real_str, req.tool_name, create=True)
     tracker = IntegrationTracker(ws_real=ws_real, draft_dir=draft_dir, integ_dir=integ_dir)
-    subtools = {k: v for k, v in sibling_by_name.items() if k in _INTEGRATE_ALLOWED_TOOLS}
+    allowed = _INTEGRATE_PLATFORM_TOOLS if bash_rules.unsandboxed() else _INTEGRATE_ALLOWED_TOOLS
+    subtools = {k: v for k, v in sibling_by_name.items() if k in allowed}
     subtools["submit_result"] = _build_submit_result_tool(tracker)
 
     try:
@@ -736,11 +730,12 @@ async def run_integrate_tool(
 
     prof = PROFILES["integrate_tool"]
     parent_state = {**dict(req.parent_permissions or {}), "approval_mode": "auto"}
-    cfg_extra = {**((config or {}).get("configurable") or {}), "skill_scope": req.task_id}
+    cfg_extra = {**((config or {}).get("configurable") or {}), "skill_scope": req.task_id,
+                 toolpack_actions.SUBAGENT_DRAFT_KEY: req.tool_name}
     sub_cfg = {**(config or {}), "configurable": cfg_extra}
     ctx = _LoopContext(
         subtools=subtools, allowed_names=set(subtools), tracker=tracker, parent_state=parent_state,
-        sub_cfg=sub_cfg, hooks=hooks, ws_real_str=ws_real_str, tool_name=req.tool_name, prof=prof,
+        sub_cfg=sub_cfg, hooks=hooks, ws_real_str=ws_real_str, tool_name=req.tool_name, prof=prof, adapter=adapter,
     )
     history = _build_initial_messages(req, ws_real, prof)
     return await _subjob.run_integrate_with_background(
@@ -784,6 +779,8 @@ async def _run_loop(chain: Any, history: list[BaseMessage], ctx: _LoopContext) -
 async def _exec_tool_call(tc: dict[str, Any], ctx: _LoopContext) -> ToolMessage:
     name, tc_id, args = str(tc.get("name") or ""), str(tc.get("id") or ""), tc.get("args") or {}
     gate_err, demo_plan = _gate_integrate_call(tc, ctx)
+    if gate_err is None and _actions.is_proposal(name, args):
+        gate_err = await _actions.propose(args, ctx)
     if gate_err is not None:
         ctx.tracker.last_tool, ctx.tracker.last_outcome = name, _subjob.tool_outcome_code(gate_err)
         return ToolMessage(content=gate_err, tool_call_id=tc_id, name=name)

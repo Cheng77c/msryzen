@@ -661,102 +661,23 @@ async def _build_batch_card(
 async def build_register_toolpack_approval(
     adapter: AgentAdapter, tc_args: dict, thread_id: str, tc_id: str,
 ) -> tuple[dict | None, dict | None]:
-    """Card for ``register_toolpack``: what would become a global tool.
+    """Card for ``register_toolpack``: full source, target and sha256 of what would change.
 
-    The folder is inspected first. A path outside the workspace, a failed
-    inspection or a name already taken is answered here, without a card — there
-    is nothing for the user to approve. The card carries structured fields only
-    (no prose from the backend), so the frontend words all of it in its own
-    dictionary.
+    A request that would be refused is answered without a card — there is nothing for
+    the user to approve. The card carries structured fields only, so the frontend words
+    all of it in its own dictionary.
     """
-    from pydantic import ValidationError
+    from topdown_agent.agent.tools.toolpack import register_target_scope
+    from topdown_agent.agent.tools.toolpack_approval import CardMeta, build_toolpack_card
 
-    from topdown_agent.agent.tools.toolpack import (
-        RegisterToolpackSchema,
-        check_draft,
-        check_reopen,
-        register_target_scope,
-    )
-
-    try:
-        parsed = RegisterToolpackSchema.model_validate(tc_args)
-    except ValidationError as exc:
-        return None, json.loads(exception_to_error(exc, "register_toolpack", tc_args))
-    action = parsed.action
-    replace = parsed.replace
     cfg = {"configurable": {"thread_id": thread_id}}
-    raw_path = parsed.path
     try:
         scope = await register_target_scope(adapter, cfg)
-        if action == "reopen" and replace:
-            return None, error_envelope("INVALID_ARGS", "replace=true cannot be combined with action='reopen'.",
-                                        "Drop replace, or use action='register'.", field="replace")
-        if action == "reopen":
-            checked_reopen = await check_reopen(adapter, cfg, raw_path)
-            if isinstance(checked_reopen, dict):
-                return None, checked_reopen
-            _inst, _dest, rel, _name, _root, meta = checked_reopen
-            return {
-                "approval_id": compute_approval_id(thread_id, "register_toolpack", tc_args),
-                "action": "register_toolpack",
-                "tool_names": ["register_toolpack"],
-                "rationale": "",
-                "toolpack": {
-                    "name": meta["name"], "label": meta["label"], "version": meta["version"],
-                    "family": list(meta["family"]), "params_count": meta["params_count"],
-                    "inputs": [{"role": i["role"],
-                                "extensions": list(dict.fromkeys(e.lower() for e in i["extensions"]))}
-                               for i in meta["inputs"]],
-                    "outputs": list(meta["outputs"]),
-                    "has_example": meta["has_example"],
-                    "available": True,
-                    "availability_verified": False,
-                    "availability_reasons": [],
-                    "path": rel,
-                    "scope": scope,
-                    "operation": "reopen",
-                },
-                "created_at": _now_iso(),
-                "expires_at": _now_iso_plus_hours(24),
-            }, None
-        checked = await check_draft(adapter, cfg, raw_path, replace=replace)
     except Exception as exc:  # noqa: BLE001 — a card that cannot be built must not crash the gate
         return None, json.loads(exception_to_error(exc, "register_toolpack", tc_args))
-    if isinstance(checked, dict):
-        return None, checked
-    _draft, rel, found = checked
-    r = found.report
-    card_pack = {
-        "name": r["name"], "label": r["label"], "version": r["version"],
-        "family": list(r["family"]), "params_count": r["params_count"],
-        # A pack often lists `.mzML` and `.mzml` both; the card shows each once.
-        "inputs": [{"role": i["role"],
-                    "extensions": list(dict.fromkeys(e.lower() for e in i["extensions"]))}
-                   for i in r["inputs"]],
-        "outputs": [o["pattern"] for o in r["outputs"]],
-        "has_example": r["has_example"],
-        "available": r["availability"]["available"],
-        # The card used to carry the boolean alone, which cannot say
-        # whether the check found a problem or could not see the program
-        # at all (D116). A person approving a pack whose dependencies
-        # could not be confirmed needs the reason and the fix, not an
-        # unexplained "unavailable".
-        "availability_verified": r["availability"].get("verified", True),
-        "availability_reasons": list(r["availability"].get("reasons", ())),
-        "path": rel,
-        "scope": scope,
-    }
-    if replace:
-        card_pack["replace"] = True
-    return {
-        "approval_id": compute_approval_id(thread_id, "register_toolpack", tc_args),
-        "action": "register_toolpack",
-        "tool_names": ["register_toolpack"],
-        "rationale": "",
-        "toolpack": card_pack,
-        "created_at": _now_iso(),
-        "expires_at": _now_iso_plus_hours(24),
-    }, None
+    meta = CardMeta(compute_approval_id(thread_id, "register_toolpack", tc_args), _now_iso(),
+                    _now_iso_plus_hours(24), scope)
+    return await build_toolpack_card(adapter, tc_args, thread_id, meta)
 
 
 _NO_PRODUCTS = "has no completed products to reuse"

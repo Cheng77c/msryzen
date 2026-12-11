@@ -4,13 +4,13 @@ A verdict is a paired comparison of a trial against the configuration it was
 derived from, on the same spectra (`evidence.mcnemar`). The rules:
 
 - more than one knob changed → CONFOUNDED: nothing is attributed;
-- TopFD produced byte-identical spectra → INERT: the knob did nothing here;
+- deconvolution produced byte-identical spectra → INERT: the knob did nothing here;
 - exact two-sided McNemar p ≤ 0.05 → RESOLVED gain/loss; one-sided p ≤ 0.25 →
   SUGGESTIVE; otherwise NOISE. Exact, because the discordant counts are small:
   +4/−0 has z = 2 but two-sided p = 0.125, and was once called "confirmed".
   "Resolved" is the strongest word used — one comparison on one half of the
   spectra, chosen among several, is not a confirmation;
-- a TopFD gain that raises the isotope-shift share by more than 0.05 → SUSPECT:
+- a deconvolution gain that raises the isotope-shift share by more than 0.05 → SUSPECT:
   precursors assigned one isotope off pass the target-decoy FDR unseen.
 
 The model used to produce the verdict itself, from a score and the hypothesis it
@@ -28,6 +28,7 @@ from ... import context as C, evidence as E, trials as T
 from ...checkpoint import RunState
 from ...controller import StageOutput
 from ...scratch import ScratchPad
+from ...tool_roles import DECONV_TOOL, SEARCH_TOOL
 from ._client import LLMCallFailed, call_structured
 from ._ctx import SweepContext, fallback_meta
 from ._hypothesis_id import hypothesis_id as _hypothesis_id
@@ -85,7 +86,7 @@ def compute_verdicts(state: RunState, trial_ids: list[str]) -> list[dict[str, An
             row["knob"] = T.knob_name(changed[0][0], changed[0][1])
             iso_t = t.diagnostics.get("isotope_error_fraction")
             iso_p = parent.diagnostics.get("isotope_error_fraction")
-            if (changed[0][0] == "topfd" and z > 0 and iso_t is not None and iso_p is not None
+            if (changed[0][0] == DECONV_TOOL and z > 0 and iso_t is not None and iso_p is not None
                     and iso_t - iso_p > SUSPECT_ISOTOPE_RISE):
                 verdict = "suspect_gain"
                 row["why"] = f"isotope-shift share {iso_p:.2f} → {iso_t:.2f}"
@@ -186,7 +187,7 @@ class LLMReflectStage:
                     if bad:
                         rejected.append({"note": n.content, "unverifiable": bad})
                         continue
-                    tool = next((r["knob"].split(".")[0] for r in rows if r.get("knob")), "toppic")
+                    tool = next((r["knob"].split(".")[0] for r in rows if r.get("knob")), SEARCH_TOOL)
                     notes.append((tool, n.section, n.content))
                 if rejected:
                     extra["rejected_notes"] = rejected

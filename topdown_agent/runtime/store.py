@@ -30,7 +30,15 @@ class JobStore:
 
     def __init__(self, database: Database) -> None:
         self._database = database
-        self._db_path = str(database.db_path)
+        self._db_path_override: str | None = None
+
+    @property
+    def _db_path(self) -> str:
+        return self._db_path_override if self._db_path_override is not None else str(self._database.db_path)
+
+    @_db_path.setter
+    def _db_path(self, value: str) -> None:
+        self._db_path_override = value
 
     @property
     def database(self) -> Database:
@@ -71,7 +79,7 @@ class JobStore:
         ``dataset_kind`` and ``producing_tool`` per
         :data:`DATASET_KIND_SPEC`. The frontend reads these to drive
         ``allowedChildTools`` directly — e.g. a ``deconv_result`` DATASET
-        only offers ``toppic`` regardless of its primary file's extension.
+        only offers compatible downstream search engines regardless of its primary file's extension.
         Legacy callers (``ensure_dataset_node(path, thread_id)``) get
         ``dataset_kind`` inferred from the path's extension via
         :func:`infer_dataset_kind_from_path`.

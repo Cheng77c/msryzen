@@ -100,7 +100,7 @@ def _extract_analysis_summary(tool: str | None, metadata: dict) -> dict:
     .. code-block:: python
 
         {
-            "tool": "toppic",
+            "tool": "<search_tool>",
             "file_type": "toppic_prsm+toppic_proteoform",
             "profile": {"ptm_mode": "no_ptm"},
             "metrics": [
@@ -310,12 +310,11 @@ def _workflow_head_node(nodes: list[NodeFact]) -> NodeFact | None:
 
 
 def _workflow_step_nodes(nodes: list[NodeFact]) -> list[NodeFact]:
-    """工作流的步骤节点：排除根部的 DATASET 锚点。
+    """Return workflow step nodes while excluding root DATASET anchors.
 
-    dag_runner 把根步骤挂在它读的那份数据的 DATASET 节点下（lineage 读作
-    "dataset → msconvert → …"，前端按数据集分组靠的就是它），所以这棵 lineage
-    里除了工作流的步骤还多一个锚点。它不是步骤：算进去会让同一份 YAML 一边
-    列两步、一边说 step_count 是 3，status 里还多出 "1 DATASET"。
+    dag_runner attaches root steps beneath the DATASET anchor for their input
+    (forming lineages such as "dataset -> convert -> ..." for UI dataset grouping).
+    The anchor is not a workflow step and must be excluded from step counts and status.
     """
     return [n for n in nodes if n.status != "DATASET"]
 

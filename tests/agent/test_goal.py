@@ -1022,9 +1022,12 @@ async def test_resume_continues_normally_when_no_pending_claim_and_handles_pendi
 
 
 @pytest.mark.asyncio
-async def test_a_run_submission_during_a_goal_executes_without_a_card(tmp_path):
+async def test_a_run_submission_during_a_goal_executes_without_a_card(tmp_path, monkeypatch):
     from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
     from tests.agent.test_permission_gating import _build_graph, _tool_call_response
+
+    # Match test_permission_gating's fast background grace threshold (avoid waiting the 120s default).
+    monkeypatch.setenv("STUDIO_BACKGROUND_THRESHOLD_S", "0.01")
 
     seen: list = []
     compiled = _build_graph(tmp_path, [_tool_call_response("run_workflow", {"action": "start"}),

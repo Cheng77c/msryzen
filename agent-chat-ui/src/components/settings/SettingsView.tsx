@@ -16,8 +16,8 @@
 //    弹窗**内部**——`pickerContainer` 就是干这个的（原 SettingsSheet.tsx 的注释）。
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { Blocks, Brain, Cpu, Package, Palette, Plug, ShieldCheck, SlidersHorizontal, Wrench } from "lucide-react";
+import React, { useState } from "react";
+import { Blocks, Brain, Cpu, Palette, Plug, ShieldCheck, SlidersHorizontal, Wrench } from "lucide-react";
 import { useQueryState } from "nuqs";
 
 import {
@@ -33,13 +33,10 @@ import { useSettingsMemoryT } from "@/i18n/settings-memory";
 import { useSettingsPresetsT } from "@/i18n/settings-presets";
 import { useSettingsSkillsT } from "@/i18n/settings-skills";
 import { usePermissionsT } from "@/i18n/permissions";
-import { useToolTrustT } from "@/i18n/tool-trust";
 import { cn } from "@/lib/utils";
 import { useEngineReady } from "@/lib/engine-ready";
-import { fetchSupplyState } from "@/lib/tool-registry/supply";
 
 import { ExtensionsManagement } from "./extensions/ExtensionsManagement";
-import { InstalledPrograms } from "./InstalledPrograms";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { MemoryReview } from "./memory/MemoryReview";
 import { PermissionsSettings } from "./PermissionsSettings";
@@ -53,7 +50,7 @@ import { useModelStatus } from "./model-status-context";
 import { useModelsT } from "@/i18n/models";
 
 export type SectionId =
-  | "models" | "tools" | "installed" | "skills" | "memory" | "presets" | "extensions" | "permissions"
+  | "models" | "tools" | "skills" | "memory" | "presets" | "extensions" | "permissions"
   | "appearance";
 
 type SectionContentProps = {
@@ -81,8 +78,6 @@ function SectionContent(props: SectionContentProps) {
       return <ModelsSection />;
     case "tools":
       return <ToolManagement threadId={threadId} pickerContainer={content} />;
-    case "installed":
-      return <InstalledPrograms />;
     case "skills":
       return <SkillsManagement />;
     case "memory":
@@ -124,36 +119,16 @@ export function SettingsView({
   const tm = useSettingsMemoryT();
   const tpr = useSettingsPresetsT();
   const te = useSettingsExtensionsT();
-  const tt = useToolTrustT();
   const tp = usePermissionsT();
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   // 注册表缓存一次只存一个对话；读当前这个，能让设置与工作台停在同一条记录上。
   const [threadId, setThreadId] = useQueryState("threadId");
   // 默认停在工具管理：它是一期唯一有内容的一节。
   const [section, setSection] = useState<SectionId>(initialSection ?? "tools");
-  const [hideInstalled, setHideInstalled] = useState(false);
-
-  useEffect(() => {
-    if (!open || engine !== "ready") return;
-    let cancelled = false;
-    void fetchSupplyState()
-      .then((state) => {
-        if (!cancelled) setHideInstalled(state?.sandbox_profile === "sandbox");
-      })
-      .catch(() => {
-        // Keep installed programs visible when supply state cannot be fetched.
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [open, engine]);
-
-  const activeSection: SectionId = hideInstalled && section === "installed" ? "tools" : section;
 
   const sections: { id: SectionId; label: string; icon: React.ComponentType<{ className?: string; strokeWidth?: number }> }[] = [
     { id: "models", label: modelT("title"), icon: Cpu },
     { id: "tools", label: t("tools.title"), icon: Wrench },
-    ...(hideInstalled ? [] : [{ id: "installed" as const, label: tt("settings.nav.installedPrograms"), icon: Package }]),
     { id: "skills", label: tk("settings.nav.skills"), icon: Blocks },
     { id: "memory", label: tm("settings.nav.memory"), icon: Brain },
     { id: "presets", label: tpr("settings.nav.presets"), icon: SlidersHorizontal },
@@ -210,11 +185,11 @@ export function SettingsView({
                 // 文案随语言变，e2e 不能按它定位——给一个稳定锚点。
                 data-testid={`settings-nav-${s.id}`}
                 // 选中态同时给了背景、字重与 `aria-current`——不只靠颜色。
-                aria-current={activeSection === s.id ? "page" : undefined}
+                aria-current={section === s.id ? "page" : undefined}
                 onClick={() => setSection(s.id)}
                 className={cn(
                   "flex items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm whitespace-nowrap text-muted-foreground transition-colors outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring",
-                  activeSection === s.id && "bg-selected font-medium text-foreground",
+                  section === s.id && "bg-selected font-medium text-foreground",
                 )}
               >
                 <s.icon className="size-[18px] shrink-0" strokeWidth={1.6} aria-hidden />
@@ -225,7 +200,7 @@ export function SettingsView({
 
           <div className="flex min-h-0 min-w-0 flex-1 flex-col p-5 xl:p-6">
             <SectionContent
-              section={activeSection}
+              section={section}
               engine={engine}
               threadId={threadId}
               content={content}

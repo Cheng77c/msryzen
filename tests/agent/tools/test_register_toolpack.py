@@ -15,16 +15,15 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-import yaml
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.types import Command
 
 from tests.api.conftest import _FakeService
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent import permissions
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools import toolpack
-from topdown_agent.service import registry, tool_settings, user_packs
+from topdown_agent.service import pack_verification, registry, tool_settings, user_packs
 from topdown_agent.service.service import ToolService
 
 HAN = re.compile(r"[㐀-鿿豈-﫿]")
@@ -58,17 +57,15 @@ def _studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 def _draft(ws: Path, name: str = "demo-pack", *, files: dict[str, str] | None = None,
            example: dict | None = None) -> Path:
-    d = ws / ".msryzen" / "toolpacks" / name
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": name}, sort_keys=False))
-    for rel, text in (files or {}).items():
-        (d / rel).parent.mkdir(parents=True, exist_ok=True)
-        (d / rel).write_text(text)
-    if example is not None:
-        (d / "example").mkdir()
-        (d / "example" / "input.fasta").write_text(">p\nPEPTIDE\n")
-        (d / "example" / "example.yaml").write_text(yaml.safe_dump(example))
-    return d
+    ex_files = {"input.fasta": ">p\nPEPTIDE\n"} if example is not None else None
+    return write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        {**PACK, "name": name},
+        suite=name,
+        files=files,
+        example=example,
+        example_files=ex_files,
+    )
 
 
 def _installed() -> list[str]:
@@ -170,7 +167,7 @@ async def test_a_path_outside_the_workspace_or_through_a_link_is_refused(
         path = str(outside)
     elif case == "root":
         ws.mkdir()
-        write_tool_yaml(ws, yaml.safe_dump(PACK))
+        write_pack_from_legacy(ws, PACK)
         path = "."
     elif case == "link-inside":
         real = _draft(ws / "real")
@@ -288,7 +285,13 @@ async def test_auto_mode_pauses_on_a_card_that_says_what_is_registered_then_regi
         # 「看不到真正要跑的程序」的区别（approval.py 的注释写了理由）。
         "availability_verified": True, "availability_reasons": [],
         "path": ".msryzen/toolpacks/demo-pack", "scope": "global",
+        # D8-5: the card names the full source folder and its sha256, and that nothing is downloaded.
+        "source": "workspace_draft", "source_path": str(draft.parent), "needs_network": False,
+        "sha256": pack_verification.digest_tree(draft), "operation": "register",
     }
+    # What the user approved is what runs: the tools node re-checks this before registering.
+    assert pending["run_fp"] == {"toolpack_sha256": pending["toolpack"]["sha256"],
+                                 "toolpack_target": ".msryzen/toolpacks/demo-pack"}
     assert not HAN.search(json.dumps(pending["toolpack"]))
     assert _installed() == [] and draft.exists()
 
@@ -300,6 +303,24 @@ async def test_auto_mode_pauses_on_a_card_that_says_what_is_registered_then_regi
     assert result["ok"] is True and result["data"]["draft_removed"] is True
     assert _installed() == ["demo-pack"] and not draft.exists()
     assert not any("register_toolpack" in c for c in snap.values.get("approved_categories") or [])
+
+
+@pytest.mark.asyncio
+async def test_a_draft_changed_after_approval_is_not_registered(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ws = tmp_path / "ws"
+    draft = _draft(ws)
+    compiled = _graph(tmp_path, monkeypatch, [_call_msg(), AIMessage(content="Stopped.")])
+    cfg = {"configurable": {"thread_id": "t-reg-swap"}}
+    await compiled.ainvoke(_auto("register it"), cfg)
+    pending = (await compiled.aget_state(cfg)).values["pending_approval"]
+    meta = next(draft.rglob("meta.yml"))
+    meta.write_text(meta.read_text(encoding="utf-8") + "\n# changed after approval\n", encoding="utf-8")
+
+    await compiled.ainvoke(Command(resume={"approved": True, "approval_id": pending["approval_id"]}), cfg)
+    [result] = _tool_results(await compiled.aget_state(cfg))
+    assert result["error_code"] == "APPROVAL_STALE", result
+    assert _installed() == [] and draft.exists()
 
 
 @pytest.mark.asyncio
@@ -368,7 +389,7 @@ async def test_missing_tool_yaml_refusal_instructs_parent_to_resume_integrate_to
     env = json.loads(await tool.ainvoke({"path": ".msryzen/toolpacks/demo-pack", "action": action}))
 
     assert env["ok"] is False and env["error_code"] == "TOOLPACK_INVALID", env
-    assert "tool.yaml" in env["message"].lower()
+    assert "suite.yml" in env["message"].lower()
     assert "resume" in env["next_step"].lower()
     assert "integrate_tool" in env["next_step"]
     assert "check" in env["next_step"].lower()
@@ -376,7 +397,7 @@ async def test_missing_tool_yaml_refusal_instructs_parent_to_resume_integrate_to
 
 @pytest.mark.asyncio
 async def test_subagent_check_missing_tool_yaml_instructs_writing_yaml_first(tmp_path: Path) -> None:
-    """Inside narrowed subagent scope, missing tool.yaml check refusal guides drafting tool.yaml first."""
+    """Inside narrowed subagent scope, missing suite.yml check refusal guides drafting suite.yml first."""
     from topdown_agent.service import sandbox_subagent
 
     ws = tmp_path / "ws"
@@ -387,8 +408,8 @@ async def test_subagent_check_missing_tool_yaml_instructs_writing_yaml_first(tmp
         env = json.loads(await tool.ainvoke({"path": ".msryzen/toolpacks/demo-pack", "action": "check"}))
 
     assert env["ok"] is False and env["error_code"] == "TOOLPACK_INVALID", env
-    assert "tool.yaml" in env["message"].lower()
-    assert "tool.yaml" in env["next_step"].lower()
+    assert "suite.yml" in env["message"].lower()
+    assert "suite.yml" in env["next_step"].lower()
     assert "check" in env["next_step"].lower()
     assert "task(" not in env["next_step"]
     assert "resume task" not in env["next_step"].lower()

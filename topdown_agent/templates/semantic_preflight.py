@@ -80,9 +80,9 @@ def _role_data_matters(spec: Any) -> bool:
     """Whether falling back to the tool-level list could actually mislead.
 
     It only can when that list mixes the two source kinds: a tool whose list
-    is all spectra, or all FASTA, gives the same answer either way. Measured
-    across the built-ins, exactly two are ambiguous (mspathfindert, crystalc),
-    so warning on every roleless spec would bury the two that matter.
+    is all spectra, or all FASTA, gives the same answer either way. Only a
+    couple of built-ins mix both input kinds without per-role extensions,
+    so warning on every roleless spec would bury the ones that matter.
     """
     supported = tuple(ext.lower() for ext in spec.supported_input_extensions)
     return (any(e in _RAW_EXTS for e in supported)
@@ -152,8 +152,8 @@ def _ends_with_any(path: str, suffixes: Iterable[str]) -> bool:
 def _accepts_spectra(spec: Any) -> bool:
     """A root step needs RAW/mzML only if its tool can read spectra at all.
 
-    Replaces a name check (`!= "philosopher-database"`): a tool that takes only
-    a FASTA — philosopher-database, or a decoy tool a customer adds — is left
+    Replaces a hardcoded tool-name exclusion: a tool that takes only a FASTA
+    (such as a decoy database generator, built-in or user-supplied) is left
     out by what it declares, not by being listed here.
     """
     exts = getattr(spec, "supported_input_extensions", ()) or ()
@@ -491,9 +491,9 @@ def _artifact_table() -> dict[str, Any]:
 
 def _rule_issues(template: Template, specs: Mapping[str, Any], params_of: Any,
                  reused: Collection[str], **run: Any) -> list[SemanticIssue]:
-    """The steps' own requires/conflicts rules (tool.yaml validate[], service/checks.py)."""
+    """The steps' own requires/conflicts rules (meta.yml validate[], service/checks.py)."""
     from topdown_agent.service.checks import PREFLIGHT_RULES, rule_message
-    from topdown_agent.service.tooldefs.fields import effective_values
+    from topdown_agent.service.packs.fields import effective_values
 
     out = []
     for st in (st for st in template.steps if st.step_id not in reused):
@@ -517,17 +517,38 @@ def _derivation_target(specs: Mapping[str, Any], tool: str) -> Any:
     return tool if spec is TOOL_SPECS.get(tool) else spec
 
 
+def _resolved_params(spec: Any, params: dict[str, Any]) -> Mapping[str, Any]:
+    from topdown_agent.service.packs.fields import effective_values
+
+    if spec is not None and getattr(spec, "param_defs", None):
+        return effective_values(spec, params)
+    return params
+
+
+def _output_types(spec: Any) -> tuple[str, ...]:
+    return tuple(o.type for o in getattr(spec, "outputs", ()) if getattr(o, "type", None))
+
+
+def _step_preflight_issues(spec: Any, step_view: Any, graph: Any) -> list[Any]:
+    """Collect issues from declarative pack graph rules."""
+    from topdown_agent.service.graph_rules import evaluate_step
+
+    return list(evaluate_step(spec, step_view, graph))
+
+
 def _graph_view(template: Template, specs: Mapping[str, Any], params_of: Any,
                 reused: Collection[str], **run: Any) -> Any:
     """The graph as a tool's ``preflight`` hook sees it: capabilities, parameters and edges."""
-    from topdown_agent.service.tooldefs.graph import Binding, GraphView, StepView
+    from topdown_agent.service.packs.graph import Binding, GraphView, StepView
 
     steps = {st.step_id: StepView(
         step_id=st.step_id, params=dict(st.params or {}), effective=params_of(st),
         capabilities=tuple(getattr(specs.get(st.tool), "capabilities", ())),
         inputs=tuple(Binding(b.name, b.source, b.step_source) for b in st.inputs),
         reused=st.step_id in reused,
-        fanout_blocked_by=tuple(getattr(specs.get(st.tool), "fanout_blocked_by_params", ())))
+        fanout_blocked_by=tuple(getattr(specs.get(st.tool), "fanout_blocked_by_params", ())),
+        resolved_params=_resolved_params(specs.get(st.tool), params_of(st)),
+        output_types=_output_types(specs.get(st.tool)))
         for st in template.steps}
     raw_paths = tuple(run.pop("raw_paths"))
     return GraphView(steps=steps, edges=tuple((e.src, e.dst) for e in template.edges),
@@ -653,9 +674,9 @@ def preflight_template(
             "这次运行指定了统一的蛋白库，会覆盖各步骤自己指定的不同蛋白库；请去掉统一蛋白库，或把这些步骤拆成多个流程。这些步骤各自指定了不同的蛋白库："
             + "；".join(v[0] for v in explicit_dbs.values())))
     elif len(explicit_dbs) > 1 and has_database_step:
-        # One philosopher-database makes ONE decoy library, and the whole-graph scan
+        # One decoy database step makes ONE decoy library, and the whole-graph scan
         # (service/binding.py) hands it to every search that has no edge of its own, so
-        # each search's own `database_path` would be replaced by it (PD-5 B, cx-1).
+        # each search's own `database_path` would be replaced by it.
         errors.append(SemanticIssue(
             "error", "MULTIPLE_DATABASES", "steps",
             "流程里的蛋白库处理步骤只产生一份带诱饵的库，会替换各搜库步骤自己指定的不同蛋白库；"
@@ -691,8 +712,8 @@ def preflight_template(
                     annotation=bool(annotation_path))
             ):
                 # Nothing on the canvas sets this param, but something will
-                # fill it before the tool runs: a philosopher-database step's
-                # decoy output, or the run-level FASTA / annotation (binding.py
+                # fill it before the tool runs: a database step's decoy output,
+                # or the run-level FASTA / annotation (binding.py
                 # puts them in the workflow candidate pool and the slot's
                 # `as: param:` writes the file back into params). Rejecting
                 # here made every workbench canvas run fail — the workbench
@@ -726,7 +747,7 @@ def preflight_template(
             for library in libraries:
                 if not library.is_absolute() and workspace:
                     library = Path(workspace) / library
-                note = validate_diann_library_format(library, spec.version)
+                note = validate_diann_library_format(library, spec.version, workspace_root=workspace)
                 if note:
                     warnings.append(SemanticIssue(
                         "warning", "INPUT_FORMAT_HINT",
@@ -818,8 +839,8 @@ def preflight_template(
                 ))
             # The extension lists above are per tool, or per role for the few
             # specs that carry them; a typed slot says what its role takes even
-            # when the tool as a whole takes both kinds of file (C17b/c: raw
-            # bound to MSPathFinderT's database, a FASTA bound to TopPIC's spectra).
+            # when the tool as a whole takes both kinds of file (e.g. raw
+            # bound to a database slot, or a FASTA bound to a spectra slot).
             if not refused_by_extension:
                 slot_problem = _slot_refuses_source(spec, binding, raw_paths)
                 if slot_problem:
@@ -839,11 +860,9 @@ def preflight_template(
                     f"{step.tool} inputs {compatible_extensions}",
                 ))
 
-        hook = getattr(spec, "preflight", None)
-        if hook is not None:
-            for issue in hook(graph.steps[step.step_id], graph):
-                found = SemanticIssue(issue.severity, issue.code, issue.field, issue.message)
-                (late if issue.late else errors if issue.severity == "error" else warnings).append(found)
+        for issue in _step_preflight_issues(spec, graph.steps[step.step_id], graph):
+            found = SemanticIssue(issue.severity, issue.code, issue.field, issue.message)
+            (late if issue.late else errors if issue.severity == "error" else warnings).append(found)
 
         if step.map_over == MAP_OVER_SAMPLES:
             if not has_samples:
@@ -869,9 +888,9 @@ def preflight_template(
     warnings.extend(i for i in late if i.severity != "error")
     tmt_steps = [st for st in template.steps if _capable(known_specs, st.tool, "isobaric_integration")]
 
-    # A decoy library is recognised by its prefix: what decoy-database writes and what the
-    # steps reading it look for must be the same string (WINFIX-G3E, C09). Each reader is
-    # compared only with the decoy-database its database actually binds to.
+    # A decoy library is recognised by its prefix: what a decoy-string writer writes
+    # and what the steps reading it look for must be the same string. Each reader is
+    # compared only with the decoy-writer step its database actually binds to.
     dd_steps = [st for st in template.steps
                 if _capable(known_specs, st.tool, "decoy_string_writer") and st.step_id not in reused]
     if dd_steps:
@@ -909,8 +928,7 @@ def preflight_template(
             pos = str(dd_params.get("decoy_string_position")
                       or getattr(dd_defs.get("decoy_string_position"), "default", "prefix"))
             if pos != "prefix":
-                # MSFragger, PeptideProphet (--decoy: "protein name prefix") and Philosopher
-                # database (--prefix) identify decoys by prefix only; for the other readers
+                # Decoy-prefix readers identify decoys by prefix only; for the other readers
                 # suffix support was not verified, so they only get a warning.
                 hard = [sid for sid, tool, _ in readers if _capable(known_specs, tool, "decoy_prefix_reader")]
                 soft = [sid for sid, tool, _ in readers if not _capable(known_specs, tool, "decoy_prefix_reader")]

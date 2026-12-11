@@ -102,7 +102,7 @@ def _next_attempt_n(parent_fd: int, stem: str, *, start: int = 1) -> int:
     n = max(1, start)
     while True:
         try:
-            os.stat(f"{stem}.attempt-{n}", dir_fd=parent_fd, follow_symlinks=False)
+            beneath_io.stat_entry(parent_fd, f"{stem}.attempt-{n}", follow=False)
         except FileNotFoundError:
             return n
         n += 1
@@ -144,7 +144,7 @@ def _prepare_step_dir_anchored(step_out: Path, *, only_nonempty: bool) -> Path:
     try:
         with beneath_io.open_root(step_out.parent) as pfd:
             try:
-                st = os.stat(step_out.name, dir_fd=pfd, follow_symlinks=False)
+                st = beneath_io.stat_entry(pfd, step_out.name, follow=False)
             except FileNotFoundError:
                 return step_out
             if stat.S_ISLNK(st.st_mode):

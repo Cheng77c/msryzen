@@ -24,10 +24,29 @@ from typing import Any, Iterable
 from topdown_agent.common.atomic import commit_atomic
 from topdown_agent.path_bounds import is_within_nofollow, str_within
 from topdown_agent.platform_layer import fs
+from topdown_agent.runtime.run_records import RUN_SUBDIR
 from topdown_agent.service import bounded_walk
 
 #: Free space must cover the bytes to copy plus 5 %, plus this much.
 _HEADROOM = 256 * 1024 * 1024
+LEGACY_SUBDIR = ".staging-legacy"
+STAGING_INPUTS_SUBDIR = ".staging-inputs"
+RESERVED_OUTPUT_DIRS: frozenset[str] = frozenset({RUN_SUBDIR, LEGACY_SUBDIR})
+RESERVED_STAGE_AS_DIRS: frozenset[str] = RESERVED_OUTPUT_DIRS | frozenset({STAGING_INPUTS_SUBDIR})
+_RESERVED_OUTPUT_LOWER: frozenset[str] = frozenset(d.lower() for d in RESERVED_OUTPUT_DIRS)
+_RESERVED_STAGE_AS_LOWER: frozenset[str] = frozenset(d.lower() for d in RESERVED_STAGE_AS_DIRS)
+
+
+def reserved_output_dir(rel_path: str | Iterable[str], *, allow_staging_inputs: bool = False) -> str | None:
+    """Return the reserved leading directory segment when *rel_path* enters a platform-reserved dir."""
+    import re
+
+    parts = re.split(r"[\\/]", rel_path) if isinstance(rel_path, str) else list(rel_path)
+    first = next((p for p in parts if p not in ("", ".")), "")
+    if not first:
+        return None
+    blocked = _RESERVED_OUTPUT_LOWER if allow_staging_inputs else _RESERVED_STAGE_AS_LOWER
+    return first if first.lower() in blocked else None
 
 
 _log = logging.getLogger(__name__)
@@ -198,7 +217,7 @@ def stage_indexed_database(src: Path, work: Path, *, root: Path | None = None) -
     safe_name = (src.name.isascii() and len(src.name) <= 120
                  and all(c.isalnum() or c in "._-" for c in src.name))
     name = src.name if safe_name else "database" + src.suffix.lower()
-    target = work / f".toppic-db-{uuid.uuid4().hex}-{name}"
+    target = work / f".staged-db-{uuid.uuid4().hex}-{name}"
     if not is_within_nofollow(root or work, target, allow_root=False):
         raise RemovalRefused(f"database staging escapes work directory: {target}")
     copy_path(src, target)
@@ -211,7 +230,7 @@ def indexed_database_context(src: Path, work: Path, staged: Path | None = None) 
     source_index = os.path.lexists(src.with_name(src.name + "_idx"))
     try:
         prior_index = os.path.lexists(work / (src.name + "_idx")) or any(
-            p.name.startswith(".toppic-db-") and p.name.endswith("_idx")
+            p.name.startswith(".staged-db-") and p.name.endswith("_idx")
             for p in work.iterdir()
         )
     except OSError:
@@ -507,7 +526,7 @@ def remove_staged(path: str | os.PathLike[str], *, output_root: str | os.PathLik
             ident = run_id or (ctx[2] if ctx else uuid.uuid4().hex)
             from topdown_agent.path_bounds import check_ident
             check_ident(ident, "staging run id")
-            legacy = Path(output_root) / ".staging-legacy" / ident
+            legacy = Path(output_root) / LEGACY_SUBDIR / ident
             if _link(legacy.parent) or _link(legacy):
                 raise RemovalRefused(f"legacy directory must not be a link: {legacy}")
             if not is_within_nofollow(output_root, legacy / p.name):
@@ -752,6 +771,42 @@ def staged_source(root: Path, path: Path) -> Path | None:
     """Original upstream source recorded for ``path`` inside ``root``, if any."""
     src = created_manifest(root).get(_ledger_key(root, path), {}).get("source")
     return Path(src) if isinstance(src, str) else None
+
+
+def clone_into_dir_fd(
+    src_fd: int, parent_fd: int, target_path: Path, *, src_st: os.stat_result, output_root: Path, src_path: Path,
+) -> bool:
+    """Try CoW clone from *src_fd* to *target_path* under *parent_fd*; deletes/publish go through remove_staged."""
+    from topdown_agent.platform_layer import fd as fd_helpers
+
+    if not fd_helpers.use_dir_fd():
+        return False
+    tmp = f".real-{uuid.uuid4().hex[:12]}.tmp"
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    out_fd, cloned = os.open(tmp, flags, 0o600, dir_fd=parent_fd), False
+    try:
+        cloned = fs.clone_fd(src_fd, out_fd)
+        if cloned:
+            with contextlib.suppress(OSError):
+                os.fchmod(out_fd, stat.S_IMODE(src_st.st_mode) | stat.S_IWUSR)
+                os.utime(out_fd, ns=(src_st.st_atime_ns, src_st.st_mtime_ns))
+    finally:
+        os.close(out_fd)
+    tmp_path = target_path.with_name(tmp)
+    tmp_ledger = manifest_of(output_root, tmp_path, kind="cow")
+    if not cloned:
+        discard(tmp_path, root=output_root, sources=(src_path,), manifest=tmp_ledger)
+        return False
+    try:
+        remove_staged(
+            target_path, output_root=output_root, sources=(src_path,),
+            manifest={}, replace_with=tmp_path, replacement_kind="cow",
+        )
+    except BaseException as exc:
+        discard(tmp_path, exc, root=output_root, sources=(src_path,), manifest=tmp_ledger)
+        raise
+    note_method("cow")
+    return True
 
 
 def link_or_copy(src, dst, *, mode=None):

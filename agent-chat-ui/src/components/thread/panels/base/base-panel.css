@@ -1253,7 +1253,7 @@
 }
 
 /* Red "需选数据" pill — only rendered when a tool declares an unmet
-   data requirement (see plugins/dataReqs.ts). */
+   data requirement (see workbench/lib/dataSlots.ts). */
 .bu-node__badge--warn {
   display: inline-flex;
   align-items: center;
@@ -1356,6 +1356,44 @@
   background: color-mix(in srgb, var(--warning) 10%, transparent);
   color: var(--warning);
   border-color: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+.bu-node__verify {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.bu-node__verify--ok {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 32%, transparent);
+}
+.bu-node__verify--info {
+  background: color-mix(in srgb, var(--foreground) 7%, transparent);
+  color: var(--fg-muted);
+  border-color: color-mix(in srgb, var(--foreground) 20%, transparent);
+}
+.bu-node__verify--warn {
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 34%, transparent);
+}
+.bu-node__verify-reason {
+  flex-shrink: 0;
+  margin: -4px 0 -5px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: var(--warning);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Running spinner — small ring rotating CCW. */
@@ -3154,7 +3192,8 @@
 
 .pf-row__control input[type="text"],
 .pf-row__control input[type="number"],
-.pf-row__control select {
+.pf-row__control select,
+.pf-row__control textarea {
   width: 100%;
   padding: 4px 8px;
   border: 1px solid var(--pt-border);
@@ -3164,8 +3203,14 @@
   font-size: 12px;
 }
 
+.pf-row__control textarea {
+  font-family: var(--pt-font-mono);
+  resize: vertical;
+}
+
 .pf-row__control input:disabled,
-.pf-row__control select:disabled {
+.pf-row__control select:disabled,
+.pf-row__control textarea:disabled {
   background: var(--pt-surface-muted);
   color: var(--pt-text-muted);
 }
@@ -3177,8 +3222,34 @@
 }
 
 .pf-row--error .pf-row__control input,
-.pf-row--error .pf-row__control select {
+.pf-row--error .pf-row__control select,
+.pf-row--error .pf-row__control textarea {
   border-color: var(--pt-fail, #c42b1c);
+}
+
+.pf-schema-error,
+.pf-form-errors {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--pt-fail, #c42b1c);
+  border-radius: 6px;
+  background: var(--pt-surface-muted);
+  color: var(--pt-fail, #c42b1c);
+  font-size: 12px;
+}
+
+.pf-schema-error__retry {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border: 1px solid var(--pt-border);
+  border-radius: 4px;
+  background: var(--pt-surface);
+  color: var(--pt-text-primary);
+  font-size: 11px;
+  cursor: pointer;
 }
 
 /* A subtle warm ring around the input when a hint is attached — uses the

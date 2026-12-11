@@ -33,6 +33,10 @@ def test_the_baseline_names_no_file_that_is_already_clean():
     assert sorted(set(CHECK.BASELINE) - used) == []
 
 
+def test_the_baseline_is_empty():
+    assert CHECK.BASELINE == {}
+
+
 @pytest.mark.parametrize("source, context", [
     ('def f(tool):\n    return tool == "toppic"\n', "comparison"),
     ('def f(tool):\n    return tool in ("topfd", "flashdeconv")\n', "comparison"),
@@ -64,8 +68,10 @@ def test_a_tool_name_that_is_not_a_branch_is_not_found(source):
 def test_a_new_use_in_a_clean_file_fails_the_check(tmp_path):
     """T-5: the check turns red on a file that starts branching on a tool name."""
     pkg = tmp_path / "topdown_agent"
-    (pkg / "service" / "tooldefs" / "toppic").mkdir(parents=True)
-    (pkg / "service" / "tooldefs" / "toppic" / "tool.yaml").write_text("name: toppic\n")
+    (pkg / "service").mkdir(parents=True)
+    meta = tmp_path / "packs" / "toppic-suite" / "1.0" / "tools" / "toppic" / "meta.yml"
+    meta.parent.mkdir(parents=True)
+    meta.write_text("id: toppic\n")
     (pkg / "service" / "fresh.py").write_text('def f(tool):\n    return tool == "toppic"\n')
     for top in ("runtime", "templates", "agent"):
         (pkg / top).mkdir()

@@ -210,9 +210,9 @@ describe("WorkbenchPanel templates tab", () => {
         .map((el) => el.getAttribute("data-testid"))
         .filter((id) => !id!.startsWith("wb-tpl-group-"));
     expect(ids("builtin")).toEqual(["wb-tpl-topdown-topfd"]);
-    expect(ids("fragpipe")).toEqual(["wb-tpl-fp-basic-search", "wb-tpl-fp-nonspecific-hla"]);
+    expect(ids("migrated")).toEqual(["wb-tpl-fp-basic-search", "wb-tpl-fp-nonspecific-hla"]);
     expect(ids("user")).toEqual(["wb-tpl-my-closed"]);
-    expect(within(screen.getByTestId("wb-tpl-group-fragpipe")).getByRole("button", { name: /FragPipe 迁移/ }))
+    expect(within(screen.getByTestId("wb-tpl-group-migrated")).getByRole("button", { name: /FragPipe 迁移/ }))
       .toBeInTheDocument();
 
     // Inside the FragPipe group the shared "FragPipe — " prefix is dropped
@@ -397,7 +397,7 @@ describe("WorkbenchPanel templates tab", () => {
     const groups = [...document.querySelectorAll("[data-testid^='wb-tpl-group-']")].map((el) =>
       el.getAttribute("data-testid"),
     );
-    expect(groups).toEqual(["wb-tpl-group-user", "wb-tpl-group-builtin", "wb-tpl-group-fragpipe"]);
+    expect(groups).toEqual(["wb-tpl-group-user", "wb-tpl-group-builtin", "wb-tpl-group-migrated"]);
     expect(within(screen.getByTestId("wb-tpl-group-user")).getByRole("button", { name: /我的模板/ }))
       .toBeInTheDocument();
   });

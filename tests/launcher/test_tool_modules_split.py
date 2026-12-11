@@ -29,28 +29,19 @@ DEPLOY_LINUX = REPO / "deploy" / "linux"
 MODULES_DIR = DEPLOY_LINUX / "modules"
 SPECS_DIR = MODULES_DIR / "specs"
 
-EXPECTED_DEFAULT_INNER_MODULES = frozenset({
+EXPECTED_DEFAULT_INNER_MODULES: frozenset[str] = frozenset()
+EXPECTED_OPTIONAL_INNER_MODULES = frozenset({"stats-r", "java21", "dotnet8"})
+EXPECTED_INNER_MODULES = EXPECTED_DEFAULT_INNER_MODULES | EXPECTED_OPTIONAL_INNER_MODULES
+EXPECTED_LOCK_TARGETS = ("stats-r", "java21", "dotnet8")
+REMOVED_TOOL_MODULES = (
+    "topdown",
+    "bottomup-open",
     "raw-converter",
     "toppic",
     "openms",
     "informed-proteomics",
     "sage",
     "fragpipe-open",
-    "stats-r",
-})
-EXPECTED_OPTIONAL_INNER_MODULES = frozenset({
-    "java21",
-    "dotnet8",
-})
-EXPECTED_INNER_MODULES = EXPECTED_DEFAULT_INNER_MODULES | EXPECTED_OPTIONAL_INNER_MODULES
-EXPECTED_LOCK_TARGETS = (
-    "openms",
-    "sage",
-    "philosopher",
-    "easypqp",
-    "stats-r",
-    "java21",
-    "dotnet8",
 )
 SPEC_HEADER_RE = re.compile(r"^#\s*spec:\s*(\S+)\s+\(sha256:([0-9a-f]{64})\)\s*$", re.MULTILINE)
 HEREDOC_SPEC_RE = re.compile(r"cat > \"\$SPEC_JSON\" <<'EOF'\n(.*?)\nEOF", re.DOTALL)
@@ -76,38 +67,6 @@ def _extract_inner_build_specs() -> dict[str, dict[str, Any]]:
         parsed = json.loads(match.group(1))
         specs[str(parsed["name"])] = parsed
     return specs
-
-
-def _make_fake_wintools_tar(dest: Path) -> Path:
-    src = dest.parent / "wintools-src"
-    pwiz = src / "ProteoWizard_Win"
-    ip_dir = src / "InformedProteomics"
-    pwiz.mkdir(parents=True, exist_ok=True)
-    ip_dir.mkdir(parents=True, exist_ok=True)
-    (pwiz / "msconvert.exe").write_bytes(b"MZ-pwiz")
-    for eula in ("EULA.RawFileReader", "EULA.MHDAC", "EULA.TimsSDK"):
-        (pwiz / eula).write_text(f"{eula} text\n", encoding="utf-8")
-    for exe in ("PbfGen.exe", "ProMex.exe", "MSPathFinderT.exe"):
-        (ip_dir / exe).write_bytes(b"MZ-ip")
-    (ip_dir / "RawFileReaderLicense.doc").write_bytes(b"thermo-doc")
-    with tarfile.open(dest, "w") as tf:
-        tf.add(pwiz, arcname="ProteoWizard_Win")
-        tf.add(ip_dir, arcname="InformedProteomics")
-    return dest
-
-
-def _make_fake_toppic_tar(dest: Path) -> Path:
-    src = dest.parent / "toppic-src"
-    (src / "bin").mkdir(parents=True, exist_ok=True)
-    for name in ("topfd", "toppic"):
-        p = src / "bin" / name
-        p.write_text("#!/bin/sh\necho ok\n", encoding="utf-8")
-        p.chmod(0o755)
-    (src / "LICENSE").write_text("Apache-2.0\n", encoding="utf-8")
-    with tarfile.open(dest, "w:gz") as tf:
-        for item in sorted(src.rglob("*")):
-            tf.add(item, arcname=item.relative_to(src).as_posix())
-    return dest
 
 
 def _sample_bundle() -> dict[str, Any]:
@@ -164,77 +123,32 @@ def _build_synthetic_fragment(
     return mt.build_release_fragment(manifest, tarball_path=tar_path)
 
 
-def test_split_module_specs_have_expected_granularity_and_open_defaults() -> None:
+def test_runtime_only_module_specs_have_no_tool_modules() -> None:
     specs = _extract_inner_build_specs()
     assert set(specs) == EXPECTED_INNER_MODULES
-    assert "topdown" not in specs
-    assert "bottomup-open" not in specs
+    for removed in REMOVED_TOOL_MODULES:
+        assert removed not in specs
 
     for mod_name, spec in specs.items():
         expected_default = mod_name in EXPECTED_DEFAULT_INNER_MODULES
         assert spec["default"] is expected_default, (
             f"module {mod_name!r} expected default={expected_default}, got {spec['default']!r}"
         )
+        assert spec["depends"] == []
+        assert spec["vendor_licenses"] == []
+        assert "tools" not in spec or spec["tools"] == {}
 
-    raw_conv = specs["raw-converter"]
-    assert raw_conv["depends"] == ["wine"]
-    assert {"thermo", "bruker"} <= set(raw_conv["vendor_licenses"])
-    assert raw_conv["conda_envs"] == []
-    assert raw_conv["roots"] == {"proteowizard": "ProteoWizard_Win"}
-    assert set(raw_conv["tools"]) == {"msconvert"}
-    assert raw_conv["tools"]["msconvert"]["launcher"] == "wine"
-
-    toppic = specs["toppic"]
-    assert toppic["depends"] == []
-    assert toppic["vendor_licenses"] == []
-    assert toppic["conda_envs"] == []
-    assert set(toppic["tools"]) == {"topfd", "toppic"}
-    assert all("launcher" not in meta for meta in toppic["tools"].values())
-
-    openms = specs["openms"]
-    assert openms["depends"] == []
-    assert openms["vendor_licenses"] == []
-    assert openms["conda_envs"] == ["openms"]
-    assert openms["env_paths"] == {"OPENMS_DATA_PATH": "openms/share/OpenMS"}
-    assert set(openms["tools"]) == {"flashdeconv", "decoy-database"}
-    assert all("launcher" not in meta for meta in openms["tools"].values())
-
-    ip_spec = specs["informed-proteomics"]
-    assert ip_spec["depends"] == ["wine"]
-    assert ip_spec["vendor_licenses"] == ["thermo"]
-    assert set(ip_spec["tools"]) == {"pbfgen", "promex", "mspathfindert"}
-
-    sage = specs["sage"]
-    assert sage["depends"] == []
-    assert sage["vendor_licenses"] == []
-    assert sage["conda_envs"] == ["sage"]
-    assert sage["roots"] == {"sage": "sage/bin"}
-    assert set(sage["tools"]) == {"sage"}
-
-    fp = specs["fragpipe-open"]
-    assert fp["depends"] == []
-    assert fp["vendor_licenses"] == []
-    assert fp["conda_envs"] == ["philosopher", "easypqp"]
-    assert "sage" not in fp["tools"]
-    assert set(fp["tools"]) == {
-        "percolator",
-        "easypqp",
-        "philosopher-database",
-        "philosopher-report",
-        "peptideprophet",
-        "proteinprophet",
-        "iprophet",
-        "abacus",
-        "freequant",
-        "labelquant",
-    }
+    assert set(specs["stats-r"]["runtimes"]) == {"rscript"}
+    assert set(specs["java21"]["runtimes"]) == {"java"}
+    assert set(specs["dotnet8"]["runtimes"]) == {"dotnet"}
 
 
-def test_split_conda_specs_and_locks_pass_offline_verification() -> None:
+def test_runtime_conda_specs_and_locks_pass_offline_verification() -> None:
     lv = _load_script_module("linux_lock_verify", DEPLOY_LINUX / "lock_verify.py")
 
-    assert not (SPECS_DIR / "bu-tools.spec.yml").exists()
-    assert not (SPECS_DIR / "bu-tools.lock").exists()
+    for removed in ("bu-tools", "openms", "sage", "philosopher", "easypqp"):
+        assert not (SPECS_DIR / f"{removed}.spec.yml").exists()
+        assert not (SPECS_DIR / f"{removed}.lock").exists()
 
     for name in EXPECTED_LOCK_TARGETS:
         spec_path = SPECS_DIR / f"{name}.spec.yml"
@@ -252,59 +166,20 @@ def test_split_conda_specs_and_locks_pass_offline_verification() -> None:
         assert header.group(1) == spec_path.name
         assert header.group(2) == lv.sha256_file(spec_path)
 
-    sage_files = {e.filename for e in lv.parse_conda_lock((SPECS_DIR / "sage.lock").read_text(encoding="utf-8"))}
-    assert any(fn.startswith("sage-proteomics-0.14.7-") for fn in sage_files)
-    assert not any(fn.startswith("philosopher-") for fn in sage_files)
-
-    phil_files = {
-        e.filename for e in lv.parse_conda_lock((SPECS_DIR / "philosopher.lock").read_text(encoding="utf-8"))
-    }
-    assert any(fn.startswith("philosopher-5.1.0-") for fn in phil_files)
-    assert not any(fn.startswith("sage-proteomics-") for fn in phil_files)
-
     lock_script = (MODULES_DIR / "lock-modules.sh").read_text(encoding="utf-8")
-    assert "bu-tools" not in lock_script
+    for removed in ("bu-tools", "openms", "sage", "philosopher", "easypqp"):
+        assert removed not in lock_script
     for name in EXPECTED_LOCK_TARGETS:
         assert name in lock_script
 
 
-def test_build_module_host_mode_builds_tarball_modules_and_rejects_legacy_names(tmp_path: Path) -> None:
-    wintools = _make_fake_wintools_tar(tmp_path / "wintools.tar")
-    toppic_tar = _make_fake_toppic_tar(tmp_path / "toppic-suite-1.8.1-ubuntu22.04-x86_64.tar.gz")
+def test_build_module_rejects_removed_tool_modules(tmp_path: Path) -> None:
     out_dir = tmp_path / "out"
     build_sh = str(MODULES_DIR / "build-module.sh")
 
-    for mod_name, extra_args in (
-        ("raw-converter", ["--wintools", str(wintools)]),
-        ("toppic", ["--toppic-tar", str(toppic_tar)]),
-        ("informed-proteomics", ["--wintools", str(wintools)]),
-    ):
-        res = subprocess.run(
-            ["bash", build_sh, mod_name, "--out-dir", str(out_dir), *extra_args],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        assert res.returncode == 0, f"{mod_name} failed:\nstdout={res.stdout}\nstderr={res.stderr}"
-        frag = json.loads((out_dir / f"{mod_name}-module.json").read_text(encoding="utf-8"))
-        assert frag["name"] == mod_name
-        assert frag["default"] is True
-        assert (out_dir / frag["payload"]["file"]).is_file()
-        assert (out_dir / f"{frag['payload']['file']}.sha256").is_file()
-
-    raw_frag = json.loads((out_dir / "raw-converter-module.json").read_text(encoding="utf-8"))
-    assert raw_frag["depends"] == ["wine"]
-    assert {"thermo", "bruker"} <= set(raw_frag["vendor_licenses"])
-    assert sorted(raw_frag["tools"]) == ["msconvert"]
-
-    toppic_frag = json.loads((out_dir / "toppic-module.json").read_text(encoding="utf-8"))
-    assert toppic_frag["depends"] == []
-    assert toppic_frag["vendor_licenses"] == []
-    assert sorted(toppic_frag["tools"]) == ["topfd", "toppic"]
-
-    for legacy in ("topdown", "bottomup-open"):
+    for removed in REMOVED_TOOL_MODULES:
         bad = subprocess.run(
-            ["bash", build_sh, legacy, "--out-dir", str(out_dir)],
+            ["bash", build_sh, removed, "--out-dir", str(out_dir)],
             capture_output=True,
             text=True,
             check=False,
@@ -312,17 +187,8 @@ def test_build_module_host_mode_builds_tarball_modules_and_rejects_legacy_names(
         assert bad.returncode != 0
         assert "unsupported module" in bad.stderr
 
-    missing_perc = subprocess.run(
-        ["bash", build_sh, "fragpipe-open", "--out-dir", str(out_dir)],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert missing_perc.returncode != 0
-    assert "--percolator-tar" in missing_perc.stderr
 
-
-def test_make_release_assembles_all_split_modules_and_closure_avoids_wine_for_native_tools(
+def test_make_release_assembles_runtime_modules_and_allows_empty_modules(
     tmp_path: Path,
 ) -> None:
     mt = _load_script_module("linux_module_tool_split", MODULES_DIR / "module_tool.py")
@@ -349,29 +215,45 @@ def test_make_release_assembles_all_split_modules_and_closure_avoids_wine_for_na
     release_doc = mr.assemble_release(_sample_bundle(), fragments)
     assert mr.validate_release_manifest(release_doc) == []
     assert set(release_doc["modules"]) == EXPECTED_INNER_MODULES | {"wine"}
+    assert release_doc["restricted"] == {}
 
     parsed = parse_release_manifest(release_doc)
     assert set(parsed.default_module_names) == EXPECTED_DEFAULT_INNER_MODULES | {"wine"}
-
-    for native_req in (["toppic"], ["openms"], ["toppic", "openms"], ["sage"], ["fragpipe-open"]):
-        closure = resolve_module_closure(parsed, native_req)
-        names = tuple(m.name for m in closure)
-        assert "wine" not in names
+    for req in (["stats-r"], ["java21"], ["dotnet8"]):
+        closure = resolve_module_closure(parsed, req)
+        assert "wine" not in tuple(m.name for m in closure)
         assert modules_requiring_vendor_acceptance(closure) == ()
 
-    assert tuple(m.name for m in resolve_module_closure(parsed, ["raw-converter"])) == ("wine", "raw-converter")
-    assert tuple(m.name for m in resolve_module_closure(parsed, ["informed-proteomics"])) == (
-        "wine",
-        "informed-proteomics",
+    # Empty module list is also valid when shipping base offline packs only.
+    empty_doc = mr.assemble_release(_sample_bundle(), [])
+    assert mr.validate_release_manifest(empty_doc) == []
+    assert empty_doc["modules"] == {}
+
+    # T-5 red check: unknown dependency must still fail validation.
+    broken = _build_synthetic_fragment(
+        mt,
+        tmp_path / "broken",
+        {
+            "name": "dep-test",
+            "version": "1.0.0",
+            "depends": ["missing-runtime"],
+            "default": False,
+            "vendor_licenses": [],
+            "runtimes": {
+                "dummy": {
+                    "binary": "bin/dummy",
+                    "version": "1.0.0",
+                    "license": "MIT",
+                    "license_file": "licenses/dummy.txt",
+                }
+            },
+        },
     )
-
-    # T-5 red check: release containing raw-converter without wine must fail validation.
-    without_wine = [frag for frag in fragments if frag["name"] != "wine"]
-    with pytest.raises(mr.ReleaseSchemaError, match="unknown dependency 'wine'"):
-        mr.assemble_release(_sample_bundle(), without_wine)
+    with pytest.raises(mr.ReleaseSchemaError, match="unknown dependency 'missing-runtime'"):
+        mr.assemble_release(_sample_bundle(), [broken])
 
 
-def test_config_gen_supports_zero_wine_native_split_modules(tmp_path: Path) -> None:
+def test_config_gen_supports_runtime_modules_without_wine_or_tools_sections(tmp_path: Path) -> None:
     paths = make_test_paths(tmp_path / "split-native")
     runtime = make_fake_runtime(paths.data_dir)
     modules_root = paths.data_dir / "modules"
@@ -389,52 +271,43 @@ def test_config_gen_supports_zero_wine_native_split_modules(tmp_path: Path) -> N
         )
         return mod_dir
 
-    toppic_dir = install_mod(
-        "toppic",
+    java_dir = install_mod(
+        "java21",
         "111111111111",
         {
-            "version": "1.8.1",
+            "version": "21.0.5",
             "default": False,
-            "tools": {
-                "topfd": {"binary": "toppic-suite/bin/topfd", "version": "1.8.1"},
-                "toppic": {"binary": "toppic-suite/bin/toppic", "version": "1.8.1"},
-            },
+            "runtimes": {"java": {"binary": "bin/java", "version": "21.0.5"}},
         },
-        ("toppic-suite/bin/topfd", "toppic-suite/bin/toppic"),
+        ("bin/java",),
     )
-    openms_dir = install_mod(
-        "openms",
+    dotnet_dir = install_mod(
+        "dotnet8",
         "222222222222",
         {
-            "version": "3.5.0",
+            "version": "8.0.10",
             "default": False,
-            "env_paths": {"OPENMS_DATA_PATH": "openms/share/OpenMS"},
-            "tools": {
-                "flashdeconv": {"binary": "openms/bin/FLASHDeconv", "version": "3.5.0"},
-                "decoy-database": {"binary": "openms/bin/DecoyDatabase", "version": "3.5.0"},
-            },
+            "runtimes": {"dotnet": {"binary": "bin/dotnet", "version": "8.0.10"}},
         },
-        ("openms/bin/FLASHDeconv", "openms/bin/DecoyDatabase"),
+        ("bin/dotnet",),
     )
-    (openms_dir / "openms" / "share" / "OpenMS").mkdir(parents=True, exist_ok=True)
-    sage_dir = install_mod(
-        "sage",
+    r_dir = install_mod(
+        "stats-r",
         "333333333333",
         {
-            "version": "0.14.7",
-            "default": False,
-            "roots": {"sage": "sage/bin"},
-            "tools": {"sage": {"binary": "sage/bin/sage", "version": "0.14.7"}},
+            "version": "4.4.0",
+            "default": True,
+            "runtimes": {"rscript": {"binary": "bin/Rscript", "version": "4.4.0"}},
         },
-        ("sage/bin/sage",),
+        ("bin/Rscript",),
     )
     (paths.data_dir / "installed.json").write_text(
         json.dumps({
             "schema": 1,
             "modules": {
-                "toppic": {"digest": "111111111111", "version": "1.8.1"},
-                "openms": {"digest": "222222222222", "version": "3.5.0"},
-                "sage": {"digest": "333333333333", "version": "0.14.7"},
+                "java21": {"digest": "111111111111", "version": "21.0.5"},
+                "dotnet8": {"digest": "222222222222", "version": "8.0.10"},
+                "stats-r": {"digest": "333333333333", "version": "4.4.0"},
             },
         }),
         encoding="utf-8",
@@ -442,12 +315,14 @@ def test_config_gen_supports_zero_wine_native_split_modules(tmp_path: Path) -> N
 
     out = generate_tool_service_config(runtime, paths)
     parsed = tomllib.loads(out.read_text(encoding="utf-8"))
-    assert set(parsed["supply"]["bundled"]) == {"decoy-database", "flashdeconv", "sage", "topfd", "toppic"}
-    assert parsed["tools"]["toppic"]["binary"] == str((toppic_dir / "toppic-suite" / "bin" / "toppic").resolve())
-    assert parsed["tools"]["sage"]["binary"] == str((sage_dir / "sage" / "bin" / "sage").resolve())
-    assert parsed["roots"]["sage"] == str((sage_dir / "sage" / "bin").resolve())
-    assert parsed["env"]["OPENMS_DATA_PATH"] == str((openms_dir / "openms" / "share" / "OpenMS").resolve())
-    assert "WINEPREFIX" not in parsed["env"]
+    assert "tools" not in parsed
+    assert "roots" not in parsed
+    assert parsed["supply"]["bundled"] == []
+    assert parsed["supply"]["tools_root"] == str(paths.tools_dir)
+    assert parsed["supply"]["java"] == str((java_dir / "bin" / "java").resolve())
+    assert parsed["supply"]["dotnet"] == str((dotnet_dir / "bin" / "dotnet").resolve())
+    assert parsed["supply"]["rscript"] == str((r_dir / "bin" / "Rscript").resolve())
+    assert "WINEPREFIX" not in parsed.get("env", {})
 
     svc = ToolService.from_config_file(out, verify_binaries=False)
-    assert svc.config.binaries["sage"].launcher is None
+    assert svc.config.binaries == {}

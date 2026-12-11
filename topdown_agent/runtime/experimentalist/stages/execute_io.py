@@ -1,4 +1,4 @@
-"""File and parameter helpers for the TopFD -> TopPIC execute stage."""
+"""File and parameter helpers for the deconvolution -> search execute stage."""
 from __future__ import annotations
 
 import errno
@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import stat
+import sys
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -18,10 +19,12 @@ from typing import Any
 
 from topdown_agent.analysis.proteoform import analyze_toppic_proteoforms
 from topdown_agent.config import settings
+from topdown_agent.platform_layer import fd as _fd_platform
 from topdown_agent.runtime import run_io
 from topdown_agent.runtime.experimentalist import evidence as E
 from topdown_agent.runtime.experimentalist import knobs
 from topdown_agent.runtime.experimentalist import trials as T
+from topdown_agent.runtime.experimentalist.tool_roles import DECONV_TOOL, SEARCH_TOOL
 from topdown_agent.service import beneath_io, sandbox, toolsandbox_host
 
 logger = logging.getLogger(__name__)
@@ -78,24 +81,24 @@ def anchor_scopes(anchors: tuple[Path, ...] | list[Path] | Path | None) -> Itera
         yield
 
 
+def _fd_path(fd: int) -> str:
+    return f"/proc/self/fd/{fd}" if sys.platform.startswith("linux") else str(_fd_platform.fd_real_path(fd))
+
+
 @contextmanager
-def open_confined_fd_path(
-    root: Path, rel: str | os.PathLike[str], *, anchor: Path | None = None,
-) -> Iterator[str]:
-    """Open *rel* strictly beneath *root* and yield its ``/proc/self/fd/<fd>`` path."""
+def open_confined_fd_path(root: Path, rel: str | os.PathLike[str], *, anchor: Path | None = None) -> Iterator[str]:
+    """Open *rel* strictly beneath *root* and yield a readable path for the open descriptor."""
     need = anchor is not None or active_workspace_anchor(target=root) is None
     ancs = resolve_run_anchors(anchor, root) if need else ()
     with anchor_scopes(ancs):
         fd = beneath_io.open_read_beneath(root, rel)
     try:
-        yield f"/proc/self/fd/{fd}"
+        yield _fd_path(fd)
     finally:
         os.close(fd)
 
 
-def existing_file_beneath(
-    path: Any, *, roots: tuple[Path, ...] = (), anchor: Path | None = None,
-) -> str | None:
+def existing_file_beneath(path: Any, *, roots: tuple[Path, ...] = (), anchor: Path | None = None) -> str | None:
     """Return *path* as a string when it refers to a regular file inside run *roots*."""
     if not isinstance(path, str) or not path.strip():
         return None
@@ -281,18 +284,18 @@ def _internal_loc_and_anchors(
 
 
 def _open_unanchored_dir_and_stat(path: Path) -> tuple[int, str, os.stat_result]:
-    raw = os.fspath(path)
-    if "\x00" in raw or "\\" in raw or not path.name or ".." in Path(raw).parts:
+    raw, bad_bs = os.fspath(path), "\\" in os.fspath(path) and not beneath_io._accept_backslash()
+    if "\x00" in raw or bad_bs or not path.name or ".." in Path(raw).parts:
         logger.warning("Refusing invalid unanchored customer input path %s", path)
         raise toolsandbox_host.ProgramLocationRefused("path refused: invalid customer input path")
     abs_p = Path(os.path.abspath(raw))
     try:
-        dfd = beneath_io.open_dir(abs_p.parent, ".", anchor=Path("/"))
+        dfd = beneath_io.open_dir(abs_p.parent, ".", anchor=Path(abs_p.anchor or "/"))
     except beneath_io.BeneathPathError as exc:
         logger.warning("Refusing unanchored customer input with symlink ancestor %s: %s", path, exc)
         raise toolsandbox_host.ProgramLocationRefused("path refused: unanchored symlink in customer input") from exc
     try:
-        st = os.stat(abs_p.name, dir_fd=dfd, follow_symlinks=False)
+        st = beneath_io.stat_entry(dfd, abs_p.name, follow=False)
         if stat.S_ISLNK(st.st_mode):
             logger.warning("Refusing unanchored symlink customer input %s", path)
             raise toolsandbox_host.ProgramLocationRefused("path refused: unanchored symlink customer input")
@@ -309,7 +312,7 @@ def _unanchored_customer_op(path: Path, *, open_stream: bool, binary: bool = Fal
         toolsandbox_host.validate_host_read_path(path, toolsandbox_host.build_host_policy(None))
         if not open_stream:
             return st
-        fd = os.open(leaf, os.O_RDONLY | beneath_io._NOFOLLOW, dir_fd=dfd)
+        fd = beneath_io.open_read(dfd, leaf)
         mode = "rb" if binary else "r"
         stream = os.fdopen(fd, mode, encoding=None if binary else "utf-8", errors=None if binary else errors)
         fd = -1
@@ -435,9 +438,8 @@ class _Done:
 
 
 def _spectra_sha(msalign: Path, *, roots: tuple[Path, ...] = ()) -> str:
-    """Hash of the spectra, not the file: TopFD's header carries a timestamp and
-    the parameters, so two configurations that deconvolute identically still
-    write different files."""
+    """Hash of the spectra, not the file: the deconvolution header carries a timestamp
+    and the parameters, so two identical deconvolutions still write different files."""
     with run_io.open_read_path(msalign, roots=roots, errors="replace") as fh:
         text = fh.read()
     first = text.find("BEGIN IONS")
@@ -445,7 +447,7 @@ def _spectra_sha(msalign: Path, *, roots: tuple[Path, ...] = ()) -> str:
 
 
 def _read_done(art: Path, identity: dict[str, Any] | None = None, verified: bool = False) -> _Done | None:
-    """A published TopFD artifact, or None if there is none it can trust: the
+    """A published deconvolution artifact, or None if it cannot be trusted: the
     marker must name an existing msalign, carry the same input identity, and
     (unless this process already checked it) hash to the recorded spectra."""
     try:
@@ -461,7 +463,7 @@ def _read_done(art: Path, identity: dict[str, Any] | None = None, verified: bool
     msalign = art / rel
     sha = str(meta.get("msalign_sha") or "")
     if not verified and (not sha or _spectra_sha(msalign, roots=(art,)) != sha):
-        logger.warning("topfd artifact %s does not match its marker; recomputing", art.name)
+        logger.warning("%s artifact %s does not match its marker; recomputing", DECONV_TOOL, art.name)
         return None
     return _Done(msalign=msalign, diagnostics=dict(meta.get("diagnostics") or {}), sha=sha)
 
@@ -479,9 +481,9 @@ def _stat_optional_beneath(path: Path) -> bool:
 
 
 def _topfd_output_problem(returncode: int, msalign: Path) -> str:
-    """Why a TopFD run's output cannot be used ("" when it can)."""
+    """Why a deconvolution run's output cannot be used ("" when it can)."""
     if returncode != 0:
-        return f"topfd exited rc={returncode}"
+        return f"{DECONV_TOOL} exited rc={returncode}"
     if not _stat_optional_beneath(msalign):
         return f"no {msalign.name} (an MS1-only or aborted run)"
     if not _stat_optional_beneath(msalign.with_suffix(".feature")):
@@ -491,9 +493,9 @@ def _topfd_output_problem(returncode: int, msalign: Path) -> str:
     blocks = text.count("BEGIN IONS")
     if blocks == 0 or blocks != text.count("END IONS"):
         return f"{msalign.name} holds {blocks} spectrum blocks, some unterminated or none"
-    # TopFD writes one block per MS/MS scan, but may drop a scan it cannot
-    # process (PXD002768 F36: 394 blocks for 395 scans, in every TopFD run of it).
-    # A small shortfall is that; a large one, or any excess, is a broken output.
+    # Deconvolution writes one block per MS/MS scan, but may drop a scan it cannot
+    # process (e.g. 394 blocks for 395 scans). A small shortfall is expected; a
+    # large one, or any excess, indicates broken output.
     m = _MSMS_SCANS_RE.search(text[:5000])
     if m:
         scans = int(m.group(1))
@@ -558,7 +560,7 @@ def _topfd_instrument_profile(msalign: Path, mzml_path: Path | None, *, roots: t
     target = mzml_path if mzml_path is not None else msalign.with_name(_sibling_mzml_name(msalign.name))
     try:
         with open_customer_input_stream(target, src_roots=roots, binary=True) as fh:
-            return detect_instrument_class_from_mzml(f"/proc/self/fd/{fh.fileno()}") or "unknown"
+            return detect_instrument_class_from_mzml(_fd_path(fh.fileno())) or "unknown"
     except (FileNotFoundError, OSError):
         return "unknown"
 
@@ -570,14 +572,14 @@ def _analyze_topfd_feature_fd(
     feat = msalign.with_suffix(".feature")
     try:
         with open_customer_input_stream(feat, src_roots=roots, binary=True) as fh:
-            res = analyze_topfd_feature_quality(f"/proc/self/fd/{fh.fileno()}", profile_override=profile)
+            res = analyze_topfd_feature_quality(_fd_path(fh.fileno()), profile_override=profile)
             _collect_metric_values(res, out)
     except FileNotFoundError:
         pass
 
 
 def _topfd_diagnostics(
-    msalign: Path, *, mzml_path: Path | None = None, roots: tuple[Path, ...] = ()
+    msalign: Path, *, mzml_path: Path | None = None, roots: tuple[Path, ...] = (),
 ) -> dict[str, float]:
     """Numeric deconvolution metrics for the reasoning stages (steering, not targets)."""
     out: dict[str, float] = {}
@@ -585,13 +587,13 @@ def _topfd_diagnostics(
         from topdown_agent.analysis.msalign import analyze_msalign_quality
         profile = _topfd_instrument_profile(msalign, mzml_path, roots=roots)
         with open_customer_input_stream(msalign, src_roots=roots, binary=True) as fh:
-            ms_fd_path = f"/proc/self/fd/{fh.fileno()}"
+            ms_fd_path = _fd_path(fh.fileno())
             _collect_metric_values(analyze_msalign_quality(ms_fd_path, profile_override=profile), out)
             _analyze_topfd_feature_fd(msalign, profile, out, roots=roots)
             if (peaks := _median_peaks_fd(ms_fd_path)) is not None:
                 out["median_peaks_per_spectrum"] = peaks
     except Exception:  # noqa: BLE001 — diagnostics are advisory
-        logger.warning("topfd diagnostics failed for %s", msalign, exc_info=True)
+        logger.warning("%s diagnostics failed for %s", DECONV_TOOL, msalign, exc_info=True)
     return out
 
 
@@ -615,10 +617,10 @@ def _median_peaks_fd(fd_path: str) -> float | None:
 
 
 def _suspect_topfd_gain(ref: T.Trial, new: T.Trial) -> bool:
-    """A TopFD change that raised the isotope-shift share by more than
+    """A deconvolution change that raised the isotope-shift share by more than
     SUSPECT_ISOTOPE_RISE: its extra identifications may be precursors assigned
     one isotope off, which the target-decoy FDR does not see."""
-    if T.normalize(ref.config).get("topfd") == T.normalize(new.config).get("topfd"):
+    if T.normalize(ref.config).get(DECONV_TOOL) == T.normalize(new.config).get(DECONV_TOOL):
         return False
     a = ref.diagnostics.get("isotope_error_fraction")
     b = new.diagnostics.get("isotope_error_fraction")
@@ -626,16 +628,18 @@ def _suspect_topfd_gain(ref: T.Trial, new: T.Trial) -> bool:
 
 
 def flat_params(config: T.Config) -> dict[str, Any]:
-    """The legacy flat view of a configuration: TopPIC knobs by bare name, TopFD
-    knobs as `topfd.<name>`. Kept for readers of `best_params`."""
-    return {**dict(config.get("toppic") or {}), **{f"topfd.{k}": v for k, v in (config.get("topfd") or {}).items()}}
+    """Legacy flat view: search knobs by bare name, deconvolution knobs prefixed."""
+    return {
+        **dict(config.get(SEARCH_TOOL) or {}),
+        **{f"{DECONV_TOOL}.{k}": v for k, v in (config.get(DECONV_TOOL) or {}).items()},
+    }
 
 
 _flat = flat_params
 
 
 def topfd_idempotency_key(dataset_id: str, topfd_params: dict[str, Any]) -> str:
-    """Stable fingerprint of (dataset, normalized TopFD params) for deconv reuse."""
+    """Stable fingerprint of (dataset, normalized deconvolution params) for reuse."""
     norm = json.dumps({"d": dataset_id, "p": dict(sorted(topfd_params.items()))}, sort_keys=True, default=str)
     return hashlib.sha1(norm.encode("utf-8")).hexdigest()[:16]
 
@@ -647,9 +651,8 @@ def _subsample_msalign(src: Path, dst: Path, fraction: float, seed: int, *, src_
     """Write ``dst`` keeping about ``fraction`` of ``src``'s MS2 spectrum blocks.
 
     A block is kept when a seeded hash of its spectrum id falls below
-    ``fraction``, so subsample ``seed`` holds the same spectra under every TopFD
-    configuration (spectrum ids are scan-derived and do not change with the
-    deconvolution). Header and block order are kept. FR-3 noise band only.
+    ``fraction``, so subsample ``seed`` holds the same spectra under every
+    deconvolution config (spectrum ids are scan-derived). FR-3 noise band only.
     """
     with open_customer_input_stream(src, src_roots=src_roots, errors="replace") as fh:
         text = fh.read()
@@ -679,14 +682,14 @@ def _render_value(v: Any) -> str:
 
 
 def _build_topfd_args(topfd_params: dict[str, Any]) -> list[str]:
-    """Map TopFD param names -> CLI flags via the knob registry (TopFD 1.8.1).
+    """Map deconvolution param names -> CLI flags via the knob registry.
 
     Unknown names are dropped here, but nothing unknown should reach this point:
     plans are validated against the same registry before they are proposed.
     """
     args: list[str] = []
     for k, v in topfd_params.items():
-        info = knobs.get("topfd", k)
+        info = knobs.get(DECONV_TOOL, k)
         if info is None or info.flag is None or v is None:
             continue
         if info.type == "bool":
@@ -698,17 +701,11 @@ def _build_topfd_args(topfd_params: dict[str, Any]) -> list[str]:
 
 
 def _normalize_param_keys(params: dict[str, Any]) -> dict[str, Any]:
-    """Strip a `toppic.`/`topfd.` namespace off plan parameter keys.
-
-    The knob universe is presented to the reasoning stages as `toppic.num_shift`,
-    and plans came back naming their params the same way. Nothing downstream
-    recognised that form, so every parameter was dropped on the way to toppic and
-    a run's candidates all returned the baseline count while its trace showed a
-    varied search.
-    """
+    """Strip a `<tool>.` namespace prefix off plan parameter keys."""
+    prefixes = tuple(f"{tool}." for tool in knobs.TOOLS)
     out: dict[str, Any] = {}
     for k, v in params.items():
-        out.setdefault(k.split(".", 1)[1] if k.startswith(("toppic.", "topfd.")) else k, v)
+        out.setdefault(k.split(".", 1)[1] if k.startswith(prefixes) else k, v)
     return out
 
 
@@ -750,7 +747,7 @@ def _apply_ptm_strategy(eff: dict[str, Any], args: list[str], work_dir: Path | N
 
 
 def _build_args(op_args: dict[str, Any], work_dir: Path | None = None, *, write_files: bool = True) -> list[str]:
-    """Map runner-side param names to toppic CLI flags; set write_files=False for flag-only probing."""
+    """Map runner-side param names to search CLI flags; set write_files=False for flag-only probing."""
     args: list[str] = []
     # Derived from the knob registry rather than kept alongside it: a knob the
     # search space offers is runnable by construction.
@@ -760,8 +757,7 @@ def _build_args(op_args: dict[str, Any], work_dir: Path | None = None, *, write_
     _apply_ptm_strategy(effective, args, work_dir, write=write_files)
     for k, v in effective.items():
         if k in flag_map and v is not None:
-            # None is how a plan says "leave this unset"; rendering it produced
-            # `--fixed-mod None`, and toppic exited rc=1.
+            # None means "leave unset"; rendering it passed `--fixed-mod None` and failed.
             args.extend([flag_map[k], _render_value(v)])
         elif k in bool_flags and v:
             args.append(bool_flags[k])
@@ -782,7 +778,8 @@ def parse_all_metrics_path(fd_path: str) -> dict[str, float]:
     if result.error:
         return {}
     return {
-        m.id: float(m.value) for m in result.metrics
+        m.id: float(m.value)
+        for m in result.metrics
         if isinstance(m.value, (int, float)) and not isinstance(m.value, bool)
     }
 

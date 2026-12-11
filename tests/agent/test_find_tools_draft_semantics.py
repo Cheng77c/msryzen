@@ -7,9 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-import yaml
 
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent.tools.find_tools import build_find_tools
 from topdown_agent.runtime.skills import parse_manifest
 from topdown_agent.workspace import Workspace
@@ -38,9 +37,7 @@ def _adapter(tmp_path: Path, with_draft: bool = True) -> SimpleNamespace:
     ws_root = tmp_path / "ws"
     ws_root.mkdir(parents=True, exist_ok=True)
     if with_draft:
-        d = ws_root / ".msryzen" / "toolpacks" / "draft-cli"
-        d.mkdir(parents=True)
-        write_tool_yaml(d, yaml.safe_dump(DRAFT_PACK, sort_keys=False))
+        write_pack_from_legacy(ws_root / ".msryzen" / "toolpacks", DRAFT_PACK)
     ws = Workspace(workspace_root=str(ws_root))
     return SimpleNamespace(
         _workspace_root=ws_root,

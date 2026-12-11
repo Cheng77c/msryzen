@@ -1,7 +1,7 @@
 # 第三方 skill 来源与改动记录
 
-本目录下的 skill 分两类：项目自有（`toppic` / `topfd` / `flashdeconv` /
-`mspathfindert` / `ptm` / `result-analysis`），以及从上游 vendor 进来的。
+本目录下的 skill 分两类：项目自有（`tool:toppic` / `tool:topfd` / `tool:flashdeconv` /
+`tool:mspathfindert` / `ptm` / `result-analysis`），以及从上游 vendor 进来的。
 后者逐一列在下面，含许可证、取用版本、以及**我们做了哪些修改**。
 
 每个 vendored skill 目录内保留一份上游 `LICENSE`。
@@ -127,9 +127,9 @@ R 只有 `limma`。
   `bio-proteomics-spectral-libraries` 的正文用到 `koinapy`（需连 Koina 在线服务，
   断网时不可用）。两者已装入系统环境。
 - `statistical-analysis` 有一段贝叶斯内容需要 `pymc` + `arviz`，**装不了**：
-  它们要求 numpy ≥ 2，而 `easypqp`（本项目在用的 tool spec）把 numpy 钉死在
+  它们要求 numpy ≥ 2，而 `tool:easypqp`（本项目在用的 tool spec）把 numpy 钉死在
   1.26.4。实测 numpy 2.3.5 下 scipy / pyopenms / pandas / sklearn 的 C 扩展
-  都还能 import，所以拦路的不是 ABI 而是 easypqp 这条硬约束。
+  都还能 import，所以拦路的不是 ABI 而是 tool:easypqp 这条硬约束。
 
 ## 收录判据
 

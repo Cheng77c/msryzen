@@ -672,12 +672,25 @@ class TestInstallShAttackList:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
-        deadline = time.monotonic() + 5.0
-        while time.monotonic() < deadline and not (data_dir / rt2).exists():
-            time.sleep(0.05)
-        proc.send_signal(sig)
-        proc.wait(timeout=5)
+        try:
+            # Allow enough time under -n 8 load for offline extraction to move rt2 into place.
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline and not (data_dir / rt2).exists():
+                time.sleep(0.05)
+            assert (data_dir / rt2).exists(), "rel2 never reached runtime relocation before interrupt"
+            proc.send_signal(sig)
+            proc.wait(timeout=5)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
         assert proc.returncode != 0
+        if sig == signal.SIGTERM:
+            assert not (data_dir / rt2).exists()
         assert json.loads((data_dir / "current.json").read_text(encoding="utf-8")) == {
             "current": rt1,
             "previous": None,
@@ -798,4 +811,86 @@ class TestInstallShAttackList:
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_preflight_warns_with_guidance_when_bwrap_missing_and_install_continues(
+        self, tmp_path: Path,
+    ) -> None:
+        min_bin = _make_minimal_bin(tmp_path)
+        assert not (min_bin / "bwrap").exists()
+        rel_dir = tmp_path / "rel-no-bwrap"
+        rt_name, _ = _make_shell_release(rel_dir, with_vendor_module=False)
+        env, _, data_dir, _ = _base_env(tmp_path, min_bin)
+
+        res = subprocess.run(
+            ["bash", str(INSTALL_SH), "--offline", str(rel_dir)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        cur = json.loads((data_dir / "current.json").read_text(encoding="utf-8"))
+        assert cur == {"current": rt_name, "previous": None}
+        combined = res.stdout + res.stderr
+        assert "bubblewrap" in combined and "apt" in combined
+        assert "apparmor_restrict_unprivileged_userns" in combined
+
+    def test_preflight_warns_with_apparmor_guidance_when_bwrap_userns_blocked_and_install_continues(
+        self, tmp_path: Path,
+    ) -> None:
+        min_bin = _make_minimal_bin(tmp_path)
+        fake_bwrap = min_bin / "bwrap"
+        fake_bwrap.write_text(
+            "#!/bin/sh\necho 'bwrap: setting up uid map: Permission denied' >&2\nexit 1\n",
+            encoding="utf-8",
+        )
+        fake_bwrap.chmod(0o755)
+        rel_dir = tmp_path / "rel-blocked-bwrap"
+        rt_name, _ = _make_shell_release(rel_dir, with_vendor_module=False)
+        env, _, data_dir, _ = _base_env(tmp_path, min_bin)
+
+        res = subprocess.run(
+            ["bash", str(INSTALL_SH), "--offline", str(rel_dir)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        cur = json.loads((data_dir / "current.json").read_text(encoding="utf-8"))
+        assert cur == {"current": rt_name, "previous": None}
+        combined = res.stdout + res.stderr
+        assert "bubblewrap" in combined
+        assert "apparmor_restrict_unprivileged_userns" in combined
+
+    def test_preflight_bwrap_probe_passes_clearenv(self, tmp_path: Path) -> None:
+        min_bin = _make_minimal_bin(tmp_path)
+        argv_log = tmp_path / "bwrap_argv.txt"
+        fake_bwrap = min_bin / "bwrap"
+        fake_bwrap.write_text(
+            f"#!/bin/sh\nprintf '%s\\n' \"$*\" > '{argv_log}'\n"
+            "for arg in \"$@\"; do\n"
+            "  if [ \"$arg\" = \"--clearenv\" ]; then exit 0; fi\n"
+            "done\n"
+            "echo 'missing --clearenv' >&2\nexit 1\n",
+            encoding="utf-8",
+        )
+        fake_bwrap.chmod(0o755)
+        rel_dir = tmp_path / "rel-clearenv-bwrap"
+        rt_name, _ = _make_shell_release(rel_dir, with_vendor_module=False)
+        env, _, data_dir, _ = _base_env(tmp_path, min_bin)
+
+        res = subprocess.run(
+            ["bash", str(INSTALL_SH), "--offline", str(rel_dir)],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        cur = json.loads((data_dir / "current.json").read_text(encoding="utf-8"))
+        assert cur == {"current": rt_name, "previous": None}
+        assert "--clearenv" in argv_log.read_text(encoding="utf-8")
+        assert "cannot create unprivileged user namespaces" not in (res.stdout + res.stderr)
+
 

@@ -10,6 +10,13 @@ import { translateVisible, useVisibleT } from "@/i18n/workbench-visible";
 
 import { FAILED_STATUSES, runStatusLabel } from "../lib/runStatus";
 import { statusWithShards, type ShardSummary } from "../lib/shards";
+import {
+  formatVerificationReason,
+  formatVerificationTooltip,
+  verificationLabelKey,
+  verificationTone,
+  type VerificationSummary,
+} from "../lib/verification";
 
 export const NODE_W = 210;
 export const NODE_H = 100;
@@ -30,6 +37,8 @@ export type NodeCardData = {
   runError?: string | null;
   /** A step that fans out over its inputs: how many shards, how many done. */
   runShards?: ShardSummary | null;
+  /** Result verification outcome for completed steps. */
+  verification?: VerificationSummary | null;
   /** One of this step's runs is pinned — downstream consumes its products
    *  instead of whichever run finished most recently. */
   pinned?: boolean;
@@ -146,12 +155,53 @@ function inputsSummary(data: NodeCardData, t: Translator): React.ReactNode {
   return null;
 }
 
+const renderVerificationBadge = (
+  data: NodeCardData,
+  nd: (key: Parameters<typeof translateNodeDetail>[1], params?: Record<string, string | number>) => string,
+): React.ReactNode => {
+  if (data.runStatus !== "COMPLETED" || !data.verification) return null;
+  const { status, reasons } = data.verification;
+  const label = nd(verificationLabelKey(status));
+  const tone = verificationTone(status);
+  const details = reasons.map((r) => formatVerificationTooltip(r, nd)).join("; ");
+  const title = details ? `${label} — ${details}` : label;
+  return (
+    <span
+      className={`bu-node__verify bu-node__verify--${tone}`}
+      data-testid={`wb-card-verification-${data.step_id}`}
+      data-verification-status={status}
+      title={title}
+    >
+      {label}
+    </span>
+  );
+};
+
+const renderVerificationReason = (
+  data: NodeCardData,
+  nd: (key: Parameters<typeof translateNodeDetail>[1], params?: Record<string, string | number>) => string,
+): React.ReactNode => {
+  if (data.runStatus !== "COMPLETED" || data.verification?.status !== "unverified") return null;
+  const first = data.verification.reasons[0];
+  if (!first) return null;
+  return (
+    <div
+      className="bu-node__verify-reason"
+      data-testid={`wb-card-verification-reason-${data.step_id}`}
+      title={data.verification.reasons.map((r) => formatVerificationTooltip(r, nd)).join("; ")}
+    >
+      {formatVerificationReason(first, nd)}
+    </div>
+  );
+};
+
 export function NodeCard({ data, familyColor }: { data: NodeCardData; familyColor: FamilyColor }) {
   const contextT = useT();
   const contextNd = useNodeDetailT();
   const contextTv = useVisibleT();
   const lang = data.lang;
   const tv: typeof contextTv = lang ? (key, params) => translateVisible(lang, key, params) : contextTv;
+  const nd: typeof contextNd = lang ? (key, params) => translateNodeDetail(lang, key, params) : contextNd;
   const familyKey = `family.${data.family}`;
   const t: Translator = lang ? (key, params) => translate(lang, key, params) : contextT;
   const hint = data.connectHint;
@@ -186,9 +236,11 @@ export function NodeCard({ data, familyColor }: { data: NodeCardData; familyColo
           <span className="bu-node__dot" />
           {isTranslationKey(familyKey) ? t(familyKey) : data.family}
         </span>
+        {renderVerificationBadge(data, nd)}
       </div>
       <div className="bu-node__divider" />
       <div className="bu-node__title" style={{ flexShrink: 0 }}>{data.toolLabel ?? data.tool}</div>
+      {renderVerificationReason(data, nd)}
       {data.runStatus && FAILED_STATUSES.has(data.runStatus) && data.runError && (
         <div
           className="bu-node__error"

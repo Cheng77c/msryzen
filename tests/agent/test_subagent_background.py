@@ -670,8 +670,8 @@ async def test_round_51_budget_cap_stops_at_50_with_partial(
 
     model = _LoopingBashModel()
     ws, task_tool = _wire_task(tmp_path, monkeypatch, iso_store, model)
-    (ws / ".msryzen/toolpacks/demo-tool").mkdir(parents=True, exist_ok=True)
-    (ws / ".msryzen/toolpacks/demo-tool/tool.yaml").write_text("name: demo-tool\n", encoding="utf-8")
+    from tests.helpers.user_pack import write_user_pack
+    write_user_pack(ws / ".msryzen/toolpacks", "demo-tool", "1.0", tools={"demo-tool": {"id": "demo-tool"}})
     parsed = json.loads(await task_tool.ainvoke(
         {"instruction": "Integrate", "profile": "integrate_tool", "tool_name": "demo-tool"},
         config={"configurable": {"thread_id": "th-sub", "request_id": "req-sub", "tool_call_id": "tc-50"}},

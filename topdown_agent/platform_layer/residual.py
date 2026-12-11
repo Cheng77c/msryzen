@@ -24,6 +24,7 @@ rules. Both block: from the event loop call them through ``asyncio.to_thread``.
 """
 from __future__ import annotations
 
+import math
 import os
 import signal
 import time
@@ -41,7 +42,7 @@ def _tolerance() -> float:
 
 def current_boot_id() -> str | None:
     try:
-        with open("/proc/sys/kernel/random/boot_id") as fh:
+        with open("/proc/sys/kernel/random/boot_id", encoding="ascii") as fh:
             return fh.read().strip()
     except OSError:
         return None
@@ -267,6 +268,69 @@ def _linux_alive(identity: Mapping[str, Any]) -> bool:
 # ── the interface ────────────────────────────────────────────────────────────
 
 
+def _windows_guard(pid: int) -> str | None:
+    if pid <= 4:
+        return "pid_le_4"
+    if pid == os.getpid():
+        return "self"
+    import psutil
+
+    try:
+        ancestors = {p.pid for p in psutil.Process(os.getpid()).parents()}
+    except (psutil.Error, OSError):
+        return "ancestors_unknown"
+    if pid in ancestors:
+        return "ancestor"
+    return None
+
+
+def _valid_windows_identity(identity: Mapping[str, Any]) -> tuple[int, float] | None:
+    pid = identity.get("tool_pid")
+    ctime = identity.get("tool_ctime")
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return None
+    if isinstance(ctime, bool) or not isinstance(ctime, (int, float)) or not math.isfinite(ctime):
+        return None
+    return pid, float(ctime)
+
+
+def _windows_terminate(identity: Mapping[str, Any], out: dict) -> None:
+    from . import process_ops
+
+    parsed = _valid_windows_identity(identity)
+    if parsed is None:
+        out["skipped"].append({"what": "tool", "pid": identity.get("tool_pid"), "reason": "missing_identity"})
+        return
+    pid, ctime = parsed
+    if (reason := _windows_guard(pid)) is not None:
+        out["skipped"].append({"what": "tool", "pid": pid, "reason": f"guard:{reason}"})
+        return
+    if not _matches(pid, ctime):
+        out["skipped"].append({"what": "tool", "pid": pid, "reason": "gone_or_reused"})
+        return
+    process_ops.kill_process_tree_windows(pid, force=False)
+    for _ in range(10):
+        if not _matches(pid, ctime):
+            break
+        time.sleep(0.05)
+    if _matches(pid, ctime):
+        process_ops.kill_process_tree_windows(pid, force=True)
+    if _matches(pid, ctime):
+        out["skipped"].append({"what": "tool", "pid": pid, "reason": "still_alive"})
+    else:
+        out["terminated"].append({"what": "tool", "pid": pid})
+
+
+def _windows_alive(identity: Mapping[str, Any]) -> bool:
+    parsed = _valid_windows_identity(identity)
+    if parsed is None:
+        return False
+    pid, ctime = parsed
+    if _windows_guard(pid) is not None:
+        return False
+    return _matches(pid, ctime)
+
+
 def terminate_residual(identity: Mapping[str, Any] | None) -> dict:
     """BLOCKING (scans the process table, sleeps between rounds): call it with
     ``asyncio.to_thread`` from the event loop. End what ``identity`` names, if and only if it still is that. Returns
@@ -278,6 +342,8 @@ def terminate_residual(identity: Mapping[str, Any] | None) -> dict:
     plat = identity.get("platform")
     if plat == "linux":
         _linux_terminate(identity, out)
+    elif plat == "windows":
+        _windows_terminate(identity, out)
     else:
         out["skipped"].append({"what": "all", "reason": f"unknown_platform:{plat}"})
     return out
@@ -288,6 +354,9 @@ def is_alive(identity: Mapping[str, Any] | None) -> bool:
     loop. Whether what ``identity`` names is still running (same identity rules)."""
     if not identity:
         return False
-    if identity.get("platform") == "linux":
+    plat = identity.get("platform")
+    if plat == "linux":
         return _linux_alive(identity)
+    if plat == "windows":
+        return _windows_alive(identity)
     return False

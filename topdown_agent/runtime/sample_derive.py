@@ -4,32 +4,32 @@ Pure apart from ``write_files``: ``derive`` returns the parameters to inject and
 files the run must write; the run path (``dag_runner``) and the preflight call the same
 ``derive`` with the same arguments, so what is checked is what runs.
 
-Formats are those of FragPipe 24's own headless dry-run (``phase3/a3/fp-dryrun``): a group
-directory is ``<experiment>_<bioreplicate>``, ``<experiment>`` when the bioreplicate is empty.
-IonQuant's isobaric pass takes one ``--annotation <group>/psm.tsv=<file>`` per group, and
-FragPipe refuses annotation sample names that repeat across plexes
+Formats follow headless bottom-up dry-run conventions: a group directory is
+``<experiment>_<bioreplicate>``, or ``<experiment>`` when the bioreplicate is empty.
+Isobaric quantification takes one ``--annotation <group>/psm.tsv=<file>`` per group,
+and downstream runners refuse annotation sample names that repeat across plexes
 ("The sample names must be unique among all experiments").
 
 Conflict rules (``params`` are the step's own parameters plus the caller's overrides and the
 run-level bindings, never the spec's defaults, so "absent" means nobody set it):
 
-  philosopher-report ``experiments``   absent -> derived from the manifest (only when its
+  report step ``experiments``          absent -> derived from the manifest (only when its
                                        experiment column is filled), otherwise one per injection
                                        when feeding LFQ. Present, even ``[]`` ("one
                                        experiment") -> the user's; nothing is derived.
-  ionquant ``annotation_by_group``     absent -> derived (isobaric pass only, plexes in the
+  quant step ``annotation_by_group``   absent -> derived (isobaric pass only, plexes in the
                                        manifest, experiment column filled). Present, even ``[]``
                                        -> the user's; nothing is derived.
-  ionquant ``annotation_file``         non-empty -> the user's: the manifest derives nothing for
+  quant step ``annotation_file``       non-empty -> the user's: the manifest derives nothing for
                                        that step (one file for every group, as before). Empty or
                                        absent -> the manifest may derive.
-  custom groups                        a philosopher-report step of the run has ``experiments``
+  custom groups                        a report step of the run has ``experiments``
                                        present: the group directories are the user's, not the
-                                       manifest's, so ionquant derives nothing and cannot ask for
+                                       manifest's, so quant derives nothing and cannot ask for
                                        a manifest group's annotation.
-  tmtintegrator ``annotation_file``    non-empty -> the user's. Empty or absent -> the first used
+  integrator ``annotation_file``       non-empty -> the user's. Empty or absent -> the first used
                                        plex's file (the tool only needs one to exist; the
-                                       channel map reaches the reports through IonQuant).
+                                       channel map reaches the reports through quantification).
 Run-time refusals, whatever the tool: ``EXPERIMENT_PARTIAL``, ``PLEX_SPEC_MISMATCH``,
 ``PLEX_SAMPLE_DUPLICATE`` (the version builder refuses the first two already).
 
@@ -169,7 +169,7 @@ def _text_path(ann_dir: Path, text: str) -> Path:
 def derive(tool: Any, params: Mapping[str, Any], samples: SampleSet | None, ann_dir: Path,
            *, custom_groups: bool = False, per_run: bool = False) -> Derived:
     """What the manifest adds to ``params`` for ``tool`` (rules: module docstring; which rule a
-    tool follows is its tool.yaml ``samples``)."""
+    tool follows is its meta.yml ``samples``)."""
     out = Derived()
     decl = _declared(tool, None)
     if decl is None:
@@ -264,7 +264,7 @@ def write_files(
 def _plex_files(rows: list[Mapping], plexes: Mapping[str, Any], ann_dir: Path,
                 out: Derived) -> dict[str, Path]:
     """Render the annotation of every plex a row uses; plex -> file. Sample names must be unique
-    across plexes (FragPipe refuses otherwise)."""
+    across plexes."""
     seen: dict[str, str] = {}                      # sample name -> plex that first used it
     paths: dict[str, Path] = {}
     for pid in dict.fromkeys(r["plex"] for r in rows if r.get("plex")):
@@ -273,7 +273,7 @@ def _plex_files(rows: list[Mapping], plexes: Mapping[str, Any], ann_dir: Path,
             if seen.setdefault(name, pid) != pid:
                 raise DeriveError(
                     f"PLEX_SAMPLE_DUPLICATE: 样本名 {name!r} 在 plex {seen[name]} 与 {pid} 中重复；"
-                    "FragPipe 要求注释里的样本名在所有 plex 间唯一")
+                    "FragPipe 工作流要求注释里的样本名在所有 plex 间唯一")
             lines.append(f"{chan}\t{name}")
         text = "\n".join(lines) + "\n"
         paths[pid] = _text_path(ann_dir, text)

@@ -1,0 +1,8 @@
+pack_schema: 1
+id: msgfplus
+label: MS-GF+
+probe:
+  files:
+  - MSGFPlus.jar
+  uninstall_names:
+  - ms-?gf\+?

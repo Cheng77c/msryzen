@@ -142,36 +142,33 @@ def test_d_capable_tools_stage_their_spectra(tool):
     )
 
 
-def test_maxquant_copies_inputs_itself():
-    """MaxQuant 保持不声明 staging——它自己复制,软链会让 SDRF 检测崩。
-
-    固定住这个例外,免得后人看到"其他 .d 工具都 stage 了"就顺手给它也加上。
-    """
+def test_maxquant_declares_real_file_staging_for_bruker_d():
+    """MaxQuant stages .d directories through platform place: real (no symlinks, which crash SDRF)."""
     from topdown_agent.service import specs
 
     registry = getattr(specs, "TOOL_SPECS", None) or getattr(specs, "SPECS", None)
-    assert registry["maxquant"].staged_input_indexes == ()
+    spec = registry["maxquant"]
+    assert spec.staged_input_indexes == ()
+    by_role = {slot.role: slot.place for slot in spec.inputs}
+    assert by_role["spectra_bruker_d"] == "real"
 
 
-def test_maxquant_helper_already_handles_bruker_d(tmp_path):
-    """MaxQuant 自己的复制辅助早就正确处理了 `.d` 目录——框架层 staging 补的正是这一课。"""
-    from topdown_agent.service.tooldefs import hooks_module
-    specs = hooks_module("maxquant")
-
-    copier = getattr(specs, "_mq_materialize_input", None)
-    if copier is None:                      # 名称可能变化,退化为源码级检查
-        import inspect
-        src = inspect.getsource(specs)
-        assert "if real_src.is_dir():  # Bruker .d" in src
-        return
+def test_maxquant_platform_real_staging_handles_bruker_d(tmp_path):
+    """Platform place: real staging copies a Bruker .d directory cleanly into output_dir."""
+    from topdown_agent.runtime.models import InputSpec, InputType
+    from topdown_agent.service import specs
+    from topdown_agent.service.execution import staging_io
 
     d = tmp_path / "src" / "sample.d"
     d.mkdir(parents=True)
     (d / "analysis.tdf").write_text("sqlite")
     out = tmp_path / "out"
     out.mkdir()
-    dst = copier(d, out)
-    assert dst.is_dir() and (dst / "analysis.tdf").read_text() == "sqlite"
+    inp = InputSpec(path=str(d), input_type=InputType.PRIMARY, name=d.name)
+    prepared, staged = staging_io._prepare_inputs(specs.TOOL_SPECS["maxquant"], (inp,), out, run_id="mq-d")
+    dst = prepared[0]
+    assert dst == out / "sample.d" and list(staged) == [dst]
+    assert dst.is_dir() and not dst.is_symlink() and (dst / "analysis.tdf").read_text() == "sqlite"
 
 
 def test_staged_directory_can_be_cleaned_up(tmp_path):

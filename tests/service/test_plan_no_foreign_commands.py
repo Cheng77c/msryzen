@@ -34,7 +34,6 @@ ALLOWED = {
     ("service/sandbox.py", "env"): "tuple of launcher names for the Linux bash sandbox, never run on Windows",
     ("service/seccomp/__init__.py", "/bin/sh"): "Linux-only seccomp launcher",
     ("service/toolsandbox.py", "/bin/sh"): "Linux-only network-bridge launcher (bwrap sandbox)",
-    ("service/tooldefs/msconvert/hooks.py", "gzip"): "(name, flag) pair in a ParamDef table, not an argv",
     ("runtime/compare.py", "cut"): "(basis field, reason code) pair in the comparison's same-basis table, not an argv",
 }
 
@@ -43,10 +42,15 @@ ALLOWED = {
 BOOL_WORDS = {"true", "false", "yes", "no", "on", "off", "1", "0"}
 
 
-def scan(root: Path = PKG) -> list[tuple[str, int, str]]:
+def scan(root: Path = PKG, *, packs_root: Path | None = None) -> list[tuple[str, int, str]]:
     """(file, line, program) of every argv-shaped list/tuple led by a foreign command."""
     found: list[tuple[str, int, str]] = []
-    for f in sorted(root.rglob("*.py")):
+    p_root = packs_root if packs_root is not None else (ROOT / "packs" if root == PKG else None)
+    base_root = p_root.parent if p_root is not None else ROOT
+    py_files = [(f.relative_to(root).as_posix(), f) for f in sorted(root.rglob("*.py"))]
+    if p_root is not None and p_root.is_dir():
+        py_files.extend((f.relative_to(base_root).as_posix(), f) for f in sorted(p_root.rglob("*.py")))
+    for rel, f in py_files:
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for n in ast.walk(tree):
             if isinstance(n, (ast.List, ast.Tuple)) and len(n.elts) >= 2:
@@ -55,12 +59,18 @@ def scan(root: Path = PKG) -> list[tuple[str, int, str]]:
                 e0 = n.elts[0]
                 if (isinstance(e0, ast.Constant) and isinstance(e0.value, str)
                         and Path(e0.value).name in FOREIGN):
-                    found.append((f.relative_to(root).as_posix(), n.lineno, e0.value))
-    for f in sorted((root / "service" / "tooldefs").glob("*/tool.yaml")):
+                    found.append((rel, n.lineno, e0.value))
+    yaml_files: list[tuple[str, Path]] = []
+    if p_root is not None and p_root.is_dir():
+        yaml_files.extend(
+            (f.relative_to(base_root).as_posix(), f)
+            for f in sorted(p_root.glob("*/*/tools/*/meta.yml"))
+        )
+    for rel, f in yaml_files:
         for i, line in enumerate(f.read_text(encoding="utf-8").splitlines(), 1):
             for m in re.finditer(r"const:([^\s,\]'\"]+)", line):
                 if Path(m.group(1)).name in FOREIGN:
-                    found.append((f.relative_to(root).as_posix(), i, m.group(1)))
+                    found.append((rel, i, m.group(1)))
     return found
 
 
@@ -73,13 +83,15 @@ def test_the_scan_catches_a_mkdir_put_back(tmp_path):
     """Rule 17: the scanner must go red on the very line P0-8 removed, and on a
     yaml adapter step, and a path-qualified spelling."""
     pkg = tmp_path / "pkg"
-    (pkg / "service" / "tooldefs" / "t").mkdir(parents=True)
+    (pkg / "service").mkdir(parents=True)
+    meta = tmp_path / "packs" / "demo" / "1.0" / "tools" / "t" / "meta.yml"
+    meta.parent.mkdir(parents=True)
     (pkg / "service" / "specs.py").write_text(
         'a = ["mkdir", "-p", str(d)]\nb = ("/bin/cp", x, y)\ncmds = [["rm", "-rf", d]]\n')
-    (pkg / "service" / "tooldefs" / "t" / "tool.yaml").write_text("steps:\n  - const:mv\n")
-    got = {(f, p) for f, _, p in scan(pkg)}
+    meta.write_text("steps:\n  - const:mv\n")
+    got = {(f, p) for f, _, p in scan(pkg, packs_root=tmp_path / "packs")}
     assert got == {("service/specs.py", "mkdir"), ("service/specs.py", "/bin/cp"),
-                   ("service/specs.py", "rm"), ("service/tooldefs/t/tool.yaml", "mv")}
+                   ("service/specs.py", "rm"), ("packs/demo/1.0/tools/t/meta.yml", "mv")}
 
 
 def _golden_cases():

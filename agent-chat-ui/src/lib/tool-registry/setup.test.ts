@@ -7,7 +7,6 @@ import {
   cancelToolTask,
   collectVendorLicenses,
   computeSelectedModuleBytes,
-  fetchAcademicProfile,
   fetchScanDirs,
   fetchSetupState,
   fetchToolTask,
@@ -18,7 +17,6 @@ import {
   isSafeHttpUrl,
   refreshDiscovery,
   removeCustomScanDir,
-  saveAcademicProfile,
   saveSetupState,
   scanToolsDirectory,
   waitForToolTaskTerminal,
@@ -37,11 +35,10 @@ const reply = (status: number, body: unknown = {}) =>
   );
 
 describe("tool-setup API client", () => {
-  it("fetches catalog, tasks, profile, and setup state and degrades gracefully on 404 or empty payload", async () => {
+  it("fetches catalog, tasks and setup state and degrades gracefully on 404 or empty payload", async () => {
     vi.stubGlobal("fetch", reply(404));
     expect(await fetchToolsCatalog()).toBeNull();
     expect(await fetchToolTasks()).toEqual([]);
-    expect(await fetchAcademicProfile()).toBeNull();
     expect(await fetchSetupState()).toBeNull();
 
     vi.stubGlobal("fetch", reply(200, {}));
@@ -74,10 +71,11 @@ describe("tool-setup API client", () => {
         } as Response;
       }
       if (method === "POST" && url.endsWith("/api/tools/restricted/msfragger/acquire")) {
+        expect(JSON.parse(String(init?.body))).toEqual({ mode: "direct_license", accepted_licenses: true });
         return {
           ok: true,
-          status: 200,
-          json: async () => ({ ok: true, email_sent: true, tool: "msfragger", email: "ada@example.org", message: "Sent" }),
+          status: 202,
+          json: async () => ({ task_id: "t-msf", kind: "restricted_acquire", targets: ["msfragger"], status: "queued", stage: "queued" }),
         } as Response;
       }
       if (method === "POST" && url.endsWith("/api/tools/scan-dir")) {
@@ -96,10 +94,6 @@ describe("tool-setup API client", () => {
       if (method === "POST" && url.endsWith("/api/tools/tasks/t-mod/cancel")) {
         return { ok: true, status: 200, json: async () => ({ task_id: "t-mod", status: "cancelled" }) } as Response;
       }
-      if (method === "PUT" && url.endsWith("/api/tools/academic-profile")) {
-        const parsed = JSON.parse(String(init?.body));
-        return { ok: true, status: 200, json: async () => ({ profile: parsed }) } as Response;
-      }
       if (method === "PUT" && url.endsWith("/api/tools/setup-state")) {
         const parsed = JSON.parse(String(init?.body));
         return { ok: true, status: 200, json: async () => parsed } as Response;
@@ -114,14 +108,8 @@ describe("tool-setup API client", () => {
     const task = await installToolModules({ modules: ["wine"], accepted_vendor_licenses: ["thermo"] });
     expect(task.task_id).toBe("t-mod");
 
-    const codeRes = await acquireRestrictedTool("msfragger", {
-      mode: "nesvilab_upgrader",
-      action: "request_code",
-      accepted_agreements: ["academic"],
-      profile: { first_name: "Ada", last_name: "Lovelace", email: "ada@example.org", institution: "Lab" },
-      save_profile: true,
-    });
-    expect("email_sent" in codeRes && codeRes.email_sent).toBe(true);
+    const acquired = await acquireRestrictedTool("msfragger", { mode: "direct_license", accepted_licenses: true });
+    expect(acquired.task_id).toBe("t-msf");
 
     const scan = await scanToolsDirectory({ path: "/opt" });
     expect(scan.scanned_entries).toBe(12);
@@ -129,14 +117,6 @@ describe("tool-setup API client", () => {
     expect(await fetchToolTasks()).toHaveLength(1);
     expect((await fetchToolTask("t-mod")).status).toBe("running");
     expect((await cancelToolTask("t-mod")).status).toBe("cancelled");
-
-    const prof = await saveAcademicProfile({
-      first_name: "Ada",
-      last_name: "Lovelace",
-      email: "ada@example.org",
-      institution: "Lab",
-    });
-    expect(prof.email).toBe("ada@example.org");
 
     const state = await saveSetupState(true);
     expect(state.wizard_completed).toBe(true);
@@ -156,7 +136,7 @@ describe("tool-setup API client", () => {
       }),
     );
 
-    const err = await acquireRestrictedTool("msfragger", { mode: "nesvilab_upgrader", action: "request_code" }).catch(
+    const err = await acquireRestrictedTool("msfragger", { mode: "direct_license" }).catch(
       (e) => e,
     );
     expect(err).toBeInstanceOf(ToolSetupError);

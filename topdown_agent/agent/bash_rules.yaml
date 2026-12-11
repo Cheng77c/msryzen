@@ -346,80 +346,17 @@ rules:
     match: ["mkdir -p out/run1", "touch out/x.txt", "cp a.txt b.txt", "tee out.log"]
     not_match: ["mktemp -d", "move-files.sh"]
 
-  # Platform step tools: refused in bash and pointed at find_tools -> run_workflow.
-  # Running them directly hits the shell CPU/memory limits and skips run tracking.
+  # Platform step tools: generated from the tool registry at load time so tool names
+  # live only in tool definitions. Running them directly hits shell limits and skips tracking.
   - id: platform-analysis-tool
-    pattern: [["topfd", "toppic", "topmg", "topdiff", "topindex", "topconvert",
-               "FLASHDeconv", "flashdeconv", "sage", "DecoyDatabase", "decoydatabase",
-               "philosopher", "percolator", "PTMProphetParser", "ptmprophetparser",
-               "ptmprophet", "msfragger", "ionquant", "crystalc", "diatracer", "diaTracer",
-               "diaumpire", "msbooster", "ptmshepherd", "tmtintegrator", "opair",
-               "diann", "DiaNN", "diann-[0-9]*", "DiaNN-[0-9]*",
-               "msconvert", "msconvert.exe", "proteowizard",
-               "pbfgen", "PbfGen", "PbfGen.exe", "promex", "ProMex", "ProMex.exe",
-               "mspathfindert", "MSPathFinderT", "MSPathFinderT.exe",
-               "maxquantcmd", "MaxQuantCmd", "MaxQuantCmd.dll", "MaxQuantCmd.exe",
-               "easypqp"], "*"]
+    source: registry
     decision: deny
-    justification: &platform_tool_reason >-
+    justification: >-
       this is one of the platform's analysis tools; run it as a workflow step
       (find_tools, then edit_workflow, then run_workflow), which gives it its own
       resources and records the run. In bash it is cut off by the shell's CPU and
       memory limits and its results are not tracked. For its options use find_tools
       or load_skill.
-    match: ["topfd -a HCD msms.mzML", "/opt/toppic-suite/bin/toppic -h",
-            "FLASHDeconv -in a.mzML", "sage config.json",
-            "DecoyDatabase -in db.fasta -out decoy.fasta",
-            "PTMProphetParser interact.pep.xml", "philosopher workspace --init"]
-    not_match: ["topfdx", "sagemath", "comet -Pcomet.params x.mzML", "python sage_check.py"]
-
-  - id: platform-analysis-tool-wrapped
-    pattern: [["wine", "wine64", "mono", "dotnet"],
-              ["*msconvert*", "*PbfGen*", "*pbfgen*", "*ProMex*", "*promex*",
-               "*MSPathFinderT*", "*mspathfindert*", "*MaxQuantCmd*", "*maxquantcmd*",
-               "*opair*", "CMD.dll"], "*"]
-    decision: deny
-    justification: *platform_tool_reason
-    match: ["wine /opt/ProteoWizard_Win/msconvert.exe a.raw",
-            "dotnet /opt/maxquant/bin/MaxQuantCmd.dll mqpar.xml",
-            "dotnet /opt/fragpipe-tools/opair/CMD.dll -r filelist_opair.txt",
-            "dotnet exec /opt/maxquant/bin/MaxQuantCmd.dll mqpar.xml",
-            "mono --gc=sgen /opt/InformedProteomics/ProMex.exe -i a.pbf"]
-    not_match: ["wine notepad.exe", "dotnet --info", "dotnet mytool.dll",
-                "dotnet /work/opair_analysis/helper.dll",
-                "wine /work/msconvert_logs/viewer.exe"]
-
-  - id: platform-analysis-tool-jar
-    pattern: ["java", ["-jar", "-cp"],
-              ["*MSFragger*", "*msfragger*", "*IonQuant*", "*ionquant*",
-               "*diaTracer*", "*diatracer*", "*DIA_Umpire*", "*DIA-Umpire*",
-               "*diaumpire*", "*dia_umpire*", "*crystalc*", "*Crystal-C*", "*CrystalC*",
-               "*ptmshepherd*", "*PTMShepherd*", "*MSBooster*", "*msbooster*",
-               "*TMT-Integrator*", "*TMTIntegrator*", "*tmt-integrator*", "*tmtintegrator*"], "*"]
-    decision: deny
-    justification: *platform_tool_reason
-    match: ["java -jar /opt/fragpipe/tools/MSFragger-4.4.jar params a.mzML",
-            "java -Xmx4g -jar MSFragger.jar params a.mzML",
-            "java -Xmx16G -cp /opt/fp/DIA_Umpire_SE-2.3.4.jar dia_umpire_se.DIA_Umpire_SE",
-            "java --add-opens java.base/java.lang=ALL-UNNAMED -jar /opt/fp/MSFragger-4.4.jar params a.mzML",
-            "java -Xmx16G -cp /work/lib/other.jar:/opt/fp/MSBooster-1.4.14.jar mainsteps.MainClass"]
-    not_match: ["java -jar mytool.jar", "java -version", "java -Xmx4g -jar mytool.jar --note MSFragger",
-                "java -cp /work/ionquant_analysis/helper.jar MyMain",
-                "java -jar /work/msfragger_data/helper.jar"]
-
-  - id: platform-analysis-tool-java-class
-    pattern: ["java",
-              ["*PercolatorOutputToPepXML*", "*PairScans*", "crystalc.Run",
-               "ionquant.IonQuant", "dia_umpire_se.DIA_Umpire_SE",
-               "edu.umich.andykong.ptmshepherd.PTMShepherd"], "*"]
-    decision: deny
-    justification: *platform_tool_reason
-    match: ["java -cp /opt/fp/fragpipe.jar org.nesvilab.fragpipe.tools.percolator.PercolatorOutputToPepXML",
-            "java -Xmx16G -cp /opt/fp/fragpipe-24.0.jar org.nesvilab.fragpipe.util.PairScans a.mzML",
-            "CLASSPATH=/opt/fp/IonQuant-1.11.20.jar java ionquant.IonQuant"]
-    not_match: ["java -jar mytool.jar", "java -cp my.jar MyMain topfd",
-                "CLASSPATH=/work/ionquant_analysis/helper.jar java MyMain",
-                "java -jar /work/a/mytool.jar ionquant.IonQuant"]
 
   # 平台内置的步骤工具已移到上面的 platform-analysis-tool（禁止，走 run_workflow）。
   # 这里只剩不在平台步骤里的引擎：接入新引擎时在 bash 里试跑它是接入流程的一部分。
@@ -428,7 +365,7 @@ rules:
     decision: allow
     justification: 本项目在册的质谱工具链
     match: ["comet -Pcomet.params x.mzML"]
-    not_match: ["toppic db.fasta x.msalign", "comet-wrapper.sh"]
+    not_match: ["comet-wrapper.sh", "ls -la"]
 
 # ── 桌面档自动放行清单（D149，设计稿 §1 A 模式）──────────────────────────
 #

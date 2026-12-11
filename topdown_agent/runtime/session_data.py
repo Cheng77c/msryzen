@@ -103,7 +103,7 @@ STATE_DIR_USERS: dict[str, str] = {
     "agent/checkpointer.py": "checkpoints.db — removed through the LangGraph thread delete",
     "agent/goal_store.py": "goals live in SQLite — removed by delete_rows via DB_ENTRIES",
     "agent/tools/knowledge.py": "loaded-skills/ — FileStore 'loaded_skills'",
-    "agent/review_snapshot.py": "completion_reviews/ — diagnostic snapshots",
+    "workspace/review_snapshot_paths.py": "completion_reviews/ — diagnostic snapshots",
     "workspace/read_roots.py": "lists protected paths only (the demo folder browser hides them)",
     "api/deps.py": "path resolution only",
     "api/threads.py": "lists protected paths only (a demo workspace may not be one of them)",
@@ -126,6 +126,9 @@ STATE_DIR_USERS: dict[str, str] = {
     "runtime/memory_paths.py": "memory — per workspace, not per conversation",
     "runtime/presets/store.py": "presets — global user presets, not per conversation",
     "service/sandbox.py": "lists protected paths only",
+    "service/toolsandbox_host.py": ("protected-path boundary checks and global symlink-ledger HMAC key "
+                                    "under secrets/models/ — global, not per conversation"),
+    "service/toolsandbox_mounts.py": "protected and colocated state-directory boundary checks only",
     "runtime/session_data.py": "this inventory",
     "runtime/session_delete.py": "the deletion flow",
 }
@@ -256,6 +259,14 @@ def norm_path(text: str, windows: bool | None = None) -> str:
     Windows) 8.3 short names expanded by ``realpath``. POSIX: ``normpath``."""
     import ntpath
 
+    cleaned = _clean_path(text, windows)
+    return ntpath.normcase(cleaned) if (_is_windows() if windows is None else windows) else cleaned
+
+
+def _clean_path(text: str, windows: bool | None = None) -> str:
+    """Normalise device prefixes and separators without case-folding."""
+    import ntpath
+
     win = _is_windows() if windows is None else windows
     if not win:
         return os.path.normpath(text)
@@ -270,7 +281,7 @@ def norm_path(text: str, windows: bool | None = None) -> str:
             t = os.path.realpath(t)
         except OSError:
             pass
-    return ntpath.normcase(t)
+    return t
 
 
 def _normalise_refs(raw_refs: list[tuple[str, str]]) -> dict[str, set[str]]:
@@ -345,20 +356,51 @@ def covering_owners(index: dict[str, dict[str, set[str]]], path: str, windows: b
     return {o for o, _ in covering_detail(index, path, windows, resolve=resolve)}
 
 
-def _upload_entry(upload_root: Path | str, text: str, windows: bool | None = None) -> str | None:
-    """``<root>/<batch>/<name>`` (normalised) for any string that names something inside
-    the upload root (a deeper path inside a ``.d`` directory maps to its top entry)."""
+def _upload_entry(
+    upload_root: Path | str, text: str, windows: bool | None = None, *, preserve_case: bool = False,
+) -> str | None:
+    """``<root>/<batch>/<name>`` (normalised unless ``preserve_case``) inside ``upload_root``."""
     if not isinstance(text, str) or not text or not _is_abs(text, windows):
         return None
-    root = norm_path(str(upload_root), windows)
-    ref = norm_path(text, windows)
-    if not within_norm(root, ref, windows) or ref == root:
+    choose = _clean_path if preserve_case else norm_path
+    root, ref = choose(str(upload_root), windows), choose(text, windows)
+    norm_root, norm_ref = norm_path(root, windows), norm_path(ref, windows)
+    if not within_norm(norm_root, norm_ref, windows) or norm_ref == norm_root:
         return None
     sep = _sep(windows)
-    rel = ref[len(root):].lstrip("\\/").split(sep)
+    root_parts = [p for p in root.split(sep) if p]
+    rel = [p for p in ref.split(sep) if p][len(root_parts):]
     if len(rel) < 2 or rel[0] == ".chunks":
         return None
-    return root + sep + rel[0] + sep + rel[1]
+    return root.rstrip("\\/") + sep + rel[0] + sep + rel[1]
+
+
+def _upload_display_entry(upload_root: Path | str, text: str, windows: bool | None = None) -> str | None:
+    """Top upload entry like :func:`_upload_entry`, preserving original path casing."""
+    return _upload_entry(upload_root, text, windows, preserve_case=True)
+
+
+def _resolve_upload_entries(
+    ref_owners: dict[str, set[str]],
+    raw_refs: list[tuple[str, str]],
+    workspaces: list[str | None],
+    upload_root: Path | str,
+) -> tuple[dict[str, tuple[str, str, str, str] | None], dict[str, str]]:
+    """Resolve canonical/display upload entries and original-case reference spelling."""
+    raw_display = {norm_path(t): _clean_path(t) for _, t in reversed(raw_refs) if _is_abs(t)}
+    root_map = {norm_path(d): d for w in reversed(workspaces) if w for d in (_clean_path(str(Path(w) / "uploads")),)}
+    global_disp = _clean_path(str(upload_root))
+    candidates = [
+        *((nr, dr, "workspace_uploads") for nr, dr in sorted(root_map.items(), key=lambda kv: -len(kv[0]))),
+        (norm_path(global_disp), global_disp, "uploads"),
+    ]
+    result: dict[str, tuple[str, str, str, str] | None] = {}
+    for ref in ref_owners:
+        hit = next(((nr, dr, k) for nr, dr, k in candidates if within_norm(nr, ref)), None)
+        entry = _upload_entry(hit[0], ref) if hit else None
+        shown = (_upload_display_entry(hit[1], raw_display.get(ref, ref)) or entry) if (hit and entry) else None
+        result[ref] = (entry, shown, hit[1], hit[2]) if hit and entry and shown else None
+    return result, raw_display
 
 
 @dataclass
@@ -577,32 +619,16 @@ async def collect(store: Any, thread_id: str, *, sweep_outputs_root: str | Path 
                 inv.skipped_paths.append({"path": path, "reason": f"artifact snapshot not under {ARTIFACTS_DIR}/<id>/"})
     # Uploads: a file only this conversation refers to goes; one another refers to stays.
     upload_refs: dict[str, set[str]] = {}
+    entry_display: dict[str, str] = {}
     entry_roots: dict[str, tuple[str, str]] = {}
-
-    def _upload_entries() -> dict[str, tuple[str, str, str] | None]:
-        # Check workspace layouts first, including other sessions' workspaces:
-        # a project can itself be nested under the legacy global upload root.
-        roots = sorted({norm_path(str(Path(w) / "uploads")) for w in
-                        [workspace, *(w for _, w in other_workspaces)] if w},
-                       key=len, reverse=True)
-        result = {}
-        for ref in ref_owners:
-            for root in roots:
-                if within_norm(root, ref):
-                    entry = _upload_entry(root, ref)
-                    result[ref] = (entry, root, "workspace_uploads") if entry else None
-                    break
-            else:
-                entry = _upload_entry(upload_root, ref)
-                result[ref] = (entry, str(upload_root), "uploads") if entry else None
-        return result
-
-    entries = await asyncio.to_thread(_upload_entries)  # realpath may touch the filesystem
+    entries, raw_display = await asyncio.to_thread(
+        _resolve_upload_entries, ref_owners, raw_refs, [workspace, *(w for _, w in other_workspaces)], upload_root,
+    )  # realpath may touch the filesystem
     for ref, owners in ref_owners.items():
-        candidate = entries[ref]
-        if candidate:
-            entry, root, kind = candidate
-            entry_roots[entry] = (root, kind)
+        if candidate := entries[ref]:
+            entry, shown, root, kind = candidate
+            entry_display.setdefault(entry, shown)
+            entry_roots.setdefault(entry, (root, kind))
             upload_refs.setdefault(entry, set()).update(owners)
     # A DIRECTORY another conversation holds (``_Rows.covering_dirs``) also refers to
     # everything inside it. The directories are indexed once by normalised path; each
@@ -617,15 +643,16 @@ async def collect(store: Any, thread_id: str, *, sweep_outputs_root: str | Path 
     for entry, detail in upload_exposed.items():
         upload_refs[entry] |= {t for t, _ in detail}
     for entry in sorted(e for e, owners in upload_refs.items() if thread_id in owners):
+        display = entry_display.get(entry, entry)
         others = sorted(upload_refs[entry] - {thread_id})
         if others:
-            row = {"path": entry, "referenced_by": others}
+            row = {"path": display, "referenced_by": others}
             if entry in upload_exposed:
                 row["exposed_by"] = [{"session": t, "exposure": e} for t, e in upload_exposed[entry]]
             inv.shared_uploads.append(row)
         else:
             root, kind = entry_roots[entry]
-            inv.items.append(CleanupItem(entry, kind, root))
+            inv.items.append(CleanupItem(display, kind, root))
     # Anything else another conversation refers to inside a directory we would delete
     # blocks the deletion (run outputs, artifact snapshots, AutoSearch directories).
     others_refs = [(r, o - {thread_id}) for r, o in ref_owners.items() if o - {thread_id}]
@@ -636,10 +663,11 @@ async def collect(store: Any, thread_id: str, *, sweep_outputs_root: str | Path 
         item_n = item_norms[it.path]
         for r, owners in others_refs:
             if within_norm(item_n, r):
+                shown_r = raw_display.get(r, r)
                 inv.blockers.append({
-                    "code": "CROSS_SESSION_REFERENCE", "kind": "path", "path": r,
+                    "code": "CROSS_SESSION_REFERENCE", "kind": "path", "path": shown_r,
                     "item": it.path, "sessions": sorted(owners),
-                    "detail": f"{', '.join(sorted(owners))} refers to {r}, inside {it.path}"})
+                    "detail": f"{', '.join(sorted(owners))} refers to {shown_r}, inside {it.path}"})
 
     # ...and a directory another conversation holds that CONTAINS the item holds files that
     # conversation uses: such an item is kept and listed like a shared upload, the rest is

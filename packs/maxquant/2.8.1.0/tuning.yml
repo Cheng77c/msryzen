@@ -1,0 +1,9 @@
+pack_schema: 1
+tools:
+  maxquant:
+    comparability_locks:
+      locked:
+        - psm_fdr
+        - protein_fdr
+        - site_fdr
+        - decoy_mode

@@ -2,7 +2,7 @@
 """Lint a draft tool pack for agent integration pitfalls not checked by the platform (L5S s2.5, A8).
 
 Most lint findings are advisory warnings; they must stay disjoint from platform
-validation errors (tooldefs.load / user_packs.inspect). Two findings are errors
+validation errors (packs.load_suite / user_packs.inspect). Two findings are errors
 (LINT_ERROR_CODES, non-zero exit) because they put the probe's raw text into the
 register_toolpack / find_tools receipts, which the parent thread reads:
 PROBE_TEXT_COPIED (a free-text field overlaps help.txt / tool.ini by the
@@ -24,10 +24,12 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from jsonschema import Draft202012Validator
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from _scriptkit.envelope import emit_error, emit_ok
 
+SCHEMA_FILE = Path(__file__).resolve().parents[1] / "schema.json"
 DEFAULT_MAX_MB = 200.0
 HELP_TIMEOUT_S = 10.0
 
@@ -41,6 +43,7 @@ LINT_WARNING_CODES = frozenset({
 
 #: Errors, not warnings: the exit code is non-zero and the pack must be fixed before `check`.
 LINT_ERROR_CODES = frozenset({
+    "SCHEMA_INVALID",
     "PROBE_TEXT_COPIED",
     "DRAFT_PLACEHOLDER_LEFT",
 })
@@ -230,6 +233,7 @@ def _run_wrapper_help(prog: str | None, script: Path, cwd: Path) -> str:
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
             timeout=HELP_TIMEOUT_S,
         )
@@ -283,7 +287,7 @@ def _check_wrapper_flags(pack_dir: Path, doc: dict[str, Any]) -> list[dict[str, 
         "WRAPPER_FLAG_UNDEFINED",
         "run",
         f"wrapper script {script.name} --help does not advertise flag(s): {', '.join(missing)}",
-        "align tool.yaml flags with the wrapper script's argparse options so arguments are not ignored",
+        "align meta.yml flags with the wrapper script's argparse options so arguments are not ignored",
     )]
 
 
@@ -394,17 +398,22 @@ def _probe_json_program(directory: Path) -> str:
         return ""
 
 
-def _probe_dir_for(pack_dir: Path, doc: dict[str, Any], override: Path | None) -> Path:
-    """Where probe_tool.py left help.txt / tool.ini for this pack.
+def _probe_root_for(suite_dir: Path) -> Path:
+    resolved = suite_dir.resolve()
+    if resolved.parent.parent.name == "toolpacks":
+        return resolved.parent.parent.parent / "integrations"
+    return resolved.parent.parent / "integrations"
 
-    The draft lives in .msryzen/toolpacks/<name>/ and the probe in .msryzen/integrations/<probe name>/; the probe name
-    need not equal the pack name (DecoyDemo vs decoy-demo). Only that one integrations folder is searched."""
+
+def _probe_dir_for(suite_dir: Path, doc: dict[str, Any], override: Path | None) -> Path:
+    """Where probe_tool.py left help.txt / tool.ini for this pack."""
     if override is not None:
         return override
-    pack_name = pack_dir.resolve().name
-    root = pack_dir.resolve().parent.parent / "integrations"
+    suite_name = suite_dir.resolve().parent.name
+    tool_id = str(doc.get("id") or doc.get("name") or "")
+    root = _probe_root_for(suite_dir)
     prog = _program_name(doc)
-    names = [n for n in (pack_name, str(doc.get("name") or ""), prog) if n]
+    names = [n for n in (tool_id, suite_name, prog) if n]
     for n in names:
         if n == Path(n).name and _has_probe_files(root / n):
             return root / n
@@ -415,11 +424,11 @@ def _probe_dir_for(pack_dir: Path, doc: dict[str, Any], override: Path | None) -
                 sub.name.lower() in lowered or (prog and _probe_json_program(sub) == prog)
             ):
                 return sub
-    return root / pack_name
+    return root / (tool_id or suite_name)
 
 
 def _check_probe_text(
-    pack_dir: Path, doc: dict[str, Any], probe_dir: Path
+    suite_dir: Path, doc: dict[str, Any], probe_dir: Path, *, prefix: str = "",
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], str]:
     """(errors, warnings, status line) comparing the manifest's free text with the probe's help.txt and tool.ini."""
     found = [probe_dir / n for n in PROBE_FILES if _plain_dir(probe_dir) and _plain_file(probe_dir / n)]
@@ -432,17 +441,20 @@ def _check_probe_text(
             "rerun lint_pack.py with --probe-dir <.msryzen/integrations/NAME> naming the folder that holds help.txt",
         )
         return [], [warning], status
-    # Only short name tokens are removed, as the checker does; a label that is a sentence is compared like any text.
     prog = str(doc["binary"].get("program") or "") if isinstance(doc.get("binary"), dict) else ""
-    drop = {pack_dir.resolve().name, str(doc.get("name") or ""), prog, Path(prog).name}
-    pj_prog = _probe_json_program(probe_dir)
-    drop |= {pj_prog}
+    drop = {
+        suite_dir.resolve().parent.name,
+        str(doc.get("id") or doc.get("name") or ""),
+        prog,
+        Path(prog).name,
+        _probe_json_program(probe_dir),
+    }
     tiles: dict[str, str] = {}
     for f in found:
         for t in _windows(_fold(f.read_text(encoding="utf-8", errors="replace"), drop)):
             tiles.setdefault(t, f.name)
     errors: list[dict[str, str]] = []
-    for field, text in _iter_strings(doc, ""):
+    for field, text in _iter_strings(doc, prefix):
         hit = _windows(_fold(text, drop)) & tiles.keys()
         if hit:
             sample = sorted(hit)[0]
@@ -457,81 +469,224 @@ def _check_probe_text(
     return errors, [], f"checked against {names}: {len(errors)} field(s) overlap"
 
 
-def lint_pack(
-    pack_dir: Path, *, max_bytes: int, probe_dir: Path | None = None
-) -> tuple[list[dict[str, str]], list[dict[str, str]], str]:
-    """(errors, warnings, probe text status)."""
-    doc = yaml.safe_load((pack_dir / "tool.yaml").read_text(encoding="utf-8"))
+def _resolve_suite_dir(pack_dir: Path) -> tuple[Path | None, str | None]:
+    """Return ``(suite_dir, error_code)`` where error_code is None, LEGACY_PACK_FORMAT, or MANIFEST_NOT_FOUND."""
+    if not pack_dir.is_dir():
+        return None, "MANIFEST_NOT_FOUND"
+    if (pack_dir / "tool.yaml").is_file():
+        return None, "LEGACY_PACK_FORMAT"
+    if (pack_dir / "suite.yml").is_file():
+        return pack_dir, None
+    children = [p for p in sorted(pack_dir.iterdir()) if p.is_dir() and not p.name.startswith((".", "_"))]
+    if any((c / "tool.yaml").is_file() for c in children):
+        return None, "LEGACY_PACK_FORMAT"
+    suites = [c for c in children if (c / "suite.yml").is_file()]
+    if len(suites) == 1:
+        return suites[0], None
+    return None, "MANIFEST_NOT_FOUND"
+
+
+def _load_pack_schemas() -> tuple[dict[str, Any], dict[str, Any]]:
+    raw = json.loads(SCHEMA_FILE.read_text(encoding="utf-8"))
+    return raw["suite"], raw["meta"]
+
+
+def _format_schema_errors(validator: Draft202012Validator, data: Any, file_label: str) -> list[dict[str, str]]:
+    out: list[dict[str, str]] = []
+    for err in sorted(validator.iter_errors(data), key=lambda e: list(map(str, e.absolute_path))):
+        where = ".".join(str(p) for p in err.absolute_path) or "<top level>"
+        field = f"{file_label}:{where}"
+        out.append(_error(
+            "SCHEMA_INVALID",
+            field,
+            f"{file_label}: {where}: {err.message}",
+            f"fix {where} in {file_label} to match packs/schema.py (`scaffold_manifest.py --schema`)",
+        ))
+    return out
+
+
+def _validate_suite_and_metas(
+    suite_dir: Path, suite_doc: dict[str, Any], metas: list[tuple[Path, dict[str, Any]]],
+) -> list[dict[str, str]]:
+    suite_schema, meta_schema = _load_pack_schemas()
+    suite_val = Draft202012Validator(suite_schema)
+    meta_val = Draft202012Validator(meta_schema)
+    errors = _format_schema_errors(suite_val, suite_doc, "suite.yml")
+    resolved = suite_dir.resolve()
+    if isinstance(suite_doc.get("id"), str) and suite_doc["id"] != resolved.parent.name:
+        errors.append(_error(
+            "SCHEMA_INVALID", "suite.yml:id",
+            f"suite.yml: id {suite_doc['id']!r} does not match suite directory {resolved.parent.name!r}",
+            "set suite.yml id to match the <suite> directory name",
+        ))
+    if isinstance(suite_doc.get("version"), str) and suite_doc["version"] != resolved.name:
+        errors.append(_error(
+            "SCHEMA_INVALID", "suite.yml:version",
+            f"suite.yml: version {suite_doc['version']!r} does not match version directory {resolved.name!r}",
+            "set suite.yml version to match the <version> directory name",
+        ))
+    for tool_dir, meta_doc in metas:
+        rel = f"tools/{tool_dir.name}/meta.yml"
+        errors.extend(_format_schema_errors(meta_val, meta_doc, rel))
+        if isinstance(meta_doc.get("id"), str) and meta_doc["id"] != tool_dir.name:
+            errors.append(_error(
+                "SCHEMA_INVALID", f"{rel}:id",
+                f"{rel}: id {meta_doc['id']!r} does not match directory name {tool_dir.name!r}",
+                "set meta.yml id to match tools/<tool>/",
+            ))
+        if "hooks" in meta_doc:
+            errors.append(_error(
+                "SCHEMA_INVALID", f"{rel}:hooks",
+                f"{rel}: hooks: Python hooks have been removed",
+                "remove hooks from meta.yml and declare execution under run: "
+                "(command/config/steps/wrapper), input_rules, and checks",
+            ))
+        run_doc = meta_doc.get("run")
+        if isinstance(run_doc, dict) and (run_doc.get("form") == "hooks" or run_doc.get("kind") == "hooks"):
+            errors.append(_error(
+                "SCHEMA_INVALID", f"{rel}:run",
+                f"{rel}: run: 'hooks' form/kind has been removed",
+                "migrate run: to form: command, config, steps, or wrapper",
+            ))
+        mods_doc = meta_doc.get("modifications")
+        if isinstance(mods_doc, dict) and mods_doc.get("evidence") == "hook":
+            errors.append(_error(
+                "SCHEMA_INVALID", f"{rel}:modifications.evidence",
+                f"{rel}: modifications.evidence: 'hook' has been removed",
+                "migrate modifications.evidence to 'none' or a declarative checks/<file>.yml check",
+            ))
+        hooks_py = tool_dir / "hooks.py"
+        if hooks_py.exists() or hooks_py.is_symlink():
+            errors.append(_error(
+                "SCHEMA_INVALID", f"tools/{tool_dir.name}/hooks.py",
+                f"tools/{tool_dir.name}/hooks.py: Python hooks have been removed",
+                "remove hooks.py and declare execution under run: "
+                "(command/config/steps/wrapper), input_rules, and checks",
+            ))
+    return errors
+
+
+def _read_yaml_dict(path: Path, label: str) -> dict[str, Any]:
+    doc = yaml.safe_load(path.read_text(encoding="utf-8"))
     if not isinstance(doc, dict):
-        raise ValueError("tool.yaml top level must be a mapping")
-    probe_errors, probe_warnings, probe_status = _check_probe_text(
-        pack_dir, doc, _probe_dir_for(pack_dir, doc, probe_dir))
-    errors = [*_check_placeholders(doc), *probe_errors]
-    warnings = [
-        *probe_warnings,
-        *_check_mode_switches(doc),
-        *_check_hardcoded_settings(doc),
-        *_check_wrapper_flags(pack_dir, doc),
-        *_check_pack_size(pack_dir, max_bytes),
-    ]
-    return errors, warnings, probe_status
+        raise ValueError(f"{label} top level must be a mapping")
+    return doc
+
+
+def _read_suite_manifests(suite_dir: Path) -> tuple[dict[str, Any], list[tuple[Path, dict[str, Any]]]]:
+    suite_doc = _read_yaml_dict(suite_dir / "suite.yml", "suite.yml")
+    tools_root = suite_dir / "tools"
+    metas: list[tuple[Path, dict[str, Any]]] = []
+    if tools_root.is_dir():
+        for tdir in sorted(p for p in tools_root.iterdir() if p.is_dir() and (p / "meta.yml").is_file()):
+            metas.append((tdir, _read_yaml_dict(tdir / "meta.yml", f"tools/{tdir.name}/meta.yml")))
+    return suite_doc, metas
+
+
+def lint_pack(
+    suite_dir: Path, *, max_bytes: int, probe_dir: Path | None = None
+) -> tuple[list[dict[str, str]], list[dict[str, str]], str]:
+    """(errors, warnings, probe text status) for a pack_schema 1 suite directory."""
+    suite_doc, metas = _read_suite_manifests(suite_dir)
+    if not metas:
+        raise FileNotFoundError(f"no tools/<tool>/meta.yml under {suite_dir}")
+    errors = _validate_suite_and_metas(suite_dir, suite_doc, metas)
+    errors.extend(_check_placeholders(suite_doc))
+    warnings: list[dict[str, str]] = []
+    probe_statuses: list[str] = []
+    multi = len(metas) > 1
+    for tool_dir, meta_doc in metas:
+        prefix = f"tools.{tool_dir.name}" if multi else ""
+        errors.extend(_check_placeholders(meta_doc))
+        p_err, p_warn, p_status = _check_probe_text(
+            suite_dir, meta_doc, _probe_dir_for(suite_dir, meta_doc, probe_dir), prefix=prefix,
+        )
+        errors.extend(p_err)
+        warnings.extend(p_warn)
+        probe_statuses.append(p_status)
+        warnings.extend(_check_mode_switches(meta_doc))
+        warnings.extend(_check_hardcoded_settings(meta_doc))
+        warnings.extend(_check_wrapper_flags(tool_dir, meta_doc))
+    warnings.extend(_check_pack_size(suite_dir, max_bytes))
+    return errors, warnings, "; ".join(probe_statuses)
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description="Check a draft tool pack for non-platform integration pitfalls.")
-    ap.add_argument("pack_dir", type=Path, help="Path to draft pack folder containing tool.yaml")
+    ap = argparse.ArgumentParser(description="Check a draft tool pack for schema and integration pitfalls.")
+    ap.add_argument("pack_dir", type=Path, help="Path to draft pack folder (<suite>/<version> or <suite>)")
     ap.add_argument("--probe-dir", type=Path, default=None,
                     help="Folder with probe_tool.py's help.txt / tool.ini (default: .msryzen/integrations/<pack name>)")
     ap.add_argument("--max-mb", type=float, default=DEFAULT_MAX_MB, help="Pack size warning threshold in MB")
     return ap
 
 
+def _emit_lint_errors(
+    pack_dir: Path, errors: list[dict[str, str]], warnings: list[dict[str, str]], probe_status: str,
+) -> int:
+    first = errors[0]
+    listed = ", ".join(e["field"] for e in errors[:MAX_LISTED_FIELDS])
+    more = f" (+{len(errors) - MAX_LISTED_FIELDS} more)" if len(errors) > MAX_LISTED_FIELDS else ""
+    next_step = (
+        f"{len(errors)} error(s), fields: {listed}{more}; fix each reported field "
+        "(schema errors, placeholders, or copied probe wording), then rerun lint_pack.py"
+    )
+    message = f"{len(errors)} lint error(s); first: {first['message']}"
+    detail = {"pack_dir": str(pack_dir), "errors": errors, "warnings": warnings, "probe_text_check": probe_status}
+    if first["code"] == "SCHEMA_INVALID":
+        return emit_error("SCHEMA_INVALID", message, next_step, field=first["field"], data=detail)
+    if first["code"] == "DRAFT_PLACEHOLDER_LEFT":
+        return emit_error("DRAFT_PLACEHOLDER_LEFT", message, next_step, field=first["field"], data=detail)
+    return emit_error("PROBE_TEXT_COPIED", message, next_step, field=first["field"], data=detail)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     pack_dir = args.pack_dir
-    manifest = pack_dir / "tool.yaml"
-    if not pack_dir.is_dir() or not manifest.is_file():
+    suite_dir, err_code = _resolve_suite_dir(pack_dir)
+    if err_code == "LEGACY_PACK_FORMAT":
+        return emit_error(
+            "LEGACY_PACK_FORMAT",
+            f"legacy tool.yaml detected under {pack_dir}; "
+            "rebuild in <suite>/<version>/{suite.yml, tools/<tool>/meta.yml}",
+            "rebuild the draft in the new suite.yml + tools/<tool>/meta.yml format and rerun lint_pack.py",
+            field="pack_dir",
+        )
+    if suite_dir is None:
         return emit_error(
             "MANIFEST_NOT_FOUND",
-            f"missing tool.yaml under {pack_dir}",
-            "pass a draft directory created by scaffold_manifest.py containing tool.yaml",
+            f"missing suite.yml under {pack_dir}",
+            "pass a draft directory containing <suite>/<version>/suite.yml and tools/<tool>/meta.yml",
             field="pack_dir",
         )
     try:
         errors, warnings, probe_status = lint_pack(
-            pack_dir, max_bytes=max(1, int(args.max_mb * 1024 * 1024)), probe_dir=args.probe_dir)
+            suite_dir, max_bytes=max(1, int(args.max_mb * 1024 * 1024)), probe_dir=args.probe_dir)
+    except FileNotFoundError as exc:
+        return emit_error(
+            "MANIFEST_NOT_FOUND",
+            str(exc),
+            "write tools/<tool>/meta.yml inside the suite directory and rerun lint_pack.py",
+            field="pack_dir",
+        )
     except (OSError, ValueError, yaml.YAMLError) as exc:
         return emit_error(
             "MANIFEST_UNREADABLE",
-            f"cannot parse {manifest}: {exc}",
-            "fix the YAML syntax in tool.yaml and rerun lint_pack.py",
+            f"cannot parse manifests under {suite_dir}: {exc}",
+            "fix the YAML syntax in suite.yml / meta.yml and rerun lint_pack.py",
             field="pack_dir",
         )
     if errors:
-        first = errors[0]
-        listed = ", ".join(e["field"] for e in errors[:MAX_LISTED_FIELDS])
-        more = f" (+{len(errors) - MAX_LISTED_FIELDS} more)" if len(errors) > MAX_LISTED_FIELDS else ""
-        next_step = (
-            f"{len(errors)} error(s), fields: {listed}{more}; rewrite each in your own words "
-            "(drop placeholders and text taken from help.txt or tool.ini), then rerun lint_pack.py"
-        )
-        message = f"{len(errors)} lint error(s); first: {first['message']}"
-        detail = {"pack_dir": str(pack_dir), "errors": errors, "warnings": warnings, "probe_text_check": probe_status}
-        # Two literal branches instead of emit_error(first["code"], ...): the card-structure check reads error codes
-        # from the AST and rejects a non-literal code.
-        if first["code"] == "DRAFT_PLACEHOLDER_LEFT":
-            return emit_error("DRAFT_PLACEHOLDER_LEFT", message, next_step, field=first["field"], data=detail)
-        return emit_error("PROBE_TEXT_COPIED", message, next_step, field=first["field"], data=detail)
+        return _emit_lint_errors(suite_dir, errors, warnings, probe_status)
     if warnings:
         nxt = (
-            f"review {len(warnings)} warning(s), edit tool.yaml if needed, "
-            f"then register_toolpack(action='check', path='{pack_dir}')"
+            f"review {len(warnings)} warning(s), edit meta.yml if needed, "
+            f"then register_toolpack(action='check', path='{suite_dir}')"
         )
     else:
-        nxt = f"no lint warnings; run register_toolpack(action='check', path='{pack_dir}')"
+        nxt = f"no lint warnings; run register_toolpack(action='check', path='{suite_dir}')"
     if any(w["code"] == "PROBE_FILES_NOT_FOUND" for w in warnings):
         nxt += "; probe text not compared: rerun with --probe-dir <.msryzen/integrations/NAME> holding help.txt"
-    data = {"pack_dir": str(pack_dir), "errors": [], "warnings": warnings, "probe_text_check": probe_status}
+    data = {"pack_dir": str(suite_dir), "errors": [], "warnings": warnings, "probe_text_check": probe_status}
     return emit_ok(data, next=nxt)
 
 

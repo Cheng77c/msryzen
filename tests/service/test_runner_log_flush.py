@@ -36,7 +36,6 @@ def _slow_echo_spec() -> ToolSpec:
             "    print('line-%d' % i, flush=True)\n"
             "    time.sleep(0.3)\n",
         ],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
     )
 
 
@@ -108,7 +107,6 @@ async def test_staged_cleanup_error_does_not_mask_completed_result(
         build_command=lambda params, inputs, out: [
             "python3", "-c", "print('done')",
         ],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None},
         staged_input_indexes=(0,),
     )
 

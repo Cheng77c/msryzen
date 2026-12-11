@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
+
+from tests.helpers.user_pack import write_user_pack
 
 SCRIPT = Path(__file__).resolve().parents[3] / "topdown_agent/skills/tool-integration/scripts/trial_report.py"
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -34,17 +35,17 @@ def _copy_check_run(ws: Path, name: str = "demo-tool", check_name: str = "check-
 
 
 def _write_pack(ws: Path, name: str = "demo-tool", *, required_pattern: str = "*.tsv") -> Path:
-    pack = ws / ".msryzen" / "toolpacks" / name
-    pack.mkdir(parents=True, exist_ok=True)
-    doc = {
-        "schema_version": 2,
-        "name": name,
-        "version": "1.0",
-        "binary": {"program": "/bin/true"},
-        "outputs": [{"pattern": required_pattern, "type": "tsv", "required": True}],
-    }
-    (pack / "tool.yaml").write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
-    return pack
+    return write_user_pack(
+        ws / ".msryzen" / "toolpacks",
+        name,
+        "1.0",
+        tools={
+            name: {
+                "binary": {"program": "/bin/true"},
+                "outputs": [{"pattern": required_pattern, "type": "tsv", "required": True}],
+            },
+        },
+    )
 
 
 def test_trial_report_pass_writes_trial_and_appends_record(tmp_path: Path) -> None:

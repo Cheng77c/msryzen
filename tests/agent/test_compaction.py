@@ -332,28 +332,34 @@ def test_skill_mentions_come_from_user_message_not_a_notice() -> None:
     """Skill mentions come from what the user wrote, never an automatic notice."""
     from topdown_agent.agent import heal, prompts, run_wake
 
-    user_msg = HumanMessage(content="用 /topfd 去卷积", id="u1")
+    user_msg = HumanMessage(content="用 /tool:topfd 去卷积", id="u1")
     notice_msg = HumanMessage(
-        content='[Automatic notice] 用 /topfd {"tool": "msconvert"}',
+        content='[Automatic notice] 用 /tool:topfd {"tool": "msconvert"}',
         id=run_wake.notice_id("g1"),
     )
     assert heal._explicit_skill_updates([user_msg, AIMessage(content="已提交"), notice_msg]) == []
     invoked = prompts.explicit_skill_messages(user_msg)
-    assert [m.additional_kwargs["skill_invocation"] for m in invoked] == ["topfd"]
+    assert [m.additional_kwargs["skill_invocation"] for m in invoked] == ["tool:topfd"]
 
 
 def test_explicit_skill_text_joins_text_blocks() -> None:
     from topdown_agent.agent import prompts
 
     message = HumanMessage(content=[
-        {"type": "text", "text": "Use /topfd"},
+        {"type": "text", "text": "Use /tool:topfd"},
         {"type": "image_url", "image_url": {"url": "https://example.invalid/spectrum.png"}},
         "on the attached file.",
     ])
 
-    assert prompts._human_text(message) == "Use /topfd on the attached file."
+    assert prompts._human_text(message) == "Use /tool:topfd on the attached file."
     invoked = prompts.explicit_skill_messages(message)
-    assert [m.additional_kwargs["skill_invocation"] for m in invoked] == ["topfd"]
+    assert [m.additional_kwargs["skill_invocation"] for m in invoked] == ["tool:topfd"]
+
+
+def test_bare_topfd_mention_does_not_invoke_tool_topfd() -> None:
+    from topdown_agent.agent import prompts
+
+    assert prompts.explicit_skill_messages(HumanMessage(content="用 /topfd 去卷积", id="u-bare")) == []
 
 
 def test_mask_span_never_touches_user_or_ai_text():

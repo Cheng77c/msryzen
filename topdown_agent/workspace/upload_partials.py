@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import BinaryIO
 
 from topdown_agent.path_bounds import PathBoundsError, check_ident, is_within, resolve_within
+from topdown_agent.platform_layer import fd as _fd_helpers
+from topdown_agent.platform_layer import file_lock
 
 DEMO_PARTIAL_TTL = 60 * 60
 _demo_mutex = threading.RLock()
@@ -26,25 +28,11 @@ def capacity_lock(root: Path) -> Iterator[None]:
     root.mkdir(parents=True, exist_ok=True)
     lock_path = resolve_within(root, root / ".capacity-lock", "capacity lock")
     with _demo_mutex, lock_path.open("a+b") as lock:
-        if os.name == "nt":
-            import msvcrt
-            lock.seek(0)
-            if not lock.read(1):
-                lock.write(b"0")
-                lock.flush()
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        file_lock.lock_handle(lock)
         try:
             yield
         finally:
-            if os.name == "nt":
-                lock.seek(0)
-                msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            file_lock.unlock_handle(lock)
 
 
 def partial_matches(handle: BinaryIO, path: Path, identity: tuple[int, int], size: int, links: int = 1) -> bool:
@@ -170,13 +158,9 @@ def _receiving(root: Path) -> bool:
     try:
         flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
         with os.fdopen(os.open(root / ".capacity-lock", flags), "rb") as lock:
-            import fcntl
-
-            try:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
+            if not file_lock.lock_fd(lock.fileno(), blocking=False):
                 return True
-            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+            file_lock.unlock_fd(lock.fileno())
     except FileNotFoundError:
         pass
     except OSError:
@@ -224,8 +208,7 @@ def cleanup_normal_chunks(root: Path, upload_id: str) -> None:
 
 def _unlink_registered_chunk(root: Path, part: Path, key: str) -> None:
     try:
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
-        with os.fdopen(os.open(part, flags), "rb") as handle:
+        with _fd_helpers.open_shared_read(part) as handle:
             info = os.fstat(handle.fileno())
             identity = (info.st_dev, info.st_ino)
             if registered_partial(root, key, identity) and partial_matches(handle, part, identity, info.st_size):

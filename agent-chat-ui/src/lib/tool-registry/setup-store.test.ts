@@ -53,7 +53,6 @@ describe("shared ToolSetup store (P1-1)", () => {
           restricted: [],
         });
       }
-      if (url.endsWith("/api/tools/academic-profile")) return jsonResp(200, { profile: null });
       if (method === "POST" && url.endsWith("/api/tools/modules/install")) {
         return jsonResp(202, makeTask({ task_id: "shared-1", status: "running" }));
       }
@@ -102,7 +101,6 @@ describe("shared ToolSetup store (P1-1)", () => {
           restricted: [],
         });
       }
-      if (url.endsWith("/api/tools/academic-profile")) return jsonResp(200, { profile: null });
       if (url.endsWith("/api/tools/tasks")) {
         tasksCalls += 1;
         if (tasksCalls === 1) {
@@ -159,7 +157,6 @@ describe("shared ToolSetup store (P1-1)", () => {
           restricted: [],
         });
       }
-      if (url.endsWith("/api/tools/academic-profile")) return jsonResp(200, { profile: null });
       if (url.endsWith("/api/tools/tasks")) {
         taskReads += 1;
         return jsonResp(200, {
@@ -213,7 +210,6 @@ describe("shared ToolSetup store (P1-1)", () => {
         });
       }
       if (url.endsWith("/api/tools/tasks")) return jsonResp(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) return jsonResp(200, { profile: null });
       if (method === "PUT" && url.endsWith("/api/tools/setup-state")) {
         return jsonResp(200, { wizard_completed: true });
       }
@@ -276,7 +272,6 @@ describe("shared ToolSetup store (P1-1)", () => {
         });
       }
       if (url.endsWith("/api/tools/tasks")) return jsonResp(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) return jsonResp(200, { profile: null });
       return jsonResp(404, {});
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -317,7 +312,6 @@ describe("shared ToolSetup store (P1-1)", () => {
         });
       }
       if (url.endsWith("/api/tools/tasks")) return jsonResp(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) return jsonResp(200, { profile: null });
       if (method === "POST" && url.endsWith("/api/tools/scan-dirs")) {
         const body = JSON.parse(String(init?.body)) as { path: string };
         customDirs = [...customDirs, body.path];
@@ -389,7 +383,6 @@ describe("shared ToolSetup store (P1-1)", () => {
         });
       }
       if (url.endsWith("/api/tools/tasks")) return jsonResp(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) return jsonResp(200, { profile: null });
       return jsonResp(404, {});
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -455,7 +448,6 @@ describe("shared ToolSetup store (P1-1)", () => {
         return jsonResp(503, { error_code: "CATALOG_UNAVAILABLE", message: "Service unavailable" });
       }
       if (url.endsWith("/api/tools/tasks")) return jsonResp(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) return jsonResp(200, { profile: null });
       return jsonResp(404, {});
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -468,14 +460,27 @@ describe("shared ToolSetup store (P1-1)", () => {
     unmount();
   });
 
-  it("refreshes catalog and forces registry reload after adoptRestricted and adoptDetectedRestricted, and refreshes profile on batch codes", async () => {
+  it("refreshes catalog and forces registry reload after adoptRestricted and adoptDetectedRestricted, and keeps guided tasks from the API in the task list", async () => {
     let catalogCalls = 0;
     let registryCalls = 0;
-    let profileSaved = false;
+    const guided = (status: string) => ({
+      task_id: "g-1",
+      kind: "pack_acquire",
+      targets: ["msfragger@4.4"],
+      status,
+      stage: status === "awaiting_user" ? "awaiting_user" : "verifying",
+      awaiting_reason: "manual_download_and_license",
+      awaiting_payload: { suites: [] },
+    });
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "POST" && url.endsWith("/api/tools/guided/batch")) {
+        return jsonResp(202, { ...guided("queued"), state: "awaiting_user" });
+      }
+      if (method === "GET" && url.endsWith("/api/tools/tasks/g-1")) throw new Error("opening must not wait on the task");
+      if (method === "POST" && url.endsWith("/api/tools/tasks/g-1/resume")) return jsonResp(202, guided("running"));
       if (url.endsWith("/api/tools/catalog")) {
         catalogCalls += 1;
         return jsonResp(200, {
@@ -488,13 +493,6 @@ describe("shared ToolSetup store (P1-1)", () => {
         });
       }
       if (url.endsWith("/api/tools/tasks")) return jsonResp(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) {
-        return jsonResp(200, {
-          profile: profileSaved
-            ? { first_name: "Ada", last_name: "Lovelace", email: "ada@example.org", institution: "Lab" }
-            : null,
-        });
-      }
       if (/\/api\/tools(\?|$)/.test(url)) {
         registryCalls += 1;
         return jsonResp(200, { rev: `r${registryCalls}`, tools: [], invalid: [] });
@@ -515,14 +513,6 @@ describe("shared ToolSetup store (P1-1)", () => {
           ok: true,
           adopted: [{ tool: "msfragger", path: "/opt/MSFragger-4.4.jar", registered_tools: ["msfragger-closed"] }],
           skipped: [],
-        });
-      }
-      if (method === "POST" && url.endsWith("/api/tools/restricted/nesvilab/request-codes")) {
-        profileSaved = true;
-        return jsonResp(200, {
-          ok: true,
-          email: "ada@example.org",
-          results: [{ tool: "msfragger", ok: true, message: "Sent" }],
         });
       }
       return jsonResp(404, {});
@@ -551,14 +541,14 @@ describe("shared ToolSetup store (P1-1)", () => {
     await waitFor(() => expect(registryCalls).toBeGreaterThan(regBeforeDetected));
 
     await act(async () => {
-      const res = await result.current.requestNesvilabBatchCodes({
-        tools: ["msfragger"],
-        profile: { first_name: "Ada", last_name: "Lovelace", email: "ada@example.org", institution: "Lab" },
-        accepted_agreements: { msfragger: ["academic"] },
-        save_profile: true,
-      });
-      expect(res.ok).toBe(true);
+      const opened = await result.current.startGuidedBatch(["msfragger"]);
+      expect(opened.status).toBe("queued");
     });
-    await waitFor(() => expect(result.current.academicProfile?.email).toBe("ada@example.org"));
+    // The opened snapshot is shown as is; the shared poller reports the waiting state later.
+    expect(result.current.tasks.find((t) => t.task_id === "g-1")?.status).toBe("queued");
+    await act(async () => {
+      await result.current.resumeGuidedTask("g-1", { paths_by_suite: { msfragger: "/opt/m.jar" }, accepted_license: true });
+    });
+    expect(result.current.tasks.find((t) => t.task_id === "g-1")?.status).toBe("running");
   });
 });

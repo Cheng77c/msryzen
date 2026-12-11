@@ -1,0 +1,551 @@
+id: maxquant
+label: MaxQuant
+summary: DDA search with MaxLFQ/MBR quantification as one node. For label-free quantification of mzML files the template bottomup-lfq
+  (MSFragger to IonQuant) is the tested route; use MaxQuant when the user asks for it. MaxQuant 2.8.1 can stop in MS/MS preparation
+  with an index-out-of-bounds error on some mzML; then run the same files through bottomup-lfq
+family:
+- bottom-up
+- search-engine
+- quant
+binary:
+  under:
+    root: maxquant
+    path: bin/MaxQuantCmd.dll
+  runtime_version:
+    dotnet:
+    - 8
+    - null
+supported_input_extensions:
+- .raw
+- .d
+- .mzML
+inputs:
+- role: spectra
+  extensions:
+  - .raw
+  required: false
+  multiple: true
+  type: raw
+  place: real
+  exists: none
+  requires_param:
+    param: ms_instrument
+    when:
+      ms_instrument:
+        in: [ThermoOrbitrap, BrukerTOF, SciexTOF, AgilentTOF, BrukerTIMS, ThermoAstral, WatersTOF]
+    in: [ThermoAstral, ThermoOrbitrap]
+    message: 'MaxQuant: {name} is a {suffix_lower} file but the run resolves to ms_instrument={value}; set ms_instrument to one of {allowed}'
+- role: spectra_bruker_d
+  extensions:
+  - .d
+  required: false
+  multiple: true
+  type: bruker_d
+  place: real
+  exists: none
+  requires_param:
+    param: ms_instrument
+    when:
+      ms_instrument:
+        in: [ThermoOrbitrap, BrukerTOF, SciexTOF, AgilentTOF, BrukerTIMS, ThermoAstral, WatersTOF]
+    in: [BrukerTIMS, BrukerTOF]
+    message: 'MaxQuant: {name} is a {suffix_lower} file but the run resolves to ms_instrument={value}; set ms_instrument to one of {allowed} (or pick a TIMS run type, which selects BrukerTIMS itself)'
+- role: spectra_mzml
+  extensions:
+  - .mzML
+  required: false
+  multiple: true
+  type: mzml
+  # Keep mzML on place: path so the platform does not record an un-rewritten copy in
+  # .run/staging-created.json; the wrapper writes and cleans up its own rewritten/copied mzML.
+  place: path
+  exists: none
+- role: database
+  extensions: []
+  type: fasta
+  reject_types:
+  - fasta.target_decoy
+  as: param:fasta_path
+  place: path
+input_rules:
+  order: per_input
+  # Duplicate-basename refusal stays in scripts/run.py (not unique_basenames) because
+  # the golden validate['basename-clash'] contract expects validate to succeed and
+  # staging/plan construction to report both colliding paths.
+  groups:
+  - group: spectra
+    count:
+      min: 1
+      message: MaxQuant requires at least one .raw/.d/.mzML input
+  path_params:
+  - param: fasta_path
+    mode: path
+    error_type: input
+    message: "MaxQuant fasta_path missing or not found: '{value}'"
+outputs:
+- pattern: combined/txt/proteinGroups.txt
+  type: maxquant_txt.protein_groups
+  required: true
+- pattern: combined/txt/evidence.txt
+  type: maxquant_txt.evidence
+  required: true
+- pattern: combined/txt/*.txt
+  type: maxquant_txt
+params:
+- name: fasta_path
+  type: str
+  required: true
+  core: true
+  description: Target-only protein FASTA (MaxQuant builds reverse decoys internally)
+- name: lcms_run_type
+  type: enum
+  default: Standard
+  core: true
+  enum_values:
+  - Standard
+  - Reporter MS2
+  - Reporter MS3
+  - NeuCode
+  - BoxCar
+  - TIMS-DDA
+  - MaxDIA
+  - TIMS-MaxDIA
+  - BoxCar MaxDIA
+  - Diagonal DIA
+  - FAIMS
+  - FAIMS-Reporter-MS2
+  - FAIMS-Reporter-MS3
+  description: 'Acquisition mode: Standard=label-free DDA; Reporter MS2/MS3=isobaric TMT/iTRAQ; MaxDIA/TIMS-MaxDIA/BoxCar
+    MaxDIA/Diagonal DIA=DIA; TIMS-DDA=Bruker timsTOF; FAIMS*; BoxCar; NeuCode'
+- name: ms_instrument
+  type: enum
+  core: true
+  enum_values:
+  - ThermoOrbitrap
+  - BrukerTOF
+  - SciexTOF
+  - AgilentTOF
+  - BrukerTIMS
+  - ThermoAstral
+  - WatersTOF
+  default_when:
+  - lcms_run_type:
+      in: [TIMS-DDA, TIMS-MaxDIA, BoxCar MaxDIA]
+    value: BrukerTIMS
+  - lcms_run_type:
+      in: [Standard, Reporter MS2, Reporter MS3, NeuCode, BoxCar, MaxDIA, Diagonal DIA, FAIMS, FAIMS-Reporter-MS2, FAIMS-Reporter-MS3]
+    value: ThermoOrbitrap
+  description: Instrument family; leave empty to inherit the run type's default (TIMS modes select BrukerTIMS on their own)
+- name: isobaric_labels
+  type: enum
+  core: true
+  enum_values:
+  - TMT2plex
+  - TMT6plex
+  - TMT8plex
+  - TMT10plex
+  - TMT11plex
+  - TMTpro16plex
+  - TMTpro18plex
+  - TMTpro32plex
+  - TMTpro35plex
+  - iTRAQ4plex
+  - iTRAQ8plex
+  - iodoTMT6plex
+  description: Isobaric label plex for Reporter MS2/MS3 runs; channels are expanded automatically. Required for reporter modes,
+    must be empty otherwise
+- name: fasta_identifier_parse_rule
+  type: str
+  default: '>(\S+)'
+  description: Regex to extract protein ID from FASTA header (default grabs first token)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Worker threads
+- name: enzyme
+  report: true
+  type: enum
+  default: Trypsin/P
+  core: true
+  enum_values:
+  - Trypsin/P
+  - Trypsin
+  - LysC
+  - LysC/P
+  - ArgC
+  - AspC
+  - GluC
+  - GluN
+  - AspN
+  - LysN
+  - Chymotrypsin
+  - Chymotrypsin+
+  - D.P
+  description: Digestion enzyme
+- name: max_missed_cleavages
+  type: int
+  default: 2
+  core: true
+  min: 0
+  description: Max missed cleavages
+- name: fixed_mods
+  type: str
+  default: Carbamidomethyl (C)
+  core: true
+  description: Fixed modifications, ';'-separated MaxQuant mod names
+- name: variable_mods
+  type: str
+  default: Oxidation (M);Acetyl (Protein N-term)
+  core: true
+  description: Variable modifications, ';'-separated MaxQuant mod names
+- name: main_search_tol_ppm
+  type: float
+  core: true
+  min: 0
+  description: Main search precursor tolerance (ppm); empty = the run type's default (Standard 4.5, TIMS 10)
+- name: min_peptide_length
+  type: int
+  default: 7
+  min: 1
+  description: Minimum peptide length
+- name: psm_fdr
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: Peptide-spectrum match FDR
+- name: protein_fdr
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: Protein FDR
+- name: match_between_runs
+  type: bool
+  default: false
+  core: true
+  description: Enable match-between-runs (MBR); only meaningful with >= 2 samples
+- name: lfq
+  type: bool
+  default: false
+  core: true
+  description: Enable MaxLFQ label-free quantification
+- name: enzyme_mode
+  report: true
+  type: int
+  enum_values:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  description: 'Cleavage specificity: 0=specific, 1=semi-specific, 2=N-ragged, 3=C-ragged, 4=unspecific'
+- name: first_search_tol_ppm
+  type: float
+  min: 0
+  description: First (recalibration) search precursor tolerance (ppm); template default 20
+- name: isotope_match_tol
+  type: float
+  min: 0
+  description: Isotope matching tolerance; unit follows the run type (ppm on Orbitrap, Da on TIMS)
+- name: max_charge
+  type: int
+  min: 1
+  description: Maximum precursor charge considered
+- name: max_var_mods
+  type: int
+  min: 0
+  description: Max variable modifications per peptide (maxNmods)
+- name: max_peptide_mass
+  type: float
+  min: 0
+  description: Maximum peptide mass (Da)
+- name: second_peptide
+  type: bool
+  description: Search each MS/MS for a second, co-fragmented peptide
+- name: use_delta_score
+  type: bool
+  description: Use delta score for FDR scoring
+- name: dependent_peptides
+  type: bool
+  description: Dependent-peptide search — finds unexpected modifications without specifying them
+- name: site_fdr
+  report: true
+  type: float
+  min: 0
+  max: 1
+  description: Modification-site FDR
+- name: decoy_mode
+  type: enum
+  enum_values:
+  - revert
+  - randomize
+  description: How MaxQuant builds its internal decoys
+- name: include_contaminants
+  type: bool
+  description: Append MaxQuant's built-in contaminant sequences
+- name: min_razor_peptides
+  type: int
+  min: 0
+  description: Minimum razor peptides per protein group
+- name: min_unique_peptides
+  type: int
+  min: 0
+  description: Minimum unique peptides per protein group
+- name: ibaq
+  type: bool
+  description: Compute iBAQ absolute-abundance estimates
+- name: ibaq_log_fit
+  type: bool
+  description: Logarithmic fit for iBAQ
+- name: top3
+  type: bool
+  description: Compute Top3 absolute quantification
+- name: min_ratio_count
+  type: int
+  min: 1
+  description: Minimum ratio count for protein quantification
+- name: lfq_min_ratio_count
+  type: int
+  min: 1
+  description: Minimum ratio count for MaxLFQ
+- name: lfq_norm_type
+  type: int
+  description: MaxLFQ normalization type
+- name: fast_lfq
+  type: bool
+  description: Fast MaxLFQ (approximate but much quicker on large sets)
+- name: separate_lfq
+  type: bool
+  description: Quantify parameter groups separately in LFQ
+- name: advanced_ratios
+  type: bool
+  description: Advanced ratio estimation
+- name: matching_time_window
+  type: float
+  min: 0
+  description: MBR retention-time matching window (min)
+- name: alignment_time_window
+  type: float
+  min: 0
+  description: MBR retention-time alignment window (min)
+- name: match_unidentified_features
+  type: bool
+  description: Also match features that were never identified
+- name: reporter_mass_tolerance
+  type: float
+  min: 0
+  description: Reporter-ion mass tolerance (Da); reporter modes default to 0.003
+- name: reporter_pif
+  type: float
+  min: 0
+  max: 1
+  description: Minimum precursor intensity fraction (co-isolation filter)
+- name: filter_pif
+  type: bool
+  description: Apply the PIF filter
+- name: reporter_normalization
+  type: int
+  description: Reporter-channel normalization mode
+- name: multiplicity
+  type: int
+  enum_values:
+  - 1
+  - 2
+  - 3
+  description: 'Label channels: 1=label-free, 2=doublet, 3=triplet SILAC'
+- name: label_mods
+  type: str
+  description: Per-channel labels, '|'-separated between channels and ';' within one (e.g. '|Arg6;Lys4|Arg10;Lys8')
+- name: max_labeled_aa
+  type: int
+  min: 0
+  description: Maximum labeled amino acids per peptide
+- name: dia_library_type
+  type: int
+  core: true
+  enum_values:
+  - 0
+  - 1
+  - 2
+  description: 'MaxDIA library source (CLI --libraryType): 0=on-the-fly prediction (library-free/discovery), 1=predicted library.txt,
+    2=MaxQuant DDA library (evidence.txt+msms.txt)'
+- name: dia_library_paths
+  type: str_list
+  default: []
+  description: MaxDIA predicted library files (library.txt) — for dia_library_type=1
+- name: dia_evidence_paths
+  type: str_list
+  default: []
+  description: MaxDIA library evidence.txt files — for dia_library_type=2
+- name: dia_msms_paths
+  type: str_list
+  default: []
+  description: MaxDIA library msms.txt files — for dia_library_type=2
+- name: dia_initial_prec_mass_tol_ppm
+  type: float
+  min: 0
+  description: MaxDIA initial precursor mass tolerance (ppm)
+- name: dia_initial_frag_mass_tol_ppm
+  type: float
+  min: 0
+  description: MaxDIA initial fragment mass tolerance (ppm)
+- name: write_mztab
+  type: bool
+  description: Also emit mzTab
+- name: write_all_peptides_table
+  type: bool
+  description: Emit allPeptides.txt (large)
+- name: andromeda_cache_size
+  type: int
+  min: 1
+  description: Andromeda index cache size
+- name: extra_mqpar
+  type: str
+  default: ''
+  description: Escape hatch for any mqpar.xml field this spec does not model (~150 root + ~280 per-parameterGroup fields exist).
+    Entries are 'xpath = value', separated by newlines or ';', where xpath is relative to the document root — e.g. 'numThreads
+    = 16' or 'parameterGroups/parameterGroup/maxCharge = 5'. Every matching element is set, and these are applied last so
+    they override everything else. A path that matches nothing is an error.
+param_rules:
+  requires:
+  - params: [fasta_path]
+    at: submit
+    code: FASTA_MISSING
+    error_type: input
+    message: 'MaxQuant fasta_path missing or not found: '''''
+  # All other refusals are constraints, listed in the order the hook raised them (constraints run in order).
+  constraints:
+  - param: lcms_run_type
+    in: [Standard, Reporter MS2, Reporter MS3, NeuCode, BoxCar, TIMS-DDA, MaxDIA, TIMS-MaxDIA, BoxCar MaxDIA, Diagonal DIA, FAIMS, FAIMS-Reporter-MS2, FAIMS-Reporter-MS3]
+    code: UNKNOWN_RUN_TYPE
+    error_type: input
+    message: 'MaxQuant: unknown lcms_run_type ''{lcms_run_type}''; expected one of Standard, Reporter MS2, Reporter MS3, NeuCode, BoxCar, TIMS-DDA, MaxDIA, TIMS-MaxDIA, BoxCar MaxDIA, Diagonal DIA, FAIMS, FAIMS-Reporter-MS2, FAIMS-Reporter-MS3'
+  - param: isobaric_labels
+    when: {isobaric_labels: {non_blank: true}}
+    in: [TMT2plex, TMT6plex, TMT8plex, TMT10plex, TMT11plex, TMTpro16plex, TMTpro18plex, TMTpro32plex, TMTpro35plex, iTRAQ4plex, iTRAQ8plex, iodoTMT6plex]
+    code: UNKNOWN_ISOBARIC_LABELS
+    error_type: input
+    message: 'MaxQuant: unknown isobaric_labels ''{isobaric_labels}''; expected one of TMT2plex, TMT6plex, TMT8plex, TMT10plex, TMT11plex, TMTpro16plex, TMTpro18plex, TMTpro32plex, TMTpro35plex, iTRAQ4plex, iTRAQ8plex, iodoTMT6plex'
+  - param: isobaric_labels
+    when: {lcms_run_type: {in: [Reporter MS2, Reporter MS3, FAIMS-Reporter-MS2, FAIMS-Reporter-MS3]}}
+    skip_unset: false
+    in: [TMT2plex, TMT6plex, TMT8plex, TMT10plex, TMT11plex, TMTpro16plex, TMTpro18plex, TMTpro32plex, TMTpro35plex, iTRAQ4plex, iTRAQ8plex, iodoTMT6plex]
+    code: REPORTER_WITHOUT_PLEX
+    error_type: input
+    message: 'MaxQuant: lcms_run_type ''{lcms_run_type}'' is an isobaric-labelling mode but isobaric_labels is empty — set the plex (e.g. TMT10plex), otherwise MaxQuant runs with zero reporter channels and quantifies nothing'
+  - param: lcms_run_type
+    when: {isobaric_labels: {non_blank: true}}
+    skip_unset: false
+    in: [Reporter MS2, Reporter MS3, FAIMS-Reporter-MS2, FAIMS-Reporter-MS3]
+    code: PLEX_WITHOUT_REPORTER
+    error_type: input
+    message: 'MaxQuant: isobaric_labels=''{isobaric_labels}'' needs a reporter run type (one of FAIMS-Reporter-MS2, FAIMS-Reporter-MS3, Reporter MS2, Reporter MS3), got ''{lcms_run_type}'''
+  - param: ms_instrument
+    in: [ThermoOrbitrap, BrukerTOF, SciexTOF, AgilentTOF, BrukerTIMS, ThermoAstral, WatersTOF]
+    code: UNKNOWN_MS_INSTRUMENT
+    error_type: input
+    message: 'MaxQuant: unknown ms_instrument ''{ms_instrument}''; expected one of ThermoOrbitrap, BrukerTOF, SciexTOF, AgilentTOF, BrukerTIMS, ThermoAstral, WatersTOF'
+  # Library type 1/2 with no library: dia_library_type is the constrained param, so `in: [0]` fails exactly then.
+  - param: dia_library_type
+    when: {lcms_run_type: {in: [MaxDIA, TIMS-MaxDIA, BoxCar MaxDIA, Diagonal DIA]}, dia_library_type: {in: [1, 2]}, dia_library_paths: {truthy: false},
+           dia_evidence_paths: {truthy: false}, dia_msms_paths: {truthy: false}}
+    in: [0]
+    code: DIA_LIBRARY_MISSING
+    error_type: input
+    message: 'MaxQuant: dia_library_type selects an external library but none of dia_library_paths / dia_evidence_paths / dia_msms_paths is set'
+  # SILAC with no labels: multiplicity is the constrained param, so `in: [1]` fails exactly then.
+  - param: multiplicity
+    when: {multiplicity: {in: [2, 3]}, label_mods: {non_blank: false}}
+    in: [1]
+    code: SILAC_WITHOUT_LABELS
+    error_type: input
+    message: 'MaxQuant: multiplicity>1 declares a SILAC experiment but label_mods is empty — the extra channels would carry no labels'
+  - param: label_mods
+    when: {multiplicity: {set: true}}
+    split_count: {sep: '|', equals_param: multiplicity}
+    code: SILAC_CHANNEL_MISMATCH
+    error_type: input
+    message: 'MaxQuant: label_mods describes {split_count} channel(s) but multiplicity is {multiplicity}; they must agree (light channel is usually empty, e.g. ''|Arg6;Lys4'' for multiplicity=2)'
+modifications:
+  params:
+  - fixed_mods
+  - variable_mods
+  - max_var_mods
+  - label_mods
+  - dependent_peptides
+  limit_param: max_var_mods
+  definitions:
+  - param: variable_mods
+    as: entries
+  record:
+    key: name
+viewer:
+  no_view_hint: MaxQuant 的 txt 结果暂无交互可视化。
+  recipe_aliases:
+  - maxquant
+run:
+  form: wrapper
+  script: scripts/run.py
+checks:
+- id: maxquant_staging
+  kind: script
+  script: checks/staging_facts.py
+  advisory: true
+extra:
+  param: extra_mqpar
+  style: config
+resources:
+  progress:
+    tty: true
+    patterns:
+    - regex: Testing fasta
+      ignore_case: true
+      percent: 5.0
+      max_message_len: 120
+      max_log_line: 200
+    - regex: Feature detect
+      ignore_case: true
+      percent: 25.0
+      max_message_len: 120
+      max_log_line: 200
+    - regex: Calculating peak
+      ignore_case: true
+      percent: 40.0
+      max_message_len: 120
+      max_log_line: 200
+    - regex: Andromeda
+      ignore_case: true
+      percent: 55.0
+      max_message_len: 120
+      max_log_line: 200
+    - regex: Matching between runs
+      ignore_case: true
+      percent: 75.0
+      max_message_len: 120
+      max_log_line: 200
+    - regex: Label-free
+      ignore_case: true
+      percent: 85.0
+      max_message_len: 120
+      max_log_line: 200
+    - regex: Finish writing tables
+      ignore_case: true
+      percent: 98.0
+      status: completed
+      max_message_len: 120
+      max_log_line: 200
+  dotnet:
+    invariant_globalization: true
+exit:
+  failure_sources:
+  - combined/proc/*.error.txt
+dag:
+  multi_parent: optional

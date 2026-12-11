@@ -4,8 +4,8 @@ Each run holds CPU shares for as long as it runs — the threads it was told to
 use — and the shares held never exceed the host's cores. A new run also waits
 while memory is short. Without it every submission started at once: on a
 32-core host one case ran 8 heavy tools of 32 threads each (4x oversubscribed)
-and TopFD, at 70–97 GB apiece, was killed by the kernel for memory (cai2019
-goal run). With it, a step's runs go side by side as far as the host allows
+and deconvolution runs, at 70–97 GB apiece, were killed by the kernel for memory.
+With it, a step's runs go side by side as far as the host allows
 instead of one after another.
 """
 from __future__ import annotations
@@ -13,21 +13,27 @@ from __future__ import annotations
 import asyncio
 import collections
 import logging
+import math
 import os
 import pathlib
 import time
 from collections.abc import AsyncIterator, Iterable, Mapping
 from contextlib import asynccontextmanager, suppress
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psutil
 
+from topdown_agent.service import limits as _limits
 from topdown_agent.service.limits import _usable_mem_bytes
+
+if TYPE_CHECKING:
+    from topdown_agent.service.jvm_heap import JvmHeapPlan
 
 logger = logging.getLogger(__name__)
 
-#: Parameter names tools use for their thread count (PTMProphet: maxthreads).
+#: Parameter names tools use for their thread count (e.g. threads, maxthreads).
 from topdown_agent.runtime.identity import THREAD_PARAMS as _THREAD_PARAMS
 
 
@@ -85,6 +91,68 @@ class _Ticket:
         self.queued_at = now
         self.head_since: float | None = None
         self.last_logged: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class JvmHeapLease:
+    """Host pre-lease for a declarative JVM heap (in MiB), backed by ``service.limits.HeapLease``."""
+
+    tool: str
+    wanted_mb: int
+    planned_mb: int
+    granted_mb: int
+    min_mb: int
+    env_var: str
+    clamped_to_host: bool
+    clamped_to_available: bool
+    _inner: Any
+    max_planned_mb: int | None = None
+    granted_max_mb: int | None = None
+
+    def release(self) -> None:
+        """Release the underlying host JVM heap lease."""
+        self._inner.release()
+
+
+def _jvm_decision_from_plan(plan: JvmHeapPlan) -> tuple[int, _limits.HeapDecision]:
+    reserve_mb = max(plan.planned_mb, plan.max_planned_mb) if plan.max_planned_mb is not None else plan.planned_mb
+    planned_gb = max(1, math.ceil(reserve_mb / 1024.0))
+    min_gb = max(1, math.ceil(plan.min_mb / 1024.0))
+    if plan.min_mb > plan.ceiling_mb:
+        raise _limits._refusal(plan.tool, min_gb, plan.ceiling_mb * 1024**2, 0)
+    requested_gb = math.ceil(plan.requested_mb / 1024.0) if plan.requested_mb is not None else None
+    wanted_gb = math.ceil(plan.wanted_mb / 1024.0) if plan.wanted_mb != plan.planned_mb else None
+    return planned_gb, _limits.HeapDecision(plan.tool, planned_gb, min_gb, requested_gb, wanted_gb)
+
+
+def _wrap_jvm_lease(plan: JvmHeapPlan, planned_gb: int, granted_gb: int, inner: Any) -> JvmHeapLease:
+    clamped_avail = granted_gb < planned_gb
+    if plan.max_planned_mb is not None:
+        granted_max_mb: int | None = granted_gb * 1024 if clamped_avail else plan.max_planned_mb
+        granted_mb = min(plan.planned_mb, granted_max_mb)
+    else:
+        granted_max_mb = None
+        granted_mb = granted_gb * 1024 if clamped_avail else plan.planned_mb
+    if plan.clamped_to_host or clamped_avail:
+        logger.info(
+            "JVM heap pre-lease for %s: wanted=%d MiB planned=%d MiB granted=%d MiB "
+            "(host_clamped=%s avail_clamped=%s env=%s)",
+            plan.tool, plan.wanted_mb, plan.planned_mb, granted_mb,
+            plan.clamped_to_host, clamped_avail, plan.env_var,
+        )
+    return JvmHeapLease(
+        tool=plan.tool,
+        wanted_mb=plan.wanted_mb,
+        planned_mb=plan.planned_mb,
+        granted_mb=granted_mb,
+        min_mb=plan.min_mb,
+        env_var=plan.env_var,
+        clamped_to_host=plan.clamped_to_host,
+        clamped_to_available=clamped_avail,
+        _inner=inner,
+        max_planned_mb=plan.max_planned_mb,
+        granted_max_mb=granted_max_mb,
+    )
 
 
 class ResourceGate:
@@ -271,6 +339,30 @@ class ResourceGate:
             yield
         finally:
             self.release(taken, label)
+
+    async def lease_jvm_heap(
+        self,
+        plan: JvmHeapPlan,
+        *,
+        cancel_requested: asyncio.Event | None = None,
+    ) -> JvmHeapLease | None:
+        """Acquire a host JVM heap pre-lease, waiting when active JVM jobs hold memory.
+
+        Returns ``None`` if cancelled while waiting; raises ``InsufficientMemoryError``
+        when memory is insufficient even after active leases release.
+        """
+        planned_gb, decision = _jvm_decision_from_plan(plan)
+        while True:
+            try:
+                granted_gb, inner = await _limits.lease_heap_async(decision)
+                return _wrap_jvm_lease(plan, planned_gb, granted_gb, inner)
+            except _limits.HeapsHeld as exc:
+                logger.info(
+                    "%s waits for a running JVM job to release its heap lease: %s",
+                    plan.tool, exc,
+                )
+                if not await _limits.wait_for_heap_release(exc.releases, cancel_requested):
+                    return None
 
 
 GATE = ResourceGate()

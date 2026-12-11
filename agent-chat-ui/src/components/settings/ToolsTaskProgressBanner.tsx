@@ -12,6 +12,7 @@ import {
   isTaskActive,
   type ToolTaskSnapshot,
 } from "@/lib/tool-registry/setup";
+import { taskSuiteIds } from "@/lib/tool-registry/setup-guided";
 import { STAGE_LABEL_KEY, describeSetupError, displayToolName } from "./tool-setup-helpers";
 
 type ToolsTaskProgressBannerProps = {
@@ -39,7 +40,7 @@ function TaskProgressRow({ task, busy, onCancel, onDismiss, onRetry }: TaskRowPr
   const t = useToolSetupT();
   const active = isTaskActive(task);
   const pct = percentFor(task);
-  const label = task.targets.map((name) => displayToolName(name, t)).join(", ");
+  const label = taskSuiteIds(task).map((name) => displayToolName(name, t)).join(", ");
   const stageText = t(STAGE_LABEL_KEY[task.stage] ?? "setup.task.stage.queued");
 
   if (active) {

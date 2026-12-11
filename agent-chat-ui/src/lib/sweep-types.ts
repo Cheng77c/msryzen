@@ -20,9 +20,104 @@ export type CycleStatus = "ok" | "degraded" | "aborted";
 
 export type ScratchSection = "high_leverage" | "pitfalls" | "not_a_lever";
 
-export type SweepObjective = "balanced" | "depth" | "annotation";
+export type SweepObjective = "balanced" | "depth" | "annotation" | (string & {});
 
-export type AdoptedBy = "depth" | "annotation";
+export type AdoptedBy = "depth" | "annotation" | (string & {});
+
+export interface PhaseSpec {
+  phase_id: string;
+  program_name: string;
+  budget_weight: number;
+  required_capabilities: string[];
+  objective: string;
+  description: string;
+}
+
+export interface ProgramMetadata {
+  name: string;
+  title: string;
+  description: string;
+  required_capabilities?: string[];
+  required_families?: string[];
+  supported_objectives: string[];
+  supported_actions: string[];
+  metric_dimensions: string[];
+  phase_names: string[];
+  phases: PhaseSpec[];
+  version?: string;
+}
+
+export interface EvidenceRecord {
+  evidence_id: string;
+  kind: string;
+  source_trial_id: string;
+  payload: Record<string, unknown>;
+  confidence: number;
+  artifact_rel: string;
+}
+
+export interface HarnessJudgeVerdict {
+  kind: "screened" | "adopted" | "rejected" | "incomparable" | (string & {});
+  adopted_by?: string | null;
+  stats?: Record<string, unknown>;
+  reason?: string;
+}
+
+export interface HarnessTrialNode {
+  trial_id: string;
+  parent_id: string | null;
+  phase: string;
+  cycle: number;
+  split: string;
+  action: Record<string, unknown>;
+  config: ToolConfig;
+  metrics: Record<string, number>;
+  artifacts: Record<string, string>;
+  verdict?: HarnessJudgeVerdict | null;
+  status: string;
+  elapsed_s?: number;
+  error?: string | null;
+  paired_keys?: Record<string, string[]>;
+  pipeline_id?: string;
+  inputs?: string[];
+  authorized_file_params?: Record<string, string[]>;
+}
+
+export interface HarnessArchive {
+  elites: Record<string, string>;
+  scores: Record<string, number>;
+  higher_is_better?: Record<string, boolean>;
+}
+
+export interface WorldStateSnapshot {
+  run_id: string;
+  program_name: string;
+  harness?: "v2";
+  program_metadata?: ProgramMetadata | null;
+  baseline_id?: string | null;
+  incumbent_id: string | null;
+  phase_incumbents?: Record<string, string>;
+  phase: string;
+  completed_phases: string[];
+  phase_cycles_used?: Record<string, number>;
+  cycle?: number;
+  degraded_streak?: number;
+  degraded_total?: number;
+  updated_at?: string;
+  evidence_count?: number;
+  archive: HarnessArchive;
+  trials: HarnessTrialNode[];
+  evidence: EvidenceRecord[];
+}
+
+export interface HarnessEvidenceResponse {
+  run_id: string;
+  program_name?: string | null;
+  kind_filter?: string | null;
+  total: number;
+  counts_by_kind: Record<string, number>;
+  records: EvidenceRecord[];
+}
 
 export interface SweepRun {
   run_id: string;
@@ -41,6 +136,14 @@ export interface SweepRun {
   decision?: SweepVerification["decision"] | null;
   final_pfm?: number | null;
   low_depth_exploratory?: boolean;
+  stop_reason?: string | null;
+  harness?: "v1" | "v2" | null;
+  program_name?: string | null;
+  program_metadata?: ProgramMetadata | null;
+  phase?: string | null;
+  completed_phases?: string[];
+  elites?: Record<string, string>;
+  evidence_count?: number;
 }
 
 export interface SweepStatus {
@@ -95,6 +198,13 @@ export interface SweepStatus {
   wall_clock?: { used_hours: number; max_hours: number; remaining_hours?: number } | null;
   /** where a RUNNING run stands inside its current round; absent on older backends */
   cycle_progress?: CycleProgress | null;
+  harness?: "v1" | "v2" | null;
+  program_name?: string | null;
+  program_metadata?: ProgramMetadata | null;
+  phase?: string | null;
+  completed_phases?: string[];
+  elites?: Record<string, string>;
+  evidence_count?: number;
 }
 
 export interface CycleProgress {
@@ -166,6 +276,10 @@ export interface Trial {
   note?: string;
   artifact?: Record<string, string>;
   paired?: PairedComparison;
+  phase?: string;
+  cycle?: number;
+  metrics?: Record<string, number>;
+  verdict?: HarnessJudgeVerdict | null;
 }
 
 export interface KnobEffectObservation {
@@ -192,8 +306,17 @@ export interface TrialsView {
     shift_evidence?: string | null;
     ptm_candidates?: unknown;
     mass_error?: Record<string, unknown> | null;
+    records?: EvidenceRecord[];
+    by_kind?: Record<string, number>;
   };
   selection_split?: string;
+  harness?: "v1" | "v2" | null;
+  program_name?: string | null;
+  program_metadata?: ProgramMetadata | null;
+  phase?: string | null;
+  completed_phases?: string[];
+  elites?: Record<string, string>;
+  evidence_count?: number;
 }
 
 export interface SteeringEntry {
@@ -275,21 +398,25 @@ export interface ScratchEntry {
   evidence?: string;
 }
 
-export type SweepMode = "toppic" | "topfd" | "joint";
+export type SweepMode = string;
 
 export interface StartSweepBody {
-  /** What to tune; omitted → inferred (msalign → toppic, mzML alone → joint). */
+  /** What to tune; omitted → inferred (msalign → search only, mzML alone → joint). */
   mode?: SweepMode | null;
   objective?: SweepObjective | null;
+  program?: string | null;
+  harness?: "v1" | "v2" | null;
+  pipeline?: Record<string, unknown> | null;
+  variant_table_path?: string | null;
   /** holdout (default): select on half the spectra, adopt only if the other half agrees. */
   validation?: "holdout" | "none" | null;
-  /** .msalign for mode=toppic; topfd/joint deconvolute the mzML themselves. */
+  /** .msalign for search-only mode; deconvolution/joint modes deconvolute the mzML themselves. */
   dataset_path?: string | null;
   fasta_path: string;
   feature_path?: string | null;
-  /** raw mzML for mode=topfd/joint. */
+  /** raw mzML for deconvolution/joint modes. */
   mzml_path?: string | null;
-  goal_value: number;
+  goal_value?: number | null;
   goal_metric?: string;
   goal_op?: ">=" | ">" | "==";
   max_cpu_hours?: number;
@@ -301,7 +428,7 @@ export interface StartSweepBody {
   run_id?: string | null;
   /** chat thread that owns the run; scopes files + listing to its workspace. */
   thread_id?: string | null;
-  /** pinned for every trial, never tuned, per tool: {toppic: {num_shift: 2}}. */
+  /** pinned for every trial, never tuned, keyed by tool id. */
   fixed_params?: Record<string, Record<string, unknown>> | null;
   /** minimum baseline count on the selection split before tuning. */
   depth_gate?: number | null;
@@ -323,9 +450,9 @@ export interface SweepResults {
   stop_reason: string;
   cycles: number;
   best_metric_values: Record<string, number>;
-  /** flat view of the incumbent: TopPIC knobs by name, TopFD knobs as `topfd.<name>`. */
+  /** flat view of the incumbent: search knobs by name, deconvolution knobs prefixed by tool id. */
   best_params: Record<string, unknown>;
-  /** the incumbent per tool: {topfd: {...}, toppic: {...}} (selection-split winner). */
+  /** the incumbent per tool id (selection-split winner). */
   best_config?: Record<string, Record<string, unknown>>;
   /** what the run adopts after held-out verification (may be the defaults). */
   adopted_config?: Record<string, Record<string, unknown>> | null;
@@ -341,6 +468,13 @@ export interface SweepResults {
   preset_eligible?: boolean | null;
   /** Why the backend refuses, when `preset_eligible` is false. */
   preset_ineligible_reason?: string | null;
+  harness?: "v1" | "v2" | null;
+  program_name?: string | null;
+  program_metadata?: ProgramMetadata | null;
+  phase?: string | null;
+  completed_phases?: string[];
+  elites?: Record<string, string>;
+  evidence_count?: number;
 }
 
 /** results.json `final`: the adopted configuration's full-data search. */

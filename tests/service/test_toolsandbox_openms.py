@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.tool_dirs import tool_dir
 from topdown_agent import tools_doctor
 from topdown_agent.service import seccomp as seccomp_mod
 from topdown_agent.service import toolsandbox
@@ -17,15 +18,7 @@ from topdown_agent.service import toolsandbox
 needs_bwrap = pytest.mark.skipif(not toolsandbox.available(), reason="bubblewrap not installed")
 _HOST_FILEINFO = Path("/usr/bin/FileInfo")
 _HOST_OPENMS_DATA = Path("/usr/share/OpenMS")
-_HOST_FASTA = (
-    Path(__file__).resolve().parents[2]
-    / "topdown_agent"
-    / "service"
-    / "tooldefs"
-    / "decoy-database"
-    / "example"
-    / "input.fasta"
-)
+_HOST_FASTA = tool_dir("decoy-database") / "example" / "input.fasta"
 
 
 def _ro_binds(argv: list[str]) -> list[tuple[str, str]]:
@@ -292,15 +285,12 @@ def test_openms_share_symlink_inside_prefix_resolves_within_bounds(tmp_path: Pat
     assert proc.returncode == 0 and f"INTERNAL_LINK_OK:{real_share}" in proc.stdout, proc.stdout + proc.stderr
 
 
-def test_tools_doctor_shares_openms_data_default_with_toolsandbox(tmp_path: Path, monkeypatch) -> None:
+def test_tools_doctor_has_no_hardcoded_openms_data_default(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.delenv("OPENMS_DATA_PATH", raising=False)
     expected_default = "/usr/share/OpenMS"
     assert getattr(toolsandbox, "DEFAULT_OPENMS_DATA_PATH", None) == expected_default
     assert getattr(toolsandbox, "OPENMS_DATA_ENV", None) == "OPENMS_DATA_PATH"
-    assert getattr(tools_doctor, "DEFAULT_OPENMS_DATA_PATH", None) is toolsandbox.DEFAULT_OPENMS_DATA_PATH
-    assert getattr(tools_doctor, "OPENMS_DATA_ENV", None) is toolsandbox.OPENMS_DATA_ENV
-    openms_probe = next(p for p in tools_doctor.REQUIRED_PROBES if p.name == "openms-data")
-    assert openms_probe.artifact == toolsandbox.DEFAULT_OPENMS_DATA_PATH
+    assert not hasattr(tools_doctor, "REQUIRED_PROBES")
     assert '"/usr/share/OpenMS"' not in inspect.getsource(tools_doctor)
 
     binary = tmp_path / "tool"
@@ -315,7 +305,16 @@ def test_tools_doctor_shares_openms_data_default_with_toolsandbox(tmp_path: Path
     probe = tools_doctor.Probe(name="example", artifact=str(binary), command=("{artifact}",))
     report = tools_doctor.run_doctor(probes=(probe,), root=Path("/"))
     assert report["ok"] is True
-    assert seen_env and seen_env[0]["OPENMS_DATA_PATH"] == toolsandbox.DEFAULT_OPENMS_DATA_PATH
+    assert seen_env and "OPENMS_DATA_PATH" not in seen_env[0]
+    outcome = tools_doctor._check_probe(
+        probe,
+        root=Path("/"),
+        timeout=5.0,
+        execute=True,
+        config_env={"CUSTOM_FLAG": "1"},
+    )
+    assert outcome["status"] == "pass"
+    assert seen_env[-1]["CUSTOM_FLAG"] == "1"
 
 
 def test_malformed_elf64_large_offset_does_not_crash_build_argv(tmp_path: Path, monkeypatch) -> None:

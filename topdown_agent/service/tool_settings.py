@@ -1,7 +1,7 @@
 """Global tool settings — which tools the user switched off, and where user packs live.
 
     $STUDIO_WORKSPACE/<layout.REGISTRY_DIR>/
-      tool-settings.json   {"schema_version": 1, "disabled": ["msbooster", ...]}
+      tool-settings.json   {"schema_version": 1, "disabled": ["<tool-id>", ...]}
       toolpacks/<name>/    packs registered from a local folder (service/user_packs.py)
 
 Global on purpose: a switch applies to every thread, the palette, the agent and
@@ -79,7 +79,7 @@ _WRITE_TAIL = "本次修改没有写入，文件保持原样；修复或删除�
 def _load(base: Path) -> tuple[dict[str, Any], str | None]:
     """(settings, None), or ({}, why) when the file is there and cannot be used. Never raises."""
     try:
-        return read_json(base / SETTINGS_FILE, expected_type=dict), None
+        return read_json(base / SETTINGS_FILE, expected_type=dict, base_dir=base), None
     except FileNotFoundError:
         return {}, None
     except StateFileCorrupt as exc:

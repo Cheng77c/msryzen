@@ -2,23 +2,23 @@
 name: ptm
 description: >-
   PTM 协议选型规则、场景关键词→scenario 的分派表与优先级、mass shift(Δmass)解读纪律、跨工具关联。
-  当用户问翻译后修饰、质量偏移含义（"+80 是什么"）、TopPIC 协议(num_shift/fixed_mod)怎么配，
+  当用户问翻译后修饰、质量偏移含义（"+80 是什么"）、tool:toppic 协议(num_shift/fixed_mod)怎么配，
   或样本涉及组蛋白 / 磷酸化 / 抗体 native MS / 疾病样本等 PTM 场景时读此 skill。
 allowed-tools: [ptm_lookup]
 metadata:
   pack: topdown
   card-type: knowledge
-  index-line: "Top-down PTM 协议选型、场景关键词到 scenario 的分派、质量偏移（Δmass）解读、TopPIC 协议配置"
+  index-line: "Top-down PTM 协议选型、场景关键词到 scenario 的分派、质量偏移（Δmass）解读、tool:toppic 协议配置"
   tool: "ptm"
   last-updated: "2026-11-22"
-  sources: "topdown_agent/skills/ptm/dictionary.json; topdown_agent/runtime/ptm_loader.py; TopPIC 用户手册与领域文献共识"
+  sources: "topdown_agent/skills/ptm/dictionary.json; topdown_agent/runtime/ptm_loader.py; tool:toppic 用户手册与领域文献共识"
 ---
 
 # PTM 知识卡
 
 ## 何时使用
 
-- 适用：用户询问翻译后修饰、Δmass 含义（如 `+80` 是什么）或 TopPIC 协议（`num_shift`、`fixed_mod`、`variable_ptm_*`）怎么配；样本涉及组蛋白、磷酸化、抗体 native MS 或疾病等 PTM 场景；结果出现偏高未修饰比例或高频意外质量偏移。
+- 适用：用户询问翻译后修饰、Δmass 含义（如 `+80` 是什么）或 tool:toppic 协议（`num_shift`、`fixed_mod`、`variable_ptm_*`）怎么配；样本涉及组蛋白、磷酸化、抗体 native MS 或疾病等 PTM 场景；结果出现偏高未修饰比例或高频意外质量偏移。
 - 不适用：Bottom-up 富集位点定量请加载 `bio-proteomics-ptm-analysis`；无特殊 PTM 需求的管线选择先看 `pipeline-routing`。
 
 ## 调用哪个脚本
@@ -27,7 +27,7 @@ metadata:
 
 | 做什么 | 调用 | 产出 |
 | --- | --- | --- |
-| 按场景获取 TopPIC PTM 协议 | `ptm_lookup(op='protocol', scenario=…, output_path=…)` | 推荐参数、`variable_ptm_file_content`（传 `output_path` 可直接落盘修饰表）与 caveats |
+| 按场景获取 tool:toppic PTM 协议 | `ptm_lookup(op='protocol', scenario=…, output_path=…)` | 推荐参数、`variable_ptm_file_content`（传 `output_path` 可直接落盘修饰表）与 caveats |
 | 按 Δmass 反查候选 PTM | `ptm_lookup(op='by_mass', delta_mass=…, tolerance_ppm=5, residue=?, n_term=?)` | 按 ppm 排序的候选列表与 `ambiguity_with` 歧义提示 |
 
 ## 结果怎么解读
@@ -51,7 +51,7 @@ metadata:
 ### 质量偏移解读与字段关联
 
 - **后置触发与反查纪律（强制）**：用户问“+X Da 是什么”、贴出 `unexpected_modification_mass` 或某质量偏移高频出现时，必调 `ptm_lookup(op='by_mass', …)`，不要靠记忆回答。未确认残基或场景时**不要给单一 PTM 断言**；多候选时并列展示并**强制声明歧义**（`ambiguity_with`）。
-- `ptm_lookup(op='by_mass')` 只是质量匹配假设，**不是 ID 证据**；真证据在 TopPIC 的 E-value 与残基定位（`unexpected_modification_position`）。
+- `ptm_lookup(op='by_mass')` 只是质量匹配假设，**不是 ID 证据**；真证据在 tool:toppic 的 E-value 与残基定位（`unexpected_modification_position`）。
 - 常见同质量歧义：
   - `+42`：K-acetyl（+42.0106）与 K-trimethyl（+42.0470）差 0.036 Da，质量精度 < 10 ppm 才可区分；N 端乙酰化与 K 位点也同质量。
   - `+80`：Y 残基上 sulfation（+79.9568）与 phospho（+79.9663）差 0.0095 Da（< 1 ppm 才可分），常规精度下 mass 不可分，须靠生物学上下文剪枝。
@@ -61,10 +61,10 @@ metadata:
 
 ### 跨工具关联与协议约束
 
-- **先看 TopFD `mz_error`**：反卷积质量精度偏低（`mz_error` p95 > 10 ppm）时，`unexpected_modification_mass` 会发生 ±0.05 Da 漂移，acetyl / trimethyl 无法区分；先解决反卷积质量精度再做 PTM 假设。
-- **搜索空间与上游联动**：从 `-s 1` 切到 `-s 2 + variable_ptm` 后可成对检查上游 TopFD 信噪设置（如适当放宽 `ms_two_sn_ratio`）以评估弱信号进入下游的影响。
-- **`num_shift >= 1` 时必须保留 TopFD feature 输入**：设 `no_topfd_feature=true` 存在崩溃风险。
-- **`variable_ptm_num` 上界**：TopPIC 默认 3，各 scenario 推荐 1–6（histone 最多 6）；可变修饰越多，运行时间、解释歧义与 E-value 显著性门槛越高，须配对验证收益。
+- **先看 tool:topfd `mz_error`**：反卷积质量精度偏低（`mz_error` p95 > 10 ppm）时，`unexpected_modification_mass` 会发生 ±0.05 Da 漂移，acetyl / trimethyl 无法区分；先解决反卷积质量精度再做 PTM 假设。
+- **搜索空间与上游联动**：从 `-s 1` 切到 `-s 2 + variable_ptm` 后可成对检查上游 tool:topfd 信噪设置（如适当放宽 `ms_two_sn_ratio`）以评估弱信号进入下游的影响。
+- **`num_shift >= 1` 时必须保留 tool:topfd feature 输入**：设 `no_topfd_feature=true` 存在崩溃风险。
+- **`variable_ptm_num` 上界**：tool:toppic 默认 3，各 scenario 推荐 1–6（histone 最多 6）；可变修饰越多，运行时间、解释歧义与 E-value 显著性门槛越高，须配对验证收益。
 - **`mass_error_tolerance`**：按场景收紧，避免同质量候选爆炸：`phospho` ≤5 ppm（`antibody_biopharma` 区分 deamidation 与 citrullination 须 < 5 ppm），`histone` 5–10 ppm。
 - **`fixed_mod` 与前处理协议绑定**：标准还原烷基化样本用 `fixed_mod=C57`；histone（通常不还原烷基化）、抗体 native MS（须保留二硫键）及 non-reducing 样本用 `fixed_mod=None`；用户手动覆盖 `fixed_mod`（例如手动加 `C57`）时，先反问样本前处理协议。
 - **反模式**：盲开全量 `variable_ptm` 会令搜索空间爆炸、耗尽 `num_shift` 配额，应按 scenario 裁剪；仅凭质量匹配候选修改 FASTA 或写论文结论属于过度解读。

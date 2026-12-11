@@ -35,6 +35,12 @@ CACHE_DIR=/tmp/msryzen-core-cache \
   deploy/linux/build-core.sh
 ```
 
+By default, `build-core.sh` runs `python -m deploy.packer --platform linux-64 --packs-dir <repo>/packs --preinstall --execute --out "$OUT_DIR/packs-offline"` on the host (where Docker is available to build container recipes and read `packs/_release/preinstall.yml`; set `PACKS_OFFLINE_DIR` to supply an already-built offline packs directory instead), verifies `manifest-linux-64.json`, `sha256SUMS-linux-64`, and exact parity with `preinstall.yml` via `--verify`, and mounts the directory read-only at `/src/packs-offline` into the core build container. `inner-build.sh` re-verifies `/src/packs-offline` before bundling it into `app.tar.gz` (`app/packs-offline/`). On installation (and idempotently on first launch), `install.sh` / the launcher imports `packs-offline/` into `<data_dir>/tools/<id>/<version>/` (falling back to `<state_dir>/tools/` if the install directory is read-only) via `python -m topdown_agent.service.tool_supply import-offline`.
+
+### Build-host requirements
+
+The host needs only `bash`, `git`, `curl`, `tar` with bzip2, `sha256sum`, Docker, and network access to conda-forge/PyPI. No system Python packages are required: `build-core.sh` runs `deploy.packer` from a locked host environment created with the pinned, sha256-verified micromamba from `core.lock` (explicit lock, no solver) plus `requirements.lock` installed with `--require-hashes`. Set `CACHE_DIR` to reuse the downloaded conda packages. `PYTHON_BIN` may override the interpreter, but it must already provide `zstandard` and `pyyaml`; the script checks this up front and fails with a clear message. `python -m deploy.packer` also self-checks and exits with code 2 and a readable error (not an ImportError traceback) when a dependency is missing.
+
 `VIEWER_SRC` accepts either an unpacked `proteo-viewer` directory or a `.tar` archive containing `back/`, `front/dist/`, and `数据库/完整空库结构.sql` (or `数据库/空库结构.sql`).
 
 ## Output Layout

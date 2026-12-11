@@ -1,14 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 
-import {
-  isRequestCodeResponse,
-  isTaskActive,
-  scanToolsDirectory,
-  type RequestCodeResponse,
-  type RestrictedAcquireRequest,
-} from "@/lib/tool-registry/setup";
+import { isTaskActive, scanToolsDirectory } from "@/lib/tool-registry/setup";
 import {
   DEFAULT_TOOL_TASK_POLL_MS,
   acquireRestrictedStore,
@@ -21,15 +15,14 @@ import {
   refreshAllStore,
   refreshCatalogStore,
   refreshDiscoveryStore,
-  refreshProfileStore,
   refreshTasksStore,
   removeCustomScanDirStore,
-  requestNesvilabBatchCodesStore,
+  resumeGuidedTaskStore,
   retainSetupSubscriber,
   setWizardCompletedStore,
+  startGuidedBatchStore,
   subscribeTaskSettled,
   subscribeToolSetup,
-  updateAcademicProfileStore,
 } from "@/lib/tool-registry/setup-store";
 
 export const TOOL_TASK_POLL_MS = DEFAULT_TOOL_TASK_POLL_MS;
@@ -60,34 +53,16 @@ export function useToolSetup(options: UseToolSetupOptions = {}) {
     return subscribeTaskSettled(() => onSettledRef.current?.());
   }, [enabled]);
 
-  const requestNesvilabCode = useCallback(
-    async (
-      name: string,
-      req: Omit<RestrictedAcquireRequest, "mode" | "action">,
-    ): Promise<RequestCodeResponse> => {
-      const res = await acquireRestrictedStore(name, {
-        ...req,
-        mode: "nesvilab_upgrader",
-        action: "request_code",
-      });
-      if (!isRequestCodeResponse(res)) throw new Error("Expected verification code response");
-      return res;
-    },
-    [],
-  );
-
   return {
     catalog: snap.catalog,
     catalogLoaded: snap.catalogLoaded,
     tasks: snap.tasks,
-    academicProfile: snap.academicProfile,
     loading: snap.loading,
     error: snap.error,
     hasActiveTasks: snap.tasks.some(isTaskActive),
     discoveryScanning: snap.catalog?.discovery?.status === "scanning",
     refreshCatalog: refreshCatalogStore,
     refreshTasks: refreshTasksStore,
-    refreshProfile: refreshProfileStore,
     refreshAll: refreshAllStore,
     refreshDiscovery: refreshDiscoveryStore,
     addCustomScanDir: addCustomScanDirStore,
@@ -96,11 +71,10 @@ export function useToolSetup(options: UseToolSetupOptions = {}) {
     acquireRestricted: acquireRestrictedStore,
     adoptRestricted: adoptRestrictedStore,
     adoptDetectedRestricted: adoptDetectedRestrictedStore,
-    requestNesvilabBatchCodes: requestNesvilabBatchCodesStore,
-    requestNesvilabCode,
+    startGuidedBatch: startGuidedBatchStore,
+    resumeGuidedTask: resumeGuidedTaskStore,
     scanDirectory: scanToolsDirectory,
     cancelTask: cancelTaskStore,
-    updateAcademicProfile: updateAcademicProfileStore,
     setWizardCompleted: setWizardCompletedStore,
   };
 }

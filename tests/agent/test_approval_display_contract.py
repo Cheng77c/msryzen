@@ -8,11 +8,10 @@ from typing import Any
 
 import pytest
 import pytest_asyncio
-import yaml
 
 from tests.agent.test_run_workflow import TID, _FakeService, _tab
 from tests.helpers.state import make_job_store, seed_thread
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent import approval
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.runtime.job_manager import JobManager
@@ -154,8 +153,6 @@ async def test_register_toolpack_approval_carries_structured_display_fields(
 ) -> None:
     """register_toolpack keeps rationale empty by design while providing structured toolpack fields."""
     monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path / "studio"))
-    draft_dir = tmp_path / ".msryzen" / "toolpacks" / "demo-pack"
-    draft_dir.mkdir(parents=True)
     pack = {
         "schema_version": 1,
         "name": "demo-pack",
@@ -173,7 +170,7 @@ async def test_register_toolpack_approval_carries_structured_display_fields(
             "output": {"flag": "-out", "name": "{stem}_out.fasta"},
         },
     }
-    write_tool_yaml(draft_dir, yaml.safe_dump(pack, sort_keys=False))
+    write_pack_from_legacy(tmp_path / ".msryzen" / "toolpacks", pack)
     pending, err = await approval.build_register_toolpack_approval(
         workflow_adapter,
         {"action": "register", "path": ".msryzen/toolpacks/demo-pack"},

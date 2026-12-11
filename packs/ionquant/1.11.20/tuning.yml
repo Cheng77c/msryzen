@@ -1,0 +1,10 @@
+pack_schema: 1
+tools:
+  ionquant:
+    comparability_locks:
+      locked:
+        - ionfdr
+        - peptidefdr
+        - proteinfdr
+    path_params:
+      - annotation_by_group

@@ -1,4 +1,4 @@
-'''Load and clean a MaxQuant proteinGroups.txt: strip bookkeeping, resolve razor IDs, set 0->NaN, log2, diagnose missingness.
+'''Load and clean a tool:maxquant proteinGroups.txt: strip bookkeeping, resolve razor IDs, set 0->NaN, log2, diagnose missingness.
 
 Self-contained: writes a tiny synthetic proteinGroups.txt to a tempdir and cleans up. No stray files.
 '''

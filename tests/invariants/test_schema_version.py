@@ -11,6 +11,7 @@ from topdown_agent.db.bootstrap import SCHEMA_PATH, SCHEMA_VERSION
 #: Recorded {SCHEMA_VERSION: sha256(schema.sql)} history; bump SCHEMA_VERSION on every DDL change.
 SCHEMA_HASHES: dict[int, str] = {
     1: "712a73618142010eafefc51da13fb763632cb1b37adc42ea27d997f52f006447",
+    2: "298c327aabdf73d4ef5dec45883f516d453f417b275899157a253ce97445a241",
 }
 
 

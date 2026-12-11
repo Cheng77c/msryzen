@@ -4,19 +4,17 @@ or the parameters shown to the user."""
 from __future__ import annotations
 
 import asyncio
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
-import yaml
 
-from topdown_agent.service import executors
+from tests.helpers.tool_dirs import tool_decl, tool_dir
+from topdown_agent.service import checks, executors
 from topdown_agent.service.models import ToolServiceConfig
+from topdown_agent.service.packs import executor_view
 from topdown_agent.service.runner import run_tool_process
 from topdown_agent.service.service import ToolService
-from topdown_agent.service.specs import TOOL_SPECS, ToolSpec
-from topdown_agent.service.tooldefs import BUILTIN_DIR as TOOLPACKS_DIR
-from topdown_agent.service.tooldefs import executor_view
+from topdown_agent.service.specs import ToolSpec
 
 
 def _internal_keys(params: dict) -> set[str]:
@@ -26,12 +24,13 @@ def _internal_keys(params: dict) -> set[str]:
 def test_the_service_hands_specs_the_workspace_under_an_internal_name(
         tmp_path: Path, monkeypatch, repo_tool_service: ToolService) -> None:
     seen: dict = {}
+    orig_validate = checks.validate_inputs
 
-    def capture(inputs, params):
+    def capture(spec, inputs, params):
         seen.update(params)
+        return orig_validate(spec, inputs, params)
 
-    monkeypatch.setitem(TOOL_SPECS, "ionquant", replace(
-        TOOL_SPECS["ionquant"], hooks={**TOOL_SPECS["ionquant"].hooks, "validate_inputs": capture}))
+    monkeypatch.setattr(checks, "validate_inputs", capture)
     mz = tmp_path / "a.mzML"
     mz.write_text("<mzML/>")
     psm = tmp_path / "psm.tsv"
@@ -43,7 +42,9 @@ def test_the_service_hands_specs_the_workspace_under_an_internal_name(
 
 
 def _cmd(pack: str) -> dict:
-    return executor_view(yaml.safe_load((TOOLPACKS_DIR / pack / "tool.yaml").read_text()))["command"]
+    decl = tool_decl(pack)
+    assert decl is not None
+    return executor_view(decl)["command"]
 
 
 def _internal(tmp_path: Path) -> dict:
@@ -54,7 +55,7 @@ def test_an_argv_tool_without_a_param_list_gets_no_internal_option(tmp_path: Pat
     """decoy-database declares no argv_params: every param goes to argv, so a leak shows."""
     cmd = _cmd("decoy-database")
     assert "argv_params" not in cmd and "config" not in cmd
-    cbs = executors.build_callbacks("argv", TOOLPACKS_DIR / "decoy-database", "decoy-database", cmd)
+    cbs = executors.build_callbacks("argv", tool_dir("decoy-database"), "decoy-database", cmd)
     fasta = tmp_path / "db.fasta"
     fasta.write_text(">a\nPEPTIDE\n")
     out = tmp_path / "out"
@@ -65,7 +66,7 @@ def test_an_argv_tool_without_a_param_list_gets_no_internal_option(tmp_path: Pat
 
 def test_a_config_file_tool_gets_no_internal_option_or_config_line(tmp_path: Path) -> None:
     cmd = _cmd("sage")
-    cbs = executors.build_callbacks("config_file", TOOLPACKS_DIR / "sage", "sage", cmd)
+    cbs = executors.build_callbacks("config_file", tool_dir("sage"), "sage", cmd)
     fasta, mz = tmp_path / "db.fasta", tmp_path / "run.mzML"
     fasta.write_text(">a\nPEPTIDE\n")
     mz.write_text("<mzML/>")
@@ -82,8 +83,7 @@ async def test_internal_params_are_not_in_the_record_shown_to_the_user(tmp_path:
         name="exectest", default_binary="/usr/bin/python3", version="0",
         supported_input_extensions=(), param_defs={},
         expected_output_patterns=("result.txt",),
-        build_command=lambda p, i, o: ["python3", "-c", "open('result.txt','w').write('ok')"],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda i, p: None})
+        build_command=lambda p, i, o: ["python3", "-c", "open('result.txt','w').write('ok')"])
     result = await run_tool_process(
         spec, (), tmp_path,
         {"binary_path": "/usr/bin/python3", "threads": 2, "_workspace_root": "/ws"},

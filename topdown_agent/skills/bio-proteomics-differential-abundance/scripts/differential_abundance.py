@@ -2,8 +2,10 @@
 # Differential protein abundance: log2 transform, median normalization, Welch's t-test, BH correction.
 # Welch + BH has NO variance moderation -- only appropriate at large n (>10/group). At n=3-5 use limma/DEqMS.
 import argparse
+import os
 import subprocess
 import sys
+import tempfile
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -18,7 +20,7 @@ from _scriptkit.envelope import OutPathError, emit_error, emit_ok, resolve_out_d
 
 MIN_OBS_PER_GROUP = 2  # need >=2 non-missing values per group for a two-sample t with a variance estimate
 LIMMA_SCRIPT = Path(__file__).resolve().with_name("limma_analysis.R")
-DEFAULT_OUT_DIR = Path("/tmp/bio-proteomics-differential-abundance")
+DEFAULT_OUT_DIR = Path(tempfile.gettempdir()) / "bio-proteomics-differential-abundance"
 FDR_THRESHOLD = 0.05
 
 
@@ -78,7 +80,7 @@ def _limma_results(matrix: pd.DataFrame, control_count: int) -> pd.DataFrame:
     result = subprocess.run(
         ["Rscript", "--vanilla", str(LIMMA_SCRIPT), "--fit-matrix", str(control_count)],
         input=np.log2(matrix).to_csv(index=False, header=False, na_rep="NA"),
-        capture_output=True, text=True, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if result.stderr:
         print(result.stderr, end="", file=sys.stderr)
@@ -134,8 +136,9 @@ def _run_analysis(args: argparse.Namespace, matrix: pd.DataFrame, *, limma: bool
             "Check estimability and BH correction across the full set of tested rows.",
         )
     try:
-        if args.out_dir.is_absolute() and not args.out_dir.is_relative_to("/tmp"):
-            raise OutPathError("Use a path relative to the workspace or under /tmp.")
+        allowed_tmp = (Path(tempfile.gettempdir()).resolve(), *(() if os.name == "nt" else (Path("/tmp").resolve(),)))
+        if args.out_dir.is_absolute() and not any(args.out_dir.resolve().is_relative_to(r) for r in allowed_tmp):
+            raise OutPathError("Use a path relative to the workspace or under the temp directory.")
         out_dir = resolve_out_dir(args.out_dir)
     except OutPathError as exc:
         return emit_error("OUT_PATH_OUTSIDE_WORKSPACE", str(exc), "Choose a workspace-relative path or a path in /tmp.")

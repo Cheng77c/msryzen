@@ -14,6 +14,52 @@ from .contracts import PipelineSpec, PipelineStepSpec, SearchAxis
 
 _NON_TUNABLE_EFFECTS = frozenset({"resource", "output_format"})
 _KNOWN_PARAM_TYPES = frozenset({"bool", "int", "float", "str", "str_list", "enum"})
+_EXEC_PARAM_SUFFIXES = ("_bin", "_jar", "_exe", "_binary", "binary_path", "launcher_path")
+_PATH_PARAM_SUFFIXES = (
+    "_file",
+    "_path",
+    "_paths",
+    "_dir",
+    "_log",
+    *_EXEC_PARAM_SUFFIXES,
+    "_xml",
+    "_fasta",
+    "_reference",
+    "_weights",
+    "_output",
+    "_lib",
+)
+# Fallback set for tools without tuning.yml (user/workspace packs and packs without tuning).
+_DEFAULT_PATH_PARAM_NAMES = frozenset({
+    "filelist",
+    "contact_info",
+    "mod_file",
+    "param_file",
+    "scans_file",
+    "ini_file",
+    "config_file",
+    "glycodatabase",
+    "add_sequences",
+    "combined_protein",
+    "annotation_by_group",
+})
+
+
+def _pack_tuning(spec: Any) -> Mapping[str, Any] | None:
+    pack = getattr(spec, "pack", None)
+    tuning = getattr(pack, "tuning", None) if pack is not None else None
+    return tuning if isinstance(tuning, Mapping) else None
+
+
+def comparability_locks_for_spec(spec: Any) -> tuple[dict[str, Any], tuple[str, ...]]:
+    """Return enforced comparability defaults and locked params from pack tuning.yml or ParamDefs."""
+    tuning = _pack_tuning(spec)
+    if tuning is not None:
+        comp = tuning.get("comparability_locks") or {}
+        return dict(comp.get("defaults") or {}), tuple(comp.get("locked") or ())
+    from topdown_agent.service.packs import schema as pack_schema
+
+    return pack_schema.infer_required_comparability_locks(getattr(spec, "param_defs", {}))
 
 
 class CapabilityError(ValueError):
@@ -24,12 +70,21 @@ class ParameterValidationError(ValueError):
     """Raised when candidate parameters violate ParamDef schema, bounds, or lock rules."""
 
 
+def _spec_fasta_input_params(spec: Any) -> set[str]:
+    out: set[str] = set()
+    for inp in (*getattr(spec, "inputs", ()), *getattr(spec, "input_roles", ())):
+        as_val = getattr(inp, "as_", None)
+        if isinstance(as_val, str) and as_val.startswith("param:") and getattr(inp, "type", "") == "fasta":
+            out.add(as_val.split(":", 1)[1])
+    return out
+
+
 def _spec_hard_locked_params(spec: Any) -> set[str]:
     locked: set[str] = {eh.param for eh in getattr(spec, "escape_hatches", ())}
     locked.update((getattr(spec, "resource_params", None) or {}).keys())
     for inp in (*getattr(spec, "inputs", ()), *getattr(spec, "input_roles", ())):
         as_val = getattr(inp, "as_", None)
-        if isinstance(as_val, str) and as_val.startswith("param:"):
+        if isinstance(as_val, str) and as_val.startswith("param:") and getattr(inp, "type", "") != "fasta":
             locked.add(as_val.split(":", 1)[1])
     for pname, pdef in spec.param_defs.items():
         if pdef.effect in _NON_TUNABLE_EFFECTS:
@@ -37,12 +92,46 @@ def _spec_hard_locked_params(spec: Any) -> set[str]:
     return locked
 
 
+def _is_path_like_param_name(pname: str, *, include_default_names: bool = False) -> bool:
+    low = pname.lower()
+    return (include_default_names and low in _DEFAULT_PATH_PARAM_NAMES) or low.endswith(_PATH_PARAM_SUFFIXES)
+
+
+def _spec_path_like_params(spec: Any) -> set[str]:
+    """Collect all declared file, resource, modification, input, tuning, and path-like parameter names."""
+    out: set[str] = {fp.param for fp in getattr(spec, "file_params", ())}
+    out.update(getattr(spec, "reuse_blocked_by_params", ()))
+    out.update((getattr(spec, "resource_params", None) or {}).keys())
+    tuning = _pack_tuning(spec)
+    if tuning is not None:
+        out.update(tuning.get("path_params") or ())
+    mods = getattr(spec, "modifications", None)
+    if mods is not None:
+        out.update(getattr(mods, "files", ()) or ())
+    for inp in (*getattr(spec, "inputs", ()), *getattr(spec, "input_roles", ())):
+        as_val = getattr(inp, "as_", None)
+        if isinstance(as_val, str) and as_val.startswith("param:"):
+            out.add(as_val.split(":", 1)[1])
+    include_defaults = tuning is None
+    for pname, pdef in getattr(spec, "param_defs", {}).items():
+        if pdef.type in ("file", "path") or (
+            pdef.type in ("str", "str_list")
+            and _is_path_like_param_name(pname, include_default_names=include_defaults)
+        ):
+            out.add(pname)
+    return out
+
+
 def _spec_file_params(spec: Any) -> set[str]:
-    return {fp.param for fp in getattr(spec, "file_params", ())}
+    return {fp.param for fp in getattr(spec, "file_params", ())} | _spec_fasta_input_params(spec)
 
 
 def _spec_non_tunable_params(spec: Any) -> set[str]:
-    return _spec_hard_locked_params(spec) | _spec_file_params(spec)
+    out = _spec_hard_locked_params(spec) | _spec_path_like_params(spec)
+    tuning = _pack_tuning(spec)
+    if tuning is not None:
+        out.update(tuning.get("non_tunable") or ())
+    return out
 
 
 def _check_scalar_type(name: str, ptype: str, value: Any) -> Any:
@@ -235,32 +324,21 @@ class RegistryToolAdapter:
         *,
         locked: Mapping[str, tuple[str, ...]] | None = None,
     ) -> tuple[SearchAxis, ...]:
-        """Derive declarative SearchAxis objects from each resolved step's ParamDefs."""
+        """Derive declarative SearchAxis objects from each resolved step's ParamDefs and tuning.yml."""
         axes: list[SearchAxis] = []
         extra_locked = locked or {}
         for step in pipeline.steps:
             spec = self.get_spec(self.resolve_step_tool(step))
+            tuning = _pack_tuning(spec)
+            tuning_axes = tuning.get("axes") if tuning is not None else None
             step_locked = (
                 set(step.locked_params)
                 | set(extra_locked.get(step.step_id, ()))
                 | _spec_non_tunable_params(spec)
             )
             for pname, pdef in spec.param_defs.items():
-                axes.append(
-                    SearchAxis(
-                        step_id=step.step_id,
-                        name=pname,
-                        value_type=pdef.type,
-                        default=step.base_params.get(pname, pdef.default),
-                        min_value=pdef.min_value,
-                        max_value=pdef.max_value,
-                        exclusive_min=pdef.exclusive_min,
-                        enum_values=tuple(pdef.enum_values or ()),
-                        locked=pname in step_locked,
-                        effect=pdef.effect,
-                        description=pdef.description,
-                    )
-                )
+                axis_ovr = tuning_axes.get(pname) if isinstance(tuning_axes, Mapping) else None
+                axes.append(_build_search_axis(step, pname, pdef, step_locked, axis_ovr))
         return tuple(axes)
 
     def validate_params(
@@ -303,6 +381,47 @@ class RegistryToolAdapter:
         return normalized
 
 
+def _build_search_axis(
+    step: PipelineStepSpec,
+    pname: str,
+    pdef: Any,
+    step_locked: set[str],
+    axis_ovr: Mapping[str, Any] | None,
+) -> SearchAxis:
+    default = step.base_params.get(pname, pdef.default)
+    min_value = pdef.min_value
+    max_value = pdef.max_value
+    exclusive_min = pdef.exclusive_min
+    enum_values = tuple(pdef.enum_values or ())
+    is_locked = pname in step_locked
+    if axis_ovr is not None:
+        if pname not in step.base_params and "default" in axis_ovr:
+            default = axis_ovr["default"]
+        if "min" in axis_ovr:
+            min_value = axis_ovr["min"]
+        if "max" in axis_ovr:
+            max_value = axis_ovr["max"]
+        if "exclusive_min" in axis_ovr:
+            exclusive_min = bool(axis_ovr["exclusive_min"])
+        if "values" in axis_ovr:
+            enum_values = tuple(axis_ovr["values"])
+        if axis_ovr.get("locked") is True:
+            is_locked = True
+    return SearchAxis(
+        step_id=step.step_id,
+        name=pname,
+        value_type=pdef.type,
+        default=default,
+        min_value=min_value,
+        max_value=max_value,
+        exclusive_min=exclusive_min,
+        enum_values=enum_values,
+        locked=is_locked,
+        effect=pdef.effect,
+        description=pdef.description,
+    )
+
+
 # Re-export execution/cache/parser helpers so callers importing from tool_adapter stay unaffected.
 from .pipeline_executor import (
     ArtifactCache,
@@ -323,5 +442,6 @@ __all__ = [
     "RegistryToolAdapter",
     "ResultParserRegistry",
     "ValidationOptions",
+    "comparability_locks_for_spec",
     "resolve_confined_output",
 ]

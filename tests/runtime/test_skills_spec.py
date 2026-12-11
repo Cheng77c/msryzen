@@ -79,7 +79,7 @@ def test_the_catalog_reaches_the_model_on_the_langgraph_dev_event_loop() -> None
     block = _under_langgraph_dev_blockbuster(prompts._build_cards_index_block)
 
     assert block is not None
-    assert "- **toppic** —" in block
+    assert "- **tool:toppic** —" in block
 
 
 # ── spec conformance ────────────────────────────────────────────────────────
@@ -239,8 +239,11 @@ def test_discovery_has_no_workspace_scope() -> None:
 # ── shipped skills (what scripts/validate_skills.py gates in CI) ─────────────
 
 def _shipped() -> dict[str, Path]:
-    return {d.name: d for d in sorted(skills._DEFAULT_DIR.iterdir())
-            if (d / "SKILL.md").is_file()}
+    general = {
+        d.name: d for d in sorted(skills._DEFAULT_DIR.iterdir())
+        if (d / "SKILL.md").is_file()
+    }
+    return {**general, **skills.builtin_pack_skill_dirs()}
 
 
 def test_every_shipped_skill_meets_the_spec() -> None:
@@ -254,6 +257,7 @@ def test_every_shipped_skill_meets_the_spec() -> None:
         unknown = skills.validate_allowed_tools(skills.parse_manifest(d), set(TOOL_POLICY))
         if unknown:
             problems.append(f"{name}: allowed-tools not registered: {unknown}")
+    problems.extend(skills.skill_conflicts())
     assert problems == []
 
 
@@ -379,7 +383,7 @@ _RULES_BOUGHT_WITH_REAL_FAILURES: dict[str, tuple[str, str, str]] = {
         "规避是小库或 Wine 下用 tda=0",
     ),
     "topfd-onnx-cannot-be-bypassed": (
-        "topfd", "libonnxruntime",
+        "tool:topfd", "libonnxruntime",
         "卡内实测：缺这个共享库时二进制在启动期无条件加载它并崩掉，退出码 127，"
         "换 use_msdeconv 的打分引擎绕不过去",
     ),
@@ -399,11 +403,11 @@ _RULES_BOUGHT_WITH_REAL_FAILURES: dict[str, tuple[str, str, str]] = {
         "config field keys absent from the template only fail at runtime",
     ),
     "ti-do-not-invent-manifest-fields": (
-        "tool-integration", "不凭记忆起草 `tool.yaml`、不自造字段",
+        "tool-integration", "不凭记忆起草 `suite.yml`/`meta.yml`、不自造字段",
         "invented manifest keys are ignored or rejected; check --schema instead",
     ),
     "ti-output-type-comes-from-the-table": (
-        "tool-integration", "`type:` 全看 `--schema` 与 `check` 报错",
+        "tool-integration", "`type:` 全看 `scaffold` 骨架与 `check` 报错",
         "input/output types must come from the schema rather than being guessed",
     ),
     "ti-config-flag-is-a-silent-error": (

@@ -1,0 +1,74 @@
+{
+  "interface": "dag-tab-status",
+  "request": {
+    "method": "GET",
+    "path": "/dag-tab-status",
+    "query": {
+      "panel": "bottom-up",
+      "tab_id": "tab-c",
+      "thread_id": "t-c"
+    }
+  },
+  "response": {
+    "registry_rev": "0123456789abcdef",
+    "rev": "0123456789abcdef",
+    "run": null,
+    "run_summary": {
+      "finished_at": null,
+      "first_failure": null,
+      "modified_since_run": null,
+      "run_count": 0,
+      "run_index": 0,
+      "status": "completed",
+      "steps_completed": 2,
+      "steps_failed": 0,
+      "steps_total": 2
+    },
+    "source": "nodes",
+    "state_rev": "a1f63715538e0951",
+    "steps": {
+      "convert": {
+        "error_code": null,
+        "error_message": null,
+        "node_id": "n-fv",
+        "output_files": [
+          "/out/sample.mzML"
+        ],
+        "resolved_inputs": [],
+        "reused": false,
+        "state": "completed",
+        "status": "COMPLETED",
+        "verification": {
+          "reasons": [],
+          "status": "format_valid"
+        }
+      },
+      "search": {
+        "error_code": null,
+        "error_message": null,
+        "node_id": "n-uv",
+        "output_files": [
+          "/out/broken.tsv"
+        ],
+        "resolved_inputs": [],
+        "reused": false,
+        "state": "completed",
+        "status": "COMPLETED",
+        "verification": {
+          "reasons": [
+            {
+              "code": "format_invalid",
+              "file": "broken.tsv",
+              "message": "TSV has header only and no data rows"
+            }
+          ],
+          "status": "unverified"
+        }
+      }
+    },
+    "tab_closed": false,
+    "tab_state": "completed"
+  },
+  "schema": "dag-tab-status.json",
+  "status": 200
+}

@@ -1,0 +1,205 @@
+id: promex
+label: ProMex
+summary: Detect MS1 features in a .pbf; writes .ms1ft
+family:
+- top-down
+- feature
+binary:
+  under:
+    root: informed_proteomics
+    path: ProMex.exe
+  launcher: wine
+supported_input_extensions:
+- .pbf
+- .mzML
+- .raw
+inputs:
+- role: spectra
+  extensions:
+  - .pbf
+  required: false
+  type: pbf
+  exists:
+    mode: file
+    message: 'promex input validation failed: {detail}'
+  derive:
+    name: input_0
+    match:
+    - - .pbf
+    - - .mzml
+      - .mzxml
+    missing: feature
+- role: spectra_mzml
+  extensions:
+  - .mzML
+  required: false
+  type: mzml
+  exists:
+    mode: file
+    message: 'promex input validation failed: {detail}'
+- role: spectra_raw
+  extensions:
+  - .raw
+  required: false
+  type: raw
+  exists:
+    mode: file
+    message: 'promex input validation failed: {detail}'
+input_rules:
+  count:
+    exact: 1
+    message: promex requires exactly one input file
+  groups:
+  - group: spectra
+    count:
+      min: 1
+  reject_unmatched:
+    message: 'promex input validation failed: unsupported extension: {suffix_lower}'
+positional_roles:
+- spectra
+outputs:
+- pattern: '*.ms1ft'
+  type: ms1ft
+  required: true
+- pattern: '*.csv'
+- pattern: '*_ms1ft.png'
+  type: image
+params:
+- name: min_charge
+  type: int
+  core: true
+  min: 1
+  max: 60
+  description: Minimum precursor charge
+- name: max_charge
+  type: int
+  core: true
+  min: 1
+  max: 60
+  description: Maximum precursor charge
+- name: min_mass
+  type: float
+  core: true
+  min: 600
+  max: 100000
+  description: Minimum mass (Da)
+- name: max_mass
+  type: float
+  core: true
+  min: 600
+  max: 100000
+  description: Maximum mass (Da)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Max threads
+- name: bin_res_ppm
+  type: int
+  enum_values:
+  - 1
+  - 2
+  - 4
+  - 8
+  - 16
+  - 32
+  - 64
+  - 128
+  description: Binning resolution (ppm)
+- name: score_threshold
+  type: float
+  description: Likelihood score threshold (default -10)
+- name: feature_map
+  type: bool
+  default: false
+  description: Output PNG heatmap; default OFF because OxyPlot crashes under wine and the PNG is unviewable on headless Linux
+    anyway. Set true only if running on a desktop with X11.
+- name: score_extended
+  type: bool
+  description: Output extended scoring info
+- name: write_csv
+  type: bool
+  description: Also write features to CSV
+- name: param_file
+  type: str
+  description: Optional PRISM INI parameter file
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra ProMex arguments appended verbatim (shell-quoted), e.g. ''-ms1ft=.'' to only render the
+    feature heatmap. Use the ''key=value'' form for any absolute path — PRISM parses a leading ''/'' as a flag.'
+analysis:
+  analyzers:
+  - analyzer: ms1ft_features
+    file: .ms1ft
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      spectra:
+        suffixes:
+        - .pbf
+        - .mzML
+        - .raw
+        required: true
+    steps:
+    - args:
+      - launcher
+      - binary
+      - attach:-i=:input_rel:spectra
+      - const:-o=.
+      - present:-MinCharge=str:min_charge
+      - present:-MaxCharge=str:max_charge
+      - present:-MinMass=str:min_mass
+      - present:-MaxMass=str:max_mass
+      - present:-MaxThreads=str:threads
+      - present:-BinResPPM=str:bin_res_ppm
+      - present:-ScoreThreshold=str:score_threshold
+      - bool_pair:-FeatureMap:true|-FeatureMap:false=?feature_map
+      - bool_pair:-Score:true|-Score:false=?score_extended
+      - bool_pair:-csv:true|-csv:false=?write_csv
+      - attach:-ParamFile=:nonempty:str:param_file
+      - extra:extra_cmdline
+platform_overrides:
+  win-64:
+    binary:
+      launcher: null
+    resources:
+      wine: null
+extra:
+  param: extra_cmdline
+  style: argv
+resources:
+  staging:
+    copy_reason: writes_beside_inputs
+    staged_input_indexes:
+    - 0
+  progress:
+    tty: true
+    patterns:
+    - regex: Processing\s*(?P<percent>\d+(?:\.\d+)?)\s*%\s+of\s+mass\s+bins
+  wine:
+    path_limit: 259
+exit:
+  known_failures:
+  - pattern: mono-mmap-windows\.c:\d+, condition `aligned' not met
+    note: 'Wine''s Mono runtime cannot map memory this large (reproduced outside the service: a 99 MB .pbf runs, a 4.9 GB
+      .pbf from a 1.6 GB mzML asserts while caching MS1 peaks). This is a runtime limit, not a data or parameter problem;
+      FLASHDeconv deconvolutes the same MS1 data natively.'
+  - pattern: LcMsFeatureMap\.SaveImage|OxyPlot\.Wpf\.PngExporter
+    note: 'Drawing the LC-MS feature map (PNG) crashes under Wine (no fonts for OxyPlot); this is a runtime limit, not a data
+      or parameter problem. The features themselves were written: run promex with feature_map=false and give its .ms1ft to
+      mspathfindert as the third input (feature file), or identify with topfd then toppic instead.'
+  exit_code_is_hash: true
+dag:
+  fanout:
+    auto_inputs: true
+    with_upstream: true
+  reuse:
+    completed_runs: true
+    blocked_by_params:
+    - param_file
+    - extra_cmdline

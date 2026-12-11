@@ -162,3 +162,54 @@ def test_a_runtimeconfig_with_odd_config_properties_does_not_raise(tmp_path, pro
     Path(dll[:-4] + ".runtimeconfig.json").write_text(json.dumps({"runtimeOptions": {
         "framework": {"name": "Microsoft.NETCore.App", "version": "8.0.0"}, "configProperties": props}}))
     assert tool_supply._runtimeconfig_need(dll) == ((8, None) if isinstance(props, dict) else (8, 8))
+
+
+def test_trigger_detect_delayed_past_reset_cannot_leak_snapshot(tmp_path, monkeypatch):
+    """A background trigger_detect parked before ticket allocation must not commit after _reset_for_tests."""
+    from topdown_agent.service.service import ToolService
+    from topdown_agent.service.specs import TOOL_SPECS
+
+    _prog(tmp_path, "apps/philosopher/philosopher")
+    entered, release = threading.Event(), threading.Event()
+    real_load = tool_supply._load_cache
+
+    def gated_load(root):
+        entered.set()
+        release.wait(10)
+        return real_load(root)
+
+    monkeypatch.setattr(tool_supply, "_load_cache", gated_load)
+    tool_supply.trigger_detect(source=Src(common=[str(tmp_path / "apps")]))
+    assert entered.wait(5)
+    pending = [t for t in threading.enumerate() if t.name == "tool-detect-trigger"]
+    tool_supply._reset_for_tests()
+    release.set()
+    for t in pending:
+        t.join(5)
+    assert tool_supply.snapshot() is None
+    assert ToolService().supply(TOOL_SPECS["abacus"]).state == "missing"
+
+
+def test_load_cache_in_flight_across_reset_does_not_repopulate_snapshot(tmp_path, monkeypatch):
+    """An in-flight load_cache reading disk across _reset_for_tests must not repopulate _snapshot."""
+    _prog(tmp_path, "apps/philosopher/philosopher")
+    tool_supply.detect(source=Src(common=[str(tmp_path / "apps")]))
+    tool_supply.flush_cache()
+    tool_supply._reset_for_tests()
+
+    entered, release = threading.Event(), threading.Event()
+    real_load = tool_supply._load_cache
+
+    def gated_load(root):
+        entered.set()
+        release.wait(10)
+        return real_load(root)
+
+    monkeypatch.setattr(tool_supply, "_load_cache", gated_load)
+    loader = threading.Thread(target=tool_supply.load_cache, daemon=True)
+    loader.start()
+    assert entered.wait(5)
+    tool_supply._reset_for_tests()
+    release.set()
+    loader.join(5)
+    assert tool_supply.snapshot() is None

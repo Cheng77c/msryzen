@@ -18,11 +18,10 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
-from tests.service._toolyaml import load_pack, write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.service import seccomp as seccomp_mod
-from topdown_agent.service import toolsandbox
+from topdown_agent.service import toolpacks, toolsandbox
 
 pytestmark = pytest.mark.skipif(not toolsandbox.available(), reason="bubblewrap not installed")
 
@@ -128,10 +127,7 @@ def test_a_python_pack_that_calls_wine_runs_in_the_sandbox(tmp_path: Path) -> No
     home_prefix = os.environ.get("WINEPREFIX") or os.path.join(os.environ.get("HOME", ""), ".wine")
     if not os.path.isdir(os.path.join(home_prefix, "drive_c")):
         pytest.skip("no initialised wine prefix on this host")
-    d = tmp_path / "ws" / ".msryzen" / "toolpacks" / "py-wine"
-    (d / "scripts").mkdir(parents=True)
-    (d / "scripts" / "run.py").write_text(_RUN_PY)
-    write_tool_yaml(d, yaml.safe_dump({
+    manifest = {
         "schema_version": 1, "name": "py-wine", "version": "1", "label": "py-wine",
         "summary": "s", "family": ["utility"], "default_binary": "/usr/bin/python3",
         "runtime": "wine",
@@ -140,8 +136,13 @@ def test_a_python_pack_that_calls_wine_runs_in_the_sandbox(tmp_path: Path) -> No
                     "description": "t"}],
         "adapter": {"kind": "steps", "inputs": {"t": {"suffixes": [".txt"], "required": False}},
                     "steps": [{"args": ["binary", "script:scripts/run.py", "output_dir"]}]},
-    }, sort_keys=False))
-    spec = load_pack(d, origin="workspace")[1]
+    }
+    packs_root = tmp_path / "ws" / ".msryzen" / "toolpacks"
+    d = write_pack_from_legacy(packs_root, manifest)
+    tool_dir = d / "tools" / "py-wine"
+    (tool_dir / "scripts").mkdir(parents=True)
+    (tool_dir / "scripts" / "run.py").write_text(_RUN_PY)
+    spec = toolpacks.load_unreviewed_suite(d, root=packs_root, origin="workspace")["py-wine"]
     out = tmp_path / "out"
     out.mkdir()
     cmd = spec.build_command({"binary_path": spec.default_binary}, (), out)

@@ -345,15 +345,54 @@ BEGIN
     UPDATE runs SET rev = rev + 1 WHERE run_id = NEW.run_id;
 END;
 
+-- writer: repos/tool_tasks.py   (tool acquisition and setup jobs; separate from compute runs)
+CREATE TABLE tool_tasks (
+    task_id               TEXT PRIMARY KEY,
+    kind                  TEXT NOT NULL CHECK (kind IN ('module_install', 'restricted_acquire', 'pack_acquire')),
+    targets_json          TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(targets_json)),
+    thread_id             TEXT,
+    request_id            TEXT REFERENCES agent_request(request_id),
+    status                TEXT NOT NULL CHECK (status IN (
+                              'queued', 'running', 'awaiting_user', 'completed', 'failed', 'cancelled')),
+    stage                 TEXT NOT NULL CHECK (stage IN (
+                              'queued', 'downloading', 'verifying', 'extracting', 'installing_runtime',
+                              'reloading', 'awaiting_user', 'done', 'error', 'cancelled')),
+    downloaded_bytes      INTEGER NOT NULL DEFAULT 0 CHECK (downloaded_bytes >= 0),
+    total_bytes           INTEGER CHECK (total_bytes IS NULL OR total_bytes >= 0),
+    message               TEXT NOT NULL DEFAULT '',
+    error_code            TEXT,
+    next_step             TEXT,
+    official_url          TEXT,
+    license_url           TEXT,
+    awaiting_reason       TEXT,
+    awaiting_payload_json TEXT CHECK (awaiting_payload_json IS NULL OR json_valid(awaiting_payload_json)),
+    result_json           TEXT CHECK (result_json IS NULL OR json_valid(result_json)),
+    recoverable           INTEGER NOT NULL DEFAULT 0 CHECK (recoverable IN (0, 1)),
+    attempt               INTEGER NOT NULL DEFAULT 1 CHECK (attempt >= 1),
+    owner_pid             INTEGER,
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL,
+    finished_at           TEXT,
+    CHECK ((status IN ('completed', 'failed', 'cancelled')) = (finished_at IS NOT NULL)),
+    CHECK ((status = 'awaiting_user') = (stage = 'awaiting_user')),
+    CHECK (request_id IS NULL OR thread_id IS NOT NULL)
+) STRICT;
+CREATE INDEX idx_tool_tasks_status         ON tool_tasks(status);
+CREATE INDEX idx_tool_tasks_thread         ON tool_tasks(thread_id, created_at DESC);
+CREATE INDEX idx_tool_tasks_request_status ON tool_tasks(request_id, status);
+CREATE INDEX idx_tool_tasks_created        ON tool_tasks(created_at DESC, task_id DESC);
+
 -- writer: repos/wake_outbox.py   (rows are inserted inside the caller's transaction; see L8 §4.2)
 CREATE TABLE wake_outbox (
-    notice_id    TEXT PRIMARY KEY,                 -- deterministic: run_id + attempt + event, or goal_id + seq + event
+    notice_id    TEXT PRIMARY KEY,                 -- deterministic: run_id + attempt + event, goal_id + seq + event, or tool_task_id + attempt + event
     thread_id    TEXT NOT NULL,
     request_id   TEXT REFERENCES agent_request(request_id),
     run_id       TEXT REFERENCES runs(run_id),
+    tool_task_id TEXT REFERENCES tool_tasks(task_id),
     event        TEXT NOT NULL CHECK (event IN (
                      'final', 'interrupted', 'needs_decision', 'progress', 'samples_confirmed', 'resumed',
-                     'goal_continue', 'goal_closing')),
+                     'goal_continue', 'goal_closing',
+                     'tool_acquire_completed', 'tool_acquire_failed', 'tool_acquire_awaiting_user')),
     is_last      INTEGER NOT NULL DEFAULT 0 CHECK (is_last IN (0, 1)),
     facts_json   TEXT NOT NULL CHECK (json_valid(facts_json)),
     created_at   TEXT NOT NULL,
@@ -361,10 +400,14 @@ CREATE TABLE wake_outbox (
     next_try_at  TEXT,
     delivered_at TEXT,
     delivered_as TEXT CHECK (delivered_as IN ('run', 'history')),
-    CHECK ((delivered_at IS NULL) = (delivered_as IS NULL))
+    CHECK ((delivered_at IS NULL) = (delivered_as IS NULL)),
+    CHECK (NOT (run_id IS NOT NULL AND tool_task_id IS NOT NULL)),
+    CHECK (event NOT IN ('tool_acquire_completed', 'tool_acquire_failed', 'tool_acquire_awaiting_user')
+           OR (run_id IS NULL AND tool_task_id IS NOT NULL))
 ) STRICT;
-CREATE INDEX idx_wake_outbox_pending ON wake_outbox(next_try_at) WHERE delivered_at IS NULL;
-CREATE INDEX idx_wake_outbox_thread  ON wake_outbox(thread_id, delivered_at);
+CREATE INDEX idx_wake_outbox_pending   ON wake_outbox(next_try_at) WHERE delivered_at IS NULL;
+CREATE INDEX idx_wake_outbox_thread    ON wake_outbox(thread_id, delivered_at);
+CREATE INDEX idx_wake_outbox_tool_task ON wake_outbox(tool_task_id) WHERE tool_task_id IS NOT NULL;
 
 -- ─────────────────────────── Goal Mode (L7) ───────────────────────────
 

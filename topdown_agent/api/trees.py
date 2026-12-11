@@ -16,7 +16,12 @@ from fastapi.responses import JSONResponse
 from topdown_agent.api.deps import get_job_manager, get_job_store, get_thread_store, get_user_ops_log
 from topdown_agent.api.serializers import serialize_node
 from topdown_agent.runtime.graph_doc import is_closed
-from topdown_agent.runtime.node_origin import execution_facts, resolve_origin_safe
+from topdown_agent.runtime.node_origin import (
+    execution_facts,
+    execution_verification,
+    node_verification_for,
+    resolve_origin_safe,
+)
 from topdown_agent.service import dag_status, registry_cache, run_summary
 from topdown_agent.workspace import WorkspaceNotSelectedError
 
@@ -51,6 +56,25 @@ async def job_group(job_group_id: str) -> JSONResponse:
         for step_id, e in _unplaced(run).items()]
     return JSONResponse({"nodes": [serialize_node(n) for n in nodes],
                          "steps_without_node": steps_without_node})
+
+
+async def _step_entry(store: Any, node: Any) -> dict[str, object]:
+    data = serialize_node(node)
+    verification = await node_verification_for(store, node)
+    return {
+        "reused": bool(node.metadata.get("reused_from")),
+        "node_id": data["node_id"],
+        "status": data["status"],
+        "output_files": data["output_files"],
+        "error_code": data["error_code"],
+        "error_message": data["error_message"],
+        "resolved_inputs": node.metadata.get("resolved_inputs", []),
+        **({"stale_reasons": [{k: r.get(k) for k in ("code", "message", "param", "run_id")}
+                              for r in node.metadata["stale_reasons"] if isinstance(r, dict)]}
+           if isinstance(node.metadata.get("stale_reasons"), list) else {}),
+        **({"queued": True} if node.metadata.get("queued") else {}),
+        **({"verification": verification} if verification is not None else {}),
+    }
 
 
 @router.get("/dag-tab-status")
@@ -130,23 +154,7 @@ async def dag_tab_status(
         step_id = node.metadata.get("workflow_step_id")
         if not isinstance(step_id, str) or not step_id:
             continue
-        data = serialize_node(node)
-        steps[step_id] = {
-            "reused": bool(node.metadata.get("reused_from")),
-            "node_id": data["node_id"],
-            "status": data["status"],
-            "output_files": data["output_files"],
-            "error_code": data["error_code"],
-            "error_message": data["error_message"],
-            "resolved_inputs": node.metadata.get("resolved_inputs", []),
-            # the reasons the latest run reusing this node found it made with other settings
-            # (P2-M2, DEC-078 G2, DEC-083): a mark on the node, so it is exactly the shown one's
-            **({"stale_reasons": [{k: r.get(k) for k in ("code", "message", "param", "run_id")}
-                                  for r in node.metadata["stale_reasons"] if isinstance(r, dict)]}
-               if isinstance(node.metadata.get("stale_reasons"), list) else {}),
-            # PENDING and waiting for room on the host (N25)
-            **({"queued": True} if node.metadata.get("queued") else {}),
-        }
+        steps[step_id] = await _step_entry(store, node)
     # Steps that never got a node: show why they did not run (PF-3). In the live
     # view a node of an OLDER run does not hide a newer run's refusal.
     submitted = {n.metadata.get("workflow_step_id"): n.submitted_at for n in nodes}
@@ -259,6 +267,10 @@ async def nodes(node_ids: str) -> JSONResponse:
             facts = execution_facts(origin.node) if origin.node is not None else None
             if facts is not None:
                 data["facts"] = facts
+        source_node = origin.node if origin.via == "alias" else node
+        verification = execution_verification(source_node) if source_node is not None else None
+        if verification is not None:
+            data["verification"] = verification
         out.append(data)
     return JSONResponse({"nodes": out})
 

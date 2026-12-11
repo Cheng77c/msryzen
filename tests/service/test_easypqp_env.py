@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from packaging.version import Version
 
-from tests.service._plans import main_argvs
+from topdown_agent.service.executors import script as wrapper_exec
 from topdown_agent.service.service import ToolService
 from topdown_agent.service.specs import TOOL_SPECS
 
@@ -59,16 +59,24 @@ def test_linux_tool_service_points_easypqp_at_its_own_environment():
     assert resolved.binary == "/opt/easypqp-env/bin/easypqp" and resolved.launcher is None
 
 
-def _argv0s(launcher: str | None) -> list[list[str]]:
+def _argv0s(tmp_path: Path, launcher: str | None) -> list[list[str]]:
     p = {n: d.default for n, d in TOOL_SPECS["easypqp"].param_defs.items() if d.default is not None}
     p["binary_path"] = "/x/easypqp_cli.py"
     if launcher:
         p["launcher_path"] = launcher
-    return main_argvs(TOOL_SPECS["easypqp"].build_command(p, _inputs(), Path("/tmp/out-p08")))
+    out = tmp_path / "out"
+    out.mkdir(exist_ok=True)
+    dry = wrapper_exec.dry_run(TOOL_SPECS["easypqp"], p, _inputs(tmp_path), out)
+    return [list(step["run"]) for step in dry.steps if "run" in step]
 
 
-def _inputs() -> tuple[Path, ...]:
-    return (Path("/tmp/p08/interact-a.pep.xml"), Path("/tmp/p08/a.mzML"), Path("/tmp/p08/psm.tsv"))
+def _inputs(tmp_path: Path) -> tuple[Path, ...]:
+    src = tmp_path / "in"
+    src.mkdir(exist_ok=True)
+    paths = (src / "interact-a.pep.xml", src / "a.mzML", src / "psm.tsv")
+    for path in paths:
+        path.write_text("x\n", encoding="utf-8")
+    return paths
 
 
 def _easypqp_calls(argvs: list[list[str]], launcher: str | None) -> list[list[str]]:
@@ -76,16 +84,9 @@ def _easypqp_calls(argvs: list[list[str]], launcher: str | None) -> list[list[st
     return [a for a in argvs if a[: len(head)] == head]
 
 
-@pytest.fixture()
-def _fake_inputs(monkeypatch):
-    # build_command only looks at names and (for pairing) existence of nothing: previews skip the mkdir
-    from topdown_agent.service.tooldefs import hooks_module
-    monkeypatch.setattr(hooks_module("easypqp"), "_previewing", lambda: True)
-
-
 @pytest.mark.parametrize("launcher", [None, "C:/b/python/python.exe"])
-def test_the_launcher_goes_in_front_of_every_easypqp_call(_fake_inputs, launcher):
-    argvs = _argv0s(launcher)
+def test_the_launcher_goes_in_front_of_every_easypqp_call(tmp_path: Path, launcher):
+    argvs = _argv0s(tmp_path, launcher)
     calls = _easypqp_calls(argvs, launcher)
     subs = [a[2 if launcher else 1] for a in calls]
     assert {"convert", "library"} <= set(subs), (subs, argvs)

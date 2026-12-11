@@ -1,8 +1,15 @@
 import type { ToolSetupKey, ToolSetupT } from "@/i18n/tool-setup";
+import { lookupToolLabel, lookupToolLabelIn, type RegistrySnapshot } from "@/lib/tool-registry/registry";
+import {
+  resolveIntegratedSearchQuantTool,
+  resolvePbfTopDownPipelineTools,
+} from "@/lib/tool-registry/roles";
 import {
   ToolSetupError,
   isSafeHttpUrl,
+  lookupSuiteLabel,
   type RestrictedAcquireStrategy,
+  type SetupScenarioSpec,
   type ToolTaskStage,
 } from "@/lib/tool-registry/setup";
 
@@ -24,17 +31,9 @@ export const SCENARIO_KEYS: Record<string, ScenarioTextKeys> = {
     title: "setup.scenario.bottomup-open.title",
     desc: "setup.scenario.bottomup-open.desc",
   },
-  "bottomup-fragpipe": {
-    title: "setup.scenario.bottomup-fragpipe.title",
-    desc: "setup.scenario.bottomup-fragpipe.desc",
-  },
   dia: {
     title: "setup.scenario.dia.title",
     desc: "setup.scenario.dia.desc",
-  },
-  maxquant: {
-    title: "setup.scenario.maxquant.title",
-    desc: "setup.scenario.maxquant.desc",
   },
   "stats-r": {
     title: "setup.scenario.stats-r.title",
@@ -42,8 +41,56 @@ export const SCENARIO_KEYS: Record<string, ScenarioTextKeys> = {
   },
 };
 
+const resolveSuiteLabel = (
+  suiteId: string,
+  suiteLabels?: Readonly<Record<string, string>>,
+): string | null => suiteLabels?.[suiteId] ?? lookupSuiteLabel(suiteId);
+
+/** Resolve localized title and description for a setup scenario, interpolating tool labels from `/api/tools`. */
+export function resolveScenarioText(
+  scenario: SetupScenarioSpec,
+  snap: Pick<RegistrySnapshot, "byName" | "tools">,
+  t: ToolSetupT,
+  suiteLabels?: Readonly<Record<string, string>>,
+): { title: string; desc: string | null } {
+  if (scenario.id === "topdown-informed") {
+    const pbf = resolvePbfTopDownPipelineTools(snap);
+    const desc =
+      pbf.converter && pbf.feature && pbf.search
+        ? t("setup.scenario.topdown-informed.desc", {
+            converter: pbf.converter.label,
+            feature: pbf.feature.label,
+            search: pbf.search.label,
+          })
+        : t("setup.scenario.topdown-informed.descFallback");
+    return { title: t("setup.scenario.topdown-informed.title"), desc };
+  }
+  const meta = SCENARIO_KEYS[scenario.id];
+  if (meta) return { title: t(meta.title), desc: t(meta.desc) };
+  if (scenario.id.startsWith("bottomup-")) {
+    const suite = resolveSuiteLabel(scenario.id.slice("bottomup-".length), suiteLabels);
+    return {
+      title: suite
+        ? t("setup.scenario.bottomup-academic.title", { suite })
+        : t("setup.scenario.bottomup-academic.titleFallback"),
+      desc: t("setup.scenario.bottomup-academic.desc"),
+    };
+  }
+  const integrated = resolveIntegratedSearchQuantTool(snap);
+  if (scenario.modules.includes("dotnet8") || integrated?.id === scenario.id) {
+    const toolId = scenario.restricted[0] ?? scenario.id;
+    const tool = integrated?.label ?? lookupToolLabelIn(snap, toolId) ?? toolId;
+    return {
+      title: t("setup.scenario.dotnet-search.title", { tool }),
+      desc: t("setup.scenario.dotnet-search.desc", { tool }),
+    };
+  }
+  return { title: scenario.id, desc: null };
+}
+
 export const STAGE_LABEL_KEY: Record<ToolTaskStage, ToolSetupKey> = {
   queued: "setup.task.stage.queued",
+  awaiting_user: "setup.task.stage.awaiting_user",
   downloading: "setup.task.stage.downloading",
   verifying: "setup.task.stage.verifying",
   extracting: "setup.task.stage.extracting",
@@ -61,32 +108,10 @@ export const STRATEGY_ACTION_KEY: Record<RestrictedAcquireStrategy, ToolSetupKey
   import: "setup.catalog.action.importLink",
 };
 
-const DISPLAY_NAMES: Record<string, string> = {
+// Umbrella suite ids referenced by `/api/tools/catalog` that are not individual `/api/tools` entries.
+const SUITE_DISPLAY_NAMES: Record<string, string> = {
   msfragger: "MSFragger",
-  ionquant: "IonQuant",
-  diatracer: "diaTracer",
-  diann: "DIA-NN",
-  maxquant: "MaxQuant",
-  topfd: "TopFD",
-  toppic: "TopPIC",
-  msconvert: "MSConvert",
-  flashdeconv: "FLASHDeconv",
-  pbfgen: "PbfGen",
-  promex: "ProMex",
-  mspathfindert: "MSPathFinderT",
-  sage: "Sage",
   philosopher: "Philosopher",
-  percolator: "Percolator",
-  "decoy-database": "DecoyDatabase",
-  easypqp: "EasyPQP",
-  "philosopher-database": "Philosopher Database",
-  "philosopher-report": "Philosopher Report",
-  peptideprophet: "PeptideProphet",
-  proteinprophet: "ProteinProphet",
-  iprophet: "iProphet",
-  abacus: "Abacus",
-  freequant: "FreeQuant",
-  labelquant: "LabelQuant",
 };
 
 const MODULE_NAME_KEYS: Record<string, ToolSetupKey> = {
@@ -95,7 +120,6 @@ const MODULE_NAME_KEYS: Record<string, ToolSetupKey> = {
   "raw-converter": "setup.module.raw-converter",
   openms: "setup.module.openms",
   "informed-proteomics": "setup.module.informed-proteomics",
-  "fragpipe-open": "setup.module.fragpipe-open",
   "bottomup-open": "setup.module.bottomup-open",
   java21: "setup.module.java21",
   dotnet8: "setup.module.dotnet8",
@@ -111,9 +135,19 @@ const VENDOR_NAME_KEYS: Record<string, ToolSetupKey> = {
   agilent: "setup.vendor.agilent",
 };
 
-export const displayToolName = (name: string, t?: ToolSetupT): string => {
-  if (name in DISPLAY_NAMES) return DISPLAY_NAMES[name];
+export const displayToolName = (
+  name: string,
+  t?: ToolSetupT,
+  suiteLabels?: Readonly<Record<string, string>>,
+): string => {
+  const registryLabel = lookupToolLabel(name);
+  if (registryLabel) return registryLabel;
+  if (name in SUITE_DISPLAY_NAMES) return SUITE_DISPLAY_NAMES[name];
   if (t && name in MODULE_NAME_KEYS) return t(MODULE_NAME_KEYS[name]);
+  if (t && name.endsWith("-open")) {
+    const suite = resolveSuiteLabel(name.slice(0, -"-open".length), suiteLabels);
+    return suite ? t("setup.module.suite-open", { suite }) : t("setup.module.suite-openFallback");
+  }
   return name;
 };
 

@@ -640,14 +640,16 @@ async def list_roots_by_thread(
 ) -> list[tuple[str, str]]:
     """Return all (root_id, input path) pairs for a thread, optionally filtered by panel."""
     if panel in ("top-down", "bottom-up"):
+        from topdown_agent.service.specs import TOOL_SPECS
+
         membership = "NOT IN" if panel == "top-down" else "IN"
-        bu_tools = (
-            "philosopher-database", "msfragger-closed", "msbooster", "percolator",
-            "percolator-to-pepxml", "peptideprophet", "iprophet", "proteinprophet",
-            "ptmprophet", "ptmshepherd", "crystalc", "opair", "ionquant",
-            "tmtintegrator", "diann", "diaumpire", "diatracer", "easypqp",
-            "maxquant",
-            "philosopher-report"
+        bu_tools = tuple(
+            sorted(
+                name
+                for name, spec in TOOL_SPECS.items()
+                if "bottom-up" in getattr(spec, "family", ())
+                and "top-down" not in getattr(spec, "family", ())
+            )
         )
         placeholders = ",".join("?" for _ in bu_tools)
         query = f"""

@@ -12,7 +12,7 @@ heap below the cap fails the same way (or MSFragger exits 1 with its own
 * ``estimate_index``    peptide / modified-peptide counts from a sampled digest
                         of the rendered ``fragger.params`` (the same file the
                         tool reads, so the estimate follows what will really run);
-* ``plan_memory``       heap, number of database slices (FragPipe's "split
+* ``plan_memory``       heap, number of database slices ("split
                         database", ``msfragger_pep_split.py``) or a written
                         refusal that says how much memory is needed.
 
@@ -21,24 +21,25 @@ stops a search that would have run.
 """
 from __future__ import annotations
 
+import io
 import logging
 import math
 import re
-from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
+from topdown_agent.service import beneath_read
+from topdown_agent.service import jvm_heap as _jvm_heap
 
 log = logging.getLogger(__name__)
 
-GIB = 1024**3
+GIB = _jvm_heap.GIB
 
 #: Room the JVM needs outside -Xmx (metaspace, thread stacks, direct buffers,
 #: GC structures, the python wrapper of a split run): the larger of this much
 #: and OVERHEAD_FRACTION of the budget.
-OVERHEAD_MIN_GIB = 3.0
-OVERHEAD_FRACTION = 0.10
+OVERHEAD_MIN_GIB = _jvm_heap.OVERHEAD_MIN_GIB
+OVERHEAD_FRACTION = _jvm_heap.OVERHEAD_FRACTION
 
 #: Heap MSFragger needs per modified peptide of one database part (the
 #: fragment index itself is sliced internally to whatever heap is left).
@@ -51,11 +52,11 @@ HEAP_BASE_GIB = 2.0
 #: The estimate comes from a sample; ask for this much more than it says.
 ESTIMATE_SAFETY = 1.25
 
-#: FragPipe's own ceiling for "Split database" is 99; past this a database is a
+#: Upstream ceiling for "Split database" is 99; past this a database is a
 #: different problem.
 MAX_SLICES = 64
 
-DEFAULT_RSS_PERCENT = 80.0
+DEFAULT_RSS_PERCENT = _jvm_heap.DEFAULT_RSS_PERCENT
 
 _MONO = {
     "G": 57.02146, "A": 71.03711, "S": 87.03203, "P": 97.05276, "V": 99.06841,
@@ -66,46 +67,29 @@ _MONO = {
 _WATER = 18.010565
 
 
-def job_budget_bytes(tool: str = "msfragger-closed", *, total_mem_bytes: int | None = None) -> int:
-    """What the runner will let one job of ``tool`` use before the watchdog ends it.
+def _default_jvm_search_tool() -> str:
+    from topdown_agent.service.specs import TOOL_SPECS
 
-    Computed by the runner's own ``limits.resolve_limits`` from the same
-    tool_service.toml tables (``[process.limits]`` then ``[tools.<tool>.limits]``:
-    ``rss_percent`` of usable memory, or the absolute ``rss_bytes_abs``, whichever
-    is lower), so heap sizing and the watchdog cannot disagree. Unlimited = all
-    of the memory.
-    """
-    from topdown_agent.service import limits as _limits
+    return next(
+        (
+            tid
+            for tid, spec in sorted(TOOL_SPECS.items())
+            if getattr(spec, "origin", "builtin") == "builtin"
+            and "psm_search" in getattr(spec, "capabilities", ())
+            and _jvm_heap.pack_jvm_heap_decl(spec) is not None
+        ),
+        "",
+    )
 
-    total = int(total_mem_bytes) if total_mem_bytes else int(_limits.safe_usable_mem_bytes())
-    default: dict[str, Any] = {"rss_percent": DEFAULT_RSS_PERCENT}
-    per_tool: dict[str, dict[str, Any]] = {}
-    path = _limits.discover_config_path()
-    if path is not None:
-        with suppress(OSError, ValueError):
-            import tomllib
 
-            data = tomllib.loads(path.read_text(encoding="utf-8"))
-            proc = data.get("process") if isinstance(data.get("process"), dict) else {}
-            if isinstance(proc.get("limits"), dict):
-                default = dict(proc["limits"])
-            tools = data.get("tools") if isinstance(data.get("tools"), dict) else {}
-            section = tools.get(tool) if isinstance(tools.get(tool), dict) else {}
-            if isinstance(section.get("limits"), dict):
-                per_tool[tool] = dict(section["limits"])
-    try:
-        rss = _limits.resolve_limits(tool, default, per_tool, total_mem_bytes=total).rss_bytes
-    except (TypeError, ValueError):
-        rss = None
-    # None / 0 spell "no memory limit" to the watchdog (proc: `if limits.rss_bytes`)
-    return int(rss) if rss else total
+def job_budget_bytes(tool: str | None = None, *, total_mem_bytes: int | None = None) -> int:
+    """What the runner will let one job of ``tool`` use before the watchdog ends it."""
+    return _jvm_heap.job_budget_bytes(tool or _default_jvm_search_tool(), total_mem_bytes=total_mem_bytes)
 
 
 def heap_ceiling_gb(budget_bytes: int) -> int:
     """Largest -Xmx (GB) that still leaves the JVM its off-heap room under the budget."""
-    budget_gib = budget_bytes / GIB
-    overhead = max(OVERHEAD_MIN_GIB, OVERHEAD_FRACTION * budget_gib)
-    return max(1, int(math.floor(budget_gib - overhead)))
+    return _jvm_heap.heap_ceiling_gb(budget_bytes)
 
 
 # ----------------------------------------------------------------------------
@@ -195,7 +179,10 @@ SAMPLE_CANDIDATES = 40_000
 def _iter_fasta(path: Path):
     header = None
     chunks: list[str] = []
-    with open(path, encoding="utf-8", errors="replace") as handle:
+    with (
+        beneath_read.open_regular_stream(path) as raw,
+        io.TextIOWrapper(raw, encoding="utf-8", errors="replace") as handle,
+    ):
         for line in handle:
             if line.startswith(">"):
                 if header is not None:
@@ -308,7 +295,7 @@ def estimate_index(s: DigestSettings, fasta: Path) -> IndexEstimate | None:
     try:
         total_res = 0
         count = 0
-        with open(fasta, "rb") as handle:
+        with beneath_read.open_regular_stream(fasta) as handle:
             for line in handle:
                 if line.startswith(b">"):
                     count += 1
@@ -397,9 +384,9 @@ def estimate_index(s: DigestSettings, fasta: Path) -> IndexEstimate | None:
 
 def heap_needed_gb(peptides: int, modified_peptides: int) -> float:
     """Heap for one database part holding this many (modified) peptides."""
-    raw = (modified_peptides * HEAP_BYTES_PER_MODIFIED_PEPTIDE
-           + peptides * HEAP_BYTES_PER_PEPTIDE) / GIB
-    return HEAP_BASE_GIB + raw * ESTIMATE_SAFETY
+    weighted = (modified_peptides * HEAP_BYTES_PER_MODIFIED_PEPTIDE
+                + peptides * HEAP_BYTES_PER_PEPTIDE)
+    return _jvm_heap.linear_heap_gib(HEAP_BASE_GIB, weighted, safety_factor=ESTIMATE_SAFETY)
 
 
 @dataclass(frozen=True, slots=True)
@@ -463,7 +450,7 @@ def plan_memory(*, requested_gb: int | None, floor_gb: int, budget_bytes: int,
                         feasible = False
                         notes = [
                             f"needs about {need / ESTIMATE_SAFETY:.0f} GB of heap against at most "
-                            f"{ceiling} GB here; cut the database into {parts} parts (FragPipe "
+                            f"{ceiling} GB here; cut the database into {parts} parts ("
                             f"'Split database' = {parts}), which needs "
                             f"{split_missing or 'python with numpy and pandas and msfragger_pep_split.py'}"
                             ", not available here"]

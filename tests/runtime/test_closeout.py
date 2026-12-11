@@ -687,7 +687,7 @@ def test_b12_prompt_and_digest_text() -> None:
     for rel in ("agent/prompts.py", "agent/adapter.py", "runtime/tree_builder.py"):
         assert "export_job_context" not in (root / rel).read_text(encoding="utf-8"), rel
     prompts = (root / "agent/prompts.py").read_text(encoding="utf-8")
-    assert "detach_reason" not in prompts and "DETACHED" not in prompts and "LOST" in prompts and "后端重启" in prompts
+    assert "detach_reason" not in prompts and "DETACHED" not in prompts and "LOST" in prompts and "重启" in prompts
     assert "该步中途失败、已脱离谱系" not in prompts            # the old, wrong cause
 
 
@@ -712,7 +712,6 @@ async def test_d13_runner_writes_the_record_last_with_facts_and_removes_stale_on
         name="claimtest", default_binary="/usr/bin/python3", version="0", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=("*.out",),
         build_command=lambda p, i, o: ["python3", "-c", "open('a.out','w').write('x')"],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda i, p: None},
         outputs=(OutputDecl("*.out", required=True),))
     res = await run_tool_process(spec, (), out, {"binary_path": "/usr/bin/python3", "run_id": "run-d13"},
                                  ToolServiceConfig())

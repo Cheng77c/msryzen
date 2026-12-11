@@ -154,15 +154,17 @@ async def test_decoy_prefixes_DECOY_and_mixed_are_detected(adapter: AgentAdapter
 async def test_unreadable_fasta_does_not_block_and_warns_cannot_determine(
     adapter: AgentAdapter, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from topdown_agent.service import beneath_io
+
     raw, fa_perm = _inputs(tmp_path, ">P1\nMKV\n>rev_P1\nVKM\n", name="unreadable.fasta")
-    real_open = Path.open
+    real_open = beneath_io.open_file
 
-    def deny_open(self: Path, *args, **kwargs):
-        if self == Path(fa_perm):
+    def deny_open(root, rel, *args, **kwargs):
+        if Path(rel).name == Path(fa_perm).name:
             raise PermissionError("permission denied")
-        return real_open(self, *args, **kwargs)
+        return real_open(root, rel, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "open", deny_open)
+    monkeypatch.setattr(beneath_io, "open_file", deny_open)
     plan = await _run_plan(adapter, [{"step_id": "db", "tool": "philosopher-database"}], [], raw, fa_perm)
     assert plan.valid, plan.errors
     assert any("无法判断是否含诱饵" in w["message"] for w in plan.warnings), plan.warnings
@@ -275,12 +277,14 @@ async def test_preflight_suppresses_non_decoy_fasta_findings_and_missing_workspa
     assert [e["code"] for e in dup_decoy["errors"]] == ["FASTA_HAS_DECOY"]
     assert not any(w["code"] == "FASTA_DUPLICATE_ID" for w in dup_decoy["warnings"])
 
+    from topdown_agent.service import beneath_io
+
     _, fa_perm = _inputs(tmp_path, ">P1\nMKV\n>rev_P1\nVKM\n", name="draft_perm.fasta")
-    real_open = Path.open
+    real_open = beneath_io.open_file
     monkeypatch.setattr(
-        Path, "open",
-        lambda self, *a, **kw: (_ for _ in ()).throw(PermissionError("denied"))
-        if self == Path(fa_perm) else real_open(self, *a, **kw),
+        beneath_io, "open_file",
+        lambda root, rel, *a, **kw: (_ for _ in ()).throw(PermissionError("denied"))
+        if Path(rel).name == Path(fa_perm).name else real_open(root, rel, *a, **kw),
     )
     ok_perm = await adapter.preview_dag_execution(
         [{"step_id": "db", "tool": "philosopher-database"}], [], thread_id=TID, fasta_path=fa_perm,

@@ -1,0 +1,3 @@
+schema_version: 1
+types:
+  - {id: psm_tsv.sage, extensions: [.tsv], description: Sage PSM 表, facts: {psm: {label_column: label, decoy_values: ['-1'], q_column: spectrum_q}}}

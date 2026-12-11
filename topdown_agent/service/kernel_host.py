@@ -37,12 +37,11 @@ import base64
 import json
 import logging
 import os
-import signal
 import time
 from contextlib import suppress
 from dataclasses import dataclass
 
-from topdown_agent.platform_layer import proc
+from topdown_agent.platform_layer import proc, process_ops
 from topdown_agent.service.limits import (
     build_prlimit_prefix,
     prlimit_available,
@@ -368,8 +367,7 @@ async def kill_process_tree(proc) -> None:
     """
     if proc is None or proc.returncode is not None:
         return
-    with suppress(ProcessLookupError, PermissionError, OSError):
-        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    process_ops.kill_process_group(proc.pid)
     with suppress(ProcessLookupError):
         proc.kill()
     with suppress(asyncio.TimeoutError):

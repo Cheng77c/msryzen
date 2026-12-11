@@ -10,6 +10,8 @@ that one field.
 """
 from __future__ import annotations
 
+from pathlib import Path
+
 from topdown_agent.platform_layer import securehome as sh
 
 OWNER = "S-1-5-21-111-222-333-1001"
@@ -140,3 +142,59 @@ def test_ace_order_does_not_matter():
     info["aces"] = list(reversed(info["aces"]))
     ok, reason = sh.can_reuse(info, OWNER)
     assert ok, reason
+
+
+def _good_private_dir_info() -> dict:
+    return {
+        "exists": True,
+        "reparse_point": False,
+        "is_directory": True,
+        "owner_sid": OWNER,
+        "protected": True,
+        "aces": [{"sid": sid, "mask": mask} for sid, mask in sh.private_dir_ace_masks(OWNER)],
+    }
+
+
+def test_private_dir_sddl_is_protected_and_owner_only_three_aces() -> None:
+    sddl = sh.private_dir_sddl(OWNER)
+    assert sddl.startswith(f"O:{OWNER}D:P(")
+    assert sddl.count("(A;OICI;") == 3
+    for sid in (sh.SYSTEM_SID, sh.ADMINS_SID, OWNER):
+        assert f"(A;OICI;{sh.FULL_CONTROL_SDDL};;;{sid})" in sddl
+    assert sh.USERS_SID not in sddl
+
+
+def test_can_use_private_dir_contracts() -> None:
+    ok, _ = sh.can_use_private_dir(_good_private_dir_info(), OWNER)
+    assert ok is True
+
+    bad_cases = [
+        {"exists": False},
+        {**_good_private_dir_info(), "reparse_point": True},
+        {**_good_private_dir_info(), "is_directory": False},
+        {**_good_private_dir_info(), "owner_sid": ATTACKER},
+        {**_good_private_dir_info(), "protected": False},
+        {**_good_private_dir_info(), "aces": _good_info()["aces"]},
+        {
+            **_good_private_dir_info(),
+            "aces": _good_private_dir_info()["aces"] + [{"sid": ATTACKER, "mask": sh.FULL_CONTROL_MASK}],
+        },
+    ]
+    for case in bad_cases:
+        allowed, reason = sh.can_use_private_dir(case, OWNER)
+        assert allowed is False and reason
+
+
+def test_launcher_posix_delegates_private_dir_to_securehome_on_windows(monkeypatch, tmp_path: Path) -> None:
+    from topdown_agent.platform_layer import launcher_posix
+
+    calls: list[tuple[str, Path]] = []
+    monkeypatch.setattr(launcher_posix, "IS_WINDOWS", True)
+    monkeypatch.setattr(sh, "create_private_dir", lambda p: calls.append(("create", Path(p))))
+    monkeypatch.setattr(sh, "verify_private_dir", lambda p: (calls.append(("verify", Path(p))) is None, "ok"))
+
+    target = tmp_path / "priv_win"
+    launcher_posix.ensure_private_dir(target)
+    ok, reason = launcher_posix.check_private_dir_mode(target)
+    assert (ok, reason) == (True, "ok")
+    assert calls == [("create", target), ("verify", target)]

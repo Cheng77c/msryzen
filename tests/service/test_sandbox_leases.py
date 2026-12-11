@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import shutil
 import subprocess
@@ -165,18 +166,23 @@ def test_a_sandbox_ending_does_not_unmask_one_still_running(tmp_path):
 @requires_bwrap
 def test_a_live_sandbox_of_another_process_is_seen_through_mountinfo(tmp_path):
     ws = _ws(tmp_path)
-    other = subprocess.Popen(_argv(ws, "sleep 2"))       # no lease: "another process"
+    other = subprocess.Popen(
+        _argv(ws, "echo READY; exec cat"),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
     try:
-        deadline = time.monotonic() + 10
-        while not (ws / ".mcp.json").exists() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        time.sleep(0.3)
+        assert other.stdout is not None
+        assert other.stdout.readline().strip() == "READY"
         assert str(ws / ".mcp.json") in mounted_paths()
         points = _lease(ws)
         assert str(ws / ".mcp.json") not in points
         release_mount_points(points)
         assert (ws / ".mcp.json").exists()
     finally:
+        if other.stdin is not None:
+            other.stdin.close()
         other.wait(timeout=30)
     # An unowned stub and an empty user file cannot be distinguished later.
     release_mount_points(_lease(ws))
@@ -223,7 +229,7 @@ async def test_the_drafting_script_writes_a_draft_from_bash_in_a_fresh_workspace
     import sys
 
     from topdown_agent.agent.tools.bash_ops import run_sandboxed
-    from topdown_agent.service import tooldefs
+    from topdown_agent.service import toolpacks
     repo = Path(__file__).resolve().parents[2]
     script = repo / "topdown_agent/skills/tool-integration/scripts/scaffold_manifest.py"
     ini = repo / "tests/skills/tool_integration/fixtures/DecoyDemo.ini"
@@ -234,8 +240,8 @@ async def test_the_drafting_script_writes_a_draft_from_bash_in_a_fresh_workspace
         f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} --openms-ini DecoyDemo.ini "
         "--binary /usr/bin/DecoyDemo", workspace=str(ws))
     assert "exit code 0" in out, out
-    spec = tooldefs.load(ws / ".msryzen/toolpacks/decoy-demo", origin="workspace", strict=True)
-    assert spec.name == "decoy-demo"
+    spec = toolpacks.load_workspace_pack(ws, "decoy-demo")
+    assert spec is not None and spec.name == "decoy-demo"
 
 
 # ── D-079 review (P0): the drafts folder is the only writable part of a created .msryzen ──
@@ -290,3 +296,71 @@ async def test_only_the_drafts_folder_is_writable_in_a_created_msryzen(tmp_path)
     assert "DRAFT_MADE" in out, out
     assert list((ws / ".msryzen" / "memory").iterdir()) == []
     assert (ws / ".msryzen" / "toolpacks" / "x").is_dir()
+
+
+def test_mounted_paths_skips_vanished_pid_without_poisoning_namespace(monkeypatch):
+    real_listdir = os.listdir
+    real_readlink = os.readlink
+    real_open = open
+
+    monkeypatch.setattr(os, "listdir", lambda p: ["100", "101"] if p == "/proc" else real_listdir(p))
+    monkeypatch.setattr(
+        os,
+        "readlink",
+        lambda p: "mnt:[999]" if p in ("/proc/100/ns/mnt", "/proc/101/ns/mnt") else real_readlink(p),
+    )
+
+    def fake_open(path, *args, **kwargs):
+        if path == "/proc/100/mountinfo":
+            raise FileNotFoundError(path)
+        if path == "/proc/101/mountinfo":
+            return io.StringIO("1 1 0:1 / /ws/.mcp.json ro - tmpfs tmpfs rw\n")
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", fake_open)
+    assert "/ws/.mcp.json" in mounted_paths()
+
+
+def test_release_mount_points_is_idempotent_without_releasing_concurrent_lease(tmp_path: Path) -> None:
+    ws = _ws(tmp_path)
+    first = _lease(ws)
+    second = _lease(ws)
+    mcp = str(ws / ".mcp.json")
+    try:
+        release_mount_points(first)
+        release_mount_points(first)
+        assert (ws / ".mcp.json").exists()
+        assert sandbox_mod._leases.get(mcp) == 1
+    finally:
+        release_mount_points(second)
+    assert not (ws / ".mcp.json").exists()
+    assert mcp not in sandbox_mod._leases
+
+
+@requires_bwrap
+@pytest.mark.asyncio
+async def test_run_sandboxed_releases_mount_leases_and_status_fds_when_execute_does_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from topdown_agent.agent.tools import bash_ops
+
+    ws = _ws(tmp_path)
+    monkeypatch.setenv("STUDIO_SANDBOX_PROFILE", "sandbox")
+    seen_fds: list[int] = []
+    seen_mounts: list[str] = []
+
+    async def fake_execute(argv, mount_points, *, workspace, timeout_s, outcome=None):
+        seen_mounts.extend(mount_points)
+        if outcome:
+            seen_fds.extend(outcome[k] for k in ("status_r", "status_w") if k in outcome)
+        return "[Command succeeded with exit code 0]"
+
+    monkeypatch.setattr(bash_ops, "_execute", fake_execute)
+    out = await bash_ops.run_sandboxed("echo hi", workspace=str(ws), timeout_s=10)
+    assert "exit code 0" in out
+    assert seen_mounts and seen_fds
+    assert not any(p in sandbox_mod._leases for p in seen_mounts)
+    assert [p.name for p in ws.iterdir() if p.name != ".msryzen"] == []
+    for fd in seen_fds:
+        with pytest.raises(OSError):
+            os.fstat(fd)

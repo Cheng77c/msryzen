@@ -1,5 +1,4 @@
 import asyncio
-import glob
 import inspect
 import json
 import os
@@ -1162,11 +1161,12 @@ def test_prepare_empty_dir_is_a_coroutine_and_is_cached():
     assert os.path.isdir(first)
 
 
-def test_builder_reuses_the_prepared_dir_without_creating_another(tmp_path):
-    asyncio.run(prepare_empty_dir())
-    before = set(glob.glob("/tmp/td-sandbox-empty-*"))
-    _argv(tmp_path, deny_write=[".git/hooks"])
-    assert set(glob.glob("/tmp/td-sandbox-empty-*")) == before
+def test_builder_reuses_the_prepared_dir_without_creating_another(tmp_path, monkeypatch):
+    cleanup_empty_dir()
+    monkeypatch.setattr(sandbox_mod.tempfile, "tempdir", str(tmp_path))
+    prepared = asyncio.run(prepare_empty_dir())
+    assert (prepared, str(tmp_path / "ws" / ".git")) in _deny_pairs(_argv(tmp_path, deny_write=[".git/hooks"]))
+    assert [str(p) for p in tmp_path.glob("td-sandbox-empty-*")] == [prepared]
 
 
 def test_empty_dir_can_be_cleaned_up():

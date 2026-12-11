@@ -26,6 +26,13 @@ ALLOWED = {
     "db/connection.py",  # single-writer connection and transaction boundary
     "agent/checkpointer.py",  # checkpoint DB
 }
+# Non-DB modules whose string literals intentionally name shell/git subcommands (e.g. "commit");
+# method-call checks (.commit/.rollback/.get_connection/._db) still apply to them.
+_SQL_LITERAL_ALLOWED = {
+    "agent/bash_command_guards.py",
+    "service/packs/schema_checks.py",  # pack meta.yml L4 check schema: "begin"/"end" section field names
+    "service/result_checks/l4.py",  # reads that "begin" field from the declared check
+}
 
 _METHODS = {"commit", "rollback", "executescript", "get_connection", "_db"}
 # scripts/ also hold their own sqlite3 files, so only the calls that reach for the
@@ -55,6 +62,7 @@ def violations(
     allowed: set[str] = ALLOWED,
     methods: set[str] = _METHODS,
     sql: bool = True,
+    sql_allowed: set[str] = _SQL_LITERAL_ALLOWED,
 ) -> list[str]:
     found = []
     for path in sorted(root.rglob("*.py")):
@@ -68,7 +76,12 @@ def violations(
                 and node.func.attr in methods
             ):
                 found.append(f"{rel}:{node.lineno} .{node.func.attr}()")
-            elif sql and isinstance(node, ast.Constant) and isinstance(node.value, str):
+            elif (
+                sql
+                and rel not in sql_allowed
+                and isinstance(node, ast.Constant)
+                and isinstance(node.value, str)
+            ):
                 kw = _txn_keyword(node.value)
                 if kw:
                     found.append(f"{rel}:{node.lineno} SQL {kw}")

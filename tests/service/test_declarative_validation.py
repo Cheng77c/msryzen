@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from tests.helpers.state import make_job_store
-from tests.service._toolyaml import load_pack, write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.approval import build_run_workflow_approval
 from topdown_agent.agent.tools import build_agent_tools
@@ -20,7 +20,17 @@ from topdown_agent.runtime.job_manager import JobManager
 from topdown_agent.runtime.lineage import LineageStore
 from topdown_agent.service import executors, registry, toolpacks, user_packs
 from topdown_agent.service.declarative import DeclarationError
+from topdown_agent.service.packs import loader as pack_loader
 from topdown_agent.workspace import Workspace
+
+
+def _write_suite(
+    root: Path,
+    name: str,
+    manifest: dict,
+    files: dict[str, str] | None = None,
+) -> Path:
+    return write_pack_from_legacy(root, {**manifest, "name": name}, suite=name, tool_files=files)
 
 
 def _write_pack(
@@ -29,14 +39,17 @@ def _write_pack(
     manifest: dict,
     files: dict[str, str] | None = None,
 ) -> Path:
-    d = root / name
-    d.mkdir(parents=True, exist_ok=True)
-    for rel, content in (files or {}).items():
-        p = d / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
-    return d
+    suite_dir = write_pack_from_legacy(
+        root / "suites", {**manifest, "name": name}, suite=name, tool_files=files, fill_empty_params=False,
+    )
+    return suite_dir / "tools" / name
+
+
+def _load_pack(tool_dir: Path, *, origin: str = "user", strict: bool = False):
+    suite_dir = tool_dir.parents[1]
+    specs = pack_loader.load_suite(suite_dir, origin=origin, strict=strict)
+    spec = next(iter(specs.values()))
+    return spec.name, spec, tuple(n for n, p in spec.param_defs.items() if p.primary)
 
 
 def _kv_manifest(name: str = "range-tool", *, params: list[dict], fields: list[dict]) -> dict:
@@ -376,7 +389,7 @@ def _clean_steps_manifest(name: str = "clean-step-draft") -> dict:
 def test_1c_dangling_declarations_helper_and_load_toolpack_flag(tmp_path: Path) -> None:
     bad_dir = _write_pack(tmp_path, "dangling-step-draft", _dangling_steps_manifest())
     with pytest.raises(toolpacks.ToolpackError) as exc:
-        load_pack(bad_dir, strict=True)
+        _load_pack(bad_dir, strict=True)
     msg = str(exc.value)
     assert "ghost_param" in msg and "ghost_input" in msg
 
@@ -393,11 +406,36 @@ def test_1c_dangling_declarations_helper_and_load_toolpack_flag(tmp_path: Path) 
     )
     cmd_bad_dir = _write_pack(tmp_path, "dangling-cmd-draft", cmd_bad, {"tool.cfg": KV_TEMPLATE})
     with pytest.raises(toolpacks.ToolpackError) as exc2:
-        load_pack(cmd_bad_dir, strict=True)
+        _load_pack(cmd_bad_dir, strict=True)
     assert "dead_p" in str(exc2.value)
 
     good_dir = _write_pack(tmp_path, "clean-step-draft", _clean_steps_manifest())
-    assert load_pack(good_dir, strict=True)
+    assert _load_pack(good_dir, strict=True)
+
+
+def test_deprecated_param_exempt_from_dangling_declarations_and_emits_no_argv(tmp_path: Path) -> None:
+    """A param marked deprecated: true needs no argv/steps binding and emits no tokens; others still fail."""
+    dep_manifest = _clean_steps_manifest("deprecated-step-draft")
+    dep_manifest["params"].append({
+        "name": "legacy_flag",
+        "type": "bool",
+        "default": False,
+        "deprecated": True,
+        "description": "Deprecated no-op kept for graph compatibility",
+    })
+    assert toolpacks.dangling_declarations(tmp_path / "m.yaml", dep_manifest) == ([], [])
+    dep_dir = _write_pack(tmp_path, "deprecated-step-draft", dep_manifest)
+    _, spec, _ = _load_pack(dep_dir, strict=True)
+    inp = tmp_path / "in.txt"
+    inp.write_text("x\n", encoding="utf-8")
+    out = tmp_path / "out"
+    out.mkdir()
+    base_argv = spec.build_command({"binary_path": "/bin/tool", "threads": 2}, (inp,), out)
+    with_dep = spec.build_command({"binary_path": "/bin/tool", "threads": 2, "legacy_flag": True}, (inp,), out)
+    assert with_dep == base_argv
+
+    dep_manifest["params"][-1]["deprecated"] = False
+    assert toolpacks.dangling_declarations(tmp_path / "m.yaml", dep_manifest) == (["legacy_flag"], [])
 
 
 @pytest.mark.asyncio
@@ -405,8 +443,8 @@ async def test_1c_find_tools_and_register_toolpack_refuse_dangling_workspace_dra
     tmp_path: Path,
 ) -> None:
     ws = tmp_path / "ws"
-    bad_dir = _write_pack(ws / ".msryzen" / "toolpacks", "dangling-step-draft", _dangling_steps_manifest())
-    good_dir = _write_pack(ws / ".msryzen" / "toolpacks", "clean-step-draft", _clean_steps_manifest())
+    bad_dir = _write_suite(ws / ".msryzen" / "toolpacks", "dangling-step-draft", _dangling_steps_manifest())
+    good_dir = _write_suite(ws / ".msryzen" / "toolpacks", "clean-step-draft", _clean_steps_manifest())
 
     adapter = SimpleNamespace(
         _workspace_root=ws,
@@ -442,15 +480,15 @@ async def test_1c_find_tools_and_register_toolpack_refuse_dangling_workspace_dra
 
 
 def test_user_packs_inspect_reports_path_and_dangling_errors_together(tmp_path: Path) -> None:
-    ws_draft = _write_pack(tmp_path / "drafts", "draft-with-path-and-dangling", {
+    ws_draft = _write_suite(tmp_path / "drafts", "draft-with-path-and-dangling", {
         **_dangling_steps_manifest("draft-with-path-and-dangling"),
     })
     # Point default_binary into the draft directory so _absolute_path_problems fires.
     manifest = {
         **_dangling_steps_manifest("draft-with-path-and-dangling"),
-        "default_binary": str((ws_draft / "bin" / "tool").resolve()),
+        "default_binary": str((ws_draft / "tools" / "draft-with-path-and-dangling" / "bin" / "tool").resolve()),
     }
-    write_tool_yaml(ws_draft, yaml.safe_dump(manifest, sort_keys=False))
+    ws_draft = _write_suite(tmp_path / "drafts", "draft-with-path-and-dangling", manifest)
     inspected = user_packs.inspect(
         str(ws_draft),
         lambda spec: (spec.default_binary, spec.launcher),
@@ -490,7 +528,7 @@ def test_invocation_formats_steps_switch_opt_flag_readably(tmp_path: Path) -> No
         },
     }
     d = _write_pack(tmp_path, "inv-tool", manifest, {"scripts/run.py": "pass\n"})
-    _, spec, _ = load_pack(d)
+    _, spec, _ = _load_pack(d)
     assert spec.invocation[:2] == ("python3", "script:scripts/run.py")
     assert spec.invocation[2:] == (
         "-k <max_k:int>",
@@ -536,7 +574,7 @@ def test_1c_p1_1_implicit_sidecars_not_flagged_as_dangling(tmp_path: Path) -> No
     }
     d1 = _write_pack(tmp_path, "sidecar-all", cmd_stage_all)
     assert toolpacks.dangling_declarations(d1 / "manifest.yaml", cmd_stage_all) == ([], [])
-    assert load_pack(d1, strict=True)
+    assert _load_pack(d1, strict=True)
 
     cmd_stage_as = {
         **cmd_stage_all,
@@ -549,7 +587,7 @@ def test_1c_p1_1_implicit_sidecars_not_flagged_as_dangling(tmp_path: Path) -> No
     ]
     d2 = _write_pack(tmp_path, "sidecar-as", cmd_stage_as)
     assert toolpacks.dangling_declarations(d2 / "manifest.yaml", cmd_stage_as) == ([], [])
-    assert load_pack(d2, strict=True)
+    assert _load_pack(d2, strict=True)
 
     cmd_staged_idx = {
         **cmd_stage_all,
@@ -559,7 +597,7 @@ def test_1c_p1_1_implicit_sidecars_not_flagged_as_dangling(tmp_path: Path) -> No
     cmd_staged_idx["staged_input_indexes"] = [0, 1]
     d3 = _write_pack(tmp_path, "sidecar-idx", cmd_staged_idx)
     assert toolpacks.dangling_declarations(d3 / "manifest.yaml", cmd_staged_idx) == ([], [])
-    assert load_pack(d3, strict=True)
+    assert _load_pack(d3, strict=True)
 
     steps_sidecar = {
         "schema_version": 1,
@@ -584,7 +622,7 @@ def test_1c_p1_1_implicit_sidecars_not_flagged_as_dangling(tmp_path: Path) -> No
     }
     d4 = _write_pack(tmp_path, "steps-sidecar", steps_sidecar)
     assert toolpacks.dangling_declarations(d4 / "manifest.yaml", steps_sidecar) == ([], [])
-    assert load_pack(d4, strict=True)
+    assert _load_pack(d4, strict=True)
 
     steps_staged_idx = {
         **steps_sidecar,
@@ -594,7 +632,7 @@ def test_1c_p1_1_implicit_sidecars_not_flagged_as_dangling(tmp_path: Path) -> No
     steps_staged_idx["staged_input_indexes"] = [1]
     d4b = _write_pack(tmp_path, "steps-staged-idx", steps_staged_idx)
     assert toolpacks.dangling_declarations(d4b / "manifest.yaml", steps_staged_idx) == ([], [])
-    assert load_pack(d4b, strict=True)
+    assert _load_pack(d4b, strict=True)
 
     # Non-staged unreferenced input still caught even with staged neighbor
     truly_dangling = {
@@ -653,13 +691,15 @@ def test_p1_1_registered_and_execution_paths_skip_new_validation(
     }
     monkeypatch.setenv("STUDIO_WORKSPACE", str(tmp_path))
     reg_root = tmp_path / ".msryzen/state/registry" / "toolpacks"
-    d_kv = _write_pack(reg_root, "legacy-user-kv", legacy_kv, {"tool.cfg": KV_TEMPLATE})
-    d_st = _write_pack(reg_root, "legacy-user-steps", legacy_steps)
+    d_kv = _write_suite(reg_root, "legacy-user-kv", legacy_kv, {"tool.cfg": KV_TEMPLATE})
+    d_st = _write_suite(reg_root, "legacy-user-steps", legacy_steps)
 
     # Registered loading & default executor callbacks do NOT reject legacy packs.
-    assert load_pack(d_kv, origin="user")
-    assert load_pack(d_st, origin="user")
-    assert executors.build_callbacks("config_file", d_kv, "legacy-user-kv", legacy_kv["command"])
+    assert pack_loader.load_suite(d_kv, origin="user", strict=False)
+    assert pack_loader.load_suite(d_st, origin="user", strict=False)
+    assert executors.build_callbacks(
+        "config_file", d_kv / "tools" / "legacy-user-kv", "legacy-user-kv", legacy_kv["command"],
+    )
     assert executors.build_callbacks("steps", None, "legacy-user-steps", legacy_steps["adapter"])
 
     reg_view = registry.view(None)
@@ -671,9 +711,9 @@ def test_p1_1_registered_and_execution_paths_skip_new_validation(
     assert user_packs.inspect(str(d_kv), locate).report["ok"] is False
     assert user_packs.inspect(str(d_st), locate).report["ok"] is False
     with pytest.raises(toolpacks.ToolpackError):
-        load_pack(d_kv, origin="user", strict=True)
+        pack_loader.load_suite(d_kv, origin="user", strict=True)
     with pytest.raises(toolpacks.ToolpackError):
-        load_pack(d_st, origin="user", strict=True)
+        pack_loader.load_suite(d_st, origin="user", strict=True)
 
 
 # ── P2-3: consistent workspace draft validation across agent/runtime entrypoints
@@ -695,9 +735,9 @@ async def test_p2_3_workspace_draft_validation_consistent_across_entrypoints(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     ws = tmp_path / "ws"
-    _write_pack(ws / ".msryzen" / "toolpacks", "dangling-step-draft", _dangling_steps_manifest())
-    mut_dir = _write_pack(ws / ".msryzen" / "toolpacks", "mutating-step-draft",
-                          _clean_steps_manifest("mutating-step-draft"))
+    _write_suite(ws / ".msryzen" / "toolpacks", "dangling-step-draft", _dangling_steps_manifest())
+    _write_suite(ws / ".msryzen" / "toolpacks", "mutating-step-draft",
+                 _clean_steps_manifest("mutating-step-draft"))
 
     store = await make_job_store(ws)
     try:
@@ -730,7 +770,7 @@ async def test_p2_3_workspace_draft_validation_consistent_across_entrypoints(
         tab_id = good_add["data"]["tab_id"]
 
         bad_mut = _dangling_steps_manifest("mutating-step-draft")
-        write_tool_yaml(mut_dir, yaml.safe_dump(bad_mut, sort_keys=False))
+        _write_suite(ws / ".msryzen" / "toolpacks", "mutating-step-draft", bad_mut)
 
         # 4. Approval preflight & run_workflow / plan_run refuse the now-invalid draft
         pending, err = await build_run_workflow_approval(
@@ -746,3 +786,131 @@ async def test_p2_3_workspace_draft_validation_consistent_across_entrypoints(
         assert "ghost_param" in json.dumps(ran)
     finally:
         await store.close()
+
+
+def test_steps_pack_credits_preflight_referenced_params_in_strict_load(tmp_path: Path) -> None:
+    """Params consumed only by pack input checks/rules (e.g. sample_param) are not dangling."""
+    suite_dir = tmp_path / "preflight-suite" / "1.0.0"
+    tdir = suite_dir / "tools" / "preflight-tool"
+    tdir.mkdir(parents=True)
+    (suite_dir / "suite.yml").write_text(
+        yaml.safe_dump({
+            "pack_schema": 1,
+            "id": "preflight-suite",
+            "version": "1.0.0",
+            "pack_rev": 1,
+            "license": {"spdx": "MIT", "redistributable": True},
+            "platforms": {"linux-64": {"source": "link"}, "win-64": {"source": "link"}},
+            "requires_types": ["_formats>=1"],
+        }, sort_keys=False),
+        encoding="utf-8",
+    )
+    meta = {
+        "id": "preflight-tool",
+        "label": "Preflight Tool",
+        "summary": "Steps pack with preflight-only param",
+        "family": ["top-down", "search-engine"],
+        "binary": {"program": "tool"},
+        "supported_input_extensions": [".msalign"],
+        "inputs": [{
+            "role": "spectra",
+            "type": "msalign.ms2",
+            "extensions": [".msalign"],
+            "checks": [{"id": "msalign.ion_blocks", "sample_param": "sample_blocks"}],
+        }],
+        "outputs": [{"pattern": "out.tsv", "type": "file", "required": True}],
+        "params": [
+            {"name": "threads", "type": "int", "default": 2, "core": True},
+            {"name": "sample_blocks", "type": "int", "default": 10},
+        ],
+        "run": {
+            "form": "steps",
+            "kind": "steps",
+            "steps": {
+                "inputs": {"spectra": {"suffixes": [".msalign"], "required": True}},
+                "steps": [{"args": ["binary", "flag:-u=int:threads", "input:spectra"]}],
+                "chain": "none",
+            },
+        },
+    }
+    (tdir / "meta.yml").write_text(yaml.safe_dump(meta, sort_keys=False), encoding="utf-8")
+    loaded = pack_loader.load_builtin(tmp_path, platform="linux-64")
+    assert "preflight-tool" in loaded
+
+    # Unreferenced params still fail strict dangling checks.
+    meta["params"].append({"name": "truly_unused", "type": "int", "default": 1})
+    (tdir / "meta.yml").write_text(yaml.safe_dump(meta, sort_keys=False), encoding="utf-8")
+    with pytest.raises(toolpacks.ToolpackError, match="truly_unused"):
+        pack_loader.load_builtin(tmp_path, platform="linux-64")
+
+
+def test_steps_pack_rejects_param_referenced_only_in_constraints_or_input_rules(tmp_path: Path) -> None:
+    """Params mentioned only in param_rules or input_rules (not run.steps) must remain dangling."""
+    suite_dir = tmp_path / "constraint-suite" / "1.0.0"
+    tdir = suite_dir / "tools" / "constraint-tool"
+    tdir.mkdir(parents=True)
+    (suite_dir / "suite.yml").write_text(
+        yaml.safe_dump({
+            "pack_schema": 1,
+            "id": "constraint-suite",
+            "version": "1.0.0",
+            "pack_rev": 1,
+            "license": {"spdx": "MIT", "redistributable": True},
+            "platforms": {"linux-64": {"source": "link"}, "win-64": {"source": "link"}},
+            "requires_types": ["_formats>=1"],
+        }, sort_keys=False),
+        encoding="utf-8",
+    )
+    meta = {
+        "id": "constraint-tool",
+        "label": "Constraint Tool",
+        "summary": "Steps pack with param only in param_rules",
+        "family": ["top-down", "search-engine"],
+        "binary": {"program": "tool"},
+        "supported_input_extensions": [".msalign"],
+        "inputs": [{
+            "role": "spectra",
+            "type": "msalign.ms2",
+            "extensions": [".msalign"],
+            "checks": [{"id": "msalign.ion_blocks", "sample_param": "sample_blocks"}],
+        }],
+        "input_rules": {
+            "sibling_files": [{
+                "from_role": "spectra",
+                "suffix": ".feature",
+                "when": {"no_feat": False},
+            }],
+            "ptm_params": [{"params": ["fixed_mod"]}],
+        },
+        "outputs": [{"pattern": "out.tsv", "type": "file", "required": True}],
+        "params": [
+            {"name": "threads", "type": "int", "default": 2, "core": True},
+            {"name": "sample_blocks", "type": "int", "default": 10},
+            {"name": "tol", "type": "float"},
+            {"name": "no_feat", "type": "bool", "default": False},
+            {"name": "fixed_mod", "type": "str", "file_format": "ptm_table"},
+        ],
+        "param_rules": {
+            "constraints": [{
+                "param": "tol",
+                "in": [5.0, 10.0, 15.0],
+                "code": "BAD_TOL",
+                "message": "bad tol {tol}",
+            }],
+        },
+        "run": {
+            "form": "steps",
+            "kind": "steps",
+            "steps": {
+                "inputs": {"spectra": {"suffixes": [".msalign"], "required": True}},
+                "steps": [{"args": ["binary", "flag:-u=int:threads", "input:spectra"]}],
+                "chain": "none",
+            },
+        },
+    }
+    (tdir / "meta.yml").write_text(yaml.safe_dump(meta, sort_keys=False), encoding="utf-8")
+    with pytest.raises(toolpacks.ToolpackError) as exc:
+        pack_loader.load_builtin(tmp_path, platform="linux-64")
+    msg = str(exc.value)
+    assert "tol" in msg and "no_feat" in msg and "fixed_mod" in msg
+    assert "sample_blocks" not in msg

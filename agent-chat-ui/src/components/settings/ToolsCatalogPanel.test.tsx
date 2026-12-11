@@ -75,7 +75,6 @@ describe("ToolsCatalogPanel", () => {
           ],
         });
       }
-      if (url.endsWith("/api/tools/academic-profile")) return reply(200, { profile: null });
       if (method === "POST" && url.endsWith("/api/tools/modules/install")) {
         return reply(202, {
           task_id: "mod-1",
@@ -105,6 +104,87 @@ describe("ToolsCatalogPanel", () => {
     expect(screen.getByTestId("catalog-module-bottomup-open")).toBeInTheDocument();
 
     await waitFor(() => expect(onTaskSettled).toHaveBeenCalledTimes(1), { timeout: 5000 });
+  });
+
+  it("shows a task waiting for the user from the API and wires resume and cancel to it", async () => {
+    let status = "awaiting_user";
+    const posts: Array<{ url: string; body: unknown }> = [];
+    const task = () => ({
+      task_id: "g-1",
+      kind: "pack_acquire",
+      targets: ["academic-a@1.0.0"],
+      status,
+      stage: status === "awaiting_user" ? "awaiting_user" : "cancelled",
+      downloaded_bytes: 0,
+      total_bytes: null,
+      message: "setup.task.awaitingUser",
+      error_code: null,
+      next_step: null,
+      official_url: null,
+      license_url: null,
+      result: null,
+      created_at: "",
+      updated_at: "",
+      finished_at: null,
+      awaiting_reason: "manual_download_and_license",
+      awaiting_payload: {
+        suites: [
+          {
+            suite_id: "academic-a",
+            version: "1.0.0",
+            source: "manual",
+            download_url: "https://vendor.example.org/academic-a",
+            license_url: "https://vendor.example.org/academic-a/license",
+            instructions: null,
+            expected_file: "academic-a-1.0.0.zip",
+            expected_sha256: null,
+          },
+        ],
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if ((init?.method ?? "GET") === "POST") {
+          posts.push({ url, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+          if (url.endsWith("/api/tools/tasks/g-1/cancel")) status = "cancelled";
+          return reply(url.endsWith("/resume") ? 202 : 200, task());
+        }
+        if (url.endsWith("/api/tools/catalog")) {
+          return reply(200, {
+            managed_install_available: true,
+            product_version: "1.0.0",
+            wizard_completed: true,
+            scenarios: [],
+            modules: [],
+            restricted: [],
+          });
+        }
+        if (url.endsWith("/api/tools/tasks")) return reply(200, { tasks: [task()] });
+        if (url.endsWith("/api/tools/academic-profile")) throw new Error("the profile route is gone");
+        return reply(404, {});
+      }),
+    );
+
+    render(<ToolsCatalogPanel />);
+    const panel = await screen.findByTestId("guided-task-g-1");
+    expect(screen.queryByTestId("catalog-academic-profile")).toBeNull();
+    expect(panel).toHaveTextContent("academic-a-1.0.0.zip");
+
+    fireEvent.change(screen.getByTestId("guided-path-g-1-academic-a"), { target: { value: "/opt/a/academic-a" } });
+    fireEvent.click(screen.getByTestId("guided-accept-g-1"));
+    fireEvent.click(screen.getByTestId("guided-resume-g-1"));
+    await waitFor(() =>
+      expect(posts).toContainEqual({
+        url: expect.stringMatching(/\/api\/tools\/tasks\/g-1\/resume$/),
+        body: { paths_by_suite: { "academic-a": "/opt/a/academic-a" }, accepted_license: true },
+      }),
+    );
+
+    fireEvent.click(screen.getByTestId("guided-cancel-g-1"));
+    await waitFor(() => expect(screen.queryByTestId("guided-task-g-1")).toBeNull());
+    expect(posts.map((p) => p.url).some((u) => u.endsWith("/api/tools/tasks/g-1/cancel"))).toBe(true);
   });
 
   it("hides acquire buttons when unmanaged and constrains catalog height with collapse toggle", async () => {
@@ -139,7 +219,6 @@ describe("ToolsCatalogPanel", () => {
         });
       }
       if (url.endsWith("/api/tools/tasks")) return reply(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) return reply(200, { profile: null });
       return reply(404, {});
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -171,7 +250,6 @@ describe("ToolsCatalogPanel", () => {
         });
       }
       if (url.endsWith("/api/tools/tasks")) return reply(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) return reply(200, { profile: null });
       return reply(404, {});
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -229,7 +307,6 @@ describe("ToolsCatalogPanel", () => {
         return reply(202, { status: "scanning" });
       }
       if (url.endsWith("/api/tools/tasks")) return reply(200, { tasks: [] });
-      if (url.endsWith("/api/tools/academic-profile")) return reply(200, { profile: null });
       return reply(404, {});
     });
     vi.stubGlobal("fetch", fetchMock);

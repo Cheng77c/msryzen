@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from topdown_agent.agent import approval_tiers, bash_rules, bash_targets, inplace_guard, sensitive_paths
 from topdown_agent.agent.mcp import policy as mcp_policy
-from topdown_agent.agent.tool_registry import OP_POLICY, TOOL_POLICY, ToolPolicy
+from topdown_agent.agent.tool_registry import OP_POLICY, TOOL_POLICY, TOOLPACK_ACTIONS_WITHOUT_APPROVAL, ToolPolicy
 from topdown_agent.repos import artifacts as artifact_repos
 from topdown_agent.runtime import memory_paths
 from topdown_agent.runtime.memory.path_scope import Category, classify_path
@@ -36,6 +36,7 @@ _PATH_ARGS: dict[str, list[str]] = {
     # 看一张工作区外的图要先提权：读本身是开放的（m8-a §7.4），但这一个
     # 工具还会把文件内容发给模型提供方，那一步值得问一次。
     "view_image": ["file_path"],
+    "register_toolpack": ["scan_dir", "program_path", "archive_path"],  # host paths it reads and hashes
 }
 # Operations that gate specific path parameters when boundary_check is enabled.
 _PATH_ARG_OPS: dict[str, set[str]] = {
@@ -449,15 +450,14 @@ def _effective_policy(tool_name: str, args: dict) -> tuple[str, ToolPolicy | Non
     """
     if tool_name in {"ptm_lookup", "uniprot_search"} and args.get("output_path"):
         return "write_file", TOOL_POLICY["write_file"]
+    if (tool_name == "register_toolpack"
+            and str(args.get("action") or "").strip().casefold() == "help"
+            and args.get("program_path")):
+        return "register_toolpack.help.probe", ToolPolicy(risk="low", read_only=False)
     if tool_name == mcp_policy.TOOL_NAME:
-        # MCP tools are discovered at runtime, so they can never be in the
-        # static OP_POLICY — and the branch below would therefore fall back to
-        # the tool, making one approval cover every MCP tool on every server.
-        # agent/mcp/policy.py explains the chain in full.
+        # MCP tools are discovered at runtime; policy.py assigns per-server/per-tool categories.
         return mcp_policy.effective_policy(args, TOOL_POLICY.get(tool_name))
-    registered = [
-        (k, OP_POLICY[k]) for k in _policy_keys(tool_name, args) if k in OP_POLICY
-    ]
+    registered = [(k, OP_POLICY[k]) for k in _policy_keys(tool_name, args) if k in OP_POLICY]
     if registered:
         return max(registered, key=lambda kv: _RISK_RANK.get(kv[1].risk, 0))
     return tool_name, TOOL_POLICY.get(tool_name)
@@ -711,7 +711,8 @@ def decide(tool_name: str, args: dict, state: dict, *, workspace_root: str | Non
             return _ask("quota_active_jobs", cat, limit=MAX_ACTIVE_JOBS)
 
     # 1d. 每次都问 → ask，无视 mode 与会话授权；category 为空，批准后不留授权
-    if tool_name in _ASK_EVERY_CALL and not (tool_name == "register_toolpack" and args.get("action") == "check"):
+    if tool_name in _ASK_EVERY_CALL and not (tool_name == "register_toolpack"
+                                             and args.get("action") in TOOLPACK_ACTIONS_WITHOUT_APPROVAL):
         return _ask("every_call", None, tool=tool_name)
     if op_key := _every_call_op(tool_name, args):
         return _ask("every_call", None, tool=op_key)

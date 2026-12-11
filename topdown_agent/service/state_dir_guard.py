@@ -414,3 +414,19 @@ def plan_deny_mounts(
         _merge_mount_entry(mounts, anc, hooks, is_dir_target=True)
         covered_dirs.append(anc)
     return mounts
+
+
+def default_state_secret_paths(state_root: str | Path) -> tuple[str, ...]:
+    """Platform-owned default state paths beneath ``state_root`` (single source of truth)."""
+    from topdown_agent.db import bootstrap
+
+    root = Path(state_root)
+    db_dir = bootstrap.data_dir_of(root)
+    db = db_dir / "jobs.db"
+    return (
+        str(root / "secrets" / "models"),
+        str(root / "config" / "models.yaml"),
+        str(root / "backups"),
+        str(db_dir / "completion_reviews"),
+        *(str(db.with_name(n + s)) for n in (db.name, "checkpoints.db") for s in ("", "-wal", "-shm", "-journal")),
+    )

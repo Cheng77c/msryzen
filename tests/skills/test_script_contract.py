@@ -205,9 +205,28 @@ def test_progressive_discovery_excludes_unmigrated_legacy_and_vendored(tmp_path:
     assert found == {"do_work.py", "opted_in.py"}
 
 
+def _pack_in_scope_scripts(exclude_root: Path) -> list[Path]:
+    from topdown_agent.runtime import skills
+
+    found: list[Path] = []
+    for manifest in skills.discover().values():
+        if manifest.dir.parent == exclude_root or manifest.metadata.get("card-type") == "vendored":
+            continue
+        scripts_dir = manifest.dir / "scripts"
+        if not scripts_dir.is_dir():
+            continue
+        for script in sorted(scripts_dir.glob("*.py")):
+            if not script.name.startswith("_") and (
+                "card-type" in manifest.metadata or uses_scriptkit(script.read_text(encoding="utf-8"))
+            ):
+                found.append(script)
+    return found
+
+
 def test_in_scope_shipped_scripts_satisfy_contract(tmp_path: Path) -> None:
     cases = load_fail_cases(TESTS_SKILLS_ROOT)
-    for script in in_scope_scripts(SKILLS_ROOT):
+    scripts = [*in_scope_scripts(SKILLS_ROOT), *_pack_in_scope_scripts(SKILLS_ROOT)]
+    for script in scripts:
         key = f"{script.parent.parent.name}/{script.name}"
         errors = check_script_contract(script, cases.get(key), cwd=tmp_path)
         assert errors == [], "\n".join(errors)

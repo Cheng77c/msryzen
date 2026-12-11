@@ -16,17 +16,17 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from tests.helpers.tool_dirs import tool_dir
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.service import toolsandbox, user_packs
 from topdown_agent.service.models import ToolResult
 from topdown_agent.service.pack_check import SMOKE_SKIPPED, SmokeResult, smoke_run
 from topdown_agent.service.service import ToolService
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import BUILTIN_DIR as TOOLPACKS_DIR
 from topdown_agent.service.toolpacks import load_workspace_pack
-from tests.service._toolyaml import write_tool_yaml
 
 DECOY = TOOL_SPECS["decoy-database"]
-DECOY_EXAMPLE = TOOLPACKS_DIR / "decoy-database" / "example"
+DECOY_EXAMPLE = tool_dir("decoy-database") / "example"
 
 needs_decoy_database = pytest.mark.skipif(
     not Path("/usr/bin/DecoyDatabase").exists() or not toolsandbox.available(),
@@ -56,7 +56,7 @@ async def test_the_decoy_database_example_passes(tmp_path):
 async def test_the_sage_example_passes(tmp_path, repo_tool_service):
     """223 spectra from PXD000001: enough for the pack's own contract (targets
     at 1% FDR and at least one decoy) and quick enough to run on every check."""
-    r = await smoke_run(TOOL_SPECS["sage"], TOOLPACKS_DIR / "sage" / "example",
+    r = await smoke_run(TOOL_SPECS["sage"], tool_dir("sage") / "example",
                         service=repo_tool_service, work_root=tmp_path)
     assert r.ok, r.reasons
     # C11: the products are what the manifest's `outputs` claim — results.json
@@ -155,34 +155,34 @@ def _pack(ws: Path, *, writes: str, product: str = "hits.tsv", says: str = "",
           required: bool = True, binary: bool = False) -> Path:
     """A workspace pack whose script writes `writes` into `product` and, given
     `says`, prints that line the way a tool reports what it read."""
-    d = ws / ".msryzen" / "toolpacks" / "hdr-demo"
-    (d / "scripts").mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({
-        "schema_version": 1, "name": "hdr-demo", "version": "0.1",
-        "label": "Header Demo", "summary": "writes what the test asks for",
-        "family": ["utility"], "default_binary": "python3",
-        "supported_input_extensions": [".tsv"],
-        "expected_output_patterns": [product],
-        "outputs": [{"pattern": product, "type": "file", "required": required}],
-        "params": [{"name": "min_score", "type": "float", "default": 0.5,
-                    "primary": True, "description": "minimum score"}],
-        "adapter": {
-            "kind": "steps",
-            "inputs": {"tables": {"suffixes": [".tsv"]}},
-            "steps": [{"args": ["binary", "script:scripts/emit.py",
-                                "input:tables", "output_dir", "const:--min", "param:min_score"]}],
-        },
-    }, sort_keys=False))
-    (d / "scripts" / "emit.py").write_text(
+    script_body = (
         _EMIT
         + (f"print({says!r})\n" if says else "")
         + (f"(out / {product!r}).write_bytes(b'scan\\tpeptide\\n\\x00\\x01')\n" if binary
-           else f"(out / {product!r}).write_text({writes!r})\n"))
-    (d / "example").mkdir()
-    (d / "example" / "input.tsv").write_text("scan\tmz\n1\t500.1\n2\t600.2\n")
-    (d / "example" / "example.yaml").write_text(
-        yaml.safe_dump({"inputs": ["input.tsv"], "params": {}}))
-    return d
+           else f"(out / {product!r}).write_text({writes!r})\n")
+    )
+    return write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        {
+            "schema_version": 1, "name": "hdr-demo", "version": "0.1",
+            "label": "Header Demo", "summary": "writes what the test asks for",
+            "family": ["utility"], "default_binary": "python3",
+            "supported_input_extensions": [".tsv"],
+            "expected_output_patterns": [product],
+            "outputs": [{"pattern": product, "type": "file", "required": required}],
+            "params": [{"name": "min_score", "type": "float", "default": 0.5,
+                        "primary": True, "description": "minimum score"}],
+            "adapter": {
+                "kind": "steps",
+                "inputs": {"tables": {"suffixes": [".tsv"]}},
+                "steps": [{"args": ["binary", "script:scripts/emit.py",
+                                    "input:tables", "output_dir", "const:--min", "param:min_score"]}],
+            },
+        },
+        tool_files={"scripts/emit.py": script_body},
+        example={"inputs": ["input.tsv"], "params": {}},
+        example_files={"input.tsv": "scan\tmz\n1\t500.1\n2\t600.2\n"},
+    )
 
 
 async def _smoke(tmp_path: Path, monkeypatch, **kw) -> SmokeResult:

@@ -12,10 +12,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from topdown_agent.service import executors, hookkit, stepplan
+from topdown_agent.service import checks, executors, hookkit, stepplan
 from topdown_agent.service.declarative import DeclarationError
 from topdown_agent.service.executors import steps
 from topdown_agent.service.models import InputError, ParamDef, ParamError
+from topdown_agent.service.specs import ToolSpec
 
 SPEC = SimpleNamespace(
     default_binary="/opt/tool/bin",
@@ -227,19 +228,30 @@ class TestLoadTimeRefusals:
                                                  "steps": [{"args": ["binary"]}]})
 
 
-class TestTheOtherCallbacks:
+class TestChecksEntrypoints:
+    def _spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="demo",  # type: ignore[arg-type]  # reason: synthetic test tool id
+            default_binary="/opt/tool/bin",
+            version="1.0",
+            supported_input_extensions=(".pep.xml", ".mzML"),
+            param_defs=SPEC.param_defs,
+            expected_output_patterns=SPEC.expected_output_patterns,
+            build_command=_cb(["binary"])["build_command"],
+        )
+
     def test_validate_inputs(self, tmp_path):
-        cb = _cb(["binary"])
-        cb["validate_inputs"](_files(tmp_path, "r.pep.xml"), {})
+        spec = self._spec()
+        checks.validate_inputs(spec, _files(tmp_path, "r.pep.xml"), {})
         with pytest.raises(InputError, match="requires"):
-            cb["validate_inputs"](_files(tmp_path, "s.mzML"), {})
+            checks.validate_inputs(spec, _files(tmp_path, "s.mzML"), {})
         empty = tmp_path / "e.pep.xml"
         empty.write_text("")
         with pytest.raises(InputError, match="validation failed"):
-            cb["validate_inputs"]((empty,), {})
-
+            checks.validate_inputs(spec, (empty,), {})
 
     def test_parse_progress(self):
-        snap = _cb(["binary"])["parse_progress"]("  working  ", {}, "", 1.0)
-        assert snap.message == "working" and snap.tool == "demo"
-        assert _cb(["binary"])["parse_progress"]("   ", {}, "", 1.0) is None
+        spec = self._spec()
+        snap = checks.parse_progress(spec, "  working  ", {}, "", 1.0)
+        assert snap is not None and snap.message == "working" and snap.tool == "demo"
+        assert checks.parse_progress(spec, "   ", {}, "", 1.0) is None

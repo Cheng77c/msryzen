@@ -13,7 +13,7 @@ from unittest.mock import Mock
 import pytest
 
 from tests.helpers.state import make_thread_store
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_user_pack
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools import build_agent_tools
 from topdown_agent.runtime.thread_store import ThreadStore
@@ -282,9 +282,12 @@ async def test_file_delete_removes_a_directory_tree(tmp_path: Path, stores):
     `unlink()`，对目录抛 `Is a directory`——agent 只好另外申请一次 bash rmdir。"""
     store, resolver = stores
     ws = tmp_path / "ws"
-    (ws / ".msryzen" / "toolpacks" / "msgfplus" / "scripts").mkdir(parents=True)
-    write_tool_yaml(ws / ".msryzen" / "toolpacks" / "msgfplus", "name: msgfplus\n")
-    (ws / ".msryzen" / "toolpacks" / "msgfplus" / "scripts" / "run.sh").write_text("echo\n")
+    write_user_pack(
+        ws / ".msryzen" / "toolpacks",
+        "msgfplus",
+        "1.0",
+        tool_files={"msgfplus": {"scripts/run.sh": "echo\n"}},
+    )
     (ws / "keep.txt").write_text("x")
     await store.set_workspace("t1", str(ws))
 

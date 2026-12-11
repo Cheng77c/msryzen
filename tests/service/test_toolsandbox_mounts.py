@@ -10,9 +10,8 @@ import tempfile
 from pathlib import Path
 
 import pytest
-import yaml
 
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.runtime.models import InputSpec, InputType
 from topdown_agent.service import ToolService, registry, tool_settings, user_packs
 from topdown_agent.service import netproxy as netproxy_mod
@@ -47,31 +46,32 @@ def _make_exe(path: Path, body: str = "#!/bin/sh\necho OK\n") -> Path:
 
 
 def _write_pack(pack_dir: Path, name: str, binary: str = "bin/tool") -> Path:
-    pack_dir.mkdir(parents=True, exist_ok=True)
-    write_tool_yaml(
-        pack_dir,
-        yaml.safe_dump(
-            {
-                "schema_version": 1,
-                "name": name,
-                "version": "1",
-                "label": name,
-                "summary": "s",
-                "family": ["utility"],
-                "default_binary": binary,
-                "supported_input_extensions": [".txt"],
-                "expected_output_patterns": ["*_out.txt"],
-                "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
-                "command": {
-                    "param_style": "openms",
-                    "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
-                    "output": {"flag": "-out", "name": "{stem}_out.txt"},
-                },
+    return write_pack_from_legacy(
+        pack_dir.parent,
+        {
+            "schema_version": 1,
+            "name": name,
+            "version": "1",
+            "label": name,
+            "summary": "s",
+            "family": ["utility"],
+            "default_binary": binary,
+            "supported_input_extensions": [".txt"],
+            "expected_output_patterns": ["*_out.txt"],
+            "params": [{"name": "threads", "type": "int", "default": 1, "primary": True, "description": "t"}],
+            "command": {
+                "param_style": "openms",
+                "inputs": [{"role": "input", "flag": "-in", "extensions": [".txt"]}],
+                "output": {"flag": "-out", "name": "{stem}_out.txt"},
             },
-            sort_keys=False,
-        ),
+        },
+        suite=pack_dir.name,
+        version="1",
     )
-    return pack_dir
+
+
+def _tool_dir(pack: Path, name: str) -> Path:
+    return pack / "tools" / name
 
 
 def _run_probe_cat(target: Path, out: Path, **build_kw) -> subprocess.CompletedProcess[str]:
@@ -85,11 +85,11 @@ def test_symlink_pack_root_is_refused_and_unreadable_in_bwrap(tmp_path: Path, mo
     mine = ws_root / "mine"
     theirs = ws_root / "theirs"
     their_pack = _write_pack(theirs / "secret-pack", "secret-pack")
-    _make_exe(their_pack / "bin" / "tool")
+    _make_exe(_tool_dir(their_pack, "secret-pack") / "bin" / "tool")
     (their_pack / "secret.txt").write_text("OTHER_SESSION_PACK\n", encoding="utf-8")
 
-    (mine / ".msryzen" / "toolpacks").mkdir(parents=True)
-    link_pack = mine / ".msryzen" / "toolpacks" / "evil-pack"
+    (mine / ".msryzen" / "toolpacks" / "evil-pack").mkdir(parents=True)
+    link_pack = mine / ".msryzen" / "toolpacks" / "evil-pack" / "1"
     link_pack.symlink_to(their_pack)
     monkeypatch.setenv("STUDIO_THREAD_WORKSPACE_ROOT", str(ws_root))
     out = mine / "out"
@@ -314,7 +314,7 @@ def test_venv_lib_hardlink_is_refused_even_when_prefix_is_bound(tmp_path: Path, 
     ws_root = tmp_path / "sessions"
     mine = ws_root / "mine"
     theirs = ws_root / "theirs"
-    own_pack = mine / ".msryzen" / "toolpacks" / "venvpack"
+    own_pack = _write_pack(mine / ".msryzen" / "toolpacks" / "venvpack", "venvpack", binary="venv/bin/python3")
     venv = own_pack / "venv"
     (venv / "bin").mkdir(parents=True)
     (venv / "lib" / "python3.12" / "site-packages").mkdir(parents=True)
@@ -380,9 +380,12 @@ async def test_reviewer_layout_global_user_pack_runs_while_other_state_stays_mas
     (sessions / "theirs").mkdir(parents=True)
     (sessions / "theirs" / "secret.txt").write_text("OTHER_SESSION_SECRET\n", encoding="utf-8")
     probe_cmd = "; ".join(f'cat "{p}" 2>/dev/null || true' for p in probes)
-    _make_exe(pack / "bin" / "tool", f"#!/bin/sh\nset -- \"$@\"\nout=''\nwhile [ $# -gt 0 ]; do "
-              f"[ \"$1\" = -out ] && out=\"$2\"; shift; done\n"
-              f"{{ echo GLOBAL_USER_PACK_OK; {probe_cmd}; }} > \"$out\"\n")
+    pack_exe = _make_exe(
+        _tool_dir(pack, "global-pack") / "bin" / "tool",
+        "#!/bin/sh\nset -- \"$@\"\nout=''\nwhile [ $# -gt 0 ]; do "
+        "[ \"$1\" = -out ] && out=\"$2\"; shift; done\n"
+        f"{{ echo GLOBAL_USER_PACK_OK; {probe_cmd}; }} > \"$out\"\n",
+    )
 
     mine = sessions / "mine"
     inp = mine / "sample.txt"
@@ -409,8 +412,8 @@ async def test_reviewer_layout_global_user_pack_runs_while_other_state_stays_mas
     direct_out = tmp_path / "direct_out"
     direct_out.mkdir()
     argv = T.build_argv(
-        [str(pack / "bin" / "tool")], output_root=direct_out, workspace_root=studio_ws / "mine",
-        binary=str(pack / "bin" / "tool"), extra_ro=(str(pack),), pack_root=pack,
+        [str(pack_exe)], output_root=direct_out, workspace_root=studio_ws / "mine",
+        binary=str(pack_exe), extra_ro=(str(pack),), pack_root=pack,
     )
     assert str(pack) in argv
 
@@ -422,9 +425,10 @@ def test_reviewer_layout_refuses_symlinks_and_mounts_to_other_state_subdirs(
     _, state_dir, studio_ws, sessions = _setup_reviewer_layout(tmp_path, monkeypatch)
     packs_dir = tool_settings.user_packs_dir()
     good_pack = _write_pack(packs_dir / "good-pack", "good-pack")
-    good_exe = _make_exe(good_pack / "bin" / "tool")
+    good_tdir = _tool_dir(good_pack, "good-pack")
+    good_exe = _make_exe(good_tdir / "bin" / "tool")
     other_pack = _write_pack(packs_dir / "other-pack", "other-pack")
-    other_exe = _make_exe(other_pack / "bin" / "tool")
+    other_exe = _make_exe(_tool_dir(other_pack, "other-pack") / "bin" / "tool")
     evil_mem = _make_exe(state_dir / "memory" / "evil_bin")
     evil_sec = _make_exe(state_dir / "secrets" / "models" / "evil_bin")
     evil_ws = _make_exe(studio_ws / "ws_bin")
@@ -434,18 +438,19 @@ def test_reviewer_layout_refuses_symlinks_and_mounts_to_other_state_subdirs(
 
     for target in (evil_mem, evil_sec, evil_ws, other_exe):
         bad_pack = _write_pack(packs_dir / "bad-pack", "bad-pack")
-        (bad_pack / "bin").mkdir(exist_ok=True)
-        lnk = bad_pack / "bin" / "tool"
+        bad_tdir = _tool_dir(bad_pack, "bad-pack")
+        (bad_tdir / "bin").mkdir(exist_ok=True)
+        lnk = bad_tdir / "bin" / "tool"
         if lnk.is_symlink() or lnk.exists():
             lnk.unlink()
         lnk.symlink_to(target)
         with pytest.raises(T.ProgramLocationRefused):
             T.build_argv([str(lnk)], output_root=out, workspace_root=mine, binary=str(lnk), pack_root=bad_pack)
 
-    (good_pack / "lib").symlink_to(state_dir / "memory")
+    (good_tdir / "lib").symlink_to(state_dir / "memory")
     with pytest.raises(T.ProgramLocationRefused):
         T.check_program(str(good_exe), pack_root=good_pack)
-    (good_pack / "lib").unlink()
+    (good_tdir / "lib").unlink()
 
     for bad_extra in (state_dir / "memory", studio_ws, packs_dir):
         with pytest.raises(T.ProgramLocationRefused):
@@ -477,7 +482,7 @@ def test_inspect_allows_non_exec_data_hardlink_when_parent_dir_contains_lib(
     shared = tmp_path / "shared_data.fasta"
     shared.write_text(">seq\nACDE\n", encoding="utf-8")
     pack = _write_pack(tmp_path / "lib" / "my-pack", "my-pack")
-    _make_exe(pack / "bin" / "tool")
+    _make_exe(_tool_dir(pack, "my-pack") / "bin" / "tool")
     (pack / "data").mkdir()
     os.link(shared, pack / "data" / "ref.fasta")
 
@@ -495,7 +500,7 @@ def test_output_root_cannot_target_pack_root_or_user_packs_dir(
     _, _, _, sessions = _setup_reviewer_layout(tmp_path, monkeypatch)
     packs_dir = tool_settings.user_packs_dir()
     global_pack = _write_pack(packs_dir / "global-pack", "global-pack")
-    exe = _make_exe(global_pack / "bin" / "tool")
+    exe = _make_exe(_tool_dir(global_pack, "global-pack") / "bin" / "tool")
     pack_sub = global_pack / "out"
     pack_sub.mkdir()
     mine = sessions / "mine"
@@ -524,7 +529,7 @@ def test_verify_launch_mounts_unwraps_prlimit_without_double_dash(
     monkeypatch.setenv("STUDIO_THREAD_WORKSPACE_ROOT", str(ws_root))
     mine = ws_root / "mine"
     own_pack = _write_pack(mine / ".msryzen" / "toolpacks" / "my-pack", "my-pack")
-    good_exe = _make_exe(own_pack / "bin" / "tool")
+    good_exe = _make_exe(_tool_dir(own_pack, "my-pack") / "bin" / "tool")
     evil_exe = _make_exe(ws_root / "theirs" / "evil")
     out = mine / "out"
     out.mkdir(parents=True)
@@ -630,7 +635,7 @@ def test_proxy_socket_allows_deny_read_extra_ancestor_while_blocking_core_and_cr
         out.mkdir()
         pack = _write_pack(tool_settings.user_packs_dir() / "net-pack", "net-pack")
         exe = _make_exe(
-            pack / "bin" / "tool",
+            _tool_dir(pack, "net-pack") / "bin" / "tool",
             "#!/bin/sh\n[ -S /run/td/net.sock ] && echo SOCK_OK\n"
             "cat \"$1\" 2>/dev/null || echo NO_CORE_SECRET\n"
             "cat \"$2\" 2>/dev/null || echo NO_RUN_SECRET\n",
@@ -826,7 +831,7 @@ def test_symlinked_user_packs_dir_allows_real_global_pack_and_keeps_restrictions
     secret_file = real_state / "secrets" / "api.key"
     secret_file.write_text("SECRET_KEY\n", encoding="utf-8")
     exe = _make_exe(
-        pack / "bin" / "tool",
+        _tool_dir(pack, "global-pack") / "bin" / "tool",
         f"#!/bin/sh\necho PACK_OK\ncat \"{secret_file}\" 2>/dev/null || echo NO_SECRET\n",
     )
     assert isinstance(T.check_program(str(exe), pack_root=pack), list)
@@ -842,15 +847,15 @@ def test_symlinked_user_packs_dir_allows_real_global_pack_and_keeps_restrictions
     # Also verify ancestor unmasking when user_packs_dir returns a symlinked standard registry path.
     reg_packs = real_state / "workspace" / ".msryzen" / "state" / "registry" / "toolpacks"
     reg_pack = _write_pack(reg_packs / "reg-pack", "reg-pack")
-    reg_exe = _make_exe(reg_pack / "bin" / "tool")
+    reg_exe = _make_exe(_tool_dir(reg_pack, "reg-pack") / "bin" / "tool")
     link_reg_packs = link_state / "workspace" / ".msryzen" / "state" / "registry" / "toolpacks"
     monkeypatch.setattr(tool_settings, "user_packs_dir", lambda root=None: link_reg_packs)
     assert isinstance(T.check_program(str(reg_exe), pack_root=reg_pack), list)
 
     with pytest.raises(T.ProgramLocationRefused):
-        T.check_program(str(exe), pack_root=link_state / "custom_packs" / "global-pack")
+        T.check_program(str(exe), pack_root=link_state / "custom_packs" / "global-pack" / "1")
     secret_pack = _write_pack(real_state / "secrets" / "evil-pack", "evil-pack")
-    secret_exe = _make_exe(secret_pack / "bin" / "tool")
+    secret_exe = _make_exe(_tool_dir(secret_pack, "evil-pack") / "bin" / "tool")
     with pytest.raises(T.ProgramLocationRefused):
         T.check_program(str(secret_exe), pack_root=secret_pack)
 

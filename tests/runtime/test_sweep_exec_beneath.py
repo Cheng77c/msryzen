@@ -375,7 +375,6 @@ async def _run_bwrap_sh(step_dir: Path, ws: Path, sh_cmd: str, run_id: str = "bw
     spec = ToolSpec(
         name="msconvert", default_binary="/bin/sh", version="1", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=(), build_command=lambda _p, _i, _o: ["/bin/sh", "-c", sh_cmd],
-        hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda *_a: None},
     )
     cfg = ToolServiceConfig(heartbeat_interval=0.05, log_flush_interval=0.05, kill_grace_seconds=1.0)
     res = await runner.run_tool_process(

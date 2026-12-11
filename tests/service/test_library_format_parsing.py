@@ -6,7 +6,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from topdown_agent.service.tooldefs import hooks_module
+from topdown_agent.service.input_formats import validate_diann_library_format
 from topdown_agent.service import checks
 
 pass
@@ -18,7 +18,7 @@ def test_text_with_both_magic_markers_remains_text(tmp_path,newline,extension):
     p=tmp_path/('transitions'+extension); p.write_text(HEADER+ROW+newline)
     rows=list(csv.DictReader(io.StringIO(p.read_text()),delimiter='\t'))
     assert len(rows)==1 and rows[0]['ProductMz']=='391.1823' and rows[0]['Note']=='PAR1'
-    hooks_module("diann")._sniff_diann_library(p)
+    validate_diann_library_format(p)
 
 @pytest.mark.parametrize('extension',['.parquet','.tsv','.speclib'])
 @pytest.mark.parametrize('cut',[0,1,4,8])
@@ -27,7 +27,7 @@ def test_native_or_truncated_parquet_is_advisory(tmp_path,extension,cut):
     pq.write_table(pa.table({'ModifiedPeptide':['PEPTIDEK'],'ProductMz':[391.1823]}),p)
     data=p.read_bytes()
     if cut:p.write_bytes(data[:-cut])
-    assert hooks_module("diann")._sniff_diann_library(p) is not None
+    assert validate_diann_library_format(p) is not None
 
 
 @pytest.mark.parametrize('kind', ['text', 'truncated', 'unknown'])
@@ -74,7 +74,7 @@ async def test_library_entry_points_use_the_same_content_check(tmp_path, monkeyp
 def test_quoted_text_columns_are_parsed(tmp_path, suffix):
     path = tmp_path / ('transitions' + suffix)
     path.write_text('\ufeff"ModifiedPeptide","ProductMz","Note"\n"PEPTIDEK",391.1823,"a,b"\n')
-    hooks_module("diann")._sniff_diann_library(path)
+    validate_diann_library_format(path)
 
 
 @pytest.mark.parametrize('data', [
@@ -86,13 +86,13 @@ def test_quoted_text_columns_are_parsed(tmp_path, suffix):
 def test_unparseable_text_gets_an_uncertain_format_note(tmp_path, data):
     path = tmp_path / 'transitions.speclib'
     path.write_bytes(data)
-    assert hooks_module("diann")._sniff_diann_library(path) is not None
+    assert validate_diann_library_format(path) is not None
 
 
 def test_marker_envelope_does_not_establish_parquet(tmp_path):
     path = tmp_path / 'transitions.speclib'
     path.write_bytes(b'PAR1' + b'not metadata' + (12).to_bytes(4, 'little') + b'PAR1')
-    assert hooks_module("diann")._sniff_diann_library(path) is not None
+    assert validate_diann_library_format(path) is not None
 
 
 def test_large_parquet_reads_only_a_bounded_sample_and_real_metadata(tmp_path, monkeypatch):
@@ -105,7 +105,9 @@ def test_large_parquet_reads_only_a_bounded_sample_and_real_metadata(tmp_path, m
         stream.write(b'PAR1')
         stream.seek(256 * 1024 * 1024)
         stream.write(footer)
-    original_open = Path.open
+    import os
+
+    original_open = os.fdopen
     original_reader = pq.ParquetFile
     reads, parsed = [], []
 
@@ -119,17 +121,16 @@ def test_large_parquet_reads_only_a_bounded_sample_and_real_metadata(tmp_path, m
             return self.inner.read(n)
         def __getattr__(self, name): return getattr(self.inner, name)
 
-    def opened(self, *args, **kwargs):
-        stream = original_open(self, *args, **kwargs)
-        return Tracked(stream) if self == path else stream
+    def opened(fd, *args, **kwargs):
+        return Tracked(original_open(fd, *args, **kwargs))
 
     def metadata_reader(source, **kwargs):
         reader = original_reader(source, **kwargs)
         parsed.append(reader.metadata.num_rows)
         return reader
 
-    monkeypatch.setattr(Path, 'open', opened)
+    monkeypatch.setattr(os, 'fdopen', opened)
     monkeypatch.setattr(pq, 'ParquetFile', metadata_reader)
-    assert hooks_module("diann")._sniff_diann_library(path) is not None
+    assert validate_diann_library_format(path) is not None
     assert parsed == [1]
-    assert sum(reads) <= 8192 + len(footer)
+    assert reads and sum(reads) <= 8192 + len(footer)

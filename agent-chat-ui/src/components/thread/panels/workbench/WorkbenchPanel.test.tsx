@@ -45,12 +45,22 @@ function tool(name: string, family: string[], extra: Partial<RegistryTool> = {})
 }
 
 const TOOLS = [
-  tool("msconvert", ["convert", "top-down", "bottom-up"]),
+  tool("msconvert", ["convert", "top-down", "bottom-up"], {
+    declared_inputs: [
+      { role: "spectra", type: "raw", extensions: [".raw"], required: false, from: "nearest", as: null },
+      { role: "spectra_mzml", type: "mzml", extensions: [".mzML"], required: false, from: "nearest", as: null },
+    ],
+  }),
   tool("topfd", ["top-down", "deconvolution"]),
   tool("promex", ["top-down", "feature"], {
     available: false, unavailable_reason: "binary not found: /opt/promex",
   }),
-  tool("msfragger-closed", ["bottom-up", "search-engine"]),
+  tool("msfragger-closed", ["bottom-up", "search-engine"], {
+    declared_inputs: [
+      { role: "spectra", type: "mzml", extensions: [".mzML"], required: false, from: "nearest", as: null },
+      { role: "database", type: "fasta", extensions: [], required: true, from: "nearest", as: "param:database_path" },
+    ],
+  }),
   tool("ws-demo", ["bottom-up", "database"], { label: "WS Demo", origin: "workspace" }),
   tool("spectrum-qc", ["analysis"]),
 ];

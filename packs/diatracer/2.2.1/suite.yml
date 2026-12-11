@@ -1,0 +1,21 @@
+pack_schema: 1
+id: diatracer
+version: 2.2.1
+pack_rev: 1
+license:
+  spdx: proprietary
+  redistributable: false
+  terms_url: https://msfragger-upgrader.nesvilab.org/diatracer/LICENSE-ACADEMIC.pdf
+platforms:
+  linux-64:
+    source: manual
+  win-64:
+    source: manual
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - diaTracer*.jar
+runtime:
+- java

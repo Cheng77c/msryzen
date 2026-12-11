@@ -10,7 +10,7 @@ export interface Step {
    *  layout engine computes one from DAG topology. */
   position?: { x: number; y: number };
   /** Which artifact fills which input role. Edges give the order; they can't
-   *  say what flows, so DIA-NN needs `{spectra: {from: "workflow.raw"}}` to
+   *  say what flows, so a raw-input tool needs `{spectra: {from: "workflow.raw"}}` to
    *  quantify the original runs instead of its predecessor's pseudo spectra.
    *  Carried through the canvas untouched — editing it is backend-only. */
   inputs?: Record<string, { from: string }>;
@@ -41,7 +41,7 @@ export function defaultsFromSchema(schema: unknown): Record<string, unknown> {
 /** Compute a free step_id for a tool. Existing ids prevent collisions. */
 export function nextStepId(tool: string, existingIds: Set<string>): string {
   // Most-used pattern in templates uses bare tool name when unique
-  // (`step_id: search`, `step_id: msbooster`). Fall back to numeric suffix.
+  // (`step_id: search`, `step_id: rescore`). Fall back to numeric suffix.
   const base = tool.replace(/[^a-z0-9]+/gi, "_").toLowerCase();
   if (!existingIds.has(base)) return base;
   for (let i = 2; i < 999; i++) {

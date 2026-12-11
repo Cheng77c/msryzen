@@ -34,7 +34,6 @@ def _spec(*, origin: str = "user", **kw) -> ToolSpec:
         default_binary="python", version="t", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=(),
         build_command=lambda *a: [],
-        hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a: None},
         staged_input_indexes=(0,), origin=origin, **kw,
     )
 
@@ -265,18 +264,29 @@ def test_r1_a_read_only_source_is_copied_under_root_too(tmp_path, ws):
 # ---- X: staging boundary AST guard ---------------------------------------------------
 
 def test_x_no_module_outside_staging_links_inputs_by_itself():
-    """Guard 17 by AST: every call that links inputs uses staging.py, plus builder-inlined
-    hardlink helpers in service/specs.py and service/tooldefs/maxquant/hooks.py (D-340),
-    and api/uploads.py server-side upload placement."""
+    """Guard 17 by AST: every call that links inputs uses staging.py (or script_io.py for
+    sandboxed pack wrappers), plus builder-inlined hardlink helpers in service/specs.py
+    and api/uploads.py."""
     import ast
+
+    from tests.helpers.tool_dirs import REPO_ROOT
+
     root = Path(staging.__file__).parent.parent
+    packs_root = REPO_ROOT / "packs"
     names = {"link_or_copy", "symlink", "link", "hardlink_to", "symlink_to",
              "pipeline_link_or_copy"}
-    ok_calls = {"staging.link_or_copy", "_staging.link_or_copy", "staging.pipeline_link_or_copy"}
-    whole_file_ok = {"service/staging.py", "platform_layer/fs.py"}
+    ok_calls = {
+        "staging.link_or_copy",
+        "_staging.link_or_copy",
+        "staging.pipeline_link_or_copy",
+        "script_io.link_or_copy",
+    }
+    whole_file_ok = {"service/staging.py", "platform_layer/fs.py", "service/executors/script_io.py"}
     offenders = []
-    for path in root.rglob("*.py"):
-        rel = path.relative_to(root).as_posix()
+    targets = [(path.relative_to(root).as_posix(), path) for path in root.rglob("*.py")]
+    if packs_root.is_dir():
+        targets.extend((path.relative_to(REPO_ROOT).as_posix(), path) for path in packs_root.rglob("*.py"))
+    for rel, path in targets:
         if rel in whole_file_ok:
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -285,8 +295,10 @@ def test_x_no_module_outside_staging_links_inputs_by_itself():
             f = node.func
             name = f.attr if isinstance(f, ast.Attribute) else getattr(f, "id", None)
             if name in names and ast.unparse(f) not in ok_calls and not (
-                rel in ("service/specs.py", "service/tooldefs/maxquant/hooks.py", "api/uploads.py")
+                rel in ("service/specs.py", "api/uploads.py")
                 and ast.unparse(f) == "os.link"
+            ) and not (
+                rel == "launcher/config_gen.py" and ast.unparse(f) == "os.symlink"
             ):
                 offenders.append(f"{rel}:{node.lineno} {ast.unparse(f)}")
     assert offenders == [], offenders

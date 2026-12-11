@@ -47,10 +47,13 @@ print("NON-DAEMON THREADS:", alive, flush=True)
 def test_failed_startup_closes_its_stores_and_exits(
     tmp_path: Path, late: bool, expected: str,
 ) -> None:
+    from topdown_agent.db.bootstrap import data_dir_of
+
     state = tmp_path / "state"
-    (state / "db-v1").mkdir(parents=True)
+    db_dir = data_dir_of(state)
+    db_dir.mkdir(parents=True)
     if not late:
-        (state / "db-v1" / "jobs.db").write_bytes(b"this is not a sqlite database " * 200)
+        (db_dir / "jobs.db").write_bytes(b"this is not a sqlite database " * 200)
     env = {
         **os.environ,
         "STUDIO_STATE_DIR": str(state),

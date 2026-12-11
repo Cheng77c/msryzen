@@ -7,20 +7,25 @@ A run with no manifest never reaches this module (the first-dot rules stay as th
 """
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from fnmatch import fnmatchcase
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any
 
 from topdown_agent.path_bounds import path_key
 from topdown_agent.runtime.sharding import has_key_prefix, run_stem
+from topdown_agent.service.models import InputError
 
 #: `map_over` value that means "one shard per sample of the manifest" (reserved step id).
 MAP_OVER_SAMPLES = "samples"
 
-#: Leading modifiers a tool puts in front of the run name (`interact-<run>.pep.xml`, the
-#: report's pepXML naming, specs._pepxml_run). Only these are stripped before matching.
+#: Leading modifiers stripped before run-stem attribution (`interact-<run>.pep.xml`).
 _LEADING_MODIFIERS = ("interact-",)
+_EXPERIMENT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.,+-]*")
+_GLOB_CHARS = frozenset("*?[")
 
 
 @dataclass(frozen=True)
@@ -111,6 +116,76 @@ def input_stems(inputs: Iterable[str], samples: SampleSet,
     return {s: frozenset(v) for s, v in out.items()}
 
 
+def pepxml_run_stem(path: Path) -> str:
+    """Extract the LC-MS run stem from a pepXML filename (e.g. ``interact-<run>[_rankN].pep.xml``)."""
+    name = path.name
+    for suffix in (".mod.pep.xml", ".pep.xml", ".pepxml"):
+        if name.lower().endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    return re.sub(r"_rank\d+$", "", name.removeprefix("interact-"))
+
+
+def _parse_experiment_entries(entries: Any) -> list[tuple[str, str]]:
+    rules: list[tuple[str, str]] = []
+    for entry in entries:
+        name, sep, pattern = str(entry).partition("=")
+        name, pattern = (name.strip(), pattern.strip()) if sep else ("", name.strip())
+        if not pattern or (sep and not _EXPERIMENT_NAME.fullmatch(name)):
+            raise InputError(
+                f"experiments entry {entry!r}: expected "
+                "'<experiment>=<run glob>' or '<run glob>'; an experiment name is "
+                "letters, digits and _ . , + -"
+            )
+        rules.append((name, pattern))
+    return rules
+
+
+def _match_experiment(run: str, rules: Sequence[tuple[str, str]]) -> tuple[str, str | None] | None:
+    """Return ``(experiment, prefix_pattern)`` for ``run``, or None when no rule matches."""
+    low = run.casefold()
+    for name, pattern in rules:
+        if fnmatchcase(low, pattern.casefold()):
+            return name or run, None
+    best: tuple[int, str, str] | None = None
+    for name, pattern in rules:
+        key = pattern.casefold()
+        if (
+            not _GLOB_CHARS.intersection(key)
+            and has_key_prefix(low, key)
+            and (best is None or len(key) > best[0])
+        ):
+            best = (len(key), name or run, pattern)
+    return (best[1], best[2]) if best else None
+
+
+def group_runs_by_experiments(
+    pepxmls: Sequence[Path],
+    entries: Any,
+    notes: list[str] | None = None,
+) -> dict[str, list[Path]] | None:
+    """Group pepXML inputs by ``<experiment>=<glob>`` or bare ``<glob>`` rules."""
+    if not entries:
+        return None
+    rules = _parse_experiment_entries(entries)
+    groups: dict[str, list[Path]] = {}
+    unmatched: list[str] = []
+    for pep in pepxmls:
+        run = pepxml_run_stem(pep)
+        got = _match_experiment(run, rules)
+        if got is None:
+            unmatched.append(run)
+            continue
+        groups.setdefault(got[0], []).append(pep)
+        if got[1] is not None and notes is not None:
+            notes.append(f"{run} -> {got[0]} (matched by prefix of entry {got[1]!r})")
+    if unmatched:
+        raise InputError(
+            f"experiments: no entry matches run(s) {sorted(set(unmatched))}; entries are {list(entries)}."
+        )
+    return groups
+
+
 def report_table_owners(outs: Iterable[str], inputs: Iterable[str], output_dir: str,
                         experiments: Any, file_owner: Mapping[str, str]
                         ) -> dict[str, tuple[str, str | None]]:
@@ -120,10 +195,8 @@ def report_table_owners(outs: Iterable[str], inputs: Iterable[str], output_dir: 
     which may have a custom name. A group spanning samples cannot be given to
     a single-sample consumer. Ungrouped reports retain their shared tables.
     """
-    from topdown_agent.service.specs import _report_experiments
-
     peps = [Path(p) for p in inputs if str(p).lower().endswith((".pepxml", ".pep.xml"))]
-    groups = _report_experiments(peps, experiments)
+    groups = group_runs_by_experiments(peps, experiments)
     if not groups:
         return {}
     owners = {}

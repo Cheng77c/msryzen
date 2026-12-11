@@ -1,0 +1,20 @@
+pack_schema: 1
+id: ptmprophet
+version: 6.3.2
+pack_rev: 1
+license:
+  spdx: LGPL-2.1-only
+  redistributable: false
+  notice: TPP PTMProphetParser 6.3.2; supplied via FragPipe import
+platforms:
+  linux-64:
+    source: link
+  win-64:
+    source: link
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - PTMProphetParser
+  - PTMProphetParser.exe

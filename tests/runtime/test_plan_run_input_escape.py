@@ -352,12 +352,6 @@ def _sibling_chain_spec(sib_raw: Path, sib_meta_src: Path, sib_err: Path) -> Too
         name="msconvert", default_binary=sys.executable, version="1",
         supported_input_extensions=(".mzML",), param_defs={}, expected_output_patterns=("result.tsv", "out_alias.mzML"),
         staged_input_indexes=(0,), inputs=(InputRole(role="spectrum", extensions=(".mzML",), place="link"),),
-        hooks={
-            "parse_progress": lambda *_a: None, "validate_inputs": lambda *_a: None,
-            "validate_outputs": lambda o, _p=None: [
-                str(Path(o) / n) for n in ("result.tsv", "out_alias.mzML") if (Path(o) / n).exists()
-            ],
-        },
         build_command=lambda _p, _i, o: stepplan.StepPlan((
             stepplan.SeedMeta(str(sib_meta_src), str(o)),
             stepplan.Link(str(sib_raw), str(Path(o) / "linked.mzML")),

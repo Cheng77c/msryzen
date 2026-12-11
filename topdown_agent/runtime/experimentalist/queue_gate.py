@@ -49,7 +49,7 @@ def _open_lock_stream(directory: Path, lock_name: str) -> Any:
 
 def _wait_flock(fh: Any, lock_path: Path, timeout: float) -> None:
     deadline = time.monotonic() + timeout
-    while not file_lock._try_lock(fh):
+    while not file_lock.lock_handle(fh, blocking=False):
         if time.monotonic() >= deadline:
             raise LockTimeout(f"{lock_path}: still locked by another process after {timeout:g}s")
         time.sleep(file_lock._POLL_S)
@@ -68,7 +68,7 @@ def _exclusive_beneath(directory: Path, lock_name: str, *, timeout: float | None
             try:
                 yield
             finally:
-                file_lock._unlock(fh)
+                file_lock.unlock_handle(fh)
     finally:
         tlock.release()
 

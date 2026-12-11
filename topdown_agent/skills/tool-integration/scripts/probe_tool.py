@@ -162,6 +162,7 @@ def _run_bounded(argv: list[str], cwd: Path) -> dict[str, Any]:
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
             timeout=INTROSPECTION_TIMEOUT_S,
         )
@@ -262,7 +263,8 @@ def _next_step_for(kind: str, name: str, program: str, ini_rel: str | None) -> s
             f"then python3 {lint} .msryzen/toolpacks/{name}"
         )
     return (
-        f"run python3 {scaffold} --schema to inspect manifest fields, write .msryzen/toolpacks/{name}/tool.yaml, "
+        f"run python3 {scaffold} --schema to inspect suite.yml and meta.yml fields, "
+        f"write .msryzen/toolpacks/{name}/<version>/{{suite.yml, tools/{name}/meta.yml}}, "
         f"then run python3 {lint} .msryzen/toolpacks/{name}"
     )
 

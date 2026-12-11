@@ -1,4 +1,4 @@
-"""TopPIC ``*_toppic_proteoform.tsv`` quality analyzer (compact metrics)."""
+"""Top-down ``*_toppic_proteoform.tsv`` quality analyzer (compact metrics)."""
 from __future__ import annotations
 
 import csv
@@ -33,7 +33,7 @@ def analyze_toppic_proteoforms(
     profile_override: str | None = None,
     top_proteins_limit: int = 5,
 ) -> AnalysisResult:
-    """Parse a TopPIC proteoform_single TSV and emit compact metrics."""
+    """Parse a top-down proteoform_single TSV and emit compact metrics."""
     try:
         return _analyze(path, mzml_ms2_count, profile_override, top_proteins_limit)
     except Exception as exc:  # pragma: no cover — defensive surface
@@ -57,7 +57,7 @@ _NUM_PCT_RE = re.compile(r"([+-]?\d+(?:\.\d+)?)\s*(%)?")
 
 
 def _read_miscore_threshold(fh: Any, default: float = 0.15) -> float:
-    """Scan TopPIC header for MIScore threshold and rewind the file cursor."""
+    """Scan proteoform TSV header for MIScore threshold and rewind the file cursor."""
     threshold = default
     for raw_line in fh:
         line = raw_line.rstrip("\n")
@@ -88,7 +88,7 @@ def _row_nonneg_int(row: dict[str, str], *keys: str) -> int | None:
 
 
 def _classify_proteoform_type(row: dict[str, str], nterm_form: str) -> str:
-    """Classify proteoform truncation from flanking amino acids per TopPIC rules."""
+    """Classify proteoform truncation from flanking amino acids per top-down table rules."""
     prev_aa = (row.get("Previous amino acid") or "").strip()
     next_aa = (row.get("Next amino acid") or "").strip()
     if prev_aa and next_aa:

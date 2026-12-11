@@ -46,7 +46,7 @@ GOAL_WITHDRAW_NOTE = (
 #: row fields, in the order the stored JSON and the TSV carry them
 ROW_FIELDS = ("sample_key", "file", "experiment", "condition", "bio_rep", "tech_rep",
               "fraction", "plex", "data_type")
-#: FragPipe's own data_type words (FragPipe 24 manifest). Format-per-kind checks belong to
+#: Upstream manifest data_type words (FragPipe 24 manifest). Format-per-kind checks belong to
 #: the C track's ``data_kinds`` (P3-C1); until it lands only this word list is checked.
 DATA_TYPES = ("DDA", "DIA", "GPF-DIA", "DIA-Quant", "DIA-Lib")
 PLEX_BRANDS = ("TMT", "iTRAQ")
@@ -56,7 +56,7 @@ PLEX_BRANDS = ("TMT", "iTRAQ")
 _NAME_RE = re.compile(r"^[^\W_][\w.,+\-]*$", re.UNICODE)
 MAX_NAME_LEN = 128
 #: an experiment name is narrower: the one set the downstream derivation of ``experiments`` accepts
-#: (``service/specs.py`` ``_EXPERIMENT_NAME``), so a confirmed (immutable) version never holds one it refuses.
+#: (``runtime/samples.py`` ``_EXPERIMENT_NAME``), so a confirmed (immutable) version never holds one it refuses.
 _EXPERIMENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.,+\-]*")
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 #: A manifest's project folder (a workspace root), read back as the path callers key it by.

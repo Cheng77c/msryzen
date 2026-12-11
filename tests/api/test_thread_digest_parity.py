@@ -16,7 +16,7 @@ import pytest
 
 from topdown_agent.api.thread_digest import digest_of
 
-FIXTURES = Path(__file__).resolve().parents[2] / "agent-chat-ui/src/lib/__fixtures__"
+FIXTURES = Path(__file__).resolve().parents[2] / "agent-chat-ui/src/lib/__tests__/__fixtures__"
 
 
 @pytest.fixture(scope="module")

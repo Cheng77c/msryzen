@@ -313,8 +313,8 @@ def test_build_prompt_messages_injects_cards_index() -> None:
     )
     assert cards_msg is not None, "cards index block not emitted in static SystemMessage"
     for tool in (
-        "toppic",
-        "topfd",
+        "tool:toppic",  # pack-shipped tool skills load as tool:<id> (D8-1)
+        "tool:topfd",
         "flashdeconv",
         "mspathfindert",
         "ptm",

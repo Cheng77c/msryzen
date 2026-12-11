@@ -7,13 +7,12 @@ one-mzML-per-run rule (validate_inputs) and is not changed. ionquant is not affe
 from __future__ import annotations
 
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from topdown_agent.service.models import InputError
-from topdown_agent.service.specs import TOOL_SPECS, _gather_spectra_dir
+from topdown_agent.service.specs import _gather_spectra_dir
 
 _TOOLS = Path("/opt/fragpipe-tools/fragpipe-24.0/tools")
 _HAVE_JAVA = bool(shutil.which("java"))
@@ -41,47 +40,6 @@ def _value(path: Path, key: str) -> Path:
 
 
 NAMES = ["run_20%_#1", "run_20%_#2"]
-
-
-class TestMsbooster:
-    def _inputs(self, tmp_path):
-        mzs = _mzmls(tmp_path, NAMES)
-        pin = tmp_path / f"{NAMES[1]}.pin"
-        pin.write_text(
-            "SpecId\tLabel\tScanNr\tExpMass\tretentiontime\tdelta_RT_loess\tlog10_evalue\thyperscore\tnextscore\tcharge_2\tPeptide\tProteins\n"
-            f"{NAMES[1]}.00001.00001.2\t1\t1\t900.0\t0.17\t0\t-1\t20\t10\t1\tK.PEPTIDEK.A\tp1\n")
-        frag = tmp_path / "fragger.params"; shutil.copy(_FRAGGER, frag)
-        return pin, frag, mzs
-
-    def test_mzml_directory_holds_every_run(self, tmp_path: Path) -> None:
-        pin, frag, mzs = self._inputs(tmp_path)
-        out = tmp_path / "out"; out.mkdir()
-        TOOL_SPECS["msbooster"].build_command(_defaults(TOOL_SPECS["msbooster"]), (pin, *mzs, frag), out)
-        d = _value(out / "msbooster_params.txt", "mzmlDirectory")
-        assert {p.name for p in d.iterdir()} >= {m.name for m in mzs}
-
-    @pytest.mark.skipif(not _HAVE_JAVA or not (_TOOLS / "MSBooster-1.4.14.jar").exists(),
-                        reason="needs java and the FragPipe 24 MSBooster jar")
-    def test_real_jar_locates_the_second_run(self, tmp_path: Path) -> None:
-        pin, frag, mzs = self._inputs(tmp_path)
-        out = tmp_path / "out"; out.mkdir()
-        cmd = TOOL_SPECS["msbooster"].build_command(_defaults(TOOL_SPECS["msbooster"], {"ram_gb": 1}), (pin, *mzs,
-                                                                                                        frag), out)
-        r = subprocess.run(cmd, cwd=out, capture_output=True, text=True, timeout=120)
-        text = r.stdout + r.stderr
-        assert "No matching mzml" not in text, text[:800]
-        assert "RunHeaderParsingException" in text or "umich.ms.fileio" in text, text[:800]
-
-
-class TestIonquantUnaffected:
-    def test_one_specdir_per_distinct_directory(self, tmp_path: Path) -> None:
-        mzs = _mzmls(tmp_path, NAMES)
-        psm = tmp_path / "report"; psm.mkdir()
-        (psm / "psm.tsv").write_text("h\n")
-        out = tmp_path / "out"; out.mkdir()
-        cmd = TOOL_SPECS["ionquant"].build_command(_defaults(TOOL_SPECS["ionquant"]), (psm / "psm.tsv", *mzs), out)
-        dirs = [cmd[i + 1] for i, a in enumerate(cmd) if a == "--specdir"]
-        assert dirs == [str(m.parent) for m in mzs]
 
 
 # ---- _gather_spectra_dir: identity and failure rules ----

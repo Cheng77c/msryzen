@@ -11,9 +11,9 @@ from topdown_agent.config import preflight
 from topdown_agent.config import settings as settings_mod
 from topdown_agent.service import submit_guard, tool_status, tool_supply
 from topdown_agent.service.models import ToolBinaryConfig
+from topdown_agent.service.packs import schema as pack_schema
 from topdown_agent.service.service import ToolService
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import schema as tooldef_schema
 
 
 def _make_exe(path: Path) -> Path:
@@ -185,58 +185,43 @@ def test_missing_root_resource_param_defaults_unconfigured(
         assert prop["default"] == "未配置", f"{tool_name}.{param_name}: {prop}"
 
 
-def _write_pack_yaml(pack_dir: Path, name: str, program: str | Path, *, run_block: bool = True) -> None:
-    pack_dir.mkdir(parents=True, exist_ok=True)
-    run_text = (
-        "\nparams:\n  - {name: flag_a, type: bool, default: false, core: true}\n"
-        "run:\n  kind: argv\n  argv:\n    param_style: openms\n"
-        "    inputs:\n      - {role: spectra, flag: -in, extensions: [.mzML], required: true}\n"
-        "    output: {flag: -out, name: out.tsv}\n"
-        if run_block else "\nparams: []\n"
-    )
-    (pack_dir / "tool.yaml").write_text(
-        f"schema_version: 2\nname: {name}\nversion: \"1.0\"\nlabel: {name}\nsummary: Test tool\n"
-        f"family: [top-down]\nbinary:\n  program: {program}\nsupported_input_extensions: [.mzML]\n"
-        f"inputs:\n  - {{role: spectra, extensions: [.mzML], type: mzml}}\n"
-        f"outputs:\n  - {{pattern: \"*.tsv\", type: tsv, required: true}}" + run_text,
-        encoding="utf-8",
-    )
-
-
 def test_builtin_rejects_absolute_program_but_user_pack_allows(tmp_path: Path) -> None:
     """D-300 Decision 2: binary.program absolute path is rejected for builtin, allowed for user/workspace."""
-    from topdown_agent.service import tooldefs, toolpacks
+    from tests.helpers.user_pack import write_user_pack
+    from topdown_agent.service import packs, toolpacks
 
-    builtin_dir = tmp_path / "builtin" / "fake_tool"
-    _write_pack_yaml(builtin_dir, "fake_tool", "/opt/fake/tool", run_block=False)
-    problems = tooldef_schema.problems_for_origin(
+    problems = pack_schema.meta_problems(
         {
-            "schema_version": 2, "name": "fake_tool", "version": "1.0",
-            "label": "Fake", "summary": "Fake", "family": ["top-down"],
+            "id": "fake-tool", "label": "Fake", "summary": "Fake", "family": ["top-down"],
             "binary": {"program": "/opt/fake/tool"},
             "supported_input_extensions": [".mzML"],
             "inputs": [{"role": "spectra", "extensions": [".mzML"], "type": "mzml"}],
             "outputs": [{"pattern": "*.tsv", "type": "tsv", "required": True}],
-            "params": [],
+            "params": [{"name": "threads", "type": "int", "default": 1, "core": True}],
+            "run": {"kind": "argv", "argv": {"param_style": "gnu", "inputs": [{"role": "spectra"}]}},
         },
         origin="builtin",
     )
     assert any("absolute" in p.lower() for p in problems), problems
 
+    builtin_suite = write_user_pack(
+        tmp_path / "builtin", "fake-tool", "1.0", tools={"fake-tool": {}}, binary="/opt/fake/tool",
+    )
     with pytest.raises(toolpacks.ToolpackError, match="absolute"):
-        tooldefs.load(builtin_dir, origin="builtin", strict=True)
-    assert not hasattr(tooldefs, "TooldefError")
-    assert not hasattr(tooldefs, "load_dir")
+        packs.load_suite(builtin_suite, origin="builtin", strict=True)
 
     # User and workspace packs must still allow an absolute binary path (D-300 Decision 2).
+
     packs_root = tmp_path / "packs"
     prog = _make_exe(tmp_path / "usrbin" / "my-user-tool")
-    _write_pack_yaml(packs_root / "my-user-tool", "my-user-tool", prog)
+    write_user_pack(packs_root, "my-user-tool", "1.0", tools={"my-user-tool": {}}, binary=str(prog))
     loaded_user = toolpacks.load_user_pack(packs_root, "my-user-tool")
     assert loaded_user is not None and loaded_user.default_binary == str(prog)
 
     ws_root = tmp_path / "ws"
-    _write_pack_yaml(ws_root / ".msryzen" / "toolpacks" / "my-ws-tool", "my-ws-tool", prog)
+    write_user_pack(
+        ws_root / ".msryzen" / "toolpacks", "my-ws-tool", "1.0", tools={"my-ws-tool": {}}, binary=str(prog),
+    )
     loaded_ws = toolpacks.load_workspace_pack(ws_root, "my-ws-tool")
     assert loaded_ws is not None and loaded_ws.default_binary == str(prog)
 
@@ -561,6 +546,7 @@ def test_builtin_specs_keep_bare_program_and_golden_check_ignores_mamba_path(
 
         env = dict(os.environ)
         env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if p != "/opt/mamba/bin")
+        rewrites = ct._pack_path_rewrites(repo_root)
         specs_out = tmp_path / "specs.json"
         easy_out = tmp_path / "easypqp.json"
         script = str(golden_dir / "capture_tooldefs.py")
@@ -571,10 +557,10 @@ def test_builtin_specs_keep_bare_program_and_golden_check_ignores_mamba_path(
             proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
             assert proc.returncode == 0, proc.stdout + proc.stderr
         assert ct._compare_tooldef_file("specs.json", {"specs.json": golden / "specs.json"},
-                                        {"specs.json": specs_out}, 0) == 0
+                                        {"specs.json": specs_out}, 0, rewrites) == 0
         assert ct._compare_tooldef_file("tools/easypqp.json",
                                         {"tools/easypqp.json": golden / "tools" / "easypqp.json"},
-                                        {"tools/easypqp.json": easy_out}, 0) == 0
+                                        {"tools/easypqp.json": easy_out}, 0, rewrites) == 0
 
 
 def test_tool_supply_resolve_signature_and_docstring() -> None:

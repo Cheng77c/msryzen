@@ -405,8 +405,45 @@ class PhaseSpec:
     def __post_init__(self) -> None:
         if not self.phase_id.strip():
             raise ValueError("phase_id must be non-empty")
+        if not self.program_name.strip():
+            raise ValueError("program_name must be non-empty")
         if not math.isfinite(self.budget_weight) or self.budget_weight <= 0.0:
             raise ValueError(f"budget_weight must be positive, got {self.budget_weight!r}")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize PhaseSpec to a plain JSON-compatible mapping."""
+        return {
+            "phase_id": self.phase_id,
+            "program_name": self.program_name,
+            "budget_weight": float(self.budget_weight),
+            "required_capabilities": list(self.required_capabilities),
+            "objective": self.objective,
+            "description": self.description,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> PhaseSpec:
+        """Deserialize a PhaseSpec from a plain mapping, failing closed on invalid fields."""
+        doc = _require_mapping(data, "PhaseSpec")
+        phase_id = _require_nonempty_str(doc, "phase_id")
+        program_name = _require_nonempty_str(doc, "program_name")
+        raw_weight = doc.get("budget_weight", 1.0)
+        if isinstance(raw_weight, bool) or not isinstance(raw_weight, (int, float)):
+            raise ValueError(f"budget_weight must be numeric, got {raw_weight!r}")
+        raw_obj = doc.get("objective", "balanced")
+        if not isinstance(raw_obj, str) or not raw_obj.strip():
+            raise ValueError(f"objective must be a non-empty string, got {raw_obj!r}")
+        raw_desc = doc.get("description", "")
+        if raw_desc is not None and not isinstance(raw_desc, str):
+            raise ValueError(f"description must be a string, got {type(raw_desc).__name__}")
+        return cls(
+            phase_id=phase_id,
+            program_name=program_name,
+            budget_weight=float(raw_weight),
+            required_capabilities=_require_str_tuple(doc, "required_capabilities"),
+            objective=raw_obj,
+            description=raw_desc or "",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -421,6 +458,29 @@ class ProgramMetadata:
     supported_objectives: tuple[str, ...] = ("balanced", "depth", "annotation")
     phases: tuple[PhaseSpec, ...] = ()
     version: str = "1"
+    supported_actions: tuple[str, ...] = ("tune_params",)
+    metric_dimensions: tuple[str, ...] = ()
+    phase_names: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if self.phases and not self.phase_names:
+            object.__setattr__(self, "phase_names", tuple(p.phase_id for p in self.phases))
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize ProgramMetadata for API/UI discovery."""
+        return {
+            "name": self.name,
+            "title": self.title,
+            "description": self.description,
+            "required_capabilities": list(self.required_capabilities),
+            "required_families": list(self.required_families),
+            "supported_objectives": list(self.supported_objectives),
+            "phases": [p.to_dict() for p in self.phases],
+            "phase_names": list(self.phase_names),
+            "version": self.version,
+            "supported_actions": list(self.supported_actions),
+            "metric_dimensions": list(self.metric_dimensions),
+        }
 
 
 @dataclass(frozen=True, slots=True)

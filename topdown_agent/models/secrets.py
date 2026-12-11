@@ -10,7 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from topdown_agent import platform_layer
 from topdown_agent.common.atomic import write_text_atomic
+from topdown_agent.platform_layer import fd as fd_helpers
 
 EnvGetter = Callable[[str], str | None]
 
@@ -82,7 +84,7 @@ def read_secret(state_dir: Path, name: str) -> str:
     """
     path = secrets_dir(state_dir) / name
     try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+        fd = fd_helpers.open_nofollow(path, os.O_RDONLY)
     except FileNotFoundError as exc:
         raise SecretError(f"secret {name!r} does not exist") from exc
     except OSError as exc:
@@ -91,10 +93,13 @@ def read_secret(state_dir: Path, name: str) -> str:
         raise SecretError(f"secret {name!r} cannot be opened") from exc
     with os.fdopen(fd, encoding="utf-8") as fh:
         info = os.fstat(fh.fileno())
-        if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600:
+        if not stat.S_ISREG(info.st_mode):
             raise SecretError(f"secret {name!r} must be a regular file with mode 0600")
-        if info.st_uid != os.getuid():
-            raise SecretError(f"secret {name!r} is not owned by the backend user")
+        if not platform_layer.IS_WINDOWS and hasattr(os, "getuid"):
+            if stat.S_IMODE(info.st_mode) != 0o600:
+                raise SecretError(f"secret {name!r} must be a regular file with mode 0600")
+            if info.st_uid != os.getuid():
+                raise SecretError(f"secret {name!r} is not owned by the backend user")
         value = fh.read().strip()
     if not value:
         raise SecretError(f"secret {name!r} is empty")

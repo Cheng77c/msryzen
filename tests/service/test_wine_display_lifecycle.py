@@ -5,10 +5,13 @@ import json
 import os
 import shutil
 import signal
+import sys
 from pathlib import Path
 
 import psutil
 import pytest
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Linux Wine/Xvfb display lifecycle test")
 
 from topdown_agent.service import toolsandbox
 from topdown_agent.service.models import ToolServiceConfig
@@ -55,7 +58,6 @@ while True:
         supported_input_extensions=(), param_defs={},
         expected_output_patterns=("result.txt",),
         build_command=lambda params, inputs, out: ["wine", "tool.exe"],
-        hooks={"parse_progress": lambda *args: None, "validate_inputs": lambda inputs, params: None},
         outputs=(OutputDecl("result.txt", "text"),),
         accept_nonzero_exit_if_output_valid=accept_nonzero,
     )
@@ -84,7 +86,10 @@ async def _remove_own_display(pid: int, executable: Path) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("sig", [signal.SIGKILL, signal.SIGTERM, signal.SIGABRT])
+@pytest.mark.parametrize(
+    "sig",
+    [s for s in (getattr(signal, "SIGKILL", None), signal.SIGTERM, signal.SIGABRT) if s is not None],
+)
 @pytest.mark.parametrize("accept_nonzero", [False, True])
 async def test_signal_status_is_preserved_with_display(tmp_path: Path, monkeypatch, sig, accept_nonzero):
     spec, config, output, display, marker = _setup(
@@ -119,7 +124,10 @@ async def test_plain_exit_137_with_product_is_not_a_signal(tmp_path: Path, monke
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("exit_value", [-signal.SIGKILL, -signal.SIGTERM, -signal.SIGABRT, 137])
+@pytest.mark.parametrize(
+    "exit_value",
+    [*(() if (_k := getattr(signal, "SIGKILL", None)) is None else (-int(_k),)), -signal.SIGTERM, -signal.SIGABRT, 137],
+)
 @pytest.mark.parametrize("accept_nonzero", [False, True])
 async def test_sandboxed_display_preserves_exit_status(tmp_path: Path, monkeypatch, exit_value, accept_nonzero):
     if not shutil.which("Xvfb") or not toolsandbox.available():
@@ -137,7 +145,6 @@ async def test_sandboxed_display_preserves_exit_status(tmp_path: Path, monkeypat
         name="sandboxdisplay", default_binary=str(tool), version="0", origin="user", runtime="wine",
         supported_input_extensions=(), param_defs={}, expected_output_patterns=("result.txt",),
         build_command=lambda params, inputs, out: [str(tool)],
-        hooks={"parse_progress": lambda *args: None, "validate_inputs": lambda inputs, params: None},
         outputs=(OutputDecl("result.txt", "text"),),
         accept_nonzero_exit_if_output_valid=accept_nonzero,
     )

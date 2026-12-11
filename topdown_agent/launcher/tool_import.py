@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
+from topdown_agent.launcher import tools_root as tools_root_mod
 from topdown_agent.launcher.config_gen import GENERATED_TOOL_SERVICE_TOML, generate_tool_service_config
 from topdown_agent.launcher.generations import (
     INSTALL_LOCK_FILENAME,
@@ -60,20 +61,30 @@ from topdown_agent.launcher.tool_import_link import (
 )
 from topdown_agent.path_bounds import is_within
 from topdown_agent.platform_layer import file_lock, launcher_posix
-from topdown_agent.service import tool_discovery, tool_settings, tool_supply
+from topdown_agent.service import tool_settings
 
 logger = logging.getLogger(__name__)
 
 _NO_PROXY_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _REDETECT_TIMEOUT_S = 15.0
 _SYNTHETIC_ROOT = Path("/stage")
-RESTRICTED_LICENSE_SUMMARIES: dict[str, str] = {
-    "msfragger": "University of Michigan academic license — academic/non-commercial use only",
-    "ionquant": "University of Michigan academic license — academic/non-commercial use only",
-    "diatracer": "University of Michigan academic license — academic/non-commercial use only",
-    "diann": "DIA-NN license — academic/non-commercial terms apply; redistribution prohibited",
-    "maxquant": "MaxQuant software license — registration required; redistribution prohibited",
-}
+
+
+def _license_summary_for_spec(spec: RestrictedToolSpec, display_name: str) -> str:
+    """Derive a human-readable license summary from the pack's license declaration or URL."""
+    url_low = (spec.license_url or "").lower()
+    if "nesvilab.org" in url_low or "license-academic" in url_low:
+        return "University of Michigan academic license — academic/non-commercial use only"
+    from topdown_agent.service.specs import TOOL_SPECS
+
+    for tspec in TOOL_SPECS.values():
+        pack = getattr(tspec, "pack", None)
+        if pack is None or pack.suite_id != spec.name:
+            continue
+        lic = pack.suite.get("license") if isinstance(pack.suite, Mapping) else None
+        if isinstance(lic, Mapping) and lic.get("redistributable") is False:
+            return f"{display_name} license — third-party terms apply; redistribution prohibited"
+    return "Restricted third-party software license (see license URL)"
 
 
 @dataclass(frozen=True)
@@ -107,18 +118,19 @@ ReloadBackendFn = Callable[[int, str], bool]
 
 
 def _expected_binary_globs(restricted_name: str) -> tuple[str, ...]:
+    from topdown_agent.service import tool_discovery
+
     prog = tool_discovery.program(restricted_name)
     return prog.files if prog is not None else ()
 
 
 def format_restricted_license_prompt(spec: RestrictedToolSpec) -> str:
     """Format the restricted-tool license summary displayed before importing."""
+    from topdown_agent.service import tool_discovery
+
     prog = tool_discovery.program(spec.name)
     display_name = prog.label if prog is not None else spec.name
-    summary = RESTRICTED_LICENSE_SUMMARIES.get(
-        spec.name,
-        "Restricted third-party software license (see license URL)",
-    )
+    summary = _license_summary_for_spec(spec, display_name)
     lines = [
         f"Importing restricted tool: {display_name} {spec.version} ({spec.name})",
         f"  License type: {summary}",
@@ -376,7 +388,7 @@ def _ensure_executable_if_native(binary: Path) -> None:
 def _commit_unpacked_tool(
     data_dir: Path, spec: RestrictedToolSpec, payload_root: Path, rel_binary: Path,
 ) -> tuple[Path, Path]:
-    tools_root = data_dir / "tools"
+    tools_root = tools_root_mod.primary_tools_dir(data_dir)
     tools_root.mkdir(parents=True, exist_ok=True)
     final_dir = tools_root / spec.dir_name
     final_binary = final_dir / rel_binary
@@ -431,6 +443,8 @@ def _ensure_required_modules(
 
 
 def _bound_registered_names(restricted_name: str) -> tuple[str, ...]:
+    from topdown_agent.service import tool_supply
+
     names = tool_supply.bound_tools(restricted_name)
     return tuple(names) if names else (restricted_name,)
 
@@ -438,6 +452,8 @@ def _bound_registered_names(restricted_name: str) -> tuple[str, ...]:
 def _register_in_tool_settings(
     paths: LauncherPaths, spec: RestrictedToolSpec, binary_path: Path,
 ) -> tuple[str, ...]:
+    from topdown_agent.service import tool_supply
+
     state_reg = paths.state_dir / "registry"
     registered = _bound_registered_names(spec.name)
     for name in registered:
@@ -480,7 +496,7 @@ def imported_restricted_version(paths: LauncherPaths, restricted_name: str) -> s
     """Return the active imported version for ``restricted_name``, or ``None`` if not imported."""
     state_reg = paths.state_dir / "registry"
     saved = tool_settings.read_paths(state_reg)
-    tools_root = (paths.data_dir / "tools").resolve()
+    tools_root = paths.tools_dir.resolve()
     prefix = f"{restricted_name}-"
     for reg_name in _bound_registered_names(restricted_name):
         raw = saved.get(reg_name)

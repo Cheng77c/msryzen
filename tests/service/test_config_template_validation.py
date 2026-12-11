@@ -8,9 +8,11 @@ import pytest
 import yaml
 
 from tests import _trust_doubles
-from topdown_agent.service import declarative, executors, registry, tooldefs, toolpacks, user_packs
+from topdown_agent.service import declarative, executors, packs, registry, toolpacks, user_packs
+from topdown_agent.service.packs import loader as pack_loader
 from topdown_agent.service.specs import TOOL_SPECS, ToolSpec
-from tests.service._toolyaml import carrier_problems, load_pack, write_tool_yaml
+from tests.helpers.tool_dirs import tool_decl, tool_dir
+from tests.helpers.user_pack import write_pack_from_legacy
 
 
 def _write_pack(
@@ -19,14 +21,7 @@ def _write_pack(
     manifest: dict,
     files: dict[str, str] | None = None,
 ) -> Path:
-    d = root / name
-    d.mkdir(parents=True, exist_ok=True)
-    for rel, content in (files or {}).items():
-        p = d / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
-    return d
+    return write_pack_from_legacy(root, {**manifest, "name": name}, suite=name, tool_files=files)
 
 
 def _base_manifest(name: str, cfg: dict, *, params: list[dict] | None = None) -> dict:
@@ -298,7 +293,7 @@ def test_non_utf8_template_fails_with_structured_error_instead_of_crashing(
         },
     )
     pack_dir = _write_pack(ws / ".msryzen" / "toolpacks", "vendor-bad-enc", manifest)
-    (pack_dir / "params.tpl").write_bytes(raw_bytes)
+    (pack_dir / "tools" / "vendor-bad-enc" / "params.tpl").write_bytes(raw_bytes)
 
     draft = registry.draft_view(ws)
     assert "vendor-bad-enc" not in draft.tools
@@ -310,7 +305,7 @@ def test_non_utf8_template_fails_with_structured_error_instead_of_crashing(
     assert any("params.tpl" in e for e in inspected.report["errors"])
 
     # P1-1 parity: registered / validate_bindings=False skips new static checks cleanly.
-    assert load_pack(pack_dir, origin="user")
+    assert pack_loader.load_suite(pack_dir, origin="user", strict=False)
 
 
 # ── P1-1: Registered & default execution paths MUST skip new validation ─────
@@ -337,17 +332,31 @@ def test_registered_and_execution_paths_skip_new_config_checks(
     }
     d = _write_pack(reg_root, "legacy-registered-xml", manifest, files)
 
-    assert load_pack(d, origin="user")
-    assert executors.build_callbacks("config_file", d, "legacy-registered-xml", manifest["command"])
+    assert pack_loader.load_suite(d, origin="user", strict=False)
+    assert executors.build_callbacks(
+        "config_file", d / "tools" / "legacy-registered-xml", "legacy-registered-xml", manifest["command"],
+    )
     reg_view = registry.view(None)
     assert "legacy-registered-xml" in reg_view.tools and "legacy-registered-xml" not in reg_view.invalid
 
     with pytest.raises(toolpacks.ToolpackError):
-        load_pack(d, origin="user", strict=True)
+        pack_loader.load_suite(d, origin="user", strict=True)
     assert user_packs.inspect(str(d), _locate).report["ok"] is False
 
 
 # ── Zero false positives across all repository built-in & fixture assets ─────
+
+
+def _declared_steps_dirs(root: Path) -> list[Path]:
+    """Return all built-in pack directories whose manifest declares ``steps``."""
+    manifests = (root / "packs").glob("*/*/tools/*/meta.yml")
+    dirs: list[Path] = []
+    for manifest in sorted(manifests):
+        raw = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
+        run = raw.get("run") or {}
+        if run.get("kind") == "steps":
+            dirs.append(manifest.parent)
+    return sorted(dirs)
 
 
 def test_all_repo_assets_have_zero_false_positives(tmp_path: Path) -> None:
@@ -358,48 +367,51 @@ def test_all_repo_assets_have_zero_false_positives(tmp_path: Path) -> None:
     assert len(TOOL_SPECS) >= 32
     assert not registry.view(None).invalid
 
-    builtin = {p.parent: yaml.safe_load(p.read_text(encoding="utf-8"))
-               for p in sorted(tooldefs.BUILTIN_DIR.glob("*/tool.yaml"))}
-    steps_tools = [d for d, data in builtin.items() if data["run"]["kind"] == "steps"]
-    assert len(steps_tools) == 5
+    builtin = {tool_dir(n): tool_decl(n) for n in sorted(TOOL_SPECS)}
+    steps_tools = sorted(d for d, data in builtin.items() if data and packs.run_kind(data["run"]) == "steps")
+    assert steps_tools, "no run.kind: steps tool found; the loop below would pass vacuously"
+    assert steps_tools == _declared_steps_dirs(root)
     for d in steps_tools:
         data = builtin[d]
+        assert data is not None
         executors.build_callbacks("steps", d, d.name, {"kind": "steps", **data["run"]["steps"]},
                                   validate=True)
 
-    argv_tools = [d for d, data in builtin.items() if data["run"]["kind"] == "argv"]
+    argv_tools = [d for d, data in builtin.items() if data and packs.run_kind(data["run"]) == "argv"]
     assert len(argv_tools) >= 2
     for d in argv_tools:
-        tooldefs.load(d, origin="builtin", strict=True)
+        data = builtin[d]
+        assert data is not None
         errs: list[tuple[str, str]] = []
-        for zh, en in toolpacks.carrier_problems(d, tooldefs.executor_view(builtin[d])):
+        for zh, en in toolpacks.carrier_problems(d, packs.executor_view(data)):
             errs.append((zh, en))
         assert errs == [], (d, errs)
 
-    pack_dirs = sorted(
-        d for d in (root / "tests/service/_toolpack_fixtures").iterdir()
-        if (d / "tool.yaml").is_file()
-    )
-    assert len(pack_dirs) >= 1
-    for src in pack_dirs:
-        d = Path(shutil.copytree(src, tmp_path / "fixtures" / src.name))
-        load_pack(d, origin="user", strict=True)
-        errs: list[tuple[str, str]] = []
-        errs.extend(carrier_problems(d))
-        assert errs == [], (d, errs)
+    pack_suites = sorted((root / "tests/service/_toolpack_fixtures").glob("*/*/suite.yml"))
+    assert len(pack_suites) >= 1
+    for suite_yml in pack_suites:
+        src = suite_yml.parent
+        dst = Path(shutil.copytree(src, tmp_path / "fixtures" / src.parent.name / src.name))
+        pack_loader.load_suite(dst, origin="user", strict=True)
+        for meta_yml in sorted(dst.glob("tools/*/meta.yml")):
+            meta = yaml.safe_load(meta_yml.read_text(encoding="utf-8"))
+            errs = list(toolpacks.carrier_problems(meta_yml.parent, packs.executor_view(meta)))
+            assert errs == [], (meta_yml, errs)
 
-    for src in sorted(
-        d for d in (root / "tests/service/_pack_ref_fixtures").iterdir()
-        if (d / "tool.yaml").is_file()
-    ):
-        ref_data = tooldefs.executor_view(yaml.safe_load((src / "tool.yaml").read_text(encoding="utf-8")))
-        ref_dir = Path(shutil.copytree(src, tmp_path / "refs" / src.name))
-        ad = ref_data.get("adapter")
-        if isinstance(ad, dict) and ad.get("kind"):
-            executors.build_callbacks(ad["kind"], ref_dir, ref_data["name"], ad, validate=True)
-        ref_errs: list[tuple[str, str]] = []
-        ref_errs.extend(carrier_problems(ref_dir))
-        assert ref_errs == []
+    for suite_yml in sorted((root / "tests/service/_pack_ref_fixtures").glob("*/*/suite.yml")):
+        src = suite_yml.parent
+        ref_suite = Path(shutil.copytree(src, tmp_path / "refs" / src.parent.name / src.name))
+        for meta_yml in sorted(ref_suite.glob("tools/*/meta.yml")):
+            ref_meta = yaml.safe_load(meta_yml.read_text(encoding="utf-8"))
+            ref_data = packs.executor_view(ref_meta)
+            ad = ref_data.get("adapter")
+            if isinstance(ad, dict) and ad.get("kind"):
+                executors.build_callbacks(ad["kind"], meta_yml.parent, ref_data["name"], ad, validate=True)
+            ref_errs = list(toolpacks.carrier_problems(meta_yml.parent, ref_data))
+            if src.parent.name == "msgfplus_round7":
+                assert len(ref_errs) == 1 and "MSGFPlus.jar" in ref_errs[0][1] and "pack:" in ref_errs[0][1]
+            else:
+                assert ref_errs == []
 
     workflow_templates = sorted((root / "templates").rglob("*.yaml"))
     loaded_templates, tpl_warnings = tpl_loader.load_all(root / "templates")

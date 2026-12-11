@@ -158,6 +158,53 @@ def _build_wine_and_topdown_fragments(mt, tmp_path: Path) -> tuple[dict[str, Any
     return wine_frag, td_frag
 
 
+def _sample_restricted_table() -> dict[str, Any]:
+    return {
+        "schema": 1,
+        "tools": {
+            "sample-upgrader": {
+                "version": "1.0",
+                "acquire": "nesvilab_upgrader",
+                "endpoint": "https://example.org/upgrader/",
+                "download_id": "Release 1.0$zip",
+                "allowed_download_hosts": ["example.org"],
+                "agreements": [
+                    {
+                        "id": "academic",
+                        "field": "transfer",
+                        "value": "academic",
+                        "label": "Academic",
+                        "url": "https://example.org/lic.pdf",
+                    }
+                ],
+                "accepted_sha256": ["a" * 64, "b" * 64],
+                "sha256_provenance": "internal-note-must-be-stripped",
+                "requires": ["java21"],
+                "license_url": "https://example.org/lic",
+                "official_url": "https://example.org/",
+            },
+            "sample-import": {
+                "version": "2.0",
+                "acquire": "import",
+                "accepted_sha256": ["c" * 64],
+                "requires": [],
+                "license_url": "https://example.org/lic2",
+                "official_url": "https://example.org/tool2",
+            },
+            "sample-url-or-import": {
+                "version": "3.0",
+                "acquire": "url_or_import",
+                "register_url": "https://example.org/register",
+                "allowed_download_hosts": ["example.org", "*.example.org"],
+                "accepted_sha256": ["d" * 64],
+                "requires": ["dotnet8"],
+                "license_url": "https://example.org/lic3",
+                "official_url": "https://example.org/tool3",
+            },
+        },
+    }
+
+
 def test_assemble_and_validate_release_manifest_end_to_end(tmp_path: Path) -> None:
     mt = _load_module("linux_module_tool", DEPLOY_LINUX / "modules" / "module_tool.py")
     mr = _load_module("linux_make_release", DEPLOY_LINUX / "make-release.py")
@@ -166,11 +213,22 @@ def test_assemble_and_validate_release_manifest_end_to_end(tmp_path: Path) -> No
     bundle_path = tmp_path / "bundle.json"
     wine_path = tmp_path / "wine-module.json"
     td_path = tmp_path / "topdown-module.json"
+    out_empty_path = tmp_path / "release-empty.json"
     out_path = tmp_path / "release.json"
+    restricted_path = tmp_path / "restricted.json"
     bundle_path.write_text(json.dumps(_sample_bundle()), encoding="utf-8")
     wine_path.write_text(json.dumps(wine_frag), encoding="utf-8")
     td_path.write_text(json.dumps(td_frag), encoding="utf-8")
 
+    # Module-less and restricted-less release (Linux base bundle with offline packs) is valid.
+    assert mr.main(["assemble", "--bundle", str(bundle_path), "--out", str(out_empty_path)]) == 0
+    assert mr.main(["validate", str(out_empty_path)]) == 0
+    rel_empty = json.loads(out_empty_path.read_text(encoding="utf-8"))
+    assert rel_empty["modules"] == {}
+    assert rel_empty["restricted"] == {}
+
+    # Explicit --restricted table is validated and stripped of provenance notes.
+    restricted_path.write_text(json.dumps(_sample_restricted_table()), encoding="utf-8")
     assert mr.main([
         "assemble",
         "--bundle",
@@ -179,6 +237,8 @@ def test_assemble_and_validate_release_manifest_end_to_end(tmp_path: Path) -> No
         str(wine_path),
         "--module",
         str(td_path),
+        "--restricted",
+        str(restricted_path),
         "--out",
         str(out_path),
     ]) == 0
@@ -191,39 +251,15 @@ def test_assemble_and_validate_release_manifest_end_to_end(tmp_path: Path) -> No
     assert len(rel["runtime"]["archives"]) == 5
     assert sorted(rel["modules"]) == ["topdown", "wine"]
     assert rel["modules"]["topdown"]["vendor_licenses"] == ["thermo", "bruker"]
-    assert sorted(rel["restricted"]) == ["diann", "diatracer", "ionquant", "maxquant", "msfragger"]
-    msf = rel["restricted"]["msfragger"]
-    assert msf["version"] == "4.4"
-    assert msf["acquire"] == "nesvilab_upgrader"
-    assert msf["endpoint"] == "https://msfragger-upgrader.nesvilab.org/upgrader/"
-    assert msf["download_id"] == "Release 4.4$zip"
-    assert msf["allowed_download_hosts"] == ["msfragger-upgrader.nesvilab.org"]
-    assert [ag["id"] for ag in msf["agreements"]] == ["academic", "thermo_raw", "bruker_tdf"]
-    assert msf["requires"] == ["java21"]
-    assert len(msf["accepted_sha256"]) == 2
-    assert "sha256_provenance" not in msf
-
-    assert rel["restricted"]["diann"]["acquire"] == "import"
-    iq = rel["restricted"]["ionquant"]
-    assert iq["acquire"] == "nesvilab_upgrader"
-    assert iq["endpoint"] == "https://msfragger-upgrader.nesvilab.org/ionquant/"
-    assert iq["download_id"] == "1.11.20$zip"
-    assert len(iq["accepted_sha256"]) == 2
-    assert [ag["id"] for ag in iq["agreements"]] == ["academic"]
-
-    dt = rel["restricted"]["diatracer"]
-    assert dt["acquire"] == "nesvilab_upgrader"
-    assert dt["endpoint"] == "https://msfragger-upgrader.nesvilab.org/diatracer/"
-    assert dt["download_id"] == "2.2.1$zip"
-    assert len(dt["accepted_sha256"]) == 2
-    assert [ag["id"] for ag in dt["agreements"]] == ["academic"]
-
-    mq = rel["restricted"]["maxquant"]
-    assert mq["acquire"] == "url_or_import"
-    assert mq["official_url"] == "https://maxquant.org/"
-    assert mq["license_url"] == "https://maxquant.org/"
-    assert mq["register_url"] == "https://maxquant.org/download_asset/maxquant/latest"
-    assert mq["allowed_download_hosts"] == ["maxquant.org", "*.maxquant.org"]
+    assert sorted(rel["restricted"]) == ["sample-import", "sample-upgrader", "sample-url-or-import"]
+    up = rel["restricted"]["sample-upgrader"]
+    assert up["acquire"] == "nesvilab_upgrader"
+    assert up["endpoint"] == "https://example.org/upgrader/"
+    assert up["requires"] == ["java21"]
+    assert len(up["accepted_sha256"]) == 2
+    assert "sha256_provenance" not in up
+    assert rel["restricted"]["sample-import"]["acquire"] == "import"
+    assert rel["restricted"]["sample-url-or-import"]["allowed_download_hosts"] == ["example.org", "*.example.org"]
 
 
 @pytest.mark.parametrize(

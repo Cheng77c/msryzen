@@ -1,9 +1,9 @@
 """Find undecodable binary arrays in an mzML, so a failed step can name them.
 
-Every tool reports a damaged array differently: OpenMS "zlib::inflate failed
-with code -3", MaxQuant "archive entry was compressed using an unsupported
-compression method", MSFragger a stack trace in MZMLPeaksDecoder, Sage "error
-decoding base64". In the cai2019 reproduction the agent read those literally —
+Every tool reports a damaged array differently: "zlib::inflate failed
+with code -3", "archive entry was compressed using an unsupported
+compression method", a stack trace in MZMLPeaksDecoder, "error
+decoding base64". In a large real-data reproduction the agent read those literally —
 "the search engine does not support this compression", "the file is
 truncated" — when one spectrum in a 2 GB export was damaged. Naming the file
 and the spectrum turns that into a decision the agent can make.
@@ -105,7 +105,7 @@ def check_inputs(paths: list[str], *, max_seconds: float = 600.0,
     Threads were not enough: decoding base64 holds the GIL, so a step with 21
     inputs scanned them nearly one after another, each file's time limit ran out
     while it waited, and the damaged spectrum in the second half of a 2 GB export
-    was never reached (cai2019 goal run: MaxQuant aborted on it twice, and the
+    was never reached (a search engine aborted on it twice, and the
     second time the agent got no hint at all). A fresh ``spawn`` pool keeps a
     threaded server process from being forked."""
     import multiprocessing

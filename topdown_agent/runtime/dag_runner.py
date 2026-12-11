@@ -43,7 +43,7 @@ from topdown_agent.runtime import decision as decision_mod, verify_step as verif
 from topdown_agent.runtime.sharding import has_key_prefix, select_shard, shard_key, shard_key_clashes, shard_keys, shard_of
 from topdown_agent.service import beneath_io
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs.fields import capable
+from topdown_agent.service.packs.fields import capable
 from topdown_agent.workspace import layout
 
 logger = logging.getLogger(__name__)
@@ -52,10 +52,9 @@ logger = logging.getLogger(__name__)
 # ── Result types ──────────────────────────────────────────────────────────────
 
 
-# What tools print when an mzML binary array cannot be decoded — OpenMS
-# ("zlib::inflate failed"), MaxQuant ("unsupported compression method"),
-# MSFragger (MZMLPeaksDecoder stack trace), Sage ("error decoding base64",
-# "deflate decompression error"), msconvert ("zlib error").
+# What tools print when an mzML binary array cannot be decoded — e.g.
+# "zlib::inflate failed", "unsupported compression method", MZMLPeaksDecoder
+# stack trace, "error decoding base64", "deflate decompression error", "zlib error".
 _DECODE_FAILURE = re.compile(
     r"zlib|inflate|deflate|base64|compress|decod|Parsing error", re.IGNORECASE)
 
@@ -179,7 +178,7 @@ def _resolve_bindings(
 
     A binding says which artifact fills which role, so a step is no longer
     limited to whatever its predecessors happened to emit: `workflow.raw`
-    hands it the original runs (DIA-NN quantifies those, not the pseudo-DDA
+    hands it the original runs (a DIA engine quantifies those, not the pseudo-DDA
     spectra its predecessor produced), and `<step>.<suffix>` picks one
     artifact out of a step that writes several.
     """
@@ -646,8 +645,8 @@ async def _join_in_flight(
     workflow's step (staged by the same rules as this one), same tool,
     parameters and inputs in order — and return it
     if it completed and still stands (the same checks as reusing a finished
-    run). Two workflows started minutes apart ran the same flashdeconv on the
-    same file side by side (cai2019 goal run): reuse only saw finished runs."""
+    run). Two workflows started minutes apart ran the same deconvolution step on the
+    same file side by side: reuse only saw finished runs."""
     if (not thread_id or any(s.staged_as for s in input_specs)
             or not (identity or {}).get("key")
             or any(params.get(k) for k in getattr(spec, "reuse_blocked_by_params", ()))):
@@ -744,7 +743,7 @@ def _collect_input_paths(
     Root steps (no incoming edges) draw from the workflow's user inputs:
     - a tool that DECLARES its input slots (``spec.input_roles``) → each slot
       filled from the user inputs it says it accepts
-    - ``philosopher-database`` → fasta_path
+    - a database-builder step → fasta_path
     - everything else → raw_files (mzML/raw)
 
     The middle line is the historical one and it binds by tool NAME, which only
@@ -756,7 +755,7 @@ def _collect_input_paths(
 
     Non-root steps draw from upstream NodeFact.output_files, filtered by
     ``spec.supported_input_extensions`` to keep the right artifact per
-    consumer (e.g. percolator wants .pin, peptideprophet wants .pep.xml).
+    consumer (e.g. rescorer wants .pin, peptide validator wants .pep.xml).
     """
     bindings = tuple(getattr(step, "inputs", ()) or ())
     defer = getattr(spec, "auto_fanout_inputs", False) if defer_workflow is None else defer_workflow
@@ -867,12 +866,12 @@ _STAGE_STEM_RE = re.compile(r"\{stem:(\w+)\}")
 def _staged_names(resolution: Any, spec: Any) -> dict[str, str]:
     """Target filenames for the slots that declare ``stage_as`` (design §7.4).
 
-    TopPIC reads its feature table from beside the spectra file and named after
-    it, so A3 declared that slot ``stage_as: "{stem:spectra}.feature"`` —
+    A top-down search step reads its feature table from beside the spectra file and named after
+    it, so its slot declares ``stage_as: "{stem:spectra}.feature"`` —
     ``{stem:<role>}`` being the stem of whatever filled that other slot. The
     staging itself is already the runner's (``service/runner.py::_prepare_inputs``
     acts on ``InputSpec.staged_as``); nothing translated the declaration into
-    it, so the file was staged under its own name and TopPIC never found it.
+    it, so the file was staged under its own name and the search step never found it.
 
     A placeholder naming a slot nothing filled leaves the file unrenamed:
     inventing a stem would put it somewhere the tool is not looking.
@@ -962,7 +961,7 @@ def _attribute_inputs(
     external dataset (wiring=exposure, source null). ``db_inject`` carries the
     database_path that was *parameter-injected* (not in input_paths):
     ``(source_step_id, path)`` — source_step_id "" means a run-level fasta fill
-    (rendered as exposure), non-empty means a philosopher-database node
+    (rendered as exposure), non-empty means a decoy database producer node
     (wiring=param_injection).
     """
     producer: dict[str, str] = {}
@@ -1085,7 +1084,7 @@ async def submit_workflow(
         job_manager: Already-constructed JobManager (production path).
         template: Parsed WorkflowTemplate (loaded via topdown_agent.templates).
         raw_files: mzML / raw files for the search step's input.
-        fasta_path: Protein FASTA for philosopher-database step (if present).
+        fasta_path: Protein FASTA for database-builder step (if present).
         output_root: Per-workflow directory created under this root.
         overrides: Optional ``step_id → {param: value}`` to override template params.
         thread_id: LangGraph thread id for lineage scoping.
@@ -1221,8 +1220,8 @@ async def submit_workflow(
     async def _note_queued(step_label: str, need: int, *, clear: bool = False) -> None:
         """Say in run.json why a step has not started: it waits for CPU held by
         other runs. A bare PENDING read as a run that never began, and the agent
-        submitted the same workflow four more times behind a 128-thread MaxQuant
-        (pruk2026 PXD060431). ``clear`` drops the note once the step got its CPU
+        submitted the same workflow four more times behind a 128-thread search job.
+        ``clear`` drops the note once the step got its CPU
         or the run was cancelled while it waited; the status is settled as usual.
 
         The write runs to the end even if the caller is cancelled, and never
@@ -1290,8 +1289,8 @@ async def submit_workflow(
 
     async def _note_started(step_label: str, tool: str, node_id: str, output_dir: str) -> None:
         """Mark a submitted step RUNNING in run.json. It said PENDING until the
-        step settled, so a MaxQuant hours into its run read as never begun and
-        the agent started the same workflow again (pruk2026 PXD060431)."""
+        step settled, so a long search hours into its run read as never begun and
+        the agent started the same workflow again."""
         try:
             async with settle_lock:
                 _place({"step_id": step_label, "tool": tool, "status": "RUNNING",
@@ -1321,19 +1320,19 @@ async def submit_workflow(
             logger.warning("could not note started step %s in run.json", step_label,
                            exc_info=True)
 
-    # Auto-wire philosopher-database → consumers that need `database_path`.
-    # FragPipe templates set msfragger's `database_path: ""` and rely on the
+    # Auto-wire decoy database producer → consumers that need `database_path`.
+    # Migrated templates set the search step's `database_path: ""` and rely on the
     # database step's decoy FASTA being injected at run time. We do that by
     # (a) adding a synthetic edge for topo ordering so database runs first,
     # and (b) populating params['database_path'] right before submit.
     # The synthetic edges are kept separate so _collect_input_paths still
-    # uses real edges only — adding the .fasta to msfragger's input_files
+    # uses real edges only — adding the .fasta to search input_files
     # would trip its "input must be mzML" validation.
     from topdown_agent.templates.models import TemplateEdge as _Edge
 
     # A FASTA the agent set on a consumer step's `database_path` param. The
-    # database node / decoy-fasta consumers (peptideprophet/philosopher-report/
-    # crystalc) expose no fasta *input* param, so the agent routinely puts the
+    # database node / decoy-fasta consumers (validators, reporters, rescorers)
+    # expose no fasta *input* param, so the agent routinely puts the
     # fasta here instead — the only fasta-shaped knob the canvas surfaces. Used
     # as the fallback fasta source for both the database step (below) and the
     # db-less consumer chains (in the per-step loop) so a natural canvas run
@@ -1349,8 +1348,8 @@ async def submit_workflow(
     # the database step itself starves. When no run-level fasta was given,
     # derive it from the consumer's database_path — the only fasta the chain
     # names. This holds with or without a database step: a db-less chain's
-    # decoy-fasta consumers (philosopher-report) draw it as their workflow
-    # FASTA, which is what the old R4 "class 2" fallback did by tool name.
+    # decoy-fasta consumers draw it as their workflow
+    # FASTA, replacing the historical tool-name fallback.
     explicit_fasta = fasta_path
     if not fasta_path and consumer_db_fasta:
         logger.info(
@@ -1448,8 +1447,8 @@ async def submit_workflow(
     async def _refuse_shard_name_clash(step: Any, upstream_ids: set[str]) -> bool:
         """Shards pair with their upstream by key name. When a product of one
         upstream run is named like ANOTHER run of that step — runs `a` and
-        `a_Q1` where DIA-Umpire turns `a` into `a_Q1.mzML`, or `a` and `a_ms2`
-        where topfd writes `a_ms2.msalign` — the pairing hands a shard the
+        `a_Q1` where a pseudo-DDA splitter turns `a` into `a_Q1.mzML`, or `a` and `a_ms2`
+        where deconvolution writes `a_ms2.msalign` — the pairing hands a shard the
         wrong run's files or none, and it would quietly process different
         spectra. Refuse the step instead (cx review, pending a pairing by
         provenance)."""
@@ -1790,7 +1789,7 @@ async def submit_workflow(
             continue
         parents = [e.src for e in template.edges if e.dst == step.step_id]
         # `map_over` fans a step out over the artifacts of an upstream step
-        # (DIA-Umpire's _Q1/_Q2/_Q3): FragPipe rescores each separately, and
+        # (pseudo-DDA _Q1/_Q2/_Q3): downstream steps rescore each separately, and
         # folding them into one execution silently kept only the first.
         shard_ids: list[str] = []
         shards: list[str | None] = [None]
@@ -1868,7 +1867,7 @@ async def submit_workflow(
         elif parents and getattr(spec, "fanout_with_upstream", False) and any(
             sid in parents for sid, _ in outputs_by_shard
         ):
-            # One run per shard of a fanned-out upstream (topfd → toppic):
+            # One run per shard of a fanned-out upstream (deconv → search):
             # the step takes one spectrum file, so it follows the upstream's
             # runs instead of receiving all of them at once.
             # Only shards every sharded parent completed: a parent missing the
@@ -1998,10 +1997,10 @@ async def submit_workflow(
                     # name: they are matched below by file name like any other product
                     if key == shard and sid not in sample_keyed:
                         view[sid] = list(outs)
-                # Typed slots are mostly single-valued (Percolator takes exactly
-                # one .pin), so the shard has to be picked BEFORE binding: an
-                # unsharded upstream that wrote one artifact per run — MSFragger
-                # writes all three .pin in one go — would otherwise have its
+                # Typed slots are mostly single-valued (a rescorer takes one .pin),
+                # so the shard has to be picked BEFORE binding: an unsharded
+                # upstream that wrote one artifact per run — e.g. a search engine
+                # writing all three .pin in one go — would otherwise have its
                 # first artifact chosen for every shard, and the filter below
                 # would leave the other shards with nothing.
                 view = {
@@ -2072,8 +2071,8 @@ async def submit_workflow(
                 staged_as=_staged_names(resolution, spec) if resolution else None,
             )
             params, db_inject = step_params(step, overrides, resolution)
-            # What the manifest adds for an aggregating step (P3-A3): the report's experiments, the
-            # IonQuant annotation per group. A value the caller or the template already set stays.
+            # What the manifest adds for an aggregating step: report experiments and
+            # quantification annotations per group. A value the caller or template already set stays.
             derived: dict[str, Any] = {}
             if samples is not None or step.step_id in lfq_reports:
                 try:
@@ -2115,13 +2114,13 @@ async def submit_workflow(
                 parent_for_lineage = None
             if parent_for_lineage is None:
                 # A root step hangs under the DATASET node of the run it reads,
-                # so the lineage renders "dataset → msconvert → …" and the
+                # so the lineage renders "dataset → convert → …" and the
                 # canvas can group trees by dataset; without it a template
                 # submission left orphan roots and the tab header had nothing
                 # to group on. The hardcoded pipeline did this with its
                 # `spectrum_file`; the equivalent here is whichever workflow
                 # input this step actually resolved — so a root that reads only
-                # a FASTA (a philosopher-database step) stays unanchored, and a
+                # a FASTA (a database-builder step) stays unanchored, and a
                 # fanned-out root anchors each shard under its own run.
                 anchor = next((p for p in input_paths if p in raw_files), None)
                 if anchor is None and foreign_from and raw_files:
@@ -2174,8 +2173,8 @@ async def submit_workflow(
             )
 
             # Two steps of this run doing the same thing run once: seven
-            # identical flashdeconv root steps each fanned out over the same
-            # seven files, 49 runs for 7 results (cai2019 goal run). Built-in
+            # identical deconvolution root steps each fanned out over the same
+            # seven files, 49 runs for 7 results. Built-in
             # tools only: a workspace tool may read its output directory or
             # step name, which differ between the two steps. The key keeps the
             # inputs in order and with the names they are staged under. An

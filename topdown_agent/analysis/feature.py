@@ -1,4 +1,4 @@
-"""TopFD/FlashDeconv ms2.feature quality analyzer (compact metrics)."""
+"""Top-down ms2.feature quality analyzer (compact metrics)."""
 from __future__ import annotations
 
 import csv
@@ -39,12 +39,28 @@ def analyze_topfd_feature_quality(
         )
 
 
+def _alt_deconv_source() -> str:
+    from topdown_agent.runtime.experimentalist import tool_roles
+    from topdown_agent.service.specs import TOOL_SPECS
+
+    return next(
+        (
+            tid
+            for tid, spec in sorted(TOOL_SPECS.items())
+            if getattr(spec, "origin", "builtin") == "builtin"
+            and "deconvolution" in getattr(spec, "capabilities", ())
+            and tid != tool_roles.DECONV_TOOL
+        ),
+        "alt_deconv",
+    )
+
+
 def _detect_source(header_cols: list[str], score_samples: list[float]) -> str:
     if (
         "Precursor_neutral_monoisotopic_mass" not in header_cols
         and "Precursor_monoisotopic_mz" in header_cols
     ):
-        return "flashdeconv"
+        return _alt_deconv_source()
     if score_samples and all(0.0 <= s <= 1.0 for s in score_samples):
         return "topfd_modern"
     return "topfd_legacy"

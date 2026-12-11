@@ -18,8 +18,8 @@ from .test_facts import _outputs
 
 REPO = Path(__file__).resolve().parents[2]
 _PRSM = REPO / "tests/fixtures/seed_cases/toppic-index-race/reference/healthy_prsm.tsv"
-CARD = REPO / "topdown_agent/skills/toppic/SKILL.md"
-_SCRIPT = REPO / "topdown_agent/skills/toppic/scripts/count_proteoforms.py"
+CARD = REPO / "packs/toppic-suite/1.8.1/skills/toppic/SKILL.md"
+_SCRIPT = REPO / "packs/toppic-suite/1.8.1/skills/toppic/scripts/count_proteoforms.py"
 _BLOCK = "BEGIN IONS\nID=0\nEND IONS\n"
 _PF_CUT = "Proteoform-level cutoff type:                 \tEVALUE"
 

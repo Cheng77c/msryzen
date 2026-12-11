@@ -17,7 +17,6 @@ def _spec(**kw):
     base = dict(name="lifecycle-tool", default_binary=sys.executable, version="test",
                 supported_input_extensions=(".mzML", ".d"), param_defs={}, expected_output_patterns=(),
                 build_command=lambda params, inputs, out: [sys.executable, "-c", "pass"],
-                hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a: None},
                 copy_reason="modifies_inputs", modifies_inputs=True)
     base.update(kw)
     return ToolSpec(**base)

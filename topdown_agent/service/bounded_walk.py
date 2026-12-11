@@ -30,6 +30,8 @@ if __package__:
     import subprocess
     import threading
 
+    from topdown_agent.platform_layer import process_ops
+
 if not __package__:
     # The isolated inventory worker imports only the installed source tree.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -75,7 +77,7 @@ def _start_inventory():
 
 def _reap_inventory(process):
     if process.poll() is None:
-        process.kill()
+        process_ops.kill_child_sync(process)
     process.wait()
     for stream in (process.stdin, process.stdout):
         with contextlib.suppress(OSError):
@@ -748,7 +750,7 @@ def _metadata_paths(scan, options):
                                     or (directory == scan.root and entry.name == _RUNS_ROOT_TOP))):
                                 pending.append((Path(entry.path), depth + 1))
                             continue
-                        info = entry.stat(follow_symlinks=False)
+                        info = os.lstat(entry.path) if os.name == "nt" else entry.stat(follow_symlinks=False)
                         if (stat.S_ISREG(info.st_mode) and info.st_mtime >= options["since"]
                                 and (options.get("size") is None or info.st_size == options["size"])):
                             scan.results += 1
@@ -852,8 +854,7 @@ async def search(root, pattern, *, limits, deny_roots=(), worker_command=None,
         result["stop_reason"] = "cancelled"
     finally:
         if proc.returncode is None:
-            # This Process object owns exactly the child started above.
-            proc.kill()
+            await process_ops.kill_child_async(proc)
         await proc.wait()
     result["worker_exited"] = proc.returncode is not None
     return result

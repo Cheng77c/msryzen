@@ -1,6 +1,6 @@
 """Rewrite an mzML with zlib-compressed arrays as an uncompressed, indexed one.
 
-MaxQuant 2.8.1 on Linux cannot read zlib-compressed mzML: an indexed file
+Some .NET readers on Linux cannot read zlib-compressed mzML: an indexed file
 fails at once with ``InvalidDataException: ... unsupported compression method``
 in ``MzMLRawFile.DecompressZlib``, an unindexed one spins without progress.
 The same spectra uncompressed and indexed (e.g. Bruker mzML exports) load
@@ -22,7 +22,6 @@ from uuid import uuid4
 from topdown_agent.common.atomic import commit_atomic
 
 _ZLIB = b'accession="MS:1000574"'
-_NO_COMPRESSION_ACC = b'accession="MS:1000576"'
 _ZLIB_PARAM = re.compile(rb'<cvParam[^>]*accession="MS:1000574"[^>]*/>')
 _NO_COMPRESSION = b'<cvParam cvRef="MS" accession="MS:1000576" name="no compression" value=""/>'
 _BINARY = re.compile(rb"<binary>(.*?)</binary>", re.S)
@@ -69,12 +68,6 @@ def has_zlib_arrays(path: Path, probe_bytes: int = 4 << 20) -> bool:
         return _ZLIB in fh.read(probe_bytes)
 
 
-def has_uncompressed_arrays(path: Path, probe_bytes: int = 4 << 20) -> bool:
-    """Whether the file declares "no compression" (MS:1000576) in its first few MB."""
-    with open(path, "rb") as fh:
-        return _NO_COMPRESSION_ACC in fh.read(probe_bytes)
-
-
 def _tag_scan_shift(tag: bytes) -> tuple[int, int] | None:
     """(index, scan) of a <spectrum> tag whose id carries ``scan=N``, else None."""
     idx = _INDEX_ATTR.search(tag)
@@ -88,10 +81,10 @@ def _tag_scan_shift(tag: bytes) -> tuple[int, int] | None:
 def has_shifted_scan_index(path: Path, chunk: int = 1 << 20) -> bool:
     """Whether any spectrum's ``index`` attribute is not ``scan - 1``.
 
-    philosopher (freequant / labelquant) finds a PSM's spectrum by that rule,
+    Some quantification subcommands find a PSM's spectrum by that rule,
     which a Thermo conversion satisfies. A slice cut out of a run and
     renumbered from 0 (or a vendor file whose scan numbers skip) does not: the
-    PSMs then match no spectrum, and labelquant ends with exit code 0 and
+    PSMs then match no spectrum, and isobaric quant ends with exit code 0 and
     all-zero reporter channels. Every spectrum tag of the whole file is read
     (a shift can start anywhere), streaming; an id with no ``scan=`` says
     nothing and counts as not shifted.
@@ -141,34 +134,6 @@ def scan_numbering(path: Path, chunk: int = 1 << 20) -> tuple[int, int, bool]:
             carry = buf[max(end, len(buf) - 4096):]
     if bare and count:
         raise ValueError(f"{bare} spectra carry no scan number in their id, {count} do")
-    return first, count, ordered and (count == 0 or first == 1)
-
-
-_XSCAN_TAG = re.compile(rb"<scan\s[^>]*>")
-_XNUM = re.compile(rb'\bnum="(\d+)"')
-
-
-def mzxml_scan_numbers_ok(path: Path, chunk: int = 1 << 20) -> tuple[int, int, bool]:
-    """As scan_numbering, for mzXML: the ``num`` of every ``<scan>`` in document order."""
-    first = last = count = 0
-    ordered = True
-    carry = b""
-    with open(path, "rb") as fh:
-        while data := fh.read(chunk):
-            buf = carry + data
-            end = 0
-            for m in _XSCAN_TAG.finditer(buf):
-                end = m.end()
-                num = _XNUM.search(m.group(0))
-                if num is None:
-                    continue
-                n = int(num.group(1))
-                if count == 0:
-                    first = n
-                elif n != last + 1:
-                    ordered = False
-                last, count = n, count + 1
-            carry = buf[max(end, len(buf) - 4096):]
     return first, count, ordered and (count == 0 or first == 1)
 
 
@@ -262,13 +227,6 @@ def scan_indexed_copy(src: Path, dst: Path) -> None:
     """Write `src` to `dst` as indexed mzML with every spectrum's ``index`` set
     to ``scan - 1``; arrays and everything else are copied as they are."""
     decompress_indexed_copy(src, dst, inflate=False, scan_index=True)
-
-
-def renumbered_copy(src: Path, dst: Path) -> None:
-    """Write `src` to `dst` as indexed mzML with spectra numbered scan=1..N (index 0..N-1),
-    precursor ``spectrumRef`` emptied (the numbers they pointed at are gone); the old
-    index is replaced by one for the bytes written. `src` is not touched."""
-    decompress_indexed_copy(src, dst, inflate=False, renumber=True)
 
 
 def decompress_indexed_copy(src: Path, dst: Path, *, inflate: bool = True,

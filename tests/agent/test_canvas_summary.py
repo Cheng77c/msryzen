@@ -57,6 +57,23 @@ def test_valid_next_only_for_sink_nodes() -> None:
     assert "convert1 (msconvert):" not in out
 
 
+def test_valid_next_philosopher_report_matches_exact_line() -> None:
+    tab = {
+        "tab_id": "t-rep",
+        "title": "report-only",
+        "origin": "user",
+        "steps": [{"step_id": "report1", "tool": "philosopher-report", "params": {}}],
+        "edges": [],
+        "selection": [],
+    }
+    out = render_canvas_summary(tab, panel="bottom-up")
+    assert "### Valid next (per connection rules)" in out
+    assert (
+        "- report1 (philosopher-report): → abacus, easypqp, freequant, ionquant, "
+        "labelquant, opair, ptmshepherd"
+    ) in out.splitlines()
+
+
 def test_pick_active_tab() -> None:
     snap = {"tabs": [{"tab_id": "a"}, {"tab_id": "b"}], "active_tab_id": "b"}
     assert pick_active_tab(snap)["tab_id"] == "b"

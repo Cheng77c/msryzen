@@ -19,16 +19,14 @@ from typing import Any
 
 from ..common.jsonio import dumps as json_dumps
 from ..config import settings
-from ..path_bounds import is_link_or_junction, str_within
-from ..workspace.paths import is_registered_read_path, workspace_registered_roots
+from ..path_bounds import is_link_or_junction, str_within, strip_win_prefix
+from ..platform_layer import fd as fd_helpers
+from ..workspace.paths import PathResolutionError, is_registered_read_path, resolve_host, workspace_registered_roots
 from . import beneath_io, sandbox, tool_settings
 
-PLATFORM_SYMLINKS_FILE = "platform-symlinks.json"
-_SYMLINK_HMAC_FILE = "platform-symlinks.hmac"
+PLATFORM_SYMLINKS_FILE, _SYMLINK_HMAC_FILE = "platform-symlinks.json", "platform-symlinks.hmac"
+_HMAC_WRITE_FLAGS = os.O_WRONLY | os.O_CREAT | os.O_EXCL
 _ESCAPE_READ_MSG = "output read refused: symlink escapes output directory"
-
-# Read-only system paths a dynamically linked binary needs to start at all.
-# Anything not listed simply does not exist inside the sandbox.
 _SYSTEM_RO = ("/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ld.so.cache",
               "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/alternatives")
 
@@ -37,12 +35,10 @@ class ProgramLocationRefused(RuntimeError):
     """The tool's program sits where the sandbox must not reach. Never bound, never run."""
 
 
-_NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
+_NOFOLLOW, _UNSET = getattr(os, "O_NOFOLLOW", 0), object()
 _ELOOP_ERRNOS = (errno.ELOOP, errno.ENOTDIR, getattr(os, "EMLINK", -1))
-_UNSET = object()
 _HMAC_WARNED: set[tuple[str, str]] = set()
-_DEGRADED_LOCK = threading.Lock()
-_DEGRADED_LEDGER: dict[str, dict[str, str]] = {}
+_DEGRADED_LOCK, _DEGRADED_LEDGER = threading.Lock(), {}
 
 
 def _warn_hmac(kind: str, path: object, msg: str) -> None:
@@ -97,14 +93,11 @@ class HostPathPolicy:
 def _within(path: str, root: str) -> bool:
     return str_within(root, path)
 
-
 def _system(path: str) -> bool:
     return any(_within(path, os.path.realpath(p)) or _within(path, p) for p in _SYSTEM_RO)
 
-
 def _too_wide(path: str) -> bool:
     return path == "/" or (len(Path(path).parts) <= 2 and not _system(path))
-
 
 def _reason_label(reason: str) -> str:
     return "cross-session workspace path" if reason == "thread workspace root" else reason
@@ -193,6 +186,7 @@ def _refuse(reason: str, what: str, program: str) -> None:
         raise ProgramLocationRefused(f"the tool's program {program} is in a protected directory and cannot run "
                                      f"in the sandbox (its {what} is, or holds, a location the sandbox keeps hidden)")
     msgs = {"outside allowlist": "outside the allowed executable locations",
+            "inside user home directory": "inside the user home directory (outside the allowed executable locations)",
             "too wide": ("too wide to bind (the root or a whole top-level directory); "
                          "put the program in a directory of its own")}
     sfx = msgs.get(reason, f"refused ({_reason_label(reason)})")
@@ -205,9 +199,9 @@ def _advance_ws_walk(resolved: list[str], part: str, pending: list[str], own_ws_
     if _within(cur := os.path.join("/", *resolved, part), own_ws_real):
         return True, 0
     try:
-        if not os.path.islink(cur):
+        if not is_link_or_junction(cur):
             return bool(resolved.append(part)), 0
-        target = os.readlink(cur)
+        target = strip_win_prefix(os.readlink(cur))
     except OSError:
         return True, 0
     resolved.clear() if os.path.isabs(target) else None
@@ -216,9 +210,9 @@ def _advance_ws_walk(resolved: list[str], part: str, pending: list[str], own_ws_
 
 
 def _touches_own_ws(s_norm: str, own_ws_real: str) -> bool:
-    if _within(s_norm, own_ws_real):
+    if _within(clean := strip_win_prefix(s_norm), own_ws_real):
         return True
-    resolved, pending, hops = [], [p for p in Path(s_norm).parts if not p.startswith("/")], 0
+    resolved, pending, hops = [], [p for p in Path(clean).parts if not p.startswith("/")], 0
     while pending:
         if (part := pending.pop(0)) not in ("", "."):
             hit, hop = _advance_ws_walk(resolved, part, pending, own_ws_real)
@@ -292,8 +286,8 @@ def validate_host_read_path(path: str | Path, policy: HostPathPolicy, *, base_di
     """Refuse host reads of workspace paths whose symlink resolution escapes allowed scope."""
     cand = _join_host_candidate(path, base_dir)
     try:
-        real = os.path.realpath(cand)
-    except (OSError, ValueError) as exc:
+        real = str(resolve_host(Path(cand)))
+    except (OSError, ValueError, PathResolutionError) as exc:
         raise ProgramLocationRefused("path refused: cannot resolve path") from exc
     if (ep := policy.exec_policy).own_ws_real is not None:
         touched = _touches_own_ws(os.path.normpath(cand), ep.own_ws_real) or (
@@ -351,6 +345,14 @@ def _resolve_anchored_output_dir(output_dir: str | Path,
     return os.path.abspath(raw_s), real_out
 
 
+def _overlaps_tools_or_state(real: str) -> bool:
+    s = os.path.realpath(str(settings.studio_state_dir()))
+    if _within(s, real) or (s != os.path.realpath(str(settings.studio_workspace())) and _within(real, s)):
+        return True
+    t = settings.studio_tools_root_env()
+    return t is not None and (_within(real, r := os.path.realpath(str(t))) or _within(r, real))
+
+
 def validate_host_output_dir(output_dir: str | Path, *, workspace_root: str | Path | None = None,
                              pack_root: str | Path | None = None) -> str:
     """Validate an execution output path before any host directory creation or writes."""
@@ -362,7 +364,8 @@ def validate_host_output_dir(output_dir: str | Path, *, workspace_root: str | Pa
     if (r := _hard_refuse_reason(real_out, policy, wide=True, scope=_HOST_OUTPUT_SCOPE)) is not None:
         raise ProgramLocationRefused(f"output directory refused: {_reason_label(r)}")
     packs_real = os.path.realpath(tool_settings.user_packs_dir())
-    if _system(real_out) or _within(real_out, packs_real) or (pack_real and _within(real_out, pack_real)):
+    if (_system(real_out) or _within(real_out, packs_real)
+            or (pack_real and _within(real_out, pack_real)) or _overlaps_tools_or_state(real_out)):
         raise ProgramLocationRefused("output directory refused: outside allowed output locations")
     return real_out
 
@@ -416,7 +419,7 @@ def check_host_dir_nofollow(dir_path: str | Path, *, output_root: str | Path, wo
     except (beneath_io.BeneathPathError, OSError) as exc:
         raise ProgramLocationRefused("output directory refused: symlink or invalid path") from exc
     try:
-        if check_entries and any(is_link_or_junction(out_real.joinpath(*parts, name)) for name in os.listdir(fd)):
+        if check_entries and beneath_io.has_link_entry(fd, out_real.joinpath(*parts)):
             raise ProgramLocationRefused("output directory refused: symlink entry present")
     finally:
         os.close(fd)
@@ -531,12 +534,13 @@ def _open_hmac_models_dir(state_root: Path, create: bool, output_root: str | Pat
             beneath_io.ensure_root_dir(state_root, mode=0o755, anchor=state_root)
         for seg, mode, anc in ((".", 0o755, state_root), ("secrets", 0o700, None), ("models", 0o700, None)):
             nxt = beneath_io.open_dir(cur, seg, mkdir_parents=create and anc is None, mode=mode, anchor=anc)
-            os.close(cur) if isinstance(cur, int) else None
-            cur, st = nxt, os.fstat(nxt)
-            if st.st_uid != os.getuid() or (stat.S_IMODE(st.st_mode) & 0o022) != 0:
+            old, cur = cur, nxt
+            os.close(old) if isinstance(old, int) else None
+            st = beneath_io.fstat_fd(cur)
+            if fd_helpers.use_dir_fd() and (st.st_uid != os.getuid() or (stat.S_IMODE(st.st_mode) & 0o022) != 0):
                 _warn_hmac("perms", state_root, f"HMAC key dir %s unsafe mode {stat.S_IMODE(st.st_mode):#05o}")
                 return None
-        if create and stat.S_IMODE(st.st_mode) != 0o700:
+        if create and fd_helpers.use_dir_fd() and stat.S_IMODE(st.st_mode) != 0o700:
             os.fchmod(cur, 0o700)
         fd, cur = cur, -1
         return fd
@@ -546,19 +550,16 @@ def _open_hmac_models_dir(state_root: Path, create: bool, output_root: str | Pat
         return None
     finally:
         os.close(cur) if isinstance(cur, int) and cur >= 0 else None
-
-
+def _hmac_perm_bad(st: os.stat_result) -> bool:
+    return fd_helpers.use_dir_fd() and (stat.S_IMODE(st.st_mode) != 0o600 or st.st_uid != os.getuid())
 def _read_existing_hmac(mfd: int) -> bytes | None:
-    with os.fdopen(os.open(_SYMLINK_HMAC_FILE, os.O_RDONLY | _NOFOLLOW, dir_fd=mfd), "r", encoding="ascii") as fh:
+    with os.fdopen(beneath_io.open_read(mfd, _SYMLINK_HMAC_FILE), "r", encoding="ascii") as fh:
         st = os.fstat(fh.fileno())
-        if not stat.S_ISREG(st.st_mode) or stat.S_IMODE(st.st_mode) != 0o600 or st.st_uid != os.getuid():
+        if not stat.S_ISREG(st.st_mode) or _hmac_perm_bad(st):
             _warn_hmac("key_perm", _SYMLINK_HMAC_FILE, "HMAC key file %s refused due to unsafe uid/mode")
             return None
         return raw if len(raw := bytes.fromhex(fh.read().strip())) >= 16 else None
-
-
-def _read_hmac_key(*, create: bool, output_root: str | Path | None = None,
-                   workspace_root: str | Path | None = None) -> bytes | None:
+def _read_hmac_key(*, create: bool, output_root: Any = None, workspace_root: Any = None) -> bytes | None:
     if (mfd := _open_hmac_models_dir(beneath_io._state_root_dir(), create, output_root, workspace_root)) is None:
         return None
     try:
@@ -567,10 +568,11 @@ def _read_hmac_key(*, create: bool, output_root: str | Path | None = None,
         if not create:
             return None
         raw = secrets.token_bytes(32)
-        with suppress(FileExistsError), os.fdopen(
-                os.open(_SYMLINK_HMAC_FILE, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, 0o600, dir_fd=mfd),
-                "wb") as fh:
-            os.fchmod(fh.fileno(), 0o600)
+        with (
+            suppress(FileExistsError),
+            os.fdopen(beneath_io.open_file(mfd, _SYMLINK_HMAC_FILE, _HMAC_WRITE_FLAGS, 0o600), "wb") as fh,
+        ):
+            fd_helpers.safe_fchmod(fh.fileno(), 0o600)
             fh.write(raw.hex().encode("ascii"))
             os.fsync(fh.fileno())
             return raw
@@ -580,8 +582,6 @@ def _read_hmac_key(*, create: bool, output_root: str | Path | None = None,
         return None
     finally:
         os.close(mfd)
-
-
 def ensure_symlink_hmac_key(workspace_root: str | Path | None = None) -> bool:
     """Create the platform symlink HMAC key via O_CREAT|O_EXCL when the key dir is safe; else return False."""
     return _read_hmac_key(create=True, workspace_root=workspace_root) is not None

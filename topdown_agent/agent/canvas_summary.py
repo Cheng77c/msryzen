@@ -111,20 +111,20 @@ def _render_valid_next(
     edges: Sequence[dict[str, Any]],
     step_runs: Mapping[str, StepRunState],
     panel: str,
+    tool_specs: Mapping[str, Any],
 ) -> list[str]:
     if panel != "bottom-up":
         return []
-    from topdown_agent.service.connection_rules import BU_CONNECTION_RULES, BU_TOOLS
-
     has_out = {e.get("from") for e in edges}
     nexts: list[str] = []
     for step in steps:
         sid = step.get("step_id")
         tool = step.get("tool")
         run = step_runs.get(sid) if isinstance(sid, str) else None
-        if sid in has_out or tool not in BU_TOOLS or (run is not None and run.status == "COMPLETED"):
+        spec = tool_specs.get(tool)
+        if sid in has_out or spec is None or (run is not None and run.status == "COMPLETED"):
             continue
-        allowed = sorted(BU_CONNECTION_RULES.get(tool, frozenset()))
+        allowed = sorted(getattr(spec, "suggests_next", ()) or ())
         if allowed:
             nexts.append(f"- {sid} ({tool}): → {', '.join(allowed)}")
     return nexts
@@ -164,7 +164,7 @@ def render_canvas_summary(
         lines += ["", "### Parameters (not the tool default; value and source)"] + shown_params
     lines += ["", "### Edges"]
     lines += [f"- {e.get('from')} → {e.get('to')}" for e in edges] if edges else ["- (none)"]
-    if nexts := _render_valid_next(steps, edges, runs, panel):
+    if nexts := _render_valid_next(steps, edges, runs, panel, TOOL_SPECS):
         lines += ["", "### Valid next (per connection rules)"] + nexts
     return "\n".join(lines)
 

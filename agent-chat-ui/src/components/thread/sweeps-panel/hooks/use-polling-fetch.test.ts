@@ -43,4 +43,46 @@ describe("usePollingFetch backoff", () => {
     expect(result.current.data).toBe("ok");
     expect(result.current.error).toBeNull();
   });
+
+  it("discards stale in-flight responses and clears data when resetKey changes or fetcher becomes null", async () => {
+    let resolveOld!: (v: string) => void;
+    let resolveNew!: (v: string) => void;
+    const oldFetcher = vi.fn(() => new Promise<string>((r) => { resolveOld = r; }));
+    const newFetcher = vi.fn(() => new Promise<string>((r) => { resolveNew = r; }));
+
+    const { result, rerender } = renderHook(
+      ({ fn, key }: { fn: (() => Promise<string>) | null; key: string }) =>
+        usePollingFetch(fn, 10_000, [key], key),
+      { initialProps: { fn: oldFetcher as (() => Promise<string>) | null, key: "run-a" } },
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(oldFetcher).toHaveBeenCalledTimes(1);
+
+    // Switch target to run-b while run-a is still in flight.
+    rerender({ fn: newFetcher, key: "run-b" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(newFetcher).toHaveBeenCalledTimes(1);
+
+    // New target resolves first, then stale old target resolves late.
+    await act(async () => {
+      resolveNew("data-b");
+      await Promise.resolve();
+    });
+    expect(result.current.data).toBe("data-b");
+
+    await act(async () => {
+      resolveOld("stale-data-a");
+      await Promise.resolve();
+    });
+    expect(result.current.data).toBe("data-b");
+
+    // Disabling fetcher clears stale data.
+    rerender({ fn: null, key: "run-b" });
+    expect(result.current.data).toBeNull();
+  });
 });

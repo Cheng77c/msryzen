@@ -32,7 +32,7 @@ Rules:
 
 The sequence database is the one exception to "candidates come from `from_`"
 (rule 2). A library is a workflow-wide resource, not something that flows along
-an edge: migrated FragPipe templates often draw no database->search edge at
+an edge: migrated templates often draw no database->search edge at
 all, so `nearest` cannot reach the decoy library across the branch and the slot
 would fall back to the user's plain target FASTA — which makes MSFragger emit 0
 decoys and silently invalidates every FDR downstream. So a slot that a
@@ -47,8 +47,8 @@ Nothing but the library gets this cross-branch scan.
 `<role>` plus `<role>_<type>` alternatives, all required=False. A slot whose
 role is `<base>_<its own type>`, with `<base>` another slot's role, joins that
 slot's group. A group binds only the member with the best candidate (rule 3) —
-promex after pbfgen gets the .pbf, not the workflow .raw as well. When no
-member resolves, the tool.yaml's `required_groups` says whether validation
+downstream feature finder after binary conversion gets the .pbf, not the workflow .raw as well. When no
+member resolves, the meta.yml's `required_groups` says whether validation
 rejects the step.
 """
 from __future__ import annotations
@@ -60,6 +60,7 @@ from pathlib import PurePath
 from typing import Any, NamedTuple
 
 from ..data_kinds import data_kinds, spectra_types
+from . import input_rules_checks
 from .artifact_types import satisfies
 
 MISSING_INPUT = "MISSING_INPUT"
@@ -81,6 +82,25 @@ def raw_type_of(path: str) -> str:
 def declared_input_slots(spec: Any) -> tuple[Any, ...]:
     """Return the typed slots, or the per-role declarations when types are absent."""
     return tuple(getattr(spec, "inputs", ()) or getattr(spec, "input_roles", ()) or ())
+
+
+def _slot_accepts_type(have: str, slot: Any) -> bool:
+    if not satisfies(have, slot.type):
+        return False
+    return not any(satisfies(have, bad) for bad in (getattr(slot, "reject_types", ()) or ()))
+
+
+def can_connect(from_spec: Any, to_spec: Any) -> bool:
+    """Allow when either side has no concrete types; else match via ``_slot_accepts_type``."""
+    if from_spec is None or to_spec is None:
+        return False
+    outs = getattr(from_spec, "outputs", ()) or ()
+    ins = getattr(to_spec, "inputs", ()) or ()
+    concrete_out = any(getattr(o, "type", "file") != "file" for o in outs)
+    concrete_in = any(getattr(i, "type", "file") != "file" for i in ins)
+    if not concrete_out or not concrete_in:
+        return True
+    return any(_slot_accepts_type(o.type, i) for o in outs for i in ins)
 
 
 class SampleSelectionError(ValueError):
@@ -391,14 +411,14 @@ def _candidate_fits_slot(candidate: _Candidate, slot: Any) -> bool:
             return False
         if candidate.type == "file" and "." not in slot.type:
             return True
-    return satisfies(candidate.type, slot.type)
+    return _slot_accepts_type(candidate.type, slot)
 
 
 def _explicit_candidate_fits(candidate: _Candidate, slot: Any) -> bool:
     """Recognize an explicitly named role even when its producer has no type."""
     exts = tuple(str(e).lower() for e in getattr(slot, "extensions", ()) or ())
     return (_candidate_fits_slot(candidate, slot)
-            or (candidate.source is None and satisfies(candidate.type, slot.type))
+            or (candidate.source is None and _slot_accepts_type(candidate.type, slot))
             or (candidate.type == "file" and bool(exts) and candidate.path.lower().endswith(exts)))
 
 
@@ -714,7 +734,7 @@ def resolve(
         # two such steps would otherwise each take the other's and form a cycle.
         makes_decoy = any(o.type == DECOY_DB
                           for o in getattr(specs.get(step.tool), "outputs", ()) or ())
-        if (any(satisfies(DECOY_DB, s.type) for s in members) and not makes_decoy
+        if (any(_slot_accepts_type(DECOY_DB, s) for s in members) and not makes_decoy
                 and (best is None or best[1][0].distance == _WORKFLOW)):
             makers = [s.step_id for s in template.steps
                       if s.step_id != step.step_id
@@ -738,7 +758,7 @@ def resolve(
                 continue
             if preferred:
                 sid = preferred[0].source
-                slot = next(s for s in members if satisfies(DECOY_DB, s.type))
+                slot = next(s for s in members if _slot_accepts_type(DECOY_DB, s))
                 picked = _pick(slot, preferred, positional=group_of[slot.role] in positional_roles)
                 if picked:
                     bind(slot, slot.role, picked,
@@ -760,7 +780,7 @@ def resolve(
             bind(best[0], best[0].role, best[1])
             continue
         if len(members) > 1:
-            required = base in getattr(spec, "required_groups", ())
+            required = base in input_rules_checks.declared_required_groups(spec)
         else:
             slot = members[0]
             param = slot.as_[6:] if (slot.as_ or "").startswith("param:") else None
@@ -793,4 +813,4 @@ def resolve(
 
 
 __all__ = ["DECOY_DB", "MISSING_INPUT", "WORKFLOW_SCAN",
-           "Resolution", "artifact_type", "resolve", "workflow_fillable"]
+           "Resolution", "artifact_type", "can_connect", "resolve", "workflow_fillable"]

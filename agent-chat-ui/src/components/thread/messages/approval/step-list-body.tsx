@@ -4,6 +4,7 @@ import { RunnerInfo, RunnerInputs, RunnerPlan, RunnerStep } from "@/lib/params-r
 import { useT } from "@/i18n";
 import { useCompareT } from "@/i18n/compare";
 import { cn } from "@/lib/utils";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 import { formatToolLabel } from "./tool-labels";
 
 function fmtVal(v: unknown): string {
@@ -38,6 +39,7 @@ function ParamChips({ params }: { params: Record<string, unknown> }) {
 /** A single collapsible runner step. Invalid steps auto-open and flag a block. */
 function StepRow({ step, index }: { step: RunnerStep; index: number }) {
   const t = useT();
+  useToolRegistrySnapshot();
   const valid = step.valid !== false;
   const [open, setOpen] = useState(!valid);
   const params = step.display_params ?? {};

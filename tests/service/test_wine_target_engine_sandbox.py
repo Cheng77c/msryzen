@@ -24,10 +24,9 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
-from tests.service._toolyaml import load_pack, write_tool_yaml
-from topdown_agent.service import mzml_rewrite, toolpacks, toolsandbox
+from tests.helpers.user_pack import write_user_pack
+from topdown_agent.service import mzml_rewrite, packs, toolpacks, toolsandbox
 
 COMET = os.environ.get("TOPDOWN_TEST_COMET", "")
 
@@ -126,21 +125,36 @@ def _queries(pepxml: Path) -> int:
 
 
 def _pack(tmp: Path, name: str, binary: str, args: list[str]) -> Path:
-    d = tmp / "toolpacks" / name
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({
-        "schema_version": 1, "name": name, "version": "1", "label": name, "summary": "s",
-        "family": ["bottom-up"], "default_binary": binary,
-        "supported_input_extensions": [".mzml", ".params"],
-        "expected_output_patterns": ["*.pep.xml"],
-        "params": [{"name": "threads", "type": "int", "default": 1, "primary": True,
-                    "description": "t"}],
-        "adapter": {"kind": "steps",
-                    "inputs": {"spectra": {"suffixes": [".mzml"]},
-                               "params": {"suffixes": [".params"]}},
-                    "steps": [{"args": args}]},
-    }, sort_keys=False))
-    return d
+    return write_user_pack(
+        tmp / "toolpacks",
+        name,
+        "1",
+        tools={
+            name: {
+                "label": name,
+                "summary": "s",
+                "family": ["bottom-up"],
+                "binary": binary,
+                "supported_input_extensions": [".mzml", ".params"],
+                "inputs": [
+                    {"role": "spectra", "type": "mzml", "extensions": [".mzml"]},
+                    {"role": "params", "type": "file", "extensions": [".params"]},
+                ],
+                "outputs": [{"pattern": "*.pep.xml", "type": "pepxml", "required": True}],
+                "params": [{"name": "threads", "type": "int", "default": 1, "core": True, "description": "t"}],
+                "run": {
+                    "kind": "steps",
+                    "steps": {
+                        "inputs": {
+                            "spectra": {"suffixes": [".mzml"]},
+                            "params": {"suffixes": [".params"]},
+                        },
+                        "steps": [{"args": args}],
+                    },
+                },
+            },
+        },
+    )
 
 
 def test_an_engine_named_exe_runs_directly_and_wine_on_it_is_refused(tmp_path: Path) -> None:
@@ -155,7 +169,7 @@ def test_an_engine_named_exe_runs_directly_and_wine_on_it_is_refused(tmp_path: P
         wine_pack = _pack(tmp_path, "engine-via-wine", "wine",
                           ["binary", f"const:{COMET}", "input:params", "input:spectra"])
         with pytest.raises(toolpacks.ToolpackError) as exc:
-            load_pack(wine_pack, origin="workspace")
+            packs.load_suite(wine_pack, origin="workspace", strict=False)
         assert "Linux program" in str(exc.value)
 
         # Why it is refused: through wine, inside the PID namespace, nothing is loaded.
@@ -173,7 +187,7 @@ def test_an_engine_named_exe_runs_directly_and_wine_on_it_is_refused(tmp_path: P
     # The engine named directly: loads the spectra and writes results.
     direct = _pack(tmp_path, "engine-direct", COMET,
                    ["binary", "input:params", "input:spectra"])
-    spec = load_pack(direct, origin="workspace")[1]
+    spec = packs.load_suite(direct, origin="workspace", strict=False)["engine-direct"]
     assert toolsandbox.wine_runtime(spec) is False
     out = tmp_path / "direct"
     out.mkdir()

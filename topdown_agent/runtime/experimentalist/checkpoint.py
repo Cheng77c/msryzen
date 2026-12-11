@@ -27,7 +27,7 @@ class RunState:
     run_id: str
     cycle_id: int                                  # currently active or just-completed cycle
     best_metric_values: dict[str, float] = field(default_factory=dict)
-    # Toppic op_args that achieved the current best metric; finalize surfaces
+    # Search op_args that achieved the current best metric; finalize surfaces
     # this as the run's "best configuration". Backward-compatible default for
     # checkpoints written before this field existed.
     best_params: dict[str, Any] = field(default_factory=dict)
@@ -60,7 +60,7 @@ class RunState:
     trials: list[dict[str, Any]] = field(default_factory=list)
     baseline_id: str | None = None
     incumbent_id: str | None = None
-    #: Per-tool configuration of the incumbent, `{"topfd": {...}, "toppic": {...}}`.
+    #: Per-tool configuration of the incumbent, mapping tool id to param dict.
     best_config: dict[str, dict[str, Any]] = field(default_factory=dict)
     depth_gate_tripped: bool = False
     #: Block-coordinate schedule for joint sweeps (scheduler.BlockScheduler).

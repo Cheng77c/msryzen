@@ -112,17 +112,34 @@ def read_state(sac=None) -> tuple[int | None, str | None]:
     return state, None if state is not None else "the registry value cannot be read"
 
 
+def registry_state_strict(winreg=None) -> int:
+    """Read SAC registry state without swallowing errors (0 off, 1 enforced, 2 evaluation)."""
+    if winreg is None:
+        import winreg as _winreg  # type: ignore[import-not-found] - Windows stdlib only
+        winreg = _winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, POLICY_KEY, 0, winreg.KEY_READ) as key:
+        value, _type = winreg.QueryValueEx(key, POLICY_VALUE)
+    return int(value)
+
+
 def registry_state(winreg=None) -> int | None:
     """service/sac.py's policy_state, without loading that module: 0 off, 1 enforced, 2 evaluation, None unreadable."""
     try:
-        if winreg is None:
-            import winreg as _winreg  # type: ignore[import-not-found]
-            winreg = _winreg
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, POLICY_KEY, 0, winreg.KEY_READ) as key:
-            value, _type = winreg.QueryValueEx(key, POLICY_VALUE)
-        return int(value)
+        return registry_state_strict(winreg)
     except Exception:  # noqa: BLE001 - "cannot tell" is an answer
         return None
+
+
+def long_paths_enabled(winreg=None) -> bool | None:
+    """Return Windows LongPathsEnabled registry flag, or None on non-Windows hosts."""
+    if winreg is None and sys.platform != "win32":
+        return None
+    if winreg is None:
+        import winreg as _winreg  # type: ignore[import-not-found] - Windows stdlib only
+
+        winreg = _winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem") as key:
+        return bool(winreg.QueryValueEx(key, "LongPathsEnabled")[0])
 
 
 def _console_launchers(d: str, files: list[str]) -> set[str]:
@@ -173,6 +190,11 @@ def _win_loader() -> Callable[[str], int]:
         k32.FreeLibrary(h)
         return 0
     return load
+
+
+def win_loader() -> Callable[[str], int]:
+    """Return the Windows LoadLibraryExW image-mapping loader used by SAC preflight."""
+    return _win_loader()
 
 
 PROGRESS_INTERVAL_S = 1.0
@@ -400,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.skip_files:
             done = {os.path.normcase(os.path.abspath(p)) for f in a.skip_files for p in _read_list(f)}
             paths = [p for p in paths if os.path.normcase(os.path.abspath(p)) not in done]
-        out = {"state": read_state()[0], **map_files(paths, _win_loader(), a.workers, a.progress)}
+        out = {"state": read_state()[0], **map_files(paths, win_loader(), a.workers, a.progress)}
     elif a.cmd == "spool":
         if a.low_priority:
             _lower_priority()
@@ -408,7 +430,7 @@ def main(argv: list[str] | None = None) -> int:
         if state == 0:   # SAC off: nothing to map, and nobody should wait for it
             out = {"state": 0, "files": 0, "blocked": [], "other": [], "aborted": False, "seconds": 0.0}
         else:
-            out = {"state": state, **spool_map(a.spool, _win_loader(), a.root, a.workers, a.progress, state)}
+            out = {"state": state, **spool_map(a.spool, win_loader(), a.root, a.workers, a.progress, state)}
     else:
         out = read_events(a.hours, a.limit)
     sys.stdout.write(json.dumps(out, ensure_ascii=True) + "\n")

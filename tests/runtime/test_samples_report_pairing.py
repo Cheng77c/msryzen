@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from topdown_agent.runtime.samples import SampleSet
+from topdown_agent.runtime.samples import SampleSet, group_runs_by_experiments
 from topdown_agent.service.specs import TOOL_SPECS
 from tests.runtime.test_dag_runner import _Edge, _Step, _Template
 from tests.runtime.test_samples_pairing import INTERACT, Rig, _files, _run, store
@@ -11,8 +11,6 @@ from tests.runtime.test_samples_pairing import INTERACT, Rig, _files, _run, stor
 
 @pytest.mark.parametrize("experiments", [["*"], ["left=A1", "right=A10"], ["pooled=*"]])
 async def test_report_tables_follow_experiment_members(tmp_path, store, monkeypatch, experiments):
-    from topdown_agent.service.specs import _report_experiments
-
     rig = Rig(tmp_path, monkeypatch, pep_style="plain")
     monkeypatch.setitem(TOOL_SPECS, "peptideprophet", rig._stub(
         TOOL_SPECS["peptideprophet"], "peptideprophet", lambda inputs, out: [
@@ -20,7 +18,7 @@ async def test_report_tables_follow_experiment_members(tmp_path, store, monkeypa
             for p in inputs if str(p).endswith(".pepXML")]))
 
     def report(inputs, out):
-        groups = _report_experiments([Path(p) for p in inputs if str(p).endswith(".pep.xml")], experiments)
+        groups = group_runs_by_experiments([Path(p) for p in inputs if str(p).endswith(".pep.xml")], experiments)
         for group in groups:
             (out / group).mkdir(exist_ok=True)
         return [("write", f"{group}/psm.tsv", group) for group in groups]

@@ -7,6 +7,7 @@ import argparse
 import json
 import re
 import sys
+import tempfile
 import textwrap
 from html import escape
 from pathlib import Path
@@ -211,7 +212,11 @@ def main(argv: list[str] | None = None) -> int:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--input", type=Path, required=True, help="Report content as JSON.")
-    parser.add_argument("--out-dir", default="/tmp/deliverables", help="Directory for analysis_report.html.")
+    parser.add_argument(
+        "--out-dir",
+        default=str(Path(tempfile.gettempdir()) / "deliverables"),
+        help="Directory for analysis_report.html.",
+    )
     parser.add_argument(
         "--lang", choices=sorted(LANGUAGES), default="zh",
         help="Report language: section headings and html lang (default zh).",

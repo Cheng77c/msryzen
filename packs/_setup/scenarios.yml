@@ -1,0 +1,26 @@
+pack_schema: 1
+scenarios:
+  - id: topdown-default
+    required_tools: [topfd, toppic, msconvert, flashdeconv]
+    candidate_modules: [toppic, raw-converter, openms, topdown]
+  - id: topdown-informed
+    required_tools: [pbfgen, promex, mspathfindert, msconvert]
+    candidate_modules: [informed-proteomics, raw-converter, topdown]
+  - id: bottomup-open
+    required_tools: [sage, philosopher, percolator]
+    candidate_modules: [sage, fragpipe-open, bottomup-open]
+  - id: bottomup-fragpipe
+    required_tools: [java21, philosopher, percolator, msfragger, ionquant, diatracer]
+    candidate_modules: [java21, fragpipe-open, bottomup-open]
+    restricted: [msfragger, ionquant, diatracer]
+  - id: dia
+    required_tools: [java21, diann, diatracer]
+    candidate_modules: [java21]
+    restricted: [diann, diatracer]
+  - id: maxquant
+    required_tools: [dotnet8, maxquant]
+    candidate_modules: [dotnet8]
+    restricted: [maxquant]
+  - id: stats-r
+    required_tools: [stats-r]
+    candidate_modules: [stats-r]

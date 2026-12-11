@@ -17,7 +17,6 @@ import uuid
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests import _trust_doubles
 from topdown_agent.service import hookkit, trust
@@ -29,7 +28,7 @@ from tests._links import symlink_or_skip
 from topdown_agent.service.toolpacks import ToolpackError, load_workspace_pack
 
 from .preview_spy import forbid_side_effects
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 
 
 def _manifest(name: str, *, command: dict | None = None, adapter: dict | None = None,
@@ -52,9 +51,7 @@ def _manifest(name: str, *, command: dict | None = None, adapter: dict | None = 
 
 
 def _write(ws: Path, data: dict) -> None:
-    d = ws / ".msryzen" / "toolpacks" / data["name"]
-    d.mkdir(parents=True, exist_ok=True)
-    write_tool_yaml(d, yaml.safe_dump(data, sort_keys=False))
+    write_pack_from_legacy(ws / ".msryzen" / "toolpacks", data)
 
 
 def _config_cmd(filename: str, *, output: str = "{stem}.out", fmt: str = "json") -> dict:

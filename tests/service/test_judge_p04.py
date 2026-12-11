@@ -30,7 +30,7 @@ from topdown_agent.service.runner import run_tool_process
 from topdown_agent.service.specs import OutputDecl, ToolSpec
 from topdown_agent.service.stepplan import StepPlan, run as step
 
-CORPUS = json.loads((Path(__file__).parent / "fixtures" / "failure_corpus.json").read_text())
+CORPUS = json.loads((Path(__file__).parent / "fixtures" / "failure_corpus.json").read_text(encoding="utf-8"))
 
 
 # ── the judge, table-driven ──────────────────────────────────────────────────
@@ -48,7 +48,7 @@ def _spec(*, accept_nonzero=False, outputs=None, required_any=()):
 def _touch_later(path: Path, text: str) -> None:
     """Write `path` so its attributes differ from any earlier write."""
     time.sleep(0.01)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
 
 
 def _judge_case(tmp_path, *, before_files, after_files, exit_code=0, accept=False,
@@ -57,7 +57,7 @@ def _judge_case(tmp_path, *, before_files, after_files, exit_code=0, accept=Fals
     `after_files` (this run) and judge."""
     spec = spec or _spec(accept_nonzero=accept)
     for name, text in before_files.items():
-        (tmp_path / name).write_text(text)
+        (tmp_path / name).write_text(text, encoding="utf-8")
     before = snapshot_outputs(tmp_path)
     for name, text in after_files.items():
         _touch_later(tmp_path / name, text)
@@ -125,7 +125,7 @@ def test_a_stale_directory_product_is_stale_too(tmp_path: Path) -> None:
 
 def test_snapshot_compares_inode_size_and_both_times_never_the_clock(tmp_path: Path) -> None:
     f = tmp_path / "a.out"
-    f.write_text("one")
+    f.write_text("one", encoding="utf-8")
     snap = snapshot_outputs(tmp_path)
     ino, size, mtime_ns, ctime_ns = snap["a.out"]
     assert (ino, size) == (f.stat().st_ino, 3)
@@ -134,7 +134,7 @@ def test_snapshot_compares_inode_size_and_both_times_never_the_clock(tmp_path: P
     # Replaced by rename (a new inode, same size): fresh.
     time.sleep(0.02)   # file times tick coarsely (a few ms): never write twice inside one tick
     tmp = tmp_path / "tmp"
-    tmp.write_text("two")
+    tmp.write_text("two", encoding="utf-8")
     os.replace(tmp, f)
     assert claiming.claim(_spec(), tmp_path, snap).fresh == (str(f),)
     # A file whose mtime was set back to its old value still counts as changed
@@ -142,14 +142,14 @@ def test_snapshot_compares_inode_size_and_both_times_never_the_clock(tmp_path: P
     snap = snapshot_outputs(tmp_path)
     st = f.stat()
     time.sleep(0.02)
-    f.write_text("333")
+    f.write_text("333", encoding="utf-8")
     os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
     assert claiming.claim(_spec(), tmp_path, snap).fresh == (str(f),)
 
 
 def test_the_run_directory_is_not_part_of_the_snapshot(tmp_path: Path) -> None:
     (tmp_path / ".run").mkdir()
-    (tmp_path / ".run" / "status.json").write_text("{}")
+    (tmp_path / ".run" / "status.json").write_text("{}", encoding="utf-8")
     assert snapshot_outputs(tmp_path) == {}
 
 
@@ -163,12 +163,12 @@ from tests.runtime.test_runner_judgement_p04 import (  # noqa: E402
 async def test_the_outputs_record_and_the_verdict_fields_are_written(tmp_path: Path) -> None:
     out = tmp_path / "out"
     out.mkdir()
-    (out / "old.txt").write_text("old")
+    (out / "old.txt").write_text("old", encoding="utf-8")
     spec = _runner_spec(lambda p, i, o: _plan(_write(out)),
                         outputs=(OutputDecl("result.txt", required=True), OutputDecl("old.txt")))
     result = await run_tool_process(spec, (), out, _params("run-9"), _cfg())
     assert result.status == "completed"
-    record = json.loads((out / ".run" / "outputs-run-9.json").read_text())
+    record = json.loads((out / ".run" / "outputs-run-9.json").read_text(encoding="utf-8"))
     assert record["run_id"] == "run-9"
     fresh = {e["path"]: e for e in record["outputs"]}
     assert set(fresh) == {"result.txt"}
@@ -328,3 +328,26 @@ def test_a_warning_repeated_per_charge_state_is_one_line_the_last_one() -> None:
     lines = [f"WARNING: Mixture model quality test failed for charge ({n}+)." for n in range(1, 8)]
     got = failure_words.from_log(lines + ["model complete"])
     assert got == [lines[-1]]
+
+
+def test_claiming_detects_in_place_same_size_rewrite_when_change_time_advances(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    f = tmp_path / "a.out"
+    f.write_text("one", encoding="utf-8")
+    change_ns = [1000]
+    monkeypatch.setattr(claiming.fs, "lstat_change_time_ns", lambda _p, _st: change_ns[0])
+    snap = snapshot_outputs(tmp_path)
+    st = f.stat()
+    f.write_text("two", encoding="utf-8")
+    os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
+    change_ns[0] = 2000
+    assert claiming.claim(_spec(), tmp_path, snap).fresh == (str(f),)
+
+
+def test_from_sources_normalizes_relative_path_separators(tmp_path: Path) -> None:
+    proc_dir = tmp_path / "combined" / "nested"
+    proc_dir.mkdir(parents=True)
+    (proc_dir / "err.txt").write_text("error\tdisk full\n", encoding="utf-8")
+    got = failure_words.from_sources(("combined/nested/*.txt",), tmp_path)
+    assert got == ["[combined/nested/err.txt] disk full"]

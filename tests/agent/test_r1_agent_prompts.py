@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from topdown_agent.agent.prompts import SYSTEM_PROMPT
 from topdown_agent.agent.tools.run_workflow import RunWorkflowSchema, build_run_workflow_tools
+from topdown_agent.service.specs import TOOL_SPECS
 
 
 def test_user_asking_where_a_file_is_is_an_exception_to_the_no_paths_rule() -> None:
@@ -31,13 +32,13 @@ def test_run_workflow_does_not_push_for_absolute_paths() -> None:
 def test_agent_gets_the_decoy_wiring_recipe_from_its_tool_description() -> None:
     from pathlib import Path
 
-    # L2 §10.1 moved decoy DB repair out of edit_workflow into templates skill card & runtime hooks.
+    # L2 §10.1 moved decoy DB repair out of edit_workflow into templates skill card & pack input checks.
     tpl = (Path(__file__).resolve().parents[2]
            / "topdown_agent/skills/workflow-authoring/references/templates.md").read_text(encoding="utf-8")
-    hook = (Path(__file__).resolve().parents[2]
-            / "topdown_agent/service/tooldefs/msfragger-closed/hooks.py").read_text(encoding="utf-8")
+    db_slot = next(s for s in TOOL_SPECS["msfragger-closed"].pack.meta["inputs"] if s["role"] == "database")
+    decoy_msg = next(c["message"] for c in db_slot["checks"] if c["id"] == "fasta.has_decoys")
     assert "没有诱饵" in tpl and "fp-*" in tpl and "建库步骤" in tpl
-    assert "no decoy sequences" in hook and "Add a step that builds a decoy database" in hook
+    assert "no decoy sequences" in decoy_msg and "Add a step that builds a decoy database" in decoy_msg
 
 
 def test_result_analysis_card_carries_basis_channel_and_library_checks() -> None:

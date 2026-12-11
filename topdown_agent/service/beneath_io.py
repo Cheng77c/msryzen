@@ -7,7 +7,6 @@ import json
 import logging
 import os
 import platform
-import posixpath
 import shutil
 import stat
 import sys
@@ -16,12 +15,18 @@ from collections import deque
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from pathlib import Path, PurePath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
+from topdown_agent import path_bounds
+from topdown_agent.platform_layer import fd as _fd_helpers
+
+from . import _beneath_posix, _beneath_win
+from ._beneath_posix import BeneathDirEntry as BeneathDirEntry
+
 _OS_REPLACE = os.replace
+_ACCEPT_BACKSLASH = os.name == "nt"
 
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
@@ -32,7 +37,6 @@ _RESOLVE_BENEATH = 0x08
 _OPENAT2_RESOLVE = _RESOLVE_NO_SYMLINKS | _RESOLVE_BENEATH
 _SYS_OPENAT2 = 437
 _OPENAT2_ARCHES = frozenset({"x86_64", "amd64", "aarch64", "arm64", "riscv64", "s390x", "ppc64le", "i386", "i686"})
-_MAX_SYMLINK_HOPS = 40
 
 _FORCE_FALLBACK = False
 _OPENAT2_DISABLED = False
@@ -45,10 +49,6 @@ logger = logging.getLogger(__name__)
 
 class BeneathPathError(RuntimeError):
     """Refused path escape, symlink traversal, or unsafe target beneath root."""
-
-
-class _OpenHow(ctypes.Structure):
-    _fields_ = [("flags", ctypes.c_uint64), ("mode", ctypes.c_uint64), ("resolve", ctypes.c_uint64)]
 
 
 def _get_openat2_syscall() -> Any:
@@ -74,41 +74,12 @@ def _get_openat2_syscall() -> Any:
     return _LIBC_SYSCALL
 
 
-def _probe_openat2_blocked(syscall_fn: Any, dir_fd: int) -> bool:
-    how = _OpenHow(os.O_RDONLY | _O_DIRECTORY | _NOFOLLOW, 0, _OPENAT2_RESOLVE)
-    ctypes.set_errno(0)
-    res = syscall_fn(_SYS_OPENAT2, dir_fd, b".", ctypes.byref(how), ctypes.sizeof(how))
-    if res >= 0:
-        os.close(int(res))
-        return False
-    return ctypes.get_errno() in (errno.ENOSYS, errno.EPERM, errno.EOPNOTSUPP)
-
-
 def _has_symlink_component(root_fd: int, parts: tuple[str, ...]) -> bool:
-    cur = os.dup(root_fd)
-    try:
-        for idx, part in enumerate(parts):
-            st = os.stat(part, dir_fd=cur, follow_symlinks=False)
-            if stat.S_ISLNK(st.st_mode):
-                return True
-            if idx + 1 >= len(parts) or not stat.S_ISDIR(st.st_mode):
-                return False
-            nxt = os.open(part, os.O_RDONLY | _O_DIRECTORY | _NOFOLLOW, dir_fd=cur)
-            os.close(cur)
-            cur = nxt
-    except OSError:
-        return False
-    finally:
-        os.close(cur)
-    return False
+    return _beneath_posix.has_symlink_component(root_fd, parts)
 
 
 def _map_open_error(err: int, root_fd: int, parts: tuple[str, ...]) -> Exception:
-    if err in _ELOOP_ERRNOS or err == errno.EXDEV:
-        return BeneathPathError("path refused: symlink or escape outside root")
-    if err == errno.ENOTDIR and _has_symlink_component(root_fd, parts):
-        return BeneathPathError("path refused: symlink component in directory")
-    return OSError(err, os.strerror(err))
+    return _beneath_posix.map_open_error(err, root_fd, parts, BeneathPathError)
 
 
 def _openat2_fd(root_fd: int, parts: tuple[str, ...], flags: int, mode: int,
@@ -120,7 +91,7 @@ def _openat2_fd(root_fd: int, parts: tuple[str, ...], flags: int, mode: int,
     rel_bytes = os.fsencode("/".join(parts) if parts else ".")
     effective_flags = flags | _NOFOLLOW if nofollow else flags
     how_mode = mode if (effective_flags & os.O_CREAT) else 0
-    how = _OpenHow(effective_flags, how_mode, resolve)
+    how = _beneath_posix.OpenHow(effective_flags, how_mode, resolve)
     while True:
         ctypes.set_errno(0)
         res = syscall_fn(_SYS_OPENAT2, root_fd, rel_bytes, ctypes.byref(how), ctypes.sizeof(how))
@@ -130,7 +101,7 @@ def _openat2_fd(root_fd: int, parts: tuple[str, ...], flags: int, mode: int,
         if err == errno.EINTR:
             continue
         if err in (errno.ENOSYS, errno.EOPNOTSUPP) or (
-            err == errno.EPERM and _probe_openat2_blocked(syscall_fn, root_fd)
+            err == errno.EPERM and _beneath_posix.probe_openat2_blocked(syscall_fn, root_fd)
         ):
             _OPENAT2_DISABLED = True
             if not _OPENAT2_WARNED:
@@ -142,28 +113,40 @@ def _openat2_fd(root_fd: int, parts: tuple[str, ...], flags: int, mode: int,
         raise _map_open_error(err, root_fd, parts) from None
 
 
+def _accept_backslash() -> bool:
+    return bool(_ACCEPT_BACKSLASH or os.name == "nt")
+
+
+def _has_drive_prefix(raw: str) -> bool:
+    return len(raw) >= 2 and raw[1] == ":" and raw[0].isalpha()
+
+
 def split_rel(rel: str | os.PathLike[str], *, allow_root: bool = False) -> tuple[str, ...]:
-    """Validate and split a relative POSIX subpath strictly beneath root."""
+    """Validate and split a relative subpath strictly beneath root."""
     raw = os.fspath(rel)
-    if "\x00" in raw or "\\" in raw or not raw or raw.startswith("/"):
+    if "\x00" in raw or (not _accept_backslash() and "\\" in raw) or not raw or raw.startswith("/"):
         raise BeneathPathError("path refused: empty, absolute, or invalid character")
-    if len(raw) >= 2 and raw[1] == ":" and raw[0].isalpha():
+    if _has_drive_prefix(raw):
         raise BeneathPathError("path refused: drive prefix not allowed")
-    trimmed = raw.rstrip("/") if len(raw) > 1 else raw
+    norm = raw.replace("\\", "/") if _accept_backslash() else raw
+    trimmed = norm.rstrip("/") if len(norm) > 1 else norm
     if trimmed == ".":
         if allow_root:
             return ()
         raise BeneathPathError("path refused: '.' not allowed")
     segs = trimmed.split("/")
-    if any(seg in ("", ".", "..") for seg in segs):
+    if any(seg in ("", ".", "..") or _has_drive_prefix(seg) for seg in segs):
         raise BeneathPathError("path refused: unsafe segment")
     return tuple(segs)
 
 
-def _tail_beneath_root(root_parts: tuple[str, ...], target_parts: tuple[str, ...], *, allow_root: bool) -> str | None:
+def _tail_beneath_root(
+    root_parts: tuple[str, ...], target_parts: tuple[str, ...], *,
+    allow_root: bool, orig_parts: tuple[str, ...] | None = None,
+) -> str | None:
     if len(target_parts) < len(root_parts) or target_parts[:len(root_parts)] != root_parts:
         return None
-    if tail := target_parts[len(root_parts):]:
+    if tail := (orig_parts or target_parts)[len(root_parts):]:
         return "/".join(split_rel("/".join(tail)))
     if allow_root:
         return "."
@@ -173,28 +156,27 @@ def _tail_beneath_root(root_parts: tuple[str, ...], target_parts: tuple[str, ...
 def rel_from_path(root: str | os.PathLike[str], target: str | os.PathLike[str], *, allow_root: bool = False) -> str:
     """Compute relative path from *root* to *target* without resolving target symlinks."""
     raw_t = os.fspath(target)
-    if "\x00" in raw_t or "\\" in raw_t:
+    if "\x00" in raw_t or (not _accept_backslash() and "\\" in raw_t):
         raise BeneathPathError("path refused: invalid character")
-    raw_segs = [s for s in raw_t.split("/") if s]
-    if ".." in raw_segs or "." in raw_segs:
+    norm_t = raw_t.replace("\\", "/") if _accept_backslash() else raw_t
+    if ".." in (segs := [s for s in norm_t.split("/") if s]) or "." in segs:
         raise BeneathPathError("path refused: dot segment in path")
-    t_parts = PurePath(raw_t).parts
+    orig_parts = _split_pure_parts(raw_t)
+    t_parts = _norm_parts(orig_parts)
     for candidate_root in (os.fspath(root), os.path.realpath(os.fspath(root))):
-        matched = _tail_beneath_root(PurePath(candidate_root).parts, t_parts, allow_root=allow_root)
+        matched = _tail_beneath_root(
+            _norm_parts(_split_pure_parts(candidate_root)), t_parts, allow_root=allow_root, orig_parts=orig_parts,
+        )
         if matched is not None:
             return matched
-    real_root = _posix_realpath(root)
+    real_root = _norm_cmp(_posix_realpath(root))
     stop = len(t_parts) + (1 if allow_root and not os.path.islink(raw_t) else 0)
     for idx in range(2, stop):
-        if _posix_realpath(str(PurePath(*t_parts[:idx]))) == real_root:
-            return "." if idx == len(t_parts) else "/".join(split_rel("/".join(t_parts[idx:])))
+        if _norm_cmp(_posix_realpath(str(PurePath(*orig_parts[:idx])))) == real_root:
+            return "." if idx == len(orig_parts) else "/".join(split_rel("/".join(orig_parts[idx:])))
     raise BeneathPathError("path refused: target outside root")
-
-
 def _posix_realpath(path: str | os.PathLike[str]) -> str:
     return os.path.realpath(os.fspath(path), strict=False)
-
-
 def _state_root_dir() -> Path:
     global _ORIG_PRODUCT_SECRETS
     from ..config import settings
@@ -281,16 +263,31 @@ def strip_link_ancestors(root: Path, is_link_fn: Callable[[str | os.PathLike[str
     return cur
 
 
+def _norm_cmp(val: str) -> str:
+    return os.path.normcase(val) if _accept_backslash() else val
+
+
+def _norm_parts(parts: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(p.lower() for p in parts) if _accept_backslash() else parts
+
+
+def _split_pure_parts(raw: str) -> tuple[str, ...]:
+    return PureWindowsPath(raw).parts if _accept_backslash() else PurePath(raw).parts
+
+
 def _anchor_rel_parts(abs_anchor: str, real_anchor: str, abs_target: str) -> tuple[str, ...] | None:
-    t_parts = PurePath(abs_target).parts
+    raw_parts = PurePath(abs_target).parts
+    t_parts = _norm_parts(raw_parts)
     for base in (abs_anchor, real_anchor):
-        b_parts = PurePath(base).parts
+        b_parts = _norm_parts(PurePath(base).parts)
         if len(t_parts) >= len(b_parts) and t_parts[:len(b_parts)] == b_parts:
-            return t_parts[len(b_parts):]
+            return raw_parts[len(b_parts):]
     return None
 
 
 def _open_anchor_fd(real_anchor: str, *, create: bool, mode: int) -> int:
+    if not _fd_helpers.use_dir_fd():
+        return _beneath_win.open_anchor_fd(real_anchor, create=create, mode=mode)
     if create and not os.path.lexists(real_anchor):
         os.makedirs(real_anchor, mode=mode, exist_ok=True)
     try:
@@ -330,7 +327,7 @@ def _open_root_fd(root: str | os.PathLike[str] | int,
     try:
         fd = _openat2_fd(afd, parts, os.O_RDONLY | _O_DIRECTORY, 0)
         if fd is None:
-            fd = _open_stepwise(afd, parts, os.O_RDONLY | _O_DIRECTORY, 0)
+            fd = _open_stepwise(afd, parts, os.O_RDONLY | _O_DIRECTORY, 0, is_dir=True)
     except OSError as exc:
         if exc.errno in _ELOOP_ERRNOS or exc.errno == errno.ENOTDIR:
             raise BeneathPathError("root refused: symlink or non-directory") from exc
@@ -353,7 +350,11 @@ def open_root(root: str | os.PathLike[str] | int,
             os.close(fd)
 
 
-def _open_stepwise(root_fd: int, parts: tuple[str, ...], flags: int, mode: int, *, dir_mode: int = 0o755) -> int:
+def _open_stepwise(
+    root_fd: int, parts: tuple[str, ...], flags: int, mode: int, *, dir_mode: int = 0o755, is_dir: bool = False,
+) -> int:
+    if not _fd_helpers.use_dir_fd():
+        return _beneath_win.open_stepwise(root_fd, parts, flags, mode, is_dir=is_dir)
     if not parts:
         return os.open(".", flags | _NOFOLLOW, mode, dir_fd=root_fd)
     cur = os.dup(root_fd)
@@ -384,6 +385,8 @@ def _open_or_mkdir_child(cur: int, part: str, root_fd: int, parts: tuple[str, ..
 
 
 def _ensure_dir_parts(root_fd: int, parts: tuple[str, ...], dir_mode: int = 0o755) -> int:
+    if not _fd_helpers.use_dir_fd():
+        return _beneath_win.ensure_dir_parts(root_fd, parts, dir_mode)
     cur = os.dup(root_fd)
     try:
         for part in parts:
@@ -426,47 +429,16 @@ def open_read(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str]) -
     return open_file(root, rel, os.O_RDONLY)
 
 
-def _resolve_beneath_symlink(stack: list[int], queue: deque[str], part: str, root_fd: int, root_real: str) -> None:
-    target = os.readlink(part, dir_fd=stack[-1])
-    if "\x00" in target or "\\" in target:
-        raise BeneathPathError("path refused: invalid symlink target")
-    if os.path.isabs(target):
-        norm = posixpath.normpath(target)
-        if (tail := _tail_beneath_root(PurePath(root_real).parts, PurePath(norm).parts, allow_root=True)) is None:
-            raise BeneathPathError("path refused: symlink escapes root")
-        while stack:
-            os.close(stack.pop())
-        stack.append(os.dup(root_fd))
-        segs: tuple[str, ...] = () if tail == "." else tuple(tail.split("/"))
-    else:
-        segs = tuple(s for s in target.split("/") if s and s != ".")
-    queue.extendleft(reversed(segs))
-
-
 def _step_beneath_segment(stack: list[int], queue: deque[str], part: str, root_fd: int,
                         root_real: str, hops: int) -> tuple[int, tuple[int, str] | None]:
-    if part in ("", "."):
-        return hops, None
-    if part == "..":
-        if len(stack) <= 1:
-            raise BeneathPathError("path refused: symlink escapes root")
-        os.close(stack.pop())
-        return hops, None
-    st = os.stat(part, dir_fd=stack[-1], follow_symlinks=False)
-    if stat.S_ISLNK(st.st_mode):
-        if hops + 1 > _MAX_SYMLINK_HOPS:
-            raise BeneathPathError("path refused: symlink loop")
-        _resolve_beneath_symlink(stack, queue, part, root_fd, root_real)
-        return hops + 1, None
-    if not queue:
-        return hops, (stack[-1], part)
-    stack.append(os.open(part, os.O_RDONLY | _O_DIRECTORY | _NOFOLLOW, dir_fd=stack[-1]))
-    return hops, None
+    return _beneath_posix.step_beneath_segment(stack, queue, part, root_fd, root_real, hops)
 
 
 def _beneath_op(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str], *, open_flags: int | None) -> Any:
     parts = split_rel(rel, allow_root=open_flags is None)
     with open_root(root) as rfd:
+        if not _fd_helpers.use_dir_fd():
+            return _beneath_win.beneath_op(rfd, parts, open_flags=open_flags)
         if not parts:
             return os.fstat(rfd)
         at_flags = _O_PATH if open_flags is None else open_flags
@@ -525,7 +497,7 @@ def open_dir(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str] = "
         if mkdir_parents and parts:
             return _ensure_dir_parts(rfd, parts, dir_mode=mode)
         fd = _openat2_fd(rfd, parts, os.O_RDONLY | _O_DIRECTORY, 0)
-        return fd if fd is not None else _open_stepwise(rfd, parts, os.O_RDONLY | _O_DIRECTORY, 0)
+        return fd if fd is not None else _open_stepwise(rfd, parts, os.O_RDONLY | _O_DIRECTORY, 0, is_dir=True)
 
 
 def mkdir_p(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str], *, mode: int = 0o755,
@@ -567,6 +539,9 @@ def _atomic_replace_child(
     leaf = parts[-1]
     tmp_name = f".{leaf}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
     try:
+        if not _fd_helpers.use_dir_fd():
+            _beneath_win.atomic_replace_child(parent_fd, leaf, mode, write_fn, _OS_REPLACE, tmp_name)
+            return
         _assert_not_symlink_leaf(parent_fd, leaf)
         fd = os.open(tmp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _NOFOLLOW, mode, dir_fd=parent_fd)
         try:
@@ -577,7 +552,8 @@ def _atomic_replace_child(
         _OS_REPLACE(tmp_name, leaf, src_dir_fd=parent_fd, dst_dir_fd=parent_fd)
     except BaseException:
         with suppress(OSError):
-            os.unlink(tmp_name, dir_fd=parent_fd)
+            if _fd_helpers.use_dir_fd():
+                os.unlink(tmp_name, dir_fd=parent_fd)
         raise
     finally:
         os.close(parent_fd)
@@ -624,8 +600,10 @@ def write_final_records(output_dir: str | os.PathLike[str], execution: dict[str,
 def copy_into_beneath(src: str | os.PathLike[str], root: str | os.PathLike[str] | int, rel: str | os.PathLike[str], *,
                       follow_src: bool = True, mode: int | None = 0o644, preserve_stat: bool = False) -> None:
     """Copy file *src* into *rel* beneath *root* without following symlinks in *root*."""
+    if not follow_src and not _fd_helpers.use_dir_fd() and path_bounds.is_link_or_junction(src):
+        raise BeneathPathError("source refused: symlink")
     try:
-        src_fd = os.open(os.fspath(src), os.O_RDONLY | (0 if follow_src else _NOFOLLOW))
+        src_fd = os.open(os.fspath(src), os.O_RDONLY | getattr(os, "O_BINARY", 0) | (0 if follow_src else _NOFOLLOW))
     except OSError as exc:
         if not follow_src and exc.errno in _ELOOP_ERRNOS:
             raise BeneathPathError("source refused: symlink") from exc
@@ -639,7 +617,7 @@ def copy_into_beneath(src: str | os.PathLike[str], root: str | os.PathLike[str] 
         def _copy(dst_fd: int) -> None:
             with os.fdopen(src_fd, "rb", closefd=False) as fin, os.fdopen(dst_fd, "wb", closefd=False) as fout:
                 shutil.copyfileobj(fin, fout, 1024 * 1024)
-            if preserve_stat:
+            if preserve_stat and os.utime in os.supports_fd:
                 os.utime(dst_fd, ns=(src_st.st_atime_ns, src_st.st_mtime_ns))
 
         _atomic_replace_child(root, rel, eff_mode, True, _copy)
@@ -647,31 +625,48 @@ def copy_into_beneath(src: str | os.PathLike[str], root: str | os.PathLike[str] 
         os.close(src_fd)
 
 
-@dataclass(frozen=True)
-class BeneathDirEntry:
-    """Metadata snapshot of a directory entry captured before closing its parent fd."""
-
-    name: str
-    path: str
-    _lstat: os.stat_result
-
-    def is_symlink(self) -> bool: return stat.S_ISLNK(self._lstat.st_mode)
-    def is_dir(self, *, follow_symlinks: bool = False) -> bool:
-        ok = stat.S_ISDIR(self._lstat.st_mode)
-        return ok if not follow_symlinks else (not self.is_symlink() and ok)
-    def is_file(self, *, follow_symlinks: bool = False) -> bool:
-        ok = stat.S_ISREG(self._lstat.st_mode)
-        return ok if not follow_symlinks else (not self.is_symlink() and ok)
-    def stat(self, *, follow_symlinks: bool = False) -> os.stat_result:
-        return os.stat(self.path, follow_symlinks=True) if follow_symlinks else self._lstat
-
-
 def _snapshot_entry(entry: os.DirEntry[str], base_dir: str | None) -> BeneathDirEntry | None:
+    return _beneath_posix.snapshot_entry(entry, base_dir)
+
+
+def scandir_fd(dfd: int) -> Any:
+    """Return an ``os.scandir`` context manager over directory handle *dfd*."""
+    return os.scandir(dfd) if _fd_helpers.use_dir_fd() else _beneath_win.scandir_fd(dfd)
+
+
+def fstat_fd(fd: int) -> os.stat_result:
+    """Stat open file/directory handle *fd* cleanly across platforms."""
+    return os.fstat(fd) if _fd_helpers.use_dir_fd() else _beneath_win.fstat_fd(fd)
+
+
+def mkdir_child(parent_fd: int, name: str, mode: int = 0o755) -> None:
+    """Create direct subdirectory *name* under held *parent_fd*."""
+    if _fd_helpers.use_dir_fd():
+        os.mkdir(name, mode, dir_fd=parent_fd)
+    else:
+        _beneath_win.mkdir_child(parent_fd, name, mode)
+
+
+def rmdir_child(parent_fd: int, name: str, *, repair_dir_perm: bool = False) -> None:
+    """Remove empty subdirectory *name* under held *parent_fd*."""
+    if not _fd_helpers.use_dir_fd():
+        _beneath_win.rmdir_child(parent_fd, name, repair_dir_perm=repair_dir_perm)
+        return
     try:
-        st = entry.stat(follow_symlinks=False)
-    except FileNotFoundError:
-        return None
-    return BeneathDirEntry(entry.name, os.path.join(base_dir, entry.name) if base_dir is not None else entry.name, st)
+        os.rmdir(name, dir_fd=parent_fd)
+    except PermissionError:
+        if not repair_dir_perm:
+            raise
+        os.fchmod(parent_fd, stat.S_IMODE(os.fstat(parent_fd).st_mode) | stat.S_IWUSR | stat.S_IXUSR)
+        os.rmdir(name, dir_fd=parent_fd)
+
+
+def rename_child(src_parent_fd: int, src_name: str, dst_parent_fd: int, dst_name: str) -> None:
+    """Rename direct child *src_name* under *src_parent_fd* to *dst_name* under *dst_parent_fd*."""
+    if _fd_helpers.use_dir_fd():
+        os.rename(src_name, dst_name, src_dir_fd=src_parent_fd, dst_dir_fd=dst_parent_fd)
+    else:
+        _beneath_win.rename_child(src_parent_fd, src_name, dst_parent_fd, dst_name)
 
 
 def listdir(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str] = ".") -> list[BeneathDirEntry]:
@@ -682,7 +677,7 @@ def listdir(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str] = ".
         base_dir = os.fspath(root) if not parts else os.path.join(os.fspath(root), *parts)
     fd = open_dir(root, rel)
     try:
-        with os.scandir(fd) as it:
+        with scandir_fd(fd) as it:
             return [s for entry in it if (s := _snapshot_entry(entry, base_dir)) is not None]
     finally:
         os.close(fd)
@@ -692,11 +687,15 @@ def stat_entry(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str], 
                follow: bool = False) -> os.stat_result:
     """Stat *rel* beneath *root* using an open parent directory descriptor."""
     parts = split_rel(rel, allow_root=True)
-    pfd = open_dir(root, "/".join(parts[:-1]) if len(parts) > 1 else ".")
+    owned = not (isinstance(root, int) and len(parts) <= 1)
+    pfd = open_dir(root, "/".join(parts[:-1]) if len(parts) > 1 else ".") if owned else int(root)
     try:
+        if not _fd_helpers.use_dir_fd():
+            return _beneath_win.stat_entry(pfd, parts[-1] if parts else None, follow=follow)
         return os.fstat(pfd) if not parts else os.stat(parts[-1], dir_fd=pfd, follow_symlinks=follow)
     finally:
-        os.close(pfd)
+        if owned:
+            os.close(pfd)
 
 
 def readlink_entry(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str]) -> str:
@@ -704,6 +703,8 @@ def readlink_entry(root: str | os.PathLike[str] | int, rel: str | os.PathLike[st
     parts = split_rel(rel)
     pfd = open_dir(root, "/".join(parts[:-1]) if len(parts) > 1 else ".")
     try:
+        if not _fd_helpers.use_dir_fd():
+            return _beneath_win.readlink_entry(pfd, parts[-1])
         if not stat.S_ISLNK(os.stat(parts[-1], dir_fd=pfd, follow_symlinks=False).st_mode):
             raise BeneathPathError("target refused: not a symlink")
         return os.readlink(parts[-1], dir_fd=pfd)
@@ -724,13 +725,16 @@ def drop_entry(root: str | os.PathLike[str] | int, rel: str | os.PathLike[str], 
 
 def drop_child(parent_fd: int, name: str, *, repair_dir_perm: bool = False) -> None:
     """Unlink child *name* directly under open *parent_fd*."""
+    if not _fd_helpers.use_dir_fd():
+        _beneath_win.drop_child(parent_fd, name, repair_dir_perm=repair_dir_perm)
+        return
     try:
         os.unlink(name, dir_fd=parent_fd)
     except PermissionError:
         if not repair_dir_perm:
             raise
         st = os.fstat(parent_fd)
-        os.fchmod(parent_fd, stat.S_IMODE(st.st_mode) | stat.S_IWUSR | stat.S_IXUSR)
+        getattr(os, "fchmod", lambda *_a: None)(parent_fd, stat.S_IMODE(st.st_mode) | stat.S_IWUSR | stat.S_IXUSR)
         os.unlink(name, dir_fd=parent_fd)
 
 
@@ -752,6 +756,8 @@ def _repair_dir_fd(parent_fd: int, name: str) -> bool:
 
 
 def _open_child_dir_for_walk(parent_fd: int, name: str, *, repair_dir_perms: bool) -> int:
+    if not _fd_helpers.use_dir_fd():
+        return _beneath_win.open_child_dir_for_walk(parent_fd, name, repair_dir_perms=repair_dir_perms)
     try:
         fd = os.open(name, os.O_RDONLY | _O_DIRECTORY | _NOFOLLOW, dir_fd=parent_fd)
     except PermissionError:
@@ -761,26 +767,19 @@ def _open_child_dir_for_walk(parent_fd: int, name: str, *, repair_dir_perms: boo
     if repair_dir_perms:
         need = stat.S_IRUSR | stat.S_IXUSR
         if (mode := stat.S_IMODE(os.fstat(fd).st_mode)) & need != need:
-            with suppress(OSError):
+            with suppress(OSError, AttributeError):
                 os.fchmod(fd, mode | need)
     return fd
 
 
-def _collect_walk_children(
-    dfd: int, rel: str, entries: list[os.DirEntry[str]],
-    skip_names: frozenset[str], repair_dir_perms: bool, on_unreadable: Callable[[str, OSError], None] | None,
-) -> list[tuple[int, str]]:
-    children: list[tuple[int, str]] = []
-    for entry in reversed(entries):
-        if entry.name in skip_names or not entry.is_dir(follow_symlinks=False):
-            continue
-        child_rel = entry.name if rel == "." else f"{rel}/{entry.name}"
-        try:
-            children.append((_open_child_dir_for_walk(dfd, entry.name, repair_dir_perms=repair_dir_perms), child_rel))
-        except OSError as exc:
-            if on_unreadable is not None:
-                on_unreadable(child_rel, exc)
-    return children
+def _read_scandir_entries(dfd: int) -> list[os.DirEntry[str]]:
+    with scandir_fd(dfd) as it:
+        return list(it)
+
+
+def has_link_entry(dfd: int, base_dir: Path) -> bool:
+    """Return True if any direct entry in *dfd* is a symlink or Windows junction."""
+    return any(_beneath_win.is_link_entry(base_dir, e.name) for e in _read_scandir_entries(dfd))
 
 
 def walk_fd(
@@ -793,8 +792,9 @@ def walk_fd(
         while stack:
             dfd, rel = stack.pop()
             try:
-                entries = list(os.scandir(dfd))
+                entries = _read_scandir_entries(dfd)
                 yield dfd, rel, entries
-                stack.extend(_collect_walk_children(dfd, rel, entries, skip_names, repair_dir_perms, on_unreadable))
+                opts = (skip_names, repair_dir_perms, on_unreadable, _open_child_dir_for_walk)
+                stack.extend(_beneath_posix.collect_walk_children(dfd, rel, entries, opts))
             finally:
                 os.close(dfd)

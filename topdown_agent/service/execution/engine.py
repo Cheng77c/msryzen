@@ -15,8 +15,8 @@ from topdown_agent.path_bounds import is_link_or_junction, str_within
 from topdown_agent.runtime import task_lifecycle
 from topdown_agent.runtime.models import InputSpec
 
-from .. import beneath_io, hookkit, sandbox, stepplan, toolsandbox_host, toolsandbox_mounts
-from ..models import ToolResult, ToolServiceConfig
+from .. import beneath_io, hookkit, sandbox, stepplan, toolsandbox, toolsandbox_host, toolsandbox_mounts
+from ..models import InputError, ParamError, ToolResult, ToolServiceConfig
 from ..specs import ToolSpec
 from . import build, judge, launch, monitor, post, results, stage
 from .context import RunConfig, RunContext, _emit_progress, _inventory_thread
@@ -100,8 +100,8 @@ def _is_harmless_missing_staged(rel: str, parent_fd: int, name: str, ctx_spec: _
     if expected is None:
         return False
     try:
-        actual_link = os.readlink(name, dir_fd=parent_fd)
-    except OSError:
+        actual_link = beneath_io.readlink_entry(parent_fd, name)
+    except (OSError, beneath_io.BeneathPathError):
         return False
     if actual_link != expected:
         return False
@@ -117,8 +117,8 @@ def _keep_output_link(parent_fd: int, name: str, rel: str, ctx_spec: _SanitizeSp
     if ".run" in Path(rel).parts or rel in ctx_spec.forbidden or rel in ctx_spec.forged_rels:
         return False
     try:
-        actual_link = os.readlink(name, dir_fd=parent_fd)
-    except OSError:
+        actual_link = beneath_io.readlink_entry(parent_fd, name)
+    except (OSError, beneath_io.BeneathPathError):
         return False
     entry = os.path.join(ctx_spec.out_real, rel)
     resolved = _resolved_existing_target(parent_fd, name, entry)
@@ -139,9 +139,9 @@ def _keep_output_link(parent_fd: int, name: str, rel: str, ctx_spec: _SanitizeSp
 
 def _resolved_existing_target(parent_fd: int, name: str, entry: str) -> str:
     try:
-        os.stat(name, dir_fd=parent_fd, follow_symlinks=True)
+        beneath_io.stat_entry(parent_fd, name, follow=True)
         return os.path.realpath(entry)
-    except OSError:
+    except (OSError, beneath_io.BeneathPathError):
         return ""
 
 
@@ -427,6 +427,21 @@ def _snapshot_builtin_build_links(ctx: RunContext, host_links: _HostLinkMap) -> 
     _record_host_links(ctx, found, host_links)
 
 
+async def _wrapper_validate(ctx: RunContext) -> ToolResult | None:
+    """Run a wrapper's ``run.validate`` script: after approval, before the first step,
+    never in the preview (which starts no process). Other failures propagate."""
+    if not toolsandbox.is_wrapper_pack(ctx.cfg.spec):
+        return None
+    from ..executors import script as wrapper_exec
+
+    inputs = tuple(Path(s.path) for s in ctx.cfg.input_specs)
+    try:
+        await asyncio.to_thread(wrapper_exec.validate_wrapper_inputs, ctx.cfg.spec, inputs, ctx.runtime_params)
+    except (InputError, ParamError) as exc:
+        return results.wrapper_error_result(ctx, exc, None)
+    return None
+
+
 async def _execute_lifecycle(ctx: RunContext, host_links: _HostLinkMap) -> ToolResult:
     if (pre_err := await _sanitize_ctx_outputs(ctx, host_links, pre_run=True)) is not None:
         return pre_err
@@ -445,6 +460,8 @@ async def _execute_lifecycle(ctx: RunContext, host_links: _HostLinkMap) -> ToolR
     await launch.configure_runtime(ctx)
     if (gated := await launch.wait_receipt_gate(ctx)) is not None:
         return gated
+    if (refused := await _wrapper_validate(ctx)) is not None:
+        return refused
     if (step_err := await _run_steps(ctx, host_links)) is not None:
         return step_err
     if (post_err := await _sanitize_ctx_outputs(ctx, host_links)) is not None:
@@ -502,6 +519,54 @@ async def _prepare_host_links(ctx: RunContext, host_links: _HostLinkMap) -> Tool
     return None
 
 
+def _uncancel_current_task() -> None:
+    current_task = asyncio.current_task()
+    while current_task is not None and current_task.cancelling():
+        current_task.uncancel()
+
+
+async def _cancel_before_launch(
+    cfg: RunConfig, ctx: RunContext | None, params: dict[str, Any], execution: dict[str, Any],
+) -> ToolResult:
+    _uncancel_current_task()
+    if ctx is None:
+        pre_ctx = RunContext.open_run(cfg, {**params, "binary_path": params.get("binary_path", "")}, execution)
+        return await results.cancelled(pre_ctx, during_staging=True, stopped=task_lifecycle.shutting_down())
+    try:
+        with beneath_io.anchor_scope(ctx.runtime_params.get("_workspace_root")):
+            await stage.cleanup_staged(ctx)
+    finally:
+        if ctx.log_fh is not None:
+            with suppress(Exception):
+                await asyncio.to_thread(ctx.log_fh.close)
+    return await results.cancelled(ctx, during_staging=True, stopped=task_lifecycle.shutting_down())
+
+
+async def _prepare_step_context(
+    cfg: RunConfig, params: dict[str, Any], execution: dict[str, Any], host_links: _HostLinkMap,
+) -> tuple[RunContext | None, ToolResult | None]:
+    ctx: RunContext | None = None
+    ws_param = params.get("_workspace_root")
+    out_abs = os.path.abspath(os.fspath(cfg.output_root))
+    anchor = (ws_param if ws_param and beneath_io._best_anchor_match(out_abs, (Path(ws_param),)) is not None else None)
+    try:
+        with beneath_io.anchor_scope(ws_param):
+            await asyncio.to_thread(beneath_io.ensure_root_dir, cfg.output_root, anchor=anchor)
+            ctx = RunContext.open_run(cfg, params, execution)
+            if (staged_err := await stage.prepare_step_inputs(ctx)) is not None:
+                return None, staged_err
+            if (link_err := await _prepare_host_links(ctx, host_links)) is not None:
+                return None, link_err
+            log_fh, log_err = await _prepare_log_fh(ctx, params, execution, cfg.extra_ro)
+            if log_err is not None:
+                return None, log_err
+            started = ctx.mark_started(launch._tool_env(cfg.config, cfg.spec), log_fh)
+            await _emit_progress(cfg.on_progress, started)
+            return ctx, None
+    except asyncio.CancelledError:
+        return None, await _cancel_before_launch(cfg, ctx, params, execution)
+
+
 async def run_step(
     spec: ToolSpec,
     input_specs: tuple[InputSpec, ...],
@@ -513,26 +578,23 @@ async def run_step(
 ) -> ToolResult:
     """Execute one tool run from staging through judging, preserving cleanup invariants."""
     output_root = Path(output_dir)
-    if (out_err := await _refuse_invalid_output(
-            spec, output_root, params, kw.get("extra_ro", ()), execution=execution)) is not None:
-        return out_err
-    ws_param = params.get("_workspace_root")
-    out_abs = os.path.abspath(os.fspath(output_root))
-    anchor = (ws_param if ws_param and beneath_io._best_anchor_match(out_abs, (Path(ws_param),)) is not None else None)
-    with beneath_io.anchor_scope(ws_param):
-        await asyncio.to_thread(beneath_io.ensure_root_dir, output_root, anchor=anchor)
-        cfg = RunConfig.from_kwargs(spec, input_specs, output_root, config, kw)
-        ctx = RunContext.open_run(cfg, params, execution)
-        if (staged_err := await stage.prepare_step_inputs(ctx)) is not None:
-            return staged_err
-        host_links: _HostLinkMap = {}
-        if (link_err := await _prepare_host_links(ctx, host_links)) is not None:
-            return link_err
-        log_fh, log_err = await _prepare_log_fh(ctx, params, execution, tuple(kw.get("extra_ro", ())))
-        if log_err is not None:
-            return log_err
-        started = ctx.mark_started(launch._tool_env(config, spec), log_fh)
-        await _emit_progress(cfg.on_progress, started)
+    extra_ro = tuple(kw.get("extra_ro", ()))
+    try:
+        if (out_err := await _refuse_invalid_output(
+                spec, output_root, params, extra_ro, execution=execution)) is not None:
+            return out_err
+    except asyncio.CancelledError:
+        pre_cfg = RunConfig(
+            spec=spec, input_specs=input_specs, output_root=output_root,
+            config=config, on_progress=kw.get("on_progress"),
+        )
+        return await _cancel_before_launch(pre_cfg, None, params, execution)
+    cfg = RunConfig.from_kwargs(spec, input_specs, output_root, config, kw)
+    host_links: _HostLinkMap = {}
+    ctx, early_err = await _prepare_step_context(cfg, params, execution, host_links)
+    if early_err is not None:
+        return early_err
+    assert ctx is not None
     return await _run_guarded_lifecycle(ctx, config, host_links)
 
 
@@ -541,9 +603,7 @@ async def _run_guarded_lifecycle(ctx: RunContext, config: ToolServiceConfig, hos
         try:
             return _apply_symlink_refusal(ctx, await _execute_lifecycle(ctx, host_links))
         except asyncio.CancelledError:
-            current_task = asyncio.current_task()
-            while current_task is not None and current_task.cancelling():
-                current_task.uncancel()
+            _uncancel_current_task()
             if ctx.handle is not None:
                 await launch._stop(ctx.handle, ctx.reader, config.kill_grace_seconds)
             await _sanitize_ctx_outputs(ctx, host_links)

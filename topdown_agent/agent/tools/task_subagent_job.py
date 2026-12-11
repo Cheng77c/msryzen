@@ -51,7 +51,7 @@ _EXEC_TIMEOUT_SPEC = (
     "EXEC_TIMEOUT",
     "Sub-agent execution timed out.",
     "Resume via task(profile='integrate_tool', tool_name=...) within the 3-delegation limit to finish drafting "
-    "tool.yaml and pass check; do not run integration in bash or call register_toolpack prematurely.",
+    "suite.yml and meta.yml and pass check; do not run integration in bash or call register_toolpack prematurely.",
 )
 _OUTCOME_ERRORS: dict[str, tuple[str, str, str, str]] = {
     "blocked": (run_table.FAILED, "SUBAGENT_FAILED", "Sub-agent stopped on model error.", "Inspect data."),
@@ -186,10 +186,12 @@ def _envelope_for_outcome(
 
 
 def _should_auto_resume(loop_ctx: _LoopContext, contract: dict[str, Any], stop_reason: str) -> bool:
-    """Return True when a partial non-error integration run still lacks valid tool.yaml or check."""
+    """Return True when a partial non-error integration run still lacks valid pack manifest or check."""
+    from topdown_agent.service import toolpacks
+
     if stop_reason in _OUTCOME_ERRORS or contract.get("status") != "partial" or task_lifecycle.shutting_down():
         return False
-    has_yaml = (loop_ctx.tracker.draft_dir / "tool.yaml").is_file()
+    has_yaml = toolpacks.has_draft_manifest(loop_ctx.tracker.draft_dir)
     chk = contract.get("check") if isinstance(contract.get("check"), dict) else None
     check_ok = bool(chk and chk.get("ready_to_register")) and not loop_ctx.tracker.draft_modified_after_check
     return not (has_yaml and check_ok)
@@ -253,7 +255,7 @@ def _build_resume_spec(
         subtools=subtools, allowed_names=set(subtools), tracker=new_tr,
         parent_state=dict(spec.loop_ctx.parent_state), sub_cfg=new_sub_cfg,
         hooks=spec.loop_ctx.hooks, ws_real_str=spec.loop_ctx.ws_real_str,
-        tool_name=spec.loop_ctx.tool_name, prof=spec.loop_ctx.prof,
+        tool_name=spec.loop_ctx.tool_name, prof=spec.loop_ctx.prof, adapter=spec.loop_ctx.adapter,
     )
     summary = _auto_resume_prior_summary(prior_contract, prior_run_id, attempt)
     new_history = _build_initial_messages(new_req, old_tr.ws_real, spec.loop_ctx.prof, prior_summary=summary)

@@ -1,6 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Message } from "@langchain/langgraph-sdk";
+import {
+  loadRegistry,
+  resetToolRegistry,
+  type RegistryTool,
+} from "@/lib/tool-registry/registry";
 
 const { submit, setBranch, toastError } = vi.hoisted(() => ({
   submit: vi.fn(),
@@ -187,5 +192,99 @@ describe("HumanMessage 编辑提交", () => {
     expect(pill).toHaveTextContent("deadbeef");
     expect(container.querySelector("p")).toBeNull();
     expect(screen.queryByText(/\[User action\]/)).not.toBeInTheDocument();
+  });
+
+  describe("reactive tool labels inside memoized HumanMessage", () => {
+    afterEach(() => {
+      cleanup();
+      resetToolRegistry();
+      vi.unstubAllGlobals();
+    });
+
+    it("updates node_context and platform_action tool labels when registry loads without prop changes", async () => {
+      const tools: RegistryTool[] = [
+        {
+          name: "msconvert",
+          label: "MSConvert",
+          summary: "",
+          family: ["convert"],
+          version: "1",
+          origin: "builtin",
+          available: true,
+          unavailable_reason: null,
+          multi_parent: "single",
+          inputs: [],
+          outputs: [],
+        },
+        {
+          name: "toppic",
+          label: "TopPIC",
+          summary: "",
+          family: ["top-down"],
+          version: "1",
+          origin: "builtin",
+          available: true,
+          unavailable_reason: null,
+          multi_parent: "single",
+          inputs: [],
+          outputs: [],
+        },
+      ];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: RequestInfo | URL) =>
+          /\/api\/tools(\?|$)/.test(String(input))
+            ? ({ ok: true, json: async () => ({ rev: "r1", tools, invalid: [] }) } as Response)
+            : ({ ok: false, status: 404 } as Response),
+        ),
+      );
+
+      const nodeMsg = {
+        type: "human",
+        id: "m-node-reactive",
+        content: "Check output",
+        additional_kwargs: {
+          node_context: { node_id: "abcd1234-9999", tool: "msconvert", status: "COMPLETED" },
+          display_text: "Check output",
+        },
+      } as unknown as Message;
+
+      const actionMsg = {
+        type: "human",
+        id: "m-action-reactive",
+        content: "[User action]",
+        additional_kwargs: {
+          platform_action: {
+            kind: "analyze_node",
+            node_id: "deadbeef-1234",
+            tool: "toppic",
+            status: "COMPLETED",
+          },
+          display_text: "分析节点结果",
+        },
+      } as unknown as Message;
+
+      const { rerender } = render(
+        <>
+          <HumanMessage message={nodeMsg} isLoading={false} />
+          <HumanMessage message={actionMsg} isLoading={false} />
+        </>,
+      );
+
+      expect(screen.getByText(/msconvert/)).toBeInTheDocument();
+      expect(screen.getByTestId("platform-action-pill")).toHaveTextContent("toppic");
+
+      await act(() => loadRegistry("t1"));
+      // Re-render parent with identical message refs: memo must not hold stale raw ids.
+      rerender(
+        <>
+          <HumanMessage message={nodeMsg} isLoading={false} />
+          <HumanMessage message={actionMsg} isLoading={false} />
+        </>,
+      );
+
+      expect(screen.getByText(/MSConvert/)).toBeInTheDocument();
+      expect(screen.getByTestId("platform-action-pill")).toHaveTextContent("TopPIC");
+    });
   });
 });

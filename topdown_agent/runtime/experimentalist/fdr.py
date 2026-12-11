@@ -1,39 +1,59 @@
 """Fixed 1% target-decoy FDR policy + scorer (FR-1 / FR-2 / FR-8).
 
-TopPIC ships built-in shuffled-decoy FDR. We force it on, lock the cutoff/decoy
-flags out of the agent's search space, and always count proteoforms at a FIXED
-1% target-decoy FDR — decoupled from whatever cutoff a run happened to use.
-This kills the reward-hacking path of "relax the cutoff to inflate the count".
+The search engine ships built-in shuffled-decoy FDR. We force it on, lock the
+cutoff/decoy flags out of the agent's search space, and always count proteoforms
+at a FIXED 1% target-decoy FDR — decoupled from whatever cutoff a run happened
+to use. This kills the reward-hacking path of "relax the cutoff to inflate the
+count".
 
-The scoring here parses an existing TopPIC proteoform TSV. Actually *running*
-toppic with these forced flags is the Execute stage's job (P3).
+The scoring here parses an existing proteoform TSV. Actually running the search
+tool with these forced flags is the Execute stage's job (P3).
 """
 from __future__ import annotations
 
 import csv
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any
 
 from topdown_agent.analysis.prsm import _parse_toppic_header, _safe_float
 from topdown_agent.runtime import run_io
+from topdown_agent.runtime.experimentalist import knobs
 from topdown_agent.runtime.experimentalist.evidence import resolve_effective_roots
+from topdown_agent.runtime.experimentalist.tool_roles import SEARCH_TOOL, pack_tuning, spec_for
 from topdown_agent.service import beneath_io
 
 logger = logging.getLogger(__name__)
 
 FIXED_FDR: float = 0.01
 
+
+def _forced_flags_from_tuning() -> dict[str, Any]:
+    from topdown_agent.service.packs import schema as pack_schema
+
+    comp = pack_tuning(SEARCH_TOOL).get("comparability_locks")
+    if not isinstance(comp, Mapping) or not comp.get("locked"):
+        raise RuntimeError(f"search tool {SEARCH_TOOL!r} must declare non-empty comparability_locks in tuning.yml")
+    locked = tuple(comp["locked"])
+    _, req_locked = pack_schema.infer_required_comparability_locks(getattr(spec_for(SEARCH_TOOL), "param_defs", {}))
+    if missing := sorted(set(req_locked) - set(locked)):
+        raise RuntimeError(f"search tool {SEARCH_TOOL!r} comparability_locks missing required params: {missing}")
+    defaults = dict(comp.get("defaults") or {})
+    out: dict[str, Any] = {}
+    for pname in locked:
+        if pname in defaults:
+            out[pname] = defaults[pname]
+        elif (knob := knobs.get(SEARCH_TOOL, pname)) is not None and knob.default is not None:
+            out[pname] = knob.default
+    if not out:
+        raise RuntimeError(f"search tool {SEARCH_TOOL!r} comparability_locks resolved to no forced FDR flags")
+    return out
+
+
 # Forced at scoring time; agent params for these are stripped (apply_fdr_policy).
-FORCED_TOPPIC_FLAGS: dict[str, Any] = {
-    "decoy": True,
-    "keep_decoy_ids": True,            # keep decoys so effective FDR is observable (L2)
-    "spectrum_cutoff_type": "FDR",
-    "spectrum_cutoff_value": FIXED_FDR,
-    "proteoform_cutoff_type": "FDR",
-    "proteoform_cutoff_value": FIXED_FDR,
-}
+FORCED_TOPPIC_FLAGS: dict[str, Any] = _forced_flags_from_tuning()
 
 # Params the agent must never tune (FDR infrastructure).
 LOCKED_PARAMS: frozenset[str] = frozenset(FORCED_TOPPIC_FLAGS)

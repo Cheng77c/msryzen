@@ -1,0 +1,31 @@
+pack_schema: 1
+id: philosopher
+version: 5.1.0
+pack_rev: 1
+license:
+  spdx: GPL-3.0-only
+  redistributable: true
+platforms:
+  linux-64:
+    source: pixi
+  win-64:
+    source: fetch
+    file: philosopher_v5.1.0_windows_amd64.zip
+    url: https://github.com/Nesvilab/philosopher/releases/download/v5.1.0/philosopher_v5.1.0_windows_amd64.zip
+    sha256: b5a1dc4063ecab3426a53f8b333362849b05106ff014aa6c5ac706127947eb5e
+requires_types:
+- _formats>=1
+panel: bottom-up
+probe:
+  files:
+  - philosopher.exe
+  - philosopher
+  - philosopher-v*.exe
+  - philosopher_v*.exe
+  uninstall_names:
+  - philosopher
+  version:
+    cmd:
+    - philosopher
+    - version
+    regex: v?(\d+(?:\.\d+)+)

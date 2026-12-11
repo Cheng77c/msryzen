@@ -288,7 +288,7 @@ async def test_artifact_client_dir_unchanged_after_mini_bu_workflow(tmp_path: Pa
         out_rep = ws / layout.PRODUCT_RUNS_DIR / "step3-report"
         await _run_bu_step(
             "msfragger-closed",
-            (client_ws / "pxd000001.mzML", client_ws / "erwinia_decoy.fasta"),
+            (client_ws / "pxd000001.mzML",),
             out_frag,
             pdir / "frag",
             {"database_path": str(client_ws / "erwinia_decoy.fasta")},
@@ -692,14 +692,18 @@ def _build_samples_delete_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     from tests.runtime.test_dag_runner import _Edge, _Step, _Template
     from tests.runtime.test_samples_aggregate import PLEXES, TMT, _files
-    from tests.runtime.test_samples_pairing import FASTA, Rig
+    from tests.runtime.test_samples_pairing import FASTA, INTERACT, Rig
     from topdown_agent.runtime.job_manager import JobManager
     from topdown_agent.runtime.lineage import LineageStore
     from topdown_agent.runtime.samples import SampleSet
     from topdown_agent.service.models import ToolBinaryConfig, ToolServiceConfig
     from topdown_agent.service.service import ToolService
 
-    Rig(tmp_path, monkeypatch)
+    rig = Rig(tmp_path, monkeypatch, pep_style="plain")
+    monkeypatch.setitem(TOOL_SPECS, "peptideprophet", rig._stub(
+        TOOL_SPECS["peptideprophet"], "peptideprophet", lambda inputs, out: [
+            ("write", f"interact-{Path(p).stem}.pep.xml", INTERACT)
+            for p in inputs if str(p).endswith(".pepXML")]))
     for tool in ("philosopher-report", "ionquant"):
         def _build(params, inputs, out):
             return ["/bin/true"] if "__td_preview__" in str(out) else [
@@ -708,7 +712,6 @@ def _build_samples_delete_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
         monkeypatch.setitem(TOOL_SPECS, tool, dataclasses.replace(
             TOOL_SPECS[tool], build_command=_build,
-            hooks={**TOOL_SPECS[tool].hooks, "validate_inputs": lambda *a: None},
         ))
     raw_map = _files(tmp_path, {"p1.raw": "1", "p2.raw": "2"})
     rows = [dict(r, file=raw_map[f"{r['sample_key']}.raw"]) for r in TMT]
@@ -721,18 +724,20 @@ def _build_samples_delete_inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
         steps=[
             _Step("convert", "msconvert", map_over="samples"),
             _Step("search", "msfragger-closed"),
+            _Step("validate", "peptideprophet"),
             _Step("report", "philosopher-report"),
             _Step("quant", "ionquant", params={"perform_isoquant": True}),
         ],
-        edges=[_Edge("convert", "search"), _Edge("search", "report"),
-               _Edge("report", "quant"), _Edge("convert", "quant")],
+        edges=[_Edge("convert", "search"), _Edge("search", "validate"),
+               _Edge("validate", "report"), _Edge("report", "quant"),
+               _Edge("convert", "quant")],
     )
     cfg = ToolServiceConfig(binaries={
         t: ToolBinaryConfig(binary="/bin/true", launcher="", version=None)
-        for t in ("msconvert", "msfragger-closed", "philosopher-report", "ionquant")
+        for t in ("msconvert", "msfragger-closed", "peptideprophet", "philosopher-report", "ionquant")
     })
     jm = JobManager(service=ToolService(cfg), workspace_root=ws, store=jobs, lineage_store=LineageStore())
-    fasta = tmp_path / "db.fasta"
+    fasta = ws / "db.fasta"
     fasta.write_text(FASTA, encoding="utf-8")
     return jm, template, sset, fasta
 

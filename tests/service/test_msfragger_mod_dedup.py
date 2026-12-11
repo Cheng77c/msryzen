@@ -6,11 +6,11 @@ from collections import Counter
 
 import pytest
 
-from topdown_agent.service.tooldefs import hooks_module
+from tests.packs.msfragger.test_wrapper import load_wrapper_module
 
 
 def _render(**p) -> str:
-    return hooks_module("msfragger-closed")._render_msfragger_closed_params(p, "/db.fas", 4)
+    return load_wrapper_module().render_params(p, "/db.fas", 4)
 
 
 def _keys(text: str) -> Counter:

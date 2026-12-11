@@ -169,7 +169,6 @@ def _spec(name: str, code: str):
         name=name, default_binary="/usr/bin/python3", version="0", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=("*.out",),
         build_command=lambda p, i, o: ["python3", "-c", code],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda i, p: None},
         outputs=(OutputDecl("*.out", required=True),))
 
 

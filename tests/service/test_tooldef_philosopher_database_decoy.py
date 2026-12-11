@@ -43,14 +43,16 @@ def test_philosopher_database_allows_target_only_and_unreadable_fasta(
 
     unreadable = tmp_path / "unreadable.fasta"
     unreadable.write_text(">P1\nMKV\n", encoding="utf-8")
-    real_open = Path.open
+    from topdown_agent.service import beneath_io
 
-    def deny_open(self: Path, *args, **kwargs):
-        if self == unreadable:
+    real_open = beneath_io.open_file
+
+    def deny_open(root, rel, *args, **kwargs):
+        if Path(rel).name == unreadable.name:
             raise OSError("transient read error")
-        return real_open(self, *args, **kwargs)
+        return real_open(root, rel, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "open", deny_open)
+    monkeypatch.setattr(beneath_io, "open_file", deny_open)
     # Unlike legacy fasta_has_decoys (which returned True on OSError), unreadable must not falsely reject.
     assert fasta_has_decoys(unreadable, "rev_") is True
     checks.validate_inputs(spec, (unreadable,), {"decoy_prefix": "rev_"})

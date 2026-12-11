@@ -1,14 +1,10 @@
-"""(5) Execute stage — runs trials of the TopFD → TopPIC pipeline.
+"""(5) Execute stage — runs trials of the deconvolution → search pipeline.
 
-Each proposal is one configuration `{"topfd": {...}, "toppic": {...}}`, run on
-one split of the spectra and scored at a fixed 1% target-decoy FDR. What runs
-depends on the sweep mode:
-
-- `toppic`: TopPIC searches the given msalign.
-- `topfd` / `joint`: TopFD deconvolutes the raw mzML first. Its output is an
-  artifact keyed by the normalized TopFD parameters and kept on disk, so a
-  deconvolution is computed once per distinct TopFD configuration for the whole
-  run (and survives a resume) — changing only TopPIC knobs never re-runs TopFD.
+Each proposal is one configuration mapping each active tool id to its params,
+run on one split of the spectra and scored at a fixed 1% target-decoy FDR.
+Search-only runs on the given msalign; deconvolution/joint runs deconvolute the
+raw mzML first and cache the artifact by normalized deconvolution parameters so
+changing only search knobs never re-runs deconvolution.
 
 With holdout validation the selection trials see half A of the spectra; the
 finalize step scores the incumbent and the baseline on half B, which no
@@ -46,12 +42,14 @@ from topdown_agent.platform_layer import proc
 from topdown_agent.runtime import run_io
 from topdown_agent.service import beneath_io, staging
 from topdown_agent.analysis.ptm_discovery import analyze_proteoform_tsv, OpenSearchAccumulator
-from topdown_agent.runtime.experimentalist import domain_priors
+from topdown_agent.runtime.experimentalist import binary_resolve, domain_priors, knobs
 from topdown_agent.runtime.experimentalist import evidence as E, ptm_evidence as ptm_ev, scheduler, trials as T
+from topdown_agent.runtime.experimentalist.tool_roles import DECONV_LABEL, DECONV_TOOL, SEARCH_TOOL
 from topdown_agent.runtime.experimentalist.capabilities import ObservedOptions as _ObservedOptions, read_help_options
 from topdown_agent.runtime.experimentalist.checkpoint import RunState
 from topdown_agent.runtime.experimentalist.config import (
     DEFAULT_DEPTH_GATE,
+    MODES,
     PIPELINE_TOOLS,
     TUNED_TOOLS,
 )
@@ -140,28 +138,27 @@ def _missing_options(runner: Any, args: list[str]) -> set[str]:
                  if _OPTION_RE.fullmatch(arg.split("=", 1)[0])}
     return requested - set(supported)
 
-#: Default wall-clock cap for a single TopPIC search trial (seconds). Full-data
+#: Default wall-clock cap for a single search trial (seconds). Full-data
 #: searches (validation="none") against ~20k-protein Human Swiss-Prot with
 #: num_shift=2 (max_shift=2000) exceed 1800 s.
 TOPPIC_TIMEOUT_SECONDS = 2 * 3600
-#: TopFD's limits in the sweep. It used to inherit the 1800 s TopPIC search
+#: Deconvolution limits in the sweep. It used to inherit the 1800 s search
 #: limit, and a 5760-MS1-scan input needs at least 2400 s on four physical
-#: cores (g6diagT, 2026-11-04): the limit, not the tool, failed those runs. A
-#: deconvolution that keeps reporting progress (a line on stdout, or an output
-#: file growing) is left alone; one with no progress for TOPFD_STALL_SECONDS is
-#: ended, and TOPFD_TIMEOUT_SECONDS caps it regardless.
+#: cores: the limit, not the tool, failed those runs. A deconvolution that keeps
+#: reporting progress (a line on stdout, or an output file growing) is left
+#: alone; one with no progress for TOPFD_STALL_SECONDS is ended, and
+#: TOPFD_TIMEOUT_SECONDS caps it regardless.
 TOPFD_TIMEOUT_SECONDS = 6 * 3600
 TOPFD_STALL_SECONDS = 20 * 60
-#: Seconds of TopFD per MS1 scan, measured by g6diagT (2026-11-04) on four
-#: physical cores: the lower bound is MS1 deconvolution plus feature detection
-#: in isolation at two threads (2320 s / 5760 scans); the upper bound is
-#: complete runs, MS/MS deconvolution included, of the same build on the same
-#: host (2283 s / 2477 scans). An estimate for the operator, not a limit.
+#: Seconds of deconvolution per MS1 scan, measured on four physical cores: the
+#: lower bound is MS1 deconvolution plus feature detection in isolation at two
+#: threads; the upper bound is complete runs, MS/MS deconvolution included. An
+#: estimate for the operator, not a limit.
 TOPFD_SECONDS_PER_MS1_SCAN = (0.40, 0.92)
 
 
 def topfd_estimate_seconds(ms1_scans: int) -> tuple[float, float]:
-    """(low, high) seconds a TopFD run of ``ms1_scans`` MS1 scans is expected to take."""
+    """(low, high) seconds a deconvolution run of ``ms1_scans`` MS1 scans is expected to take."""
     lo, hi = TOPFD_SECONDS_PER_MS1_SCAN
     return (round(lo * ms1_scans, 1), round(hi * ms1_scans, 1))
 
@@ -190,7 +187,7 @@ def _physical_cores_from_cpuinfo(text: str, allowed: set[int] | None) -> int:
 def physical_cpu_count() -> int:
     """Physical cores this process may run on, SMT siblings counted once.
 
-    TopFD's feature detection and TopPIC's filtering run no faster on a core's
+    Deconvolution feature detection and search filtering run no faster on a core's
     second hardware thread (g6diagT: eight threads on four cores cost 1.8× the
     CPU time of two for a 1.47× gain in one phase and a loss in the next), so
     threads are dealt out per physical core. Linux reads the core ids of the
@@ -221,7 +218,7 @@ def _thread_args(args: list[str], physical_cores: int, concurrency: int) -> list
 class StageTimedOut(subprocess.TimeoutExpired):
     """A stage ended by its limits: the wall-clock cap, or (``idle_seconds``
     set) no progress for that long. ``phase`` is the tool's last line that was
-    not a percentage (TopFD announces each phase), ``last_progress`` its last
+    not a percentage (the tool announces each phase), ``last_progress`` its last
     line of all, ``elapsed`` how long it had run."""
 
     def __init__(self, cmd, timeout, *, elapsed: float, phase: str, last_progress: str,
@@ -283,7 +280,7 @@ ADOPT_HELDOUT_P = 0.10
 
 
 class ToppicRunner(Protocol):
-    """Subprocess runner — overridable for tests. Runs TopFD as well as TopPIC."""
+    """Subprocess runner — overridable for tests. Runs both deconvolution and search."""
 
     def run(
         self,
@@ -309,7 +306,7 @@ class SubprocessToppicRunner:
 
     A one-off TASK of ``platform_layer.proc``: the timeout is the launcher's
     wall clock, which ends the whole tree whether or not the tool prints —
-    the old check only ran when a line arrived, so a silent TopPIC was never
+    the old check only ran when a line arrived, so a silent child was never
     timed out.
 
     With ``stall_seconds`` the run is also ended once nothing counts as
@@ -319,17 +316,31 @@ class SubprocessToppicRunner:
     cap is for one that stopped reporting.
     """
 
-    def __init__(self, binary: str = "toppic", env: dict[str, str] | None = None,
-                 stall_seconds: int | None = None) -> None:
-        self._binary = binary
-        # Full environment for the child, or None to inherit. topfd needs the
-        # suite's lib dir on LD_LIBRARY_PATH (tool_service.toml [env]); the sweep
-        # process does not otherwise have it, and topfd then dies at load time.
+    def __init__(self, binary: str | None = None, env: dict[str, str] | None = None,
+                 stall_seconds: int | None = None, *, tool_id: str | None = None) -> None:
+        self._binary_override = binary
+        self._tool_id = tool_id
+        self._resolved_binary: str | None = None
+        # Full environment for the child, or None to inherit (e.g. LD_LIBRARY_PATH).
         self._env = env
         self._stall_seconds = stall_seconds
         self._options_loaded = False
         self._options: frozenset[str] | None = None
         self._options_lock = threading.Lock()
+
+    @property
+    def _binary(self) -> str:
+        if self._binary_override is not None:
+            return self._binary_override
+        if self._resolved_binary is None:
+            tid = self._tool_id or PIPELINE_TOOLS[MODES[0]][-1]
+            self._resolved_binary = binary_resolve.resolve_registered_binary(tid)
+        return self._resolved_binary
+
+    @_binary.setter
+    def _binary(self, value: str) -> None:
+        self._binary_override = value
+        self._resolved_binary = None
 
     def supported_options(self) -> frozenset[str] | None:
         """Cache advertised options without treating unlisted options as unsupported."""
@@ -359,7 +370,7 @@ class SubprocessToppicRunner:
         anchors = anchors_for_dir(cwd)
 
         def on_line(raw: bytes) -> None:
-            # TopFD/TopPIC redraw a progress line per scan with "\r" (the launcher
+            # Deconvolution/search tools redraw a progress line per scan with "\r" (the launcher
             # delivers each redraw as a line); thousands of them would bury the
             # runner log's tail. Keep every tenth percent.
             for part in raw.decode("utf-8", errors="replace").split("\r"):
@@ -426,7 +437,7 @@ class SubprocessToppicRunner:
 
 @dataclass(slots=True)
 class _Deconv:
-    """A TopFD artifact: where its msalign is, and what producing it cost."""
+    """A deconvolution artifact: where its msalign is, and what producing it cost."""
     msalign: Path | None
     seconds: float = 0.0
     cached: bool = False
@@ -480,7 +491,7 @@ def _record_trial_toppic_args(
     trial: T.Trial,
     recorded_args: Sequence[str],
 ) -> None:
-    """Persist sanitized TopPIC CLI arguments to the trial record and config.json."""
+    """Persist sanitized search CLI arguments to the trial record and config.json."""
     args_list = list(recorded_args)
     trial.artifact["toppic_args"] = shlex.join(args_list)
     _write_trial_config(work, config, split, toppic_args=args_list)
@@ -502,33 +513,33 @@ class ExecuteStage:
 
     name: str = "execute"
     fasta_path: Path = Path("")
-    msalign_path: Path | None = Path("")   # mode=toppic input
+    msalign_path: Path | None = Path("")   # search-only mode input
     work_root: Path = Path("")             # outputs/<run-id>/
     feature_path: Path | None = None       # auto-detected if None
     timeout_seconds: int = TOPPIC_TIMEOUT_SECONDS
     runner: ToppicRunner = field(default_factory=SubprocessToppicRunner)
     mzml_path: Path | None = None
-    topfd_runner: ToppicRunner | None = None   # SubprocessToppicRunner(binary="topfd")
+    topfd_runner: ToppicRunner | None = None
     # FR-3: confirmation_runs>1 adds searches on seeded spectrum SUBSAMPLES
     # (fraction below) for a noise band (pfm_std). The score is always the
-    # whole-input search. (TopPIC is deterministic, so re-running identical
+    # whole-input search. (Search is deterministic, so re-running identical
     # input gives no variance; subsampling is the real noise source.)
     # Default 1 = single run (std 0).
     confirmation_runs: int = 1
     confirmation_subsample: float = 0.9
-    # Extra toppic flags appended to every run (e.g. a thread count).
+    # Extra search flags appended to every run (e.g. a thread count).
     extra_args: tuple[str, ...] = ()
     topfd_extra_args: tuple[str, ...] = ()
     topfd_timeout_seconds: int = TOPFD_TIMEOUT_SECONDS
     #: Dealt out as `--thread-number` among the processes a stage runs at once,
     #: unless extra_args / the configuration carry one (see _thread_args).
     physical_cores: int = field(default_factory=physical_cpu_count)
-    #: toppic | topfd | joint — which tools run (config.PIPELINE_TOOLS).
-    mode: str = "toppic"
+    #: Search, deconvolution, or joint mode — which tools run (config.PIPELINE_TOOLS).
+    mode: str = SEARCH_TOOL
     #: holdout → selection on half A, verification on half B; none → all spectra.
     validation: str = "none"
     split_salt: str = "autosearch"
-    #: Applied to every trial, never tuned: {"toppic": {...}} etc.
+    #: Applied to every trial, never tuned (tool id -> params).
     fixed_params: dict[str, dict[str, Any]] = field(default_factory=dict)
     depth_gate: int = 0
     final_full_run: bool = True
@@ -538,7 +549,7 @@ class ExecuteStage:
     last_results: list["ToppicResult"] = field(default_factory=list)
     # Cross-cycle blind open-search accumulation (FR-6).
     open_search: OpenSearchAccumulator = field(default_factory=OpenSearchAccumulator)
-    # In-memory index of TopFD artifacts; the on-disk marker is authoritative.
+    # In-memory index of deconvolution artifacts; the on-disk marker is authoritative.
     _deconv_cache: dict[str, Path] = field(default_factory=dict)
     _identity_cache: dict[str, Any] | None = None
     _ms1_scans_cache: int | None = None
@@ -560,7 +571,7 @@ class ExecuteStage:
     # ------------------------------------------------------------------ helpers
     @property
     def pipeline_tools(self) -> tuple[str, ...]:
-        return PIPELINE_TOOLS.get(self.mode, ("toppic",))
+        return PIPELINE_TOOLS.get(self.mode, (SEARCH_TOOL,))
 
     @property
     def selection_split(self) -> str:
@@ -588,12 +599,12 @@ class ExecuteStage:
 
     def config_of(self, prop: dict[str, Any]) -> T.Config:
         """A proposal's configuration. Proposals from the historical flat form
-        (`op_args` = TopPIC params + nested `topfd_params`) are converted here."""
+        (`op_args` = search params + nested `topfd_params`) are converted here."""
         if isinstance(prop.get("config"), dict):
             return self._clean(prop["config"])
         raw = dict(prop.get("op_args") or {})
-        topfd = raw.pop("topfd_params", None) or {}
-        return self._clean({"toppic": _normalize_param_keys(raw), "topfd": dict(topfd)})
+        deconv = raw.pop("topfd_params", None) or {}
+        return self._clean({SEARCH_TOOL: _normalize_param_keys(raw), DECONV_TOOL: dict(deconv)})
 
     def _lock_for(self, key: str) -> threading.Lock:
         with self._locks_guard:
@@ -604,12 +615,12 @@ class ExecuteStage:
         """Reject a whole proposal if the actual program cannot execute it."""
         base = self.baseline_config()
         for tool in self.pipeline_tools:
-            runner = self.topfd_runner if tool == "topfd" else self.runner
+            runner = self.topfd_runner if tool == DECONV_TOOL else self.runner
             if runner is None:
                 continue
-            if tool == "topfd":
+            if tool == DECONV_TOOL:
                 def build(params):
-                    norm = T.normalize({"topfd": params}, ("topfd",))["topfd"]
+                    norm = T.normalize({DECONV_TOOL: params}, (DECONV_TOOL,))[DECONV_TOOL]
                     args = [*_build_topfd_args(norm), "--skip-html-folder", *self.topfd_extra_args]
                     return args + _thread_args(args, self.physical_cores, concurrency)
             else:
@@ -671,12 +682,12 @@ class ExecuteStage:
                 sha = trial.artifact.get("msalign_sha")
                 if (sha and trial.artifact.get("topfd_key") != parent.artifact.get("topfd_key")
                         and sha == parent.artifact.get("msalign_sha")):
-                    trial.note = "TopFD output identical to the parent's: the change was inert here"
+                    trial.note = f"{DECONV_LABEL} output identical to the parent's: the change was inert here"
             ledger.add(trial)
             self._fold(state, res, trial)
         blocks = {p.get("block") for p in props if p.get("block")}
         if len(blocks) == 1:
-            scheduler.record_cycle(state, TUNED_TOOLS.get(self.mode, ("toppic",)),
+            scheduler.record_cycle(state, TUNED_TOOLS.get(self.mode, (SEARCH_TOOL,)),
                                    blocks.pop(), improved=state.incumbent_id != incumbent_before)
 
     async def _dispatch_trial_jobs(
@@ -708,7 +719,7 @@ class ExecuteStage:
         proposals = getattr(prior_output, "proposals", []) if prior_output else []
         props = [p for p in proposals if p.get("op_type") in TRIAL_OPS]
         if not props:
-            return StageOutput(summary="execute: no toppic proposals")
+            return StageOutput(summary=f"execute: no {SEARCH_TOOL} proposals")
 
         with self._exec_scope():
             cycle_dir = self.work_root / f"cycle_{state.cycle_id:05d}"
@@ -733,7 +744,7 @@ class ExecuteStage:
         if (results and all(r.proteoform_pass_count is None for r in results)
                 and failures and not rejected_options):
             details = "; ".join(f"{r.proposal_id}:rc={r.returncode} {r.stderr[-300:]}" for r in results)
-            raise RuntimeError(f"execute: all toppic proposals failed ({details})")
+            raise RuntimeError(f"execute: all {SEARCH_TOOL} proposals failed ({details})")
         summary = "execute: " + "; ".join(
             f"{r.proposal_id}={r.stderr if r.returncode == -2 else r.proteoform_pass_count}" for r in results
         )
@@ -915,7 +926,7 @@ class ExecuteStage:
                 self._fold(state, res, trial)
                 existing = trial
             state.baseline_id = existing.trial_id
-            tol = float(existing.config.get("toppic", {}).get("mass_error_tolerance", 10))
+            tol = float(existing.config.get(SEARCH_TOOL, {}).get("mass_error_tolerance", 10))
             state.evidence["mass_error"] = E.mass_error_evidence(
                 existing.result_tsv, tol, roots=self._run_roots(),
             )
@@ -1232,7 +1243,7 @@ class ExecuteStage:
     ) -> tuple[ToppicResult, T.Trial]:
         """Run one configuration on one split and record it in a Trial.
 
-        The ledger gets the configuration TopPIC actually runs with: a PTM
+        The ledger gets the configuration the search tool actually runs with: a PTM
         strategy that rewrites num_shift is resolved first, so the fingerprint,
         the attribution and the command line agree. A strategy that would
         override a pinned knob fails the trial instead of running something else.
@@ -1270,7 +1281,7 @@ class ExecuteStage:
     def _prepare_trial_input(
         self, source: Path, split: str, work: Path,
     ) -> tuple[Path, bool, tuple[Path | None, ...]]:
-        topfd_mode = "topfd" in self.pipeline_tools
+        topfd_mode = DECONV_TOOL in self.pipeline_tools
         explicit_feature = None if topfd_mode else (self.feature_path or self._guess_feature_path())
         allowed_inputs = (self.msalign_path, explicit_feature)
         if split in ("A", "B"):
@@ -1335,19 +1346,19 @@ class ExecuteStage:
         topfd_diag: dict[str, float] = {}
         _validate_if_lexists(self.fasta_path)
         # ---- resolve the spectra this trial searches
-        if "topfd" in self.pipeline_tools:
+        if DECONV_TOOL in self.pipeline_tools:
             if self.mzml_path is None or self.topfd_runner is None:
                 return self._failed(proposal_id, cycle_id, config, work,
-                                    "mode needs mzml_path and a topfd runner", 0.0)
-            deconv = self._topfd_artifact(config.get("topfd", {}), concurrency)
+                                    f"mode needs mzml_path and a {DECONV_TOOL} runner", 0.0)
+            deconv = self._topfd_artifact(config.get(DECONV_TOOL, {}), concurrency)
             topfd_seconds = deconv.seconds
             topfd_diag = deconv.diagnostics
-            trial.cost_seconds["topfd"] = deconv.seconds
-            trial.cached["topfd"] = deconv.cached
+            trial.cost_seconds[DECONV_TOOL] = deconv.seconds
+            trial.cached[DECONV_TOOL] = deconv.cached
             trial.artifact = {"topfd_key": deconv.key, "msalign_sha": deconv.sha}
             if deconv.msalign is None:
                 failed = self._failed(proposal_id, cycle_id, config, work,
-                                      f"topfd produced no msalign: {deconv.error}", topfd_seconds)
+                                      f"{DECONV_TOOL} produced no msalign: {deconv.error}", topfd_seconds)
                 return (replace(failed, returncode=deconv.returncode, option_rejected=True)
                         if deconv.option_rejected else failed)
             source = deconv.msalign
@@ -1357,12 +1368,13 @@ class ExecuteStage:
                                     "no msalign configured", 0.0)
             source = self._toppic_input()
         msalign_in_work, has_feature, allowed_inputs = self._prepare_trial_input(source, split, work)
-        # ---- TopPIC
-        op_args = apply_fdr_policy(dict(config.get("toppic", {})))
+        # ---- search stage
+        op_args = apply_fdr_policy(dict(config.get(SEARCH_TOOL, {})))
         built = _build_args(op_args, work_dir=work)
-        # toppic aborts if no TopFD feature file exists unless told so explicitly.
-        if not has_feature and "--no-topfd-feature" not in built:
-            built.append("--no-topfd-feature")
+        # Search aborts if no feature file exists unless told so explicitly.
+        no_feat_flag = knobs.flag_of("no_topfd_feature", SEARCH_TOOL)
+        if not has_feature and no_feat_flag and no_feat_flag not in built:
+            built.append(no_feat_flag)
         # Selection and verification searches are read by the sweep, not by a
         # person; only the final run of the adopted configuration keeps its pages.
         if skip_html is not False:
@@ -1375,7 +1387,7 @@ class ExecuteStage:
         missing = _missing_options(self.runner, built)
         if missing:
             return self._failed(proposal_id, cycle_id, config, work,
-                                f"toppic: required execution options unsupported: {', '.join(sorted(missing))}",
+                                f"{SEARCH_TOOL}: required execution options unsupported: {', '.join(sorted(missing))}",
                                 topfd_seconds)
         recorded_args = _sanitize_toppic_args(built)
         # Confirmation protocol: search 0 always runs on the whole input of the
@@ -1417,11 +1429,11 @@ class ExecuteStage:
                 with staging.run_scope(trial_root, (self.fasta_path,), None, {}):
                     staged_db = staging.stage_indexed_database(self.fasta_path, rwork, root=trial_root)
             except (OSError, staging.StagingNoSpace) as exc:
-                logger.warning("    toppic database staging failed: %s | %s", exc, context)
+                logger.warning("    %s database staging failed: %s | %s", SEARCH_TOOL, exc, context)
                 return self._failed(proposal_id, cycle_id, config, work,
                                     f"database staging failed: {exc} | {context}", topfd_seconds)
-            cmd = ["toppic", *built, staged_db.name, msalign_in_work.name]
-            logger.info("    toppic launch [%s/%s]: %s", proposal_id, split, " ".join(cmd))
+            cmd = [SEARCH_TOOL, *built, staged_db.name, msalign_in_work.name]
+            logger.info("    %s launch [%s/%s]: %s", SEARCH_TOOL, proposal_id, split, " ".join(cmd))
             _t = time.monotonic()
             remaining = self._wall_budget() if self._wall_budget is not None else None
             budget_limited = remaining is not None and remaining <= self.timeout_seconds
@@ -1431,13 +1443,13 @@ class ExecuteStage:
             if i == 0:
                 _record_trial_toppic_args(work, config, split, trial, recorded_args)
             try:
-                run_res = self._run_measured(self.runner, cmd, rwork, timeout, "toppic")
+                run_res = self._run_measured(self.runner, cmd, rwork, timeout, SEARCH_TOOL)
             except subprocess.TimeoutExpired as exc:
                 if budget_limited and getattr(exc, "idle_seconds", None) is None:
                     raise WallBudgetExhausted("wall-clock budget exhausted during search") from exc
-                logger.warning("    toppic TIMEOUT after %ds (rep %d)", timeout, i)
+                logger.warning("    %s TIMEOUT after %ds (rep %d)", SEARCH_TOOL, timeout, i)
                 if i == 0:
-                    trial.cost_seconds["toppic"] = time.monotonic() - _t
+                    trial.cost_seconds[SEARCH_TOOL] = time.monotonic() - _t
                     return ToppicResult(
                         proposal_id=proposal_id, cycle_id=cycle_id, params=_flat(config),
                         returncode=-1, stderr="timeout",
@@ -1451,7 +1463,7 @@ class ExecuteStage:
             if run_res.returncode != 0:
                 current_index = os.path.lexists(staged_db.with_name(staged_db.name + "_idx"))
                 detail = f"{context}; current_index_exists={current_index}"
-                logger.warning("    toppic index context: %s", detail)
+                logger.warning("    %s index context: %s", SEARCH_TOOL, detail)
                 output = "\n".join(part for part in (run_res.stdout, run_res.stderr) if part)
                 if "index" in output.lower() or "_idx" in output.lower():
                     fields = "; ".join(context.rsplit("; ", 5)[1:5])
@@ -1464,7 +1476,7 @@ class ExecuteStage:
             if pf_file_i is not None:
                 fdr_scores.append(score_at_fixed_fdr(pf_file_i, roots=(rwork,)))
                 pfm_values.append(fdr_scores[-1].pfm_at_1pct)
-        trial.cost_seconds["toppic"] = toppic_seconds
+        trial.cost_seconds[SEARCH_TOOL] = toppic_seconds
 
         run_res = first_run_res
         pf_file = _find_proteoform_tsv(report_dir, msalign_stem)
@@ -1479,7 +1491,7 @@ class ExecuteStage:
         # The authoritative PFM is the fixed-FDR count; drop the analyzer's
         # header-cutoff one to avoid two conflicting "proteoform_pass_count" values.
         diag.pop("proteoform_pass_count", None)
-        diag.update({f"topfd.{k}": v for k, v in topfd_diag.items()})
+        diag.update({f"{DECONV_TOOL}.{k}": v for k, v in topfd_diag.items()})
         if fdr_score is not None:
             diag["effective_fdr"] = fdr_score.effective_fdr
             diag["decoy_hits"] = float(fdr_score.decoy_hits)
@@ -1489,8 +1501,8 @@ class ExecuteStage:
             fdr_score.near_zero_id or fdr_score.effective_fdr > 0.015
         )
         logger.info(
-            "    toppic [%s/%s] rc=%s pfm@1%%fdr=%s±%s eff_fdr=%s ptm_recovered=%s%s%s",
-            proposal_id, split, run_res.returncode if run_res else "n/a", pf_count, round(pfm_std, 1),
+            "    %s [%s/%s] rc=%s pfm@1%%fdr=%s±%s eff_fdr=%s ptm_recovered=%s%s%s",
+            SEARCH_TOOL, proposal_id, split, run_res.returncode if run_res else "n/a", pf_count, round(pfm_std, 1),
             f"{fdr_score.effective_fdr:.3f}" if fdr_score else "n/a", ptm_recovered,
             " ⚠FDR-anomaly" if fdr_anomaly else "",
             f" stderr_tail={run_res.stderr[-200:]!r}" if run_res and run_res.returncode != 0 else "",
@@ -1542,7 +1554,7 @@ class ExecuteStage:
 
     def _toppic_input(self) -> Path:
         """The configured msalign, staged with its feature table under one name
-        so TopPIC (and the splitter) find the sibling `X_ms2.feature`."""
+        so the search engine (and the splitter) find the sibling `X_ms2.feature`."""
         assert self.msalign_path is not None
         src = self.msalign_path
         stage = self.work_root / "inputs"
@@ -1574,63 +1586,59 @@ class ExecuteStage:
         guess = self.msalign_path.with_suffix(".feature")
         return guess if os.path.lexists(guess) else None
 
-    # ---------------------------------------------------------------- TopFD
+    # ------------------------------------------------------------ deconvolution
     def _topfd_artifact(self, topfd_params: dict[str, Any], concurrency: int = 1) -> _Deconv:
-        """Deconvolute once per distinct TopFD configuration.
+        """Deconvolute once per distinct deconvolution configuration.
 
         The artifact directory is keyed by the normalized parameters and by the
-        identity of what produced it (the mzML's content fingerprint, the TopFD
-        binary, the extra flags), so two spellings of the same configuration
-        share it, a resumed run finds it again, and a replaced input or binary
-        does not. TopFD runs in a scratch directory; the output is published by
-        renaming it into place only after it checks out: exit code 0, the
-        `<stem>_ms2.msalign` and `_ms2.feature` TopFD 1.8 writes, and as many
-        spectrum blocks as the header's MS/MS scan count. A cache hit is
-        re-checked against the recorded identity and spectra hash. A run that
-        is ended or whose output does not check out keeps its scratch directory
-        (named in the error) so what it did write is there for diagnosis.
+        identity of what produced it (the mzML's content fingerprint, the binary,
+        the extra flags), so two spellings share it, a resumed run finds it
+        again, and a replaced input or binary does not. Runs in a scratch dir
+        and publishes atomically after checking exit code, outputs, and spectrum
+        block count. Partial failures keep their scratch dir for diagnosis.
         """
         assert self.mzml_path is not None and self.topfd_runner is not None
-        norm = T.normalize({"topfd": topfd_params}, ("topfd",))["topfd"]
+        norm = T.normalize({DECONV_TOOL: topfd_params}, (DECONV_TOOL,))[DECONV_TOOL]
         identity = self._topfd_identity()
         key = topfd_idempotency_key(json.dumps(identity, sort_keys=True), norm)
-        art = self.work_root / "artifacts" / "topfd" / key
+        art_rel = f"artifacts/{DECONV_TOOL}"
+        art = self.work_root / "artifacts" / DECONV_TOOL / key
         with self._lock_for(key):
             done = _read_done(art, identity, verified=key in self._deconv_cache)
             if done is not None:
                 self._deconv_cache[key] = done.msalign
-                logger.info("    topfd cache HIT (%s) — reusing %s", key[:8], done.msalign.name)
+                logger.info("    %s cache HIT (%s) — reusing %s", DECONV_TOOL, key[:8], done.msalign.name)
                 return _Deconv(msalign=done.msalign, cached=True, diagnostics=done.diagnostics,
                                key=key, sha=done.sha)
             self._deconv_cache.pop(key, None)
             if not staging.is_within_nofollow(self.work_root, art, allow_root=False):
                 raise staging.RemovalRefused(f"artifact escapes work root: {art}")
             scratch = art.with_name(f"{key}.tmp-{uuid.uuid4().hex[:8]}")
-            ensure_dir_beneath(self.work_root, f"artifacts/topfd/{scratch.name}")
+            ensure_dir_beneath(self.work_root, f"{art_rel}/{scratch.name}")
             mzml_in = scratch / self.mzml_path.name
             staging.pipeline_link_or_copy(self.mzml_path.resolve(), mzml_in)
             args = [*_build_topfd_args(norm), "--skip-html-folder", *self.topfd_extra_args]
-            cmd = ["topfd", *args, *_thread_args(args, self.physical_cores, concurrency), mzml_in.name]
+            cmd = [DECONV_TOOL, *args, *_thread_args(args, self.physical_cores, concurrency), mzml_in.name]
             ms1_scans = self._ms1_scans()
             estimate = topfd_estimate_seconds(ms1_scans)
             expected = (f"{ms1_scans} MS1 scans, expected {estimate[0] / 60:.0f}-{estimate[1] / 60:.0f} min "
                         f"(rate measured on the reference host)")
-            logger.info("    topfd launch [%s]: %s", key[:8], " ".join(cmd))
-            logger.info("    topfd estimate [%s]: %s; ended after %s s without progress, "
-                        "%s s in all", key[:8], expected, self.topfd_stall_seconds(),
+            logger.info("    %s launch [%s]: %s", DECONV_TOOL, key[:8], " ".join(cmd))
+            logger.info("    %s estimate [%s]: %s; ended after %s s without progress, "
+                        "%s s in all", DECONV_TOOL, key[:8], expected, self.topfd_stall_seconds(),
                         self.topfd_timeout_seconds)
             t0 = time.monotonic()
             try:
                 res = self._run_measured(self.topfd_runner, cmd, scratch, self.topfd_timeout_seconds,
-                                         "topfd", ms1_scans=ms1_scans, estimated_seconds=list(estimate))
+                                         DECONV_TOOL, ms1_scans=ms1_scans, estimated_seconds=list(estimate))
             except subprocess.TimeoutExpired as exc:
                 how = exc.describe() if isinstance(exc, StageTimedOut) else (
                     f"timeout after {self.topfd_timeout_seconds} seconds")
-                logger.error("topfd stage %s; %s; partial output kept in %s; resources: %s",
-                             how, expected, scratch, self.work_root / "stage-diagnostics.jsonl")
+                logger.error("%s stage %s; %s; partial output kept in %s; resources: %s",
+                             DECONV_TOOL, how, expected, scratch, self.work_root / "stage-diagnostics.jsonl")
                 return _Deconv(msalign=None, seconds=time.monotonic() - t0, key=key,
                                partial_dir=str(scratch),
-                               error=f"topfd {how}; {expected}; partial output kept in {scratch}")
+                               error=f"{DECONV_TOOL} {how}; {expected}; partial output kept in {scratch}")
             seconds = time.monotonic() - t0
             produced = scratch / f"{self.mzml_path.stem}_ms2.msalign"
             problem = _topfd_output_problem(res.returncode, produced)
@@ -1649,14 +1657,14 @@ class ExecuteStage:
             }, indent=2, sort_keys=True), mode=0o644)
             if os.path.lexists(art):
                 staging.remove_leftover(art, self.mzml_path, root=self.work_root)    # retain an unknown old attempt
-            beneath_io.mkdir_p(self.work_root, "artifacts/topfd", mode=0o755)
+            beneath_io.mkdir_p(self.work_root, art_rel, mode=0o755)
             staging.fs.rename_noreplace(scratch, art, managed_root=self.work_root)
             msalign = art / produced.name
             self._deconv_cache[key] = msalign
             return _Deconv(msalign=msalign, seconds=seconds, diagnostics=diag, key=key, sha=sha)
 
     def topfd_stall_seconds(self) -> int | None:
-        """The TopFD runner's progress window, when it has one."""
+        """The deconvolution runner's progress window, when it has one."""
         return getattr(self.topfd_runner, "_stall_seconds", None)
 
     def _ms1_scans(self) -> int:
@@ -1693,7 +1701,7 @@ class ExecuteStage:
             _validate_if_lexists(self.mzml_path)
             self._identity_cache = {
                 "mzml": file_identity(self.mzml_path),
-                "topfd": tool_identity(self.topfd_runner),
+                DECONV_TOOL: tool_identity(self.topfd_runner),
                 "extra_args": list(self.topfd_extra_args),
             }
         return self._identity_cache
@@ -1707,7 +1715,7 @@ class ExecuteStage:
                 "mode": self.mode, "objective": self.objective,
                 "validation": self.validation, "split_salt": self.split_salt,
                 "fasta": file_identity(self.fasta_path),
-                "toppic": tool_identity(self.runner),
+                SEARCH_TOOL: tool_identity(self.runner),
                 "fixed_params": self.fixed_params, "extra_args": list(self.extra_args),
                 "confirmation_runs": self.confirmation_runs,
                 "confirmation_subsample": self.confirmation_subsample,
@@ -1717,7 +1725,7 @@ class ExecuteStage:
 
             if self.effective_ptm_min_occurrences != MIN_OCCURRENCES:
                 ident["ptm_min_occurrences"] = self.effective_ptm_min_occurrences
-            if "topfd" in self.pipeline_tools and self.mzml_path is not None:
+            if DECONV_TOOL in self.pipeline_tools and self.mzml_path is not None:
                 ident["topfd_input"] = self._topfd_identity()
             elif self.msalign_path is not None and self.msalign_path.name:
                 ident["msalign"] = file_identity(self.msalign_path)
@@ -1738,7 +1746,7 @@ class ToppicResult:
     diagnostic_metrics: dict[str, float] = field(default_factory=dict)  # FR-11
     pfm_std: float = 0.0          # FR-3: std over confirmation_runs
     fdr_anomaly: bool = False     # FR-1 L2: near-0 ID / effFDR > 1.5%
-    cpu_seconds: float = 0.0      # NFR-4: wall time for topfd+toppic this proposal
+    cpu_seconds: float = 0.0      # NFR-4: wall time for deconv+search this proposal
     # The parameters this search actually ran with (flat view). Reflect
     # attributes the cycle's effect to a knob, and without these it can only
     # guess a name.

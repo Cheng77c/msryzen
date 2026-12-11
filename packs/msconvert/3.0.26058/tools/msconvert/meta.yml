@@ -1,0 +1,501 @@
+id: msconvert
+label: MSConvert
+summary: Convert vendor raw formats (.raw/.wiff/.d) to mzML and other open formats
+family:
+- convert
+- top-down
+- bottom-up
+suggests_next:
+- msfragger-closed
+- ionquant
+- percolator-to-pepxml
+- ptmshepherd
+- crystalc
+- diann
+- opair
+- ptmprophet
+- easypqp
+- freequant
+- labelquant
+- msbooster
+- diaumpire
+- maxquant
+capabilities:
+- spectra_producer
+- format_converter
+binary:
+  under:
+    root: proteowizard
+    path: msconvert.exe
+  launcher: wine
+supported_input_extensions:
+- .raw
+- .wiff
+- .d
+- .mzML
+- .mzXML
+inputs:
+- role: spectra
+  extensions:
+  - .raw
+  required: false
+  multiple: true
+  exists: file
+  type: raw
+  derive:
+    name: input_0
+    match:
+    - - .raw
+    - - .mzml
+      - .mzxml
+    missing: feature
+- role: spectra_bruker_d
+  extensions:
+  - .d
+  required: false
+  multiple: true
+  exists: dir
+  type: bruker_d
+- role: spectra_wiff
+  extensions:
+  - .wiff
+  required: false
+  multiple: true
+  exists: file
+  type: wiff
+- role: spectra_mzml
+  extensions:
+  - .mzML
+  required: false
+  multiple: true
+  exists: file
+  type: mzml
+  place: path
+  checks:
+  - id: xml.header
+    message: XML header missing
+- role: spectra_mzxml
+  extensions:
+  - .mzXML
+  required: false
+  multiple: true
+  exists: file
+  type: mzxml
+  place: path
+  checks:
+  - id: xml.header
+    message: XML header missing
+input_rules:
+  count:
+    min: 1
+    message: 'msconvert input validation failed: msconvert requires at least one input'
+  groups:
+  - group: spectra
+    count:
+      min: 1
+      message: 'msconvert input validation failed: msconvert requires at least one input'
+  collect:
+    include_checks: true
+  exists: none
+  reject_unmatched:
+    message: 'unsupported extension: {suffix_lower}'
+  unique_basenames:
+    message: 'msconvert input validation failed: input files must have unique basenames'
+outputs:
+- pattern: '*.mzML'
+  type: mzml
+- pattern: '*.mzXML'
+  type: mzxml
+- pattern: '*.mz5'
+- pattern: '*.mzMLb'
+- pattern: '*.mgf'
+  type: mgf
+- pattern: '*.txt'
+- pattern: '*.ms1'
+- pattern: '*.ms2'
+- pattern: '*.cms1'
+- pattern: '*.cms2'
+required_any:
+- - '*.mzML'
+  - '*.mzXML'
+  - '*.mz5'
+  - '*.mzMLb'
+  - '*.mgf'
+  - '*.txt'
+  - '*.ms1'
+  - '*.ms2'
+  - '*.cms1'
+  - '*.cms2'
+params:
+- name: output_format
+  type: enum
+  default: mzML
+  core: true
+  enum_values:
+  - mzML
+  - mzXML
+  - mz5
+  - mzMLb
+  - mgf
+  - text
+  - ms1
+  - ms2
+  - cms1
+  - cms2
+  description: Output format
+- name: precision
+  type: int
+  default: 64
+  core: true
+  enum_values:
+  - 32
+  - 64
+  description: Binary precision (bits)
+- name: zlib
+  type: bool
+  default: true
+  core: true
+  description: Enable zlib compression
+- name: filters
+  type: str_list
+  default:
+  - peakPicking true 1-
+  core: true
+  description: Spectrum list filters, one per entry; the default includes the centroiding (peakPicking) filter
+- name: chromatogram_filters
+  type: str_list
+  default: []
+  description: Repeated chromatogram filters
+- name: extension
+  type: str
+  description: Output extension override (e.g. .mgf); usually unnecessary — output_format already sets it
+- name: mz_precision
+  type: int
+  description: m/z precision
+- name: inten_precision
+  type: int
+  description: Intensity precision
+- name: mz_truncation
+  type: int
+  description: m/z truncation bits
+- name: inten_truncation
+  type: int
+  description: Intensity truncation bits
+- name: mz_delta
+  type: bool
+  default: false
+  description: Enable m/z delta prediction
+- name: inten_delta
+  type: bool
+  default: false
+  description: Enable intensity delta prediction
+- name: mz_linear
+  type: bool
+  default: false
+  description: Enable m/z linear prediction
+- name: inten_linear
+  type: bool
+  default: false
+  description: Enable intensity linear prediction
+- name: noindex
+  type: bool
+  default: false
+  description: Disable index generation
+- name: numpress_linear
+  type: bool
+  default: false
+  description: Enable numpress linear prediction compression for m/z and RT
+- name: numpress_linear_abs_tol
+  type: float
+  description: Numpress linear absolute tolerance
+- name: numpress_pic
+  type: bool
+  default: false
+  description: Enable numpress pic
+- name: numpress_slof
+  type: bool
+  default: false
+  description: Enable numpress slof
+- name: numpress_all
+  type: bool
+  default: false
+  description: Enable all numpress codecs
+- name: outfile
+  type: str
+  description: Output file name
+- name: contact_info
+  type: str
+  description: Contact info file
+- name: filelist
+  type: str
+  description: Input file list
+- name: config_file
+  type: str
+  description: msconvert config file
+- name: verbose
+  type: bool
+  default: true
+  description: Verbose logging
+- name: single_threaded
+  type: bool
+  default: false
+  description: Single-threaded conversion
+- name: continue_on_error
+  type: bool
+  default: false
+  description: Continue on error
+- name: merge
+  type: bool
+  default: false
+  description: Merge multiple inputs
+- name: combine_ion_mobility_spectra
+  type: bool
+  default: false
+  description: Combine ion mobility spectra
+- name: dda_processing
+  type: bool
+  default: false
+  description: Enable DDA processing
+- name: gzip
+  type: bool
+  default: false
+  description: Gzip output
+- name: sim_as_spectra
+  type: bool
+  default: false
+  description: Write SIM as spectra
+- name: srm_as_spectra
+  type: bool
+  default: false
+  description: Write SRM as spectra
+- name: ignore_calibration_scans
+  type: bool
+  default: false
+  description: Ignore calibration scans
+- name: accept_zero_length_spectra
+  type: bool
+  default: false
+  description: Accept zero-length spectra
+- name: ignore_missing_zero_samples
+  type: bool
+  default: false
+  description: Ignore missing zero samples
+- name: ignore_unknown_instrument_error
+  type: bool
+  default: false
+  description: Ignore unknown instrument errors
+- name: strip_location_from_source_files
+  type: bool
+  default: false
+  description: Strip source file location
+- name: strip_version_from_software
+  type: bool
+  default: false
+  description: Strip software version
+- name: mzmlb_chunk_size
+  type: int
+  description: mzMLb chunk size
+- name: mzmlb_compression_level
+  type: int
+  description: mzMLb compression level
+- name: run_index_set
+  type: str
+  description: Run index set
+identity_policy: outfile-input-name:2
+viewer:
+  imports:
+  - root: self
+    type: MZML_ONLY
+analysis:
+  analyzers:
+  - analyzer: mzml_quality
+    file:
+    - .mzml
+    - .mzxml
+    ignore_case: true
+checks:
+- id: conversion_failed_log
+  kind: log_regex
+  mode: forbid_match
+  pattern: Conversion failed for \d+ runs? in .+|Error processing file .+
+  message: conversion failed (reported in the log despite exit code 0)
+  fail_run: true
+- id: mzml_closed
+  kind: artifact
+  glob: '*.mzML'
+  min_files: 0
+  tail_bytes: 4096
+  match: tail_block
+  require_regex: </(?:(?:indexed)?mzML|mzXML)>\s*$
+  message: 'output is truncated (no closing tag): {files}'
+  fail_run: true
+- id: mzxml_closed
+  kind: artifact
+  glob: '*.mzXML'
+  min_files: 0
+  tail_bytes: 4096
+  match: tail_block
+  require_regex: </(?:(?:indexed)?mzML|mzXML)>\s*$
+  message: 'output is truncated (no closing tag): {files}'
+  fail_run: true
+- id: verify_zlib
+  kind: script
+  script: checks/verify_zlib.py
+  fail_run: true
+run:
+  form: steps
+  kind: steps
+  steps:
+    keep_null:
+    - zlib
+    - output_format
+    inputs:
+      spectra:
+        suffixes:
+        - .raw
+        - .wiff
+        - .d
+        - .mzml
+        - .mzxml
+        required: true
+      open_spectra:
+        suffixes:
+        - .mzml
+        - .mzxml
+        required: false
+    steps:
+    - args:
+      - launcher
+      - binary
+      - inputs:spectra
+      - attach:--:param:output_format
+      - const:-o
+      - output_dir
+      - switch:-v=verbose
+      - value_flag:precision=32:--32,64:--64
+      - when:
+          zlib:
+            truthy: true
+        args:
+        - const:-z
+      - when:
+          zlib:
+            truthy: false
+        args:
+        - const:--zlib=off
+      - repeat_flag:--filter=filters
+      - repeat_flag:--chromatogramFilter=chromatogram_filters
+      - ensure_prefix: .
+        flag: -e
+        param: extension
+      - when:
+          mz_precision:
+            set: true
+        args:
+        - when:
+            mz_precision: 32
+          args:
+          - const:--mz32
+        - when:
+            mz_precision:
+              not_equals: 32
+          args:
+          - const:--mz64
+      - when:
+          inten_precision:
+            set: true
+        args:
+        - when:
+            inten_precision: 32
+          args:
+          - const:--inten32
+        - when:
+            inten_precision:
+              not_equals: 32
+          args:
+          - const:--inten64
+      - switch:--numpressLinear=numpress_linear
+      - switch:--numpressPic=numpress_pic
+      - switch:--numpressSlof=numpress_slof
+      - opt:--outfile=str:outfile
+      - when:
+          outfile:
+            truthy: false
+          output_format:
+            in:
+            - mzML
+            - mzXML
+          input_count:
+            exact: 1
+          has_input: open_spectra
+          ascii_name: open_spectra
+          merge:
+            truthy: false
+          filelist:
+            truthy: false
+          extension:
+            truthy: false
+          gzip:
+            truthy: false
+        args:
+        - const:--outfile
+        - output_file_rel:open_spectra:{stem}.{param:output_format}
+      - present:--mzTruncation=int:mz_truncation
+      - present:--intenTruncation=int:inten_truncation
+      - switch:--mzDelta=mz_delta
+      - switch:--intenDelta=inten_delta
+      - switch:--mzLinear=mz_linear
+      - switch:--intenLinear=inten_linear
+      - switch:--noindex=noindex
+      - switch:--numpressAll=numpress_all
+      - switch:--singleThreaded=single_threaded
+      - switch:--continueOnError=continue_on_error
+      - switch:--merge=merge
+      - switch:--combineIonMobilitySpectra=combine_ion_mobility_spectra
+      - switch:--ddaProcessing=dda_processing
+      - switch:--gzip=gzip
+      - switch:--simAsSpectra=sim_as_spectra
+      - switch:--srmAsSpectra=srm_as_spectra
+      - switch:--ignoreCalibrationScans=ignore_calibration_scans
+      - switch:--acceptZeroLengthSpectra=accept_zero_length_spectra
+      - switch:--ignoreMissingZeroSamples=ignore_missing_zero_samples
+      - switch:--ignoreUnknownInstrumentError=ignore_unknown_instrument_error
+      - switch:--stripLocationFromSourceFiles=strip_location_from_source_files
+      - switch:--stripVersionFromSoftware=strip_version_from_software
+      - attach:--numpressLinearAbsTol=:present:float:numpress_linear_abs_tol
+      - opt:-i=str:contact_info
+      - opt:-f=str:filelist
+      - opt:-c=str:config_file
+      - present:--mzMLbChunkSize=int:mzmlb_chunk_size
+      - present:--mzMLbCompressionLevel=int:mzmlb_compression_level
+      - present:--runIndexSet=str:run_index_set
+    chain: none
+resources:
+  progress:
+    tty: true
+    patterns:
+    - regex: writing spectra:\s+(?P<current>\d+)/(?P<total>\d+)
+  wine:
+    path_limit: 250
+    display: true
+platform_overrides:
+  win-64:
+    binary:
+      launcher: null
+    resources:
+      wine: null
+      progress:
+        tty: false
+dag:
+  fanout:
+    auto_inputs: true
+    blocked_by_params:
+    - merge
+    - outfile
+    - filelist
+  reuse:
+    completed_runs: true
+    blocked_by_params:
+    - config_file
+    - filelist
+    - contact_info

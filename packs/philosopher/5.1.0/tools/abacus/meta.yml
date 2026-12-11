@@ -1,0 +1,226 @@
+id: abacus
+label: Philosopher abacus
+summary: Combined report across experiments
+family:
+- bottom-up
+- report
+binary:
+  under:
+    root: fragpipe
+    path: philosopher/philosopher
+  shares_program_with: philosopher
+supported_input_extensions:
+- .tsv
+- .prot.xml
+- .pep.xml
+inputs:
+- role: psms
+  extensions:
+  - .tsv
+  multiple: true
+  type: psm_tsv
+  exists: none
+  distinct_parents:
+    min: 2
+    message: 'abacus is a multi-experiment combiner: philosopher requires at least two datasets, got {count}. Wire two or
+      more philosopher-report (or freequant/labelquant) steps into it.'
+  sibling_dir:
+    name: .meta
+    message: 'abacus dataset ''{dir}'' is not a philosopher workspace (no .meta directory) — its filter results are unreadable'
+- role: proteins
+  extensions:
+  - .prot.xml
+  required: false
+  type: protxml
+  exists: none
+  required_when:
+    when:
+      protein: true
+    message: abacus --protein requires a combined.prot.xml input from a proteinprophet step run over all experiments
+- role: peptides
+  extensions:
+  - .pep.xml
+  required: false
+  type: pepxml.interact
+  exists: none
+  required_when:
+    when:
+      peptide: true
+    message: abacus --peptide requires a combined.pep.xml input from an iprophet step run over all experiments
+outputs:
+- pattern: combined_protein.tsv
+  type: combined_tsv.protein
+- pattern: combined_peptide.tsv
+  type: combined_tsv.peptide
+- pattern: reprint.spc.tsv
+  type: tsv
+- pattern: reprint.int.tsv
+  type: tsv
+required_any:
+- - combined_protein.tsv
+  - combined_peptide.tsv
+params:
+- name: protein
+  type: bool
+  default: true
+  core: true
+  description: Emit the global protein report combined_protein.tsv (--protein); needs combined.prot.xml from proteinprophet
+- name: peptide
+  type: bool
+  default: false
+  core: true
+  description: Emit the global peptide report combined_peptide.tsv (--peptide); needs combined.pep.xml from iprophet
+- name: decoy_prefix
+  type: str
+  default: rev_
+  core: true
+  description: Decoy sequence tag (--tag); must match the upstream filter/database setting
+- name: pep_prob
+  type: float
+  default: 0.5
+  core: true
+  min: 0
+  max: 1
+  description: Minimum peptide probability (--pepProb)
+- name: prot_prob
+  type: float
+  default: 0.9
+  core: true
+  min: 0
+  max: 1
+  description: Minimum protein probability (--prtProb)
+- name: razor
+  type: bool
+  default: false
+  core: true
+  description: Use razor peptides for protein FDR scoring (--razor); match the upstream philosopher-report setting
+- name: picked
+  type: bool
+  default: false
+  core: true
+  description: Apply the picked-FDR algorithm before protein scoring (--picked)
+- name: labels
+  type: bool
+  default: false
+  core: true
+  description: The datasets carry isobaric labels — combine channel abundances too (--labels)
+- name: plex
+  type: str
+  default: '10'
+  core: true
+  description: Number of isobaric channels (--plex); only meaningful with labels=True
+- name: uniqueonly
+  type: bool
+  default: false
+  description: Combine isobaric quantification from unique peptides only (--uniqueonly)
+- name: full
+  type: bool
+  default: false
+  description: Generate combined tables with extra columns (--full)
+- name: reprint
+  type: bool
+  default: false
+  core: true
+  description: Also write Reprint-format tables reprint.spc.tsv / reprint.int.tsv (--reprint)
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra `philosopher abacus` argv appended verbatim (shell-quoted)'
+run:
+  form: steps
+  kind: steps
+  steps:
+    keep_null:
+    - protein
+    - peptide
+    inputs:
+      tsvs:
+        suffixes:
+        - .tsv
+        required: false
+      prot_xml:
+        suffixes:
+        - .prot.xml
+        required: false
+      pep_xml:
+        suffixes:
+        - .pep.xml
+        required: false
+    prepare:
+    - init_workspace
+    - stage_as:
+        group: prot_xml
+        name: combined.prot.xml
+    - stage_as:
+        group: pep_xml
+        name: combined.pep.xml
+    build_guards:
+    - id: REQUIRE_TSVS
+      when:
+        missing_input: tsvs
+      error: input
+      message: abacus requires the report TSVs of the experiments to combine (psm.tsv per philosopher-report step); got {all_names}
+    - id: REQUIRE_LEVEL
+      when:
+        protein:
+          truthy: false
+        peptide:
+          truthy: false
+      error: param
+      message: abacus needs protein=True and/or peptide=True — with neither level selected it produces no combined report
+        at all
+    - id: MISSING_PROTXML
+      when:
+        protein: true
+        missing_input: prot_xml
+      error: input
+      message: abacus --protein requires a combined.prot.xml (ProteinProphet run over all experiments); wire a proteinprophet
+        step into this node
+    - id: MISSING_PEPXML
+      when:
+        peptide: true
+        missing_input: pep_xml
+      error: input
+      message: abacus --peptide requires a combined.pep.xml (iProphet run over all experiments); wire an iprophet step into
+        this node
+    steps:
+    - args:
+      - binary
+      - const:abacus
+      - flag:--tag=str:decoy_prefix
+      - when:
+          protein: true
+        args:
+        - const:--protein
+      - switch:--peptide=peptide
+      - flag:--pepProb=float:pep_prob
+      - flag:--prtProb=float:prot_prob
+      - switch:--razor=razor
+      - switch:--picked=picked
+      - switch:--labels=labels
+      - switch:--uniqueonly=uniqueonly
+      - switch:--full=full
+      - switch:--reprint=reprint
+      - when:
+          labels: true
+        args:
+        - flag:--plex=str:plex
+      - extra:extra_cmdline
+      - input_dirs:tsvs
+    chain: none
+extra:
+  param: extra_cmdline
+  style: argv
+resources:
+  progress:
+    patterns:
+    - regex: 'level=info msg="(?P<message>[^"]*Done[^"]*)"'
+      status: completed
+      max_log_line: 200
+    - regex: 'level=info msg="(?P<message>[^"]*(?:Abacus|Restoring|Processing combined file|Converged|Processing spectral counts|Processing peptide counts|Processing intensities|collecting data|summarizing|Creating Reprint reports)[^"]*)"'
+      status: running
+      max_log_line: 200
+  staging:
+    keeps_input_directories: true
+dag:
+  multi_parent: required

@@ -3,14 +3,13 @@
 // (`GET /api/tools/{name}`), so a workspace tool pack shows up without a
 // frontend rebuild.
 //
-// The hard-coded palettes and src/generated/tool-params/ stay as the
-// fallback: every reader treats an empty cache (request failed, still in
-// flight, or tool unknown) as "registry unavailable" and uses the old tables.
+// Parameter schemas come solely from the registry (`schemaCache`); callers
+// surface an explicit loading or error state when the registry is unavailable.
 
 import { resolveBrowserApiBase } from "@/lib/backend-url";
 import { reportStartupItem } from "@/lib/startup-marks";
 
-/** Where a tool comes from: built in (the backend's `service/tooldefs/`), the
+/** Where a tool comes from: built in (the repo's `packs/`), the
  *  current thread's workspace, or one the user registered in settings. */
 export type ToolOrigin = "builtin" | "workspace" | "user";
 
@@ -87,6 +86,7 @@ export type RegistryTool = {
     from?: string;
     as?: string | null;
     stage_as?: string | null;
+    reject_types?: string[];
   }[];
   declared_outputs?: { pattern: string; type: string; required?: boolean }[];
 };
@@ -112,9 +112,22 @@ export type ConfigWarning = {
   text: string;
 };
 
+export type ToolEscapeHatch = {
+  param: string;
+  style: string;
+  program?: string;
+};
+
 export type ToolDetail = RegistryTool & {
   params_schema: unknown;
   core_params: string[];
+  escape_hatches?: ToolEscapeHatch[];
+};
+
+export type PassthroughCheckResult = {
+  valid: boolean;
+  errors: { field: string; message: string; code: string }[];
+  warnings: { field: string; message: string; code: string }[];
 };
 
 /** A pack directory the loader refused. `origin` says where it sits, which
@@ -187,16 +200,49 @@ export async function fetchToolDetail(
   return r.json();
 }
 
+export async function checkToolPassthrough(
+  name: string,
+  param: string,
+  value: string,
+  threadId: string | null,
+): Promise<PassthroughCheckResult | null> {
+  const base = toolsUrl(`/${encodeURIComponent(name)}/check-passthrough`, threadId);
+  const sep = base.includes("?") ? "&" : "?";
+  const url = `${base}${sep}param=${encodeURIComponent(param)}&value=${encodeURIComponent(value)}`;
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) return null;
+  return (await r.json()) as PassthroughCheckResult;
+}
+
 const EMPTY: RegistrySnapshot = {
   threadId: null, rev: null, tools: [], byName: {}, invalid: [],
   warnings: [], configWarnings: [], loading: false, error: null, errorStatus: null,
 };
 
 /** Latest snapshot (a live ES binding — importers always see the current
- *  value). Empty `tools` means "registry unavailable: use the fallback". */
+ *  value). */
 export let registryCache: RegistrySnapshot = EMPTY;
+
+/** Display label for a tool id in a registry snapshot (case-insensitive fallback). */
+export function lookupToolLabelIn(
+  snap: Pick<RegistrySnapshot, "byName" | "tools">,
+  tool: string,
+): string | undefined {
+  const direct = snap.byName[tool];
+  if (direct) return direct.label || direct.name;
+  const lower = tool.toLowerCase();
+  const match = snap.tools.find((entry) => entry.name.toLowerCase() === lower);
+  return match ? match.label || match.name : undefined;
+}
+
+/** Display label for a tool id from `/api/tools` (case-insensitive fallback). */
+export function lookupToolLabel(tool: string): string | undefined {
+  return lookupToolLabelIn(registryCache, tool);
+}
 /** `/api/tools/{name}` responses, prefetched after each registry load. */
 export const schemaCache = new Map<string, ToolDetail>();
+/** Last `/api/tools/{name}` fetch failure per tool, cleared on success or reset. */
+export const schemaErrorCache = new Map<string, string>();
 
 const listeners = new Set<() => void>();
 let requested: { threadId: string | null } | null = null;
@@ -229,9 +275,14 @@ async function prefetchDetails(
       const name = names[next++];
       try {
         const detail = await fetchToolDetail(name, threadId);
-        if (gen === generation) schemaCache.set(name, detail);
-      } catch {
-        /* the static schema (if any) still covers this tool */
+        if (gen === generation) {
+          schemaErrorCache.delete(name);
+          schemaCache.set(name, detail);
+        }
+      } catch (e) {
+        if (gen === generation) {
+          schemaErrorCache.set(name, e instanceof Error ? e.message : String(e));
+        }
       }
     }
   };
@@ -245,6 +296,7 @@ export function loadRegistry(threadId: string | null, force = false): Promise<vo
   if (!force && requested?.threadId === threadId) return inflight ?? Promise.resolve();
   if (requested?.threadId !== threadId) {
     schemaCache.clear();
+    schemaErrorCache.clear();
     registryCache = { ...EMPTY, threadId };
   }
   requested = { threadId };
@@ -429,6 +481,7 @@ export function resetToolRegistry(): void {
   generation += 1;
   registryCache = EMPTY;
   schemaCache.clear();
+  schemaErrorCache.clear();
   requested = null;
   inflight = null;
   lastNotedRev = null;

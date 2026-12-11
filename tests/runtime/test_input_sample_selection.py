@@ -4,7 +4,14 @@ from __future__ import annotations
 import pytest
 
 from tests.runtime import test_samples_pairing as _pairing
-from tests.runtime.test_samples_pairing import Rig, _files, _manifest, _run, store  # noqa: F401
+from tests.runtime.test_samples_pairing import (
+    Rig,
+    _files,
+    _manifest,
+    _mzml,
+    _run,
+    store,  # noqa: F401 -- pytest fixture
+)
 from topdown_agent.templates.loader import validate
 
 
@@ -30,7 +37,7 @@ async def test_two_chains_only_read_their_selected_sample(tmp_path, store, monke
         bound[step.step_id.split("[", 1)[0]].update(i.path for i in node.inputs)
     assert bound == {"left": {files["HeLa.rep1.raw"]}, "right": {files["第二组.raw"]}}, bound
     reads = [c["texts"] for c in rig.of("msconvert")]
-    assert sorted(reads) == [["<mzML>experiment-a</mzML>"], ["<mzML>experiment-b</mzML>"]], reads
+    assert sorted(reads) == [[_mzml("experiment-a")], [_mzml("experiment-b")]], reads
     assert samples.keys == ("HeLa.rep1", "第二组")
 
 
@@ -62,7 +69,7 @@ async def test_omitting_selection_preserves_the_whole_input_behavior(tmp_path, s
     samples = _manifest({"a": files["a.raw"], "b": files["b.raw"]}) if with_manifest else None
     ref = await _run(tmp_path, store, template, samples, list(files.values()))
     assert ref.ok
-    assert sorted(c["texts"] for c in rig.of("msconvert")) == [["<mzML>a</mzML>"], ["<mzML>b</mzML>"]]
+    assert sorted(c["texts"] for c in rig.of("msconvert")) == [[_mzml("a")], [_mzml("b")]]
 
 
 @pytest.mark.parametrize("sample_keys", [None, ["a"]])
@@ -87,7 +94,7 @@ async def test_automatic_parent_fanout_respects_explicit_raw_selection(tmp_path,
     assert len(rig.of("topfd")) == len(expected)
     assert [s.step_id for s in ref.steps if s.tool == "topfd"] == [f"deconv[{k}]" for k in expected]
     # The fan-out children run concurrently, so the order of the tool calls is not part of the contract.
-    assert sorted(c["texts"] for c in rig.of("topfd")) == [[f"<mzML>{k}</mzML>"] for k in sorted(expected)]
+    assert sorted(c["texts"] for c in rig.of("topfd")) == [[_mzml(k)] for k in sorted(expected)]
 
 
 async def test_explicit_samples_axis_intersects_parent_selection(tmp_path, store, monkeypatch):
@@ -103,7 +110,7 @@ async def test_explicit_samples_axis_intersects_parent_selection(tmp_path, store
     ref = await _run(tmp_path, store, template, samples, list(samples.files.values()))
     assert ref.ok, [(s.step_id, s.status, s.error) for s in ref.steps]
     assert [s.step_id for s in ref.steps if s.tool == "topfd"] == ["deconv[a]"]
-    assert [c["texts"] for c in rig.of("topfd")] == [["<mzML>a</mzML>"]]
+    assert [c["texts"] for c in rig.of("topfd")] == [[_mzml("a")]]
 
 
 @pytest.mark.parametrize("sample_keys", [None, ["S000", "S001"]])

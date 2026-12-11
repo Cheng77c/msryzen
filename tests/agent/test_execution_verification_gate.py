@@ -16,10 +16,9 @@ from unittest.mock import MagicMock
 
 import pytest
 import pytest_asyncio
-import yaml
 
 from tests.helpers.state import make_job_store, seed_thread
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.runtime.store import JobStore
 from topdown_agent.service import pack_verification as pv
@@ -52,26 +51,26 @@ def _install_pack(workspace: Path) -> Path:
     另有自己的测试。手工铺进去也不是取巧——`registry._scan` 本来就把这个目录
     里的任何东西扫成工具，那正是记录与包脱节的可达路径之一。
     """
-    d = workspace / ".msryzen/state/registry" / "toolpacks" / PACK
-    (d / "scripts").mkdir(parents=True)
-    (d / "scripts" / "run.py").write_text("pass\n")
-    write_tool_yaml(d, yaml.safe_dump({
-        "schema_version": 1, "name": PACK, "version": "0.1",
-        "label": "Gate Demo", "summary": "a pack that loads",
-        "family": ["utility"], "default_binary": "python3",
-        "supported_input_extensions": [".tsv"],
-        "expected_output_patterns": ["out.tsv"],
-        "outputs": [{"pattern": "out.tsv", "type": "file", "required": True}],
-        "params": [{"name": "threshold", "type": "float", "default": 0.5,
-                    "primary": True, "description": "a knob"}],
-        "adapter": {
-            "kind": "steps",
-            "inputs": {"tables": {"suffixes": [".tsv"]}},
-            "steps": [{"args": ["binary", "script:scripts/run.py",
-                                "input:tables", "output_dir"]}],
+    return write_pack_from_legacy(
+        workspace / ".msryzen/state/registry" / "toolpacks",
+        {
+            "schema_version": 1, "name": PACK, "version": "0.1",
+            "label": "Gate Demo", "summary": "a pack that loads",
+            "family": ["utility"], "default_binary": "python3",
+            "supported_input_extensions": [".tsv"],
+            "expected_output_patterns": ["out.tsv"],
+            "outputs": [{"pattern": "out.tsv", "type": "file", "required": True}],
+            "params": [{"name": "threshold", "type": "float", "default": 0.5,
+                        "primary": True, "description": "a knob"}],
+            "adapter": {
+                "kind": "steps",
+                "inputs": {"tables": {"suffixes": [".tsv"]}},
+                "steps": [{"args": ["binary", "script:scripts/run.py",
+                                    "input:tables", "output_dir"]}],
+            },
         },
-    }, sort_keys=False))
-    return d
+        tool_files={"scripts/run.py": "pass\n"},
+    )
 
 
 async def _tab_with_one_step(store: JobStore, tid: str, tab_id: str) -> None:

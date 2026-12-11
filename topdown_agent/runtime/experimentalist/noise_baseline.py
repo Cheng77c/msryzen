@@ -18,6 +18,7 @@ from typing import Any
 from topdown_agent.analysis.proteoform import analyze_toppic_proteoforms
 from topdown_agent.service import staging
 from .stages.execute import TOPPIC_TIMEOUT_SECONDS, ToppicRunner, _build_args
+from .tool_roles import SEARCH_TOOL
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +43,7 @@ class NoiseBaselineResult:
 
 
 def _parse_pfm(work_dir: Path, msalign_stem: str) -> int | None:
-    """Parse proteoform_pass_count from a TopPIC TSV via the analyzer; local
+    """Parse proteoform_pass_count from a proteoform TSV via the analyzer; local
     copy to avoid a cyclic import (small enough to be cheap)."""
     candidates = list(work_dir.glob(f"{msalign_stem}*_toppic_proteoform.tsv"))
     if not candidates:
@@ -75,14 +76,14 @@ async def measure_noise_baseline(
     for rep in range(n_reps):
         work = work_root / f"rep_{rep:02d}"
         work.mkdir(parents=True, exist_ok=True)
-        # Symlink msalign into work (a hard link on Windows: TopPIC only reads it)
+        # Symlink msalign into work (a hard link on Windows: the search engine only reads it)
         msalign_in_work = work / msalign_path.name
         if not msalign_in_work.exists():
             staging.pipeline_link_or_copy(msalign_path.resolve(), msalign_in_work)
         context = staging.indexed_database_context(fasta_path, work)
         with staging.run_scope(work_root, (fasta_path,), None, {}):
             staged_db = staging.stage_indexed_database(fasta_path, work, root=work_root)
-        cmd = ["toppic", *_build_args(params, work_dir=work),
+        cmd = [SEARCH_TOOL, *_build_args(params, work_dir=work),
                staged_db.name, msalign_in_work.name]
         logger.info("noise_baseline rep %d/%d: %s", rep + 1, n_reps, " ".join(cmd))
         run_result = runner.run(cmd, work, timeout_seconds)

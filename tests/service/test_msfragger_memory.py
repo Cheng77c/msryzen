@@ -11,14 +11,13 @@ from pathlib import Path
 
 import pytest
 
+from tests.packs.msfragger.test_wrapper import load_wrapper_module
+from topdown_agent.service import checks, jvm_heap
 from topdown_agent.service import msfragger_memory as mm
-from topdown_agent.service import specs
-from topdown_agent.service.models import ParamError
+from topdown_agent.service.executors import script as wrapper_exec
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import hooks_module
-from topdown_agent.service import checks
 
-MSF = hooks_module("msfragger-closed")
+MSF = load_wrapper_module()
 
 
 @pytest.fixture(autouse=True)
@@ -42,9 +41,50 @@ def _fasta(path: Path, n: int = 40) -> Path:
 
 def _params(db: Path, **over) -> dict:
     base = {n: d.default for n, d in TOOL_SPECS["msfragger-closed"].param_defs.items() if d.default is not None}
-    base.update(database_path=str(db), binary_path="/opt/fragpipe-tools/msfragger/MSFragger-4.4.jar")
+    base.update(
+        database_path=str(db),
+        binary_path="/opt/fragpipe-tools/msfragger/MSFragger-4.4.jar",
+        _workspace_root=str(db.parent),
+    )
     base.update(over)
     return base
+
+
+def _mzml(tmp_path: Path) -> Path:
+    mz = tmp_path / "a.mzML"
+    mz.write_text("<mzML/>", encoding="utf-8")
+    return mz
+
+
+def _plan_in_proc(
+    params: dict,
+    mzml: Path,
+    out_dir: Path,
+    *,
+    heap_gb: int = 34,
+    roots_map: dict[str, str] | None = None,
+    dry_run: bool = False,
+) -> tuple[list[str], str]:
+    import os
+    ctx = {
+        "all_inputs": [str(mzml)],
+        "output_dir": str(out_dir),
+        "params": params,
+        "binary": params["binary_path"],
+        "launcher": params.get("launcher_path") or "java",
+        "roots": roots_map or {},
+        "golden_pins": {},
+    }
+    old = os.environ.get("MSRYZEN_HEAP_MB")
+    os.environ["MSRYZEN_HEAP_MB"] = str(heap_gb * 1024)
+    try:
+        argv, text = MSF.build_plan(ctx, dry_run=dry_run)
+        return argv, text
+    finally:
+        if old is None:
+            os.environ.pop("MSRYZEN_HEAP_MB", None)
+        else:
+            os.environ["MSRYZEN_HEAP_MB"] = old
 
 
 @pytest.fixture
@@ -57,6 +97,7 @@ def out_dir(tmp_path):
 @pytest.fixture
 def cap48(monkeypatch):
     monkeypatch.setattr(mm, "job_budget_bytes", lambda *a, **k: CAP_48)
+    monkeypatch.setattr(jvm_heap, "job_budget_bytes", lambda *a, **k: CAP_48)
 
 
 # -- heap ceiling ------------------------------------------------------------
@@ -75,20 +116,39 @@ def test_job_budget_follows_rss_percent_of_physical_memory(monkeypatch, tmp_path
     assert mm.job_budget_bytes("other", total_mem_bytes=48 * GIB) == int(48 * GIB * 0.8)
 
 
+def test_default_jvm_search_tool_resolves_builtin_wrapper_launched_search():
+    assert mm._default_jvm_search_tool() == "msfragger-closed"
+
+
+def test_default_job_budget_honors_per_tool_limits_section(monkeypatch, tmp_path):
+    cfg = tmp_path / "tool_service.toml"
+    cfg.write_text('[process.limits]\nrss_percent = 80\n[tools."msfragger-closed".limits]\nrss_percent = 10\n')
+    monkeypatch.setenv("TOOL_SERVICE_CONFIG", str(cfg))
+    assert mm.job_budget_bytes(total_mem_bytes=100 * GIB) == 10 * GIB
+
+
 # -- -Xmx on the real command path --------------------------------------------
 
 @pytest.mark.parametrize("asked", [48, 64, 96])
 def test_template_heap_above_the_cap_is_lowered(asked, tmp_path, out_dir, cap48):
-    cmd = specs.TOOL_SPECS["msfragger-closed"].build_command(
-        _params(_fasta(tmp_path / "db.fasta"), ram_gb=asked), (tmp_path / "a.mzML",), out_dir)
-    xmx = next(a for a in cmd if a.startswith("-Xmx"))
-    assert xmx == "-Xmx34G", cmd
+    res = wrapper_exec.dry_run(
+        TOOL_SPECS["msfragger-closed"],
+        _params(_fasta(tmp_path / "db.fasta"), ram_gb=asked),
+        (_mzml(tmp_path),),
+        out_dir,
+    )
+    xmx = next(a for a in res.inner_argv if a.startswith("-Xmx"))
+    assert xmx == "-Xmx34G", res.inner_argv
 
 
 def test_heap_below_the_cap_is_kept(tmp_path, out_dir, cap48):
-    cmd = specs.TOOL_SPECS["msfragger-closed"].build_command(
-        _params(_fasta(tmp_path / "db.fasta"), ram_gb=20), (tmp_path / "a.mzML",), out_dir)
-    assert "-Xmx20G" in cmd
+    res = wrapper_exec.dry_run(
+        TOOL_SPECS["msfragger-closed"],
+        _params(_fasta(tmp_path / "db.fasta"), ram_gb=20),
+        (_mzml(tmp_path),),
+        out_dir,
+    )
+    assert "-Xmx20G" in res.inner_argv
 
 
 # -- estimate ----------------------------------------------------------------
@@ -181,36 +241,33 @@ def test_estimator_failure_means_no_gate(tmp_path):
 # -- the real command / preflight path ----------------------------------------
 
 def _huge(monkeypatch):
-    monkeypatch.setattr(mm, "estimate_index", lambda s, f: _est(155_000_000, 770_000_000))
-    MSF._MSF_PLAN_CACHE.clear()
+    huge = MSF.memory_plan.IndexEstimate(peptides=155_000_000, modified_peptides=770_000_000, sampled_peptides=1000)
+    monkeypatch.setattr(MSF.memory_plan, "estimate_index", lambda s, f: huge)
 
 
 def test_command_splits_a_database_that_cannot_fit(tmp_path, out_dir, cap48, monkeypatch):
     _huge(monkeypatch)
-    monkeypatch.setattr(MSF, "_msfragger_split_support",
-                        lambda java: (("/py/python", "/t/msfragger_pep_split.py", java), ""))
-    cmd = specs.TOOL_SPECS["msfragger-closed"].build_command(
-        _params(_fasta(tmp_path / "db.fasta"), ram_gb=96), (tmp_path / "a.mzML",), out_dir)
+    monkeypatch.setattr(MSF, "_split_support",
+                        lambda ctx, java, *, dry_run: (("/py/python", "/t/msfragger_pep_split.py", java), ""))
+    cmd, _ = _plan_in_proc(_params(_fasta(tmp_path / "db.fasta"), ram_gb=96), _mzml(tmp_path), out_dir, heap_gb=34)
     assert cmd[:2] == ["/py/python", "/t/msfragger_pep_split.py"]
     assert int(cmd[2]) >= 2
     assert cmd[3].endswith("-Xmx34G -jar") and "Xmx96" not in " ".join(cmd)
-    MSF._MSF_PLAN_CACHE.clear()
 
 
-def test_preflight_refuses_before_running_when_no_split_is_possible(tmp_path, cap48, monkeypatch):
+def test_runtime_refuses_when_no_split_is_possible(tmp_path, out_dir, cap48, monkeypatch):
     _huge(monkeypatch)
-    monkeypatch.setattr(MSF, "_msfragger_split_support", lambda java: (None, "msfragger_pep_split.py"))
-    mz = tmp_path / "a.mzML"
-    mz.write_text("<mzML/>")
-    with pytest.raises(ParamError, match=r"cannot run on this machine.*GB of heap.*Split database"):
-        checks.validate_inputs(TOOL_SPECS["msfragger-closed"], (mz,), _params(_fasta(tmp_path / "db.fasta")))
-    MSF._MSF_PLAN_CACHE.clear()
+    monkeypatch.setattr(MSF, "_split_support", lambda ctx, java, *, dry_run: (None, "msfragger_pep_split.py"))
+    mz = _mzml(tmp_path)
+    params = _params(_fasta(tmp_path / "db.fasta"))
+    # Memory feasibility is evaluated at runtime rather than declarative preflight.
+    checks.validate_inputs(TOOL_SPECS["msfragger-closed"], (mz,), params)
+    with pytest.raises(MSF.ParamRefused, match=r"cannot run on this machine.*GB of heap.*Split database"):
+        _plan_in_proc(params, mz, out_dir, heap_gb=34)
 
 
 def test_preflight_passes_a_database_that_fits(tmp_path, cap48):
-    mz = tmp_path / "a.mzML"
-    mz.write_text("<mzML/>")
-    MSF._MSF_PLAN_CACHE.clear()
+    mz = _mzml(tmp_path)
     checks.validate_inputs(TOOL_SPECS["msfragger-closed"], (mz,), _params(_fasta(tmp_path / "db.fasta")))
 
 
@@ -266,52 +323,43 @@ def test_split_java_path_with_spaces_is_not_passed_as_a_cut_string():
 
 
 def test_split_unavailable_for_spaced_java_names_the_java_path(monkeypatch):
-    from topdown_agent.service import roots
-    monkeypatch.setattr(roots, "configured_roots", lambda r=None: {"fragpipe": "/opt/fragpipe-tools"})
-    wrapper, why = MSF._msfragger_split_support("C:\\Program Files\\Java\\bin\\java.exe")
+    ctx = {"roots": {"fragpipe": "/opt/fragpipe-tools"}, "golden_pins": {}}
+    wrapper, why = MSF._split_support(ctx, "C:\\Program Files\\Java\\bin\\java.exe", dry_run=False)
     if Path("/opt/fragpipe-tools/fragpipe-24.0/tools/msfragger_pep_split.py").is_file():
         assert wrapper is None and "java path without spaces" in why
 
 
 def test_split_missing_dependency_is_named_not_blamed_on_the_script(monkeypatch, tmp_path):
-    from topdown_agent.service import roots
     tools = tmp_path / "fragpipe-24.0" / "tools"
     tools.mkdir(parents=True)
     (tools / "msfragger_pep_split.py").write_text("")
-    monkeypatch.setattr(roots, "configured_roots", lambda r=None: {"fragpipe": str(tmp_path)})
     import importlib.util
     real = importlib.util.find_spec
     monkeypatch.setattr(importlib.util, "find_spec", lambda m, *a: None if m == "pandas" else real(m, *a))
-    wrapper, why = MSF._msfragger_split_support("java")
+    wrapper, why = MSF._split_support({"roots": {"fragpipe": str(tmp_path)}, "golden_pins": {}}, "java", dry_run=False)
     assert wrapper is None and "python package(s) pandas" in why and "msfragger_pep_split.py" not in why
 
 
 def test_split_search_runs_without_calibration(tmp_path, out_dir, cap48, monkeypatch):
     _huge(monkeypatch)
-    monkeypatch.setattr(MSF, "_msfragger_split_support",
-                        lambda java: (("/py/python", "/t/split.py", java), ""))
-    specs.TOOL_SPECS["msfragger-closed"].build_command(
-        _params(_fasta(tmp_path / "db.fasta"), calibrate_mass=2), (tmp_path / "a.mzML",), out_dir)
+    monkeypatch.setattr(MSF, "_split_support",
+                        lambda ctx, java, *, dry_run: (("/py/python", "/t/split.py", java), ""))
+    _plan_in_proc(_params(_fasta(tmp_path / "db.fasta"), calibrate_mass=2), _mzml(tmp_path), out_dir, heap_gb=34)
     assert "calibrate_mass = 0" in (out_dir / "fragger.params").read_text()
-    MSF._MSF_PLAN_CACHE.clear()
 
 
 def test_unsplit_search_keeps_its_calibration(tmp_path, out_dir, cap48):
-    MSF._MSF_PLAN_CACHE.clear()
-    specs.TOOL_SPECS["msfragger-closed"].build_command(
-        _params(_fasta(tmp_path / "db.fasta"), calibrate_mass=2), (tmp_path / "a.mzML",), out_dir)
+    _plan_in_proc(_params(_fasta(tmp_path / "db.fasta"), calibrate_mass=2), _mzml(tmp_path), out_dir, heap_gb=34)
     assert "calibrate_mass = 2" in (out_dir / "fragger.params").read_text()
 
 
 def test_one_value_mass_range_does_not_break_the_estimate_or_the_command(tmp_path, out_dir, cap48):
     db = _fasta(tmp_path / "db.fasta")
     assert mm.parse_params("database_name = x\ndigest_mass_range = 500\n") is None
-    MSF._MSF_PLAN_CACHE.clear()
     params = _params(db, extra_params="digest_mass_range = 500")
-    cmd = specs.TOOL_SPECS["msfragger-closed"].build_command(params, (tmp_path / "a.mzML",), out_dir)
-    assert cmd[0] == "java"
-    mz = tmp_path / "a.mzML"
-    mz.write_text("<mzML/>")
+    mz = _mzml(tmp_path)
+    res = wrapper_exec.dry_run(TOOL_SPECS["msfragger-closed"], params, (mz,), out_dir)
+    assert res.inner_argv[0] == "java"
     checks.validate_inputs(TOOL_SPECS["msfragger-closed"], (mz,), params)
 
 
@@ -319,60 +367,28 @@ def test_estimator_exception_never_stops_the_search(tmp_path, out_dir, cap48, mo
     assert mm.estimate_index(mm.parse_params("database_name = x\n"), None) is None   # real one, own catch
     def boom(*a, **k):
         raise RuntimeError("estimator bug")
-    monkeypatch.setattr(mm, "estimate_index", boom)
-    MSF._MSF_PLAN_CACHE.clear()
-    cmd = specs.TOOL_SPECS["msfragger-closed"].build_command(
-        _params(_fasta(tmp_path / "db.fasta"), ram_gb=96), (tmp_path / "a.mzML",), out_dir)
+    monkeypatch.setattr(MSF.memory_plan, "estimate_index", boom)
+    cmd, _ = _plan_in_proc(_params(_fasta(tmp_path / "db.fasta"), ram_gb=96), _mzml(tmp_path), out_dir, heap_gb=34)
     assert "-Xmx34G" in cmd
-
-
-def test_estimate_is_cached_by_database_content_not_path(tmp_path, out_dir, cap48, monkeypatch):
-    calls = []
-    real = mm.estimate_index
-    monkeypatch.setattr(mm, "estimate_index", lambda s, f: calls.append(f) or real(s, f))
-    MSF._MSF_PLAN_CACHE.clear()
-    a = _fasta(tmp_path / "db.fasta")
-    b = tmp_path / "copy.fasta"
-    import shutil
-    shutil.copy2(a, b)                                   # same size and mtime, other path
-    for db in (a, b):
-        specs.TOOL_SPECS["msfragger-closed"].build_command(_params(db), (tmp_path / "a.mzML",), out_dir)
-    assert len(calls) == 1
 
 
 def test_extra_params_cannot_turn_calibration_back_on_for_a_split_search(tmp_path, out_dir, cap48, monkeypatch):
     _huge(monkeypatch)
-    monkeypatch.setattr(MSF, "_msfragger_split_support",
-                        lambda java: (("/py/python", "/t/split.py", java), ""))
-    cmd = specs.TOOL_SPECS["msfragger-closed"].build_command(
+    monkeypatch.setattr(MSF, "_split_support",
+                        lambda ctx, java, *, dry_run: (("/py/python", "/t/split.py", java), ""))
+    cmd, _ = _plan_in_proc(
         _params(_fasta(tmp_path / "db.fasta"), extra_params="calibrate_mass = 2"),
-        (tmp_path / "a.mzML",), out_dir)
+        _mzml(tmp_path), out_dir, heap_gb=34,
+    )
     assert int(cmd[2]) >= 2
     lines = [l for l in (out_dir / "fragger.params").read_text().splitlines() if l.startswith("calibrate_mass")]
     assert lines == ["calibrate_mass = 0"]
-    MSF._MSF_PLAN_CACHE.clear()
 
 
 def test_split_plan_says_calibration_is_off_and_may_cost_ids():
     plan = mm.plan_memory(requested_gb=96, floor_gb=16, budget_bytes=CAP_48,
                           estimate=_est(155_000_000, 770_000_000), split_available=True)
     assert "calibration is switched off" in plan.message and "identifications" in plan.message
-
-
-def test_same_size_and_mtime_different_content_do_not_share_an_estimate(tmp_path, out_dir, cap48, monkeypatch):
-    import os
-    calls = []
-    real = mm.estimate_index
-    monkeypatch.setattr(mm, "estimate_index", lambda s, f: calls.append(f) or real(s, f))
-    MSF._MSF_PLAN_CACHE.clear()
-    a = _fasta(tmp_path / "a.fasta")
-    b = tmp_path / "b.fasta"
-    b.write_bytes(a.read_bytes().replace(b"MKAAG", b"MKAAA", 1))
-    assert a.stat().st_size == b.stat().st_size
-    os.utime(b, ns=(a.stat().st_atime_ns, a.stat().st_mtime_ns))
-    for db in (a, b):
-        specs.TOOL_SPECS["msfragger-closed"].build_command(_params(db), (tmp_path / "a.mzML",), out_dir)
-    assert len(calls) == 2
 
 
 # -- fragger.params must keep LF on Windows ----------------------------------
@@ -399,13 +415,13 @@ def test_fragger_params_has_no_carriage_return_on_windows(tmp_path, out_dir, cap
     db = _fasta(tmp_path / "db.fasta")
     if split:
         _huge(monkeypatch)
-        monkeypatch.setattr(MSF, "_msfragger_split_support",
-                            lambda java: (("/py/python", "/t/msfragger_pep_split.py", java), ""))
+        monkeypatch.setattr(MSF, "_split_support",
+                            lambda ctx, java, *, dry_run: (("/py/python", "/t/msfragger_pep_split.py", java), ""))
     _as_windows_text_mode(monkeypatch)
-    specs.TOOL_SPECS["msfragger-closed"].build_command(
-        _params(db, ram_gb=96 if split else None), (tmp_path / "a.mzML",), out_dir)
+    _plan_in_proc(
+        _params(db, ram_gb=96 if split else None), _mzml(tmp_path), out_dir, heap_gb=34,
+    )
     raw = (out_dir / "fragger.params").read_bytes().decode()
     assert "\r" not in raw
     [found] = re.compile(_PEP_SPLIT_DB_RE, re.MULTILINE).findall(raw)
     assert found == str(out_dir / "db.fasta")
-    MSF._MSF_PLAN_CACHE.clear()

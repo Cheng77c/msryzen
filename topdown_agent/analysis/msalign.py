@@ -1,4 +1,4 @@
-"""TopFD/FlashDeconv msalign quality analyzer.
+"""Top-down msalign quality analyzer.
 
 Compact axis-tagged metrics:
 

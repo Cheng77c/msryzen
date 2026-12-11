@@ -40,7 +40,6 @@ def _spec(
         param_defs={},
         expected_output_patterns=(),
         build_command=plan_for or (lambda _p, _i, _o: [sys.executable, "-c", "print('ok')"]),
-        hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda _i, _p: None},
         staged_input_indexes=(0,),
         copy_reason=copy_reason,
         modifies_inputs=modifies_inputs,

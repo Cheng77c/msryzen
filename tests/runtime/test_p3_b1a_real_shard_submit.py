@@ -35,10 +35,9 @@ for src in sys.argv[2:]:
 """
 SEARCH = r"""
 import sys, pathlib
-out, log = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
-ins = [pathlib.Path(p) for p in sys.argv[3:] if p.endswith(".mzML")]
-with log.open("a") as f:
-    f.write(",".join(sorted(p.name for p in ins)) + "\n")
+out = pathlib.Path(sys.argv[1])
+ins = [pathlib.Path(p) for p in sys.argv[2:] if p.endswith(".mzML")]
+(out / "search_inputs.log").write_text(",".join(sorted(p.name for p in ins)) + "\n")
 for p in ins:
     (out / (p.name.split(".", 1)[0] + ".pin")).write_text("pin")
     (out / (p.name.split(".", 1)[0] + ".pepXML")).write_text("<x/>")
@@ -53,21 +52,17 @@ async def store(tmp_path: Path) -> JobStore:
     await s.close()
 
 
-def _stub(real, script: str, log: Path | None = None):
+def _stub(real, script: str):
     def build(params, inputs, output_root):
         real.build_command(params, inputs, output_root)            # the real builder runs first
-        argv = [sys.executable, "-c", script, str(output_root)]
-        if log is not None:
-            argv.append(str(log))
-        return argv + [str(getattr(i, "path", i)) for i in inputs]
-    return dataclasses.replace(real, build_command=build, hooks={**real.hooks, "validate_inputs": lambda *a: None})
+        return [sys.executable, "-c", script, str(output_root)] + [str(getattr(i, "path", i)) for i in inputs]
+    return dataclasses.replace(real, build_command=build)
 
 
 async def _run(tmp_path: Path, store: JobStore, monkeypatch, map_over: str | None):
-    log = tmp_path / f"search-{map_over}.log"
     monkeypatch.setitem(service_mod.TOOL_SPECS, "diaumpire", _stub(service_mod.TOOL_SPECS["diaumpire"], UMPIRE))
     monkeypatch.setitem(service_mod.TOOL_SPECS, "msfragger-closed",
-                        _stub(service_mod.TOOL_SPECS["msfragger-closed"], SEARCH, log))
+                        _stub(service_mod.TOOL_SPECS["msfragger-closed"], SEARCH))
     svc = ToolService(ToolServiceConfig(binaries={
         t: ToolBinaryConfig(binary=sys.executable, launcher="", version=None)
         for t in ("diaumpire", "msfragger-closed")}))
@@ -75,7 +70,7 @@ async def _run(tmp_path: Path, store: JobStore, monkeypatch, map_over: str | Non
     raw.parent.mkdir()
     raw.write_text("<mzML/>")
     fasta = tmp_path / "data" / "db.fasta"
-    fasta.write_text(">sp|P1|X\nMKV\n")
+    fasta.write_text(">sp|P1|X\nMKV\n>rev_sp|P1|X\nVKM\n")
     jm = JobManager(service=svc, workspace_root=tmp_path, store=store, lineage_store=LineageStore())
     template = _Template(
         id=f"b1a-real-{map_over}",
@@ -85,7 +80,7 @@ async def _run(tmp_path: Path, store: JobStore, monkeypatch, map_over: str | Non
     out.mkdir()
     ref = await submit_workflow(jm, template=template, raw_files=[str(raw)], fasta_path=str(fasta),
                                 output_root=out, thread_id=TH)
-    calls = log.read_text().splitlines() if log.exists() else []
+    calls = [line for p in sorted(out.rglob("search_inputs.log")) for line in p.read_text().splitlines()]
     return ref, calls
 
 

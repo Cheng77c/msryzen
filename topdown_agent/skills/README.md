@@ -50,7 +50,7 @@ metadata:                             # 值只能是字符串
 | pack | 卡 |
 |---|---|
 | `platform` | 平台流程：tool-integration、workflow-authoring、result-analysis、deliverables、sample-manifest、web-research、interactive-exploration、visualization |
-| `topdown` | toppic、topfd、flashdeconv、mspathfindert、pipeline-routing、ptm、topdown-intact-mass-isoforms、autosearch、ms-parameter-diagnosis |
+| `topdown` | tool:toppic、tool:topfd、tool:flashdeconv、tool:mspathfindert、pipeline-routing、ptm、topdown-intact-mass-isoforms、autosearch、ms-parameter-diagnosis |
 | `bottomup` | `bio-proteomics-*`（第三方） |
 | `stats` | statistical-analysis、statistical-power、statsmodels、scientific-visualization（第三方） |
 

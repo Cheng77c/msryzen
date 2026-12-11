@@ -5,9 +5,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.skills.conftest import SKILLS_ROOT, run_python_script
+from tests.skills.conftest import REPO_ROOT, run_python_script
 
-SCRIPT = SKILLS_ROOT / "toppic" / "scripts" / "count_proteoforms.py"
+SCRIPT = REPO_ROOT / "packs" / "toppic-suite" / "1.8.1" / "skills" / "toppic" / "scripts" / "count_proteoforms.py"
 
 
 def test_count_missing_proteoform_table_reports_file_not_found(tmp_path: Path) -> None:

@@ -6,7 +6,6 @@ import inspect
 import json
 import math
 import os
-import signal
 import time
 import uuid
 from collections import deque
@@ -17,10 +16,10 @@ from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 from weakref import WeakKeyDictionary
 
-from topdown_agent.common.atomic import atomic_write
-from topdown_agent.common.jsonio import dumps
 from topdown_agent.common.timeutil import utcnow
 from topdown_agent.config import settings
+from topdown_agent.platform_layer import fd as fd_helpers
+from topdown_agent.platform_layer import process_ops
 from topdown_agent.runtime import run_table, state_db, task_lifecycle
 from topdown_agent.runtime.store import JobStore
 from topdown_agent.workspace import layout
@@ -31,8 +30,6 @@ _CHUNK_BYTES = 64 * 1024
 _DEFAULT_MAX_CAPTURE_BYTES = 8 * 1024 * 1024
 _TAIL_MAX_LINES = 20
 _CPU_LIMIT_EXIT_CODES = (152, -24)
-_DIR_NOFOLLOW = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-_LOG_APPEND = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
 
 THREAD_MAX_CONCURRENT_BASH = 16
 GLOBAL_MAX_CONCURRENT_BASH = 32
@@ -54,9 +51,7 @@ _LIVE_JOBS: dict[str, tuple[Job, str, bool]] = {}
 def _kill_proc_group(proc: Any) -> None:
     """Terminate the spawned process group (when isolated) and direct process."""
     if isinstance((pid := getattr(proc, "pid", None)), int) and pid > 0:
-        with suppress(ProcessLookupError, PermissionError, OSError):
-            if os.getpgid(pid) == pid:
-                os.killpg(pid, signal.SIGKILL)
+        process_ops.kill_process_group(pid, leader_only=True)
     with suppress(ProcessLookupError, OSError):
         proc.kill()
 
@@ -72,7 +67,7 @@ async def _spawn_attempt_proc(exec_fn: Callable[..., Awaitable[Any]], attempt: B
     kw: dict[str, Any] = {"env": attempt.spawn_env, "stdout": asyncio.subprocess.PIPE,
                           "stderr": asyncio.subprocess.STDOUT, "pass_fds": attempt.pass_fds}
     if _accepts_new_session(exec_fn):
-        kw["start_new_session"] = True
+        kw.update(process_ops.new_session_kwargs())
     return await exec_fn(*attempt.spawn_argv, **kw)
 
 def _register_live_job(job: Job, request_id: str, *, wrapped: bool) -> None:
@@ -214,19 +209,7 @@ def _cleanup_attempt_mounts(attempt: BashAttempt) -> None:
 def _write_run_file(workspace: str, run_id: str, data: bytes | dict[str, Any]) -> None:
     run_path = layout.run_dir(workspace, run_id)
     layout.ensure_dir_nofollow(workspace, run_path)
-    dir_fd = os.open(os.path.realpath(workspace), _DIR_NOFOLLOW)
-    try:
-        for part in run_path.relative_to(Path(workspace)).parts:
-            dir_fd, prev = os.open(part, _DIR_NOFOLLOW, dir_fd=dir_fd), dir_fd
-            os.close(prev)
-        if isinstance(data, dict):
-            with atomic_write("result.json", mode=0o600, dst_dir_fd=dir_fd) as fh:
-                fh.write(dumps(data, indent=2, ensure_ascii=False).encode("utf-8"))
-            return
-        with os.fdopen(os.open("output.log", _LOG_APPEND, 0o600, dir_fd=dir_fd), "ab") as fh:
-            fh.write(data)
-    finally:
-        os.close(dir_fd)
+    fd_helpers.write_beneath_run_file(workspace, run_path.relative_to(Path(workspace)).parts, data)
 
 
 class BashTakeoverJob:

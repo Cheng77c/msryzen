@@ -80,7 +80,6 @@ def test_no_private_extension_list_in_frontend_slots() -> None:
 # must hold is that nothing here names a data kind the table does not know. Extras
 # are per-file and are tool outputs or logs, never data a user brings.
 SUBSET_SOURCES = {
-    "agent-chat-ui/src/components/thread/panels/bottom-up/plugins/dataReqs.ts": set(),
     "agent-chat-ui/src/components/thread/sweeps-panel/start-sweep-form.tsx": set(),
     "agent-chat-ui/src/components/thread/panels/workbench/WorkbenchPanel.tsx": set(),
     "topdown_agent/workspace/__init__.py": {".log", ".out", ".err"},

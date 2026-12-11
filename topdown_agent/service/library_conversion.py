@@ -29,6 +29,7 @@ from contextlib import closing, contextmanager
 from urllib.parse import quote
 
 from .conversion_io import Directory, SQLiteFiles, parquet_batch_plan, require_directory_io
+from .role_labels import dia_engine_label as _dia_engine_label
 
 # Exact semantic families; separators/case are normalised, values never guessed.
 COLUMN_ALIASES = {
@@ -156,9 +157,9 @@ def _has_protein_ids(mapping):
 def _protein_annotation(columns):
     engine = [c for c in columns.values() if c in _ANNOTATION_FAMILIES]
     if _has_protein_ids(columns):
-        return {"present": True, "engine_columns": engine,
-                "note": "Protein columns are written under the engine's names. How to check: in the DIA-NN log, "
-                        "the library-load lines must report a positive protein group count."}
+        return {"present": True, "engine_columns": engine, "note": (
+            f"Protein columns are written under the engine's names. How to check: in the {_dia_engine_label()} log, "
+            "the library-load lines must report a positive protein group count.")}
     return {"present": False, "engine_columns": engine,
             "note": "库中无蛋白注释，蛋白层结果将为空 (the library has no protein annotation, so protein-level results will be empty)."}
 
@@ -715,7 +716,7 @@ def _engine_read_not_run(output):
         "engine_read_verified": False,
         "engine_read_reason": "Conversion verifies rows, units, counts and digests only; engine input must be verified by a workflow (DEC-337).",
         "engine_read_next_action": (
-            "Set the existing DIA-NN workflow step to the converted TSV with "
+            f"Set the existing {_dia_engine_label()} workflow step to the converted TSV with "
             "edit_workflow(tab_id=TAB_ID, ops=[{'op':'set_params','step_id':DIANN_STEP_ID,"
             "'params':{'library_path':" + repr(str(output)) + "}}]). "
             "Then call run_workflow(action='start', tab_id=TAB_ID, scope='single', "

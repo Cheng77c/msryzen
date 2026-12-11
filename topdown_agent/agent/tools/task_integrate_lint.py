@@ -102,6 +102,26 @@ def _extract_lint_envelope(text: str) -> tuple[dict[str, Any] | None, str]:
     return found, cleaned
 
 
+def extract_check_lint_codes(payload: dict[str, Any] | None) -> list[str]:
+    """Return deduplicated lint error/warning codes from a platform check/verify envelope."""
+    if not isinstance(payload, dict):
+        return []
+    inner = payload.get("data")
+    body = inner if isinstance(inner, dict) else payload
+    static = body.get("static")
+    groups = (
+        body.get("errors"),
+        body.get("warnings"),
+        static.get("warnings") if isinstance(static, dict) else None,
+    )
+    codes = [
+        item["code"]
+        for grp in groups if isinstance(grp, list)
+        for item in grp if isinstance(item, dict) and isinstance(item.get("code"), str)
+    ]
+    return list(dict.fromkeys(codes))[:_MAX_LINT_CODES]
+
+
 def collect_lint_warnings(
     result_str: str,
     tracker: IntegrationTracker,

@@ -11,6 +11,8 @@ from topdown_agent.runtime import run_records
 from .. import claiming, failure_words, sac, toolsandbox_mounts
 from ..claiming import judge, known_runtime_failure
 from ..models import ToolResult
+from ..result_checks import l4
+from ..result_checks.models import CheckStatus
 from ..specs import ToolSpec
 from . import results
 from .context import RunContext, _inventory_thread
@@ -26,6 +28,9 @@ class VerdictOutcome:
     output_files: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
     metadata: dict[str, Any] = field(default_factory=dict)
+    stale: tuple[str, ...] = ()
+    judge_files: tuple[str, ...] = ()
+    l4_outcome: Any = None
 
 
 def _record_judgement(
@@ -96,35 +101,69 @@ async def _failed_verdict(ctx: RunContext, verdict: Any, judgement: dict[str, An
     )
 
 
+def _fail_run_problem(res: Any) -> str | None:
+    if not res.fail_run or res.status is CheckStatus.PASSED:
+        return None
+    detail = res.reason or res.status.value
+    if res.status is CheckStatus.FAILED:
+        return res.reason or f"L4 check {res.name} failed"
+    if res.status is CheckStatus.ERROR:
+        return f"L4 check {res.name} errored: {detail}"
+    if res.status is CheckStatus.SKIPPED:
+        return f"L4 check {res.name} could not verify (skipped): {detail}"
+    return f"L4 check {res.name} did not pass ({res.status.value}): {detail}"
+
+
+async def _run_l4_in_judge(ctx: RunContext, output_files: tuple[str, ...]) -> tuple[Any, list[str]]:
+    spec = ctx.cfg.spec
+    if not l4.has_l4_checks(spec):
+        return None, []
+    ws_raw = ctx.runtime_params.get("_workspace_root")
+    eff_params = {
+        k: v for k, v in ctx.runtime_params.items()
+        if k not in {"binary_path", "run_id"} and not k.startswith("_")
+    }
+    outcome = await asyncio.to_thread(
+        l4.run_l4_checks,
+        l4.L4Input(
+            spec=spec,
+            output_root=ctx.cfg.output_root,
+            output_files=output_files,
+            log_file=ctx.log_file,
+            params=eff_params,
+            workspace_root=Path(ws_raw) if ws_raw else None,
+        ),
+    )
+    l4.publish_l4_outcome(outcome)
+    problems = [msg for res in outcome.results if (msg := _fail_run_problem(res)) is not None]
+    return outcome, problems
+
+
 async def _verify_outputs(
     ctx: RunContext, output_files: tuple[str, ...], judgement: dict[str, Any],
-) -> ToolResult | None:
+) -> tuple[ToolResult | None, Any]:
     spec = ctx.cfg.spec
-    verify_run = spec.hook("verify_run")
-    verify_params = spec.hook("verify_params")
-    if verify_run is None and verify_params is None:
-        return None
-    await asyncio.to_thread(ctx.log_fh.flush)
-    problems = []
-    if verify_run is not None:
-        problems += await _inventory_thread(verify_run, output_files, ctx.log_file)
-    if verify_params is not None:
-        problems += await _inventory_thread(verify_params, output_files, ctx.runtime_params)
+    if not l4.has_l4_checks(spec):
+        return None, None
+    if ctx.log_fh is not None:
+        await asyncio.to_thread(ctx.log_fh.flush)
+    l4_outcome, problems = await _run_l4_in_judge(ctx, output_files)
     if not problems:
-        return None
+        return None, l4_outcome
     words = await _inventory_thread(
         failure_words.tool_words, spec, ctx.cfg.output_root, list(ctx.log_tail), ctx.fresh_file,
         workspace_root=ctx.runtime_params.get("_workspace_root"),
     )
-    return results.from_ctx(
+    err = results.from_ctx(
         ctx, "failed", exit_code=ctx.return_code, error_code="OUTPUT_VALIDATION_FAILED",
         error_message=failure_words.append_words(f"{spec.name} failed: " + "; ".join(problems), words),
         metadata={"judgement": {**judgement, "tool_words": words}},
     )
+    return err, l4_outcome
 
 
 async def judge_and_verify(ctx: RunContext) -> VerdictOutcome:
-    """Claim outputs, judge exit status and required files, and run verify hooks."""
+    """Claim outputs, judge exit status and required files, and run L4 verification."""
     spec = ctx.cfg.spec
     output_root = ctx.cfg.output_root
     claimed = await _inventory_thread(
@@ -144,9 +183,20 @@ async def judge_and_verify(ctx: RunContext) -> VerdictOutcome:
     judgement = await asyncio.to_thread(_record_judgement, ctx, judge_spec, claimed, judge_files)
     if verdict.status != "completed":
         return VerdictOutcome(result=await _failed_verdict(ctx, verdict, judgement))
-    verify_err = await _verify_outputs(ctx, output_files, judgement)
+    verify_err, l4_outcome = await _verify_outputs(ctx, output_files, judgement)
     if verify_err is not None:
-        return VerdictOutcome(result=verify_err)
+        return VerdictOutcome(result=verify_err, l4_outcome=l4_outcome)
+    if l4_outcome is not None and l4_outcome.facts:
+        try:
+            updated = l4.apply_l4_effective_params(spec, ctx.runtime_params, l4_outcome.facts)
+        except l4.L4EffectiveParamConflictError as exc:
+            err = results.from_ctx(
+                ctx, "failed", exit_code=ctx.return_code, error_code="OUTPUT_VALIDATION_FAILED",
+                error_message=f"{spec.name} failed: {exc}", metadata={"judgement": judgement},
+            )
+            return VerdictOutcome(result=err, l4_outcome=l4_outcome)
+        if updated:
+            ctx.runtime_params.update(updated)
     ctx.claimed_outputs = {Path(p) for p in output_files}
     reused_warnings = tuple(
         f"{spec.name} reused the already existing "
@@ -158,4 +208,7 @@ async def judge_and_verify(ctx: RunContext) -> VerdictOutcome:
         output_files=output_files,
         warnings=verdict.warnings + reused_warnings,
         metadata={"judgement": judgement},
+        stale=claimed.stale,
+        judge_files=judge_files,
+        l4_outcome=l4_outcome,
     )

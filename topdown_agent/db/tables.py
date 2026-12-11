@@ -32,7 +32,7 @@ class TableSpec:
             raise ValueError(f"non-session table {self.name!r} must have delete_where=None")
 
 
-#: All 30 tables in schema.sql. Session tables are listed in FK-safe deletion order
+#: All 31 tables in schema.sql. Session tables are listed in FK-safe deletion order
 #: (children before parents) so session deletion consumes this tuple directly.
 TABLES: tuple[TableSpec, ...] = (
     TableSpec("node_runs", "repos/node_runs.py", "session", f"node_id IN ({_NODES})", "per-run node history"),
@@ -41,6 +41,13 @@ TABLES: tuple[TableSpec, ...] = (
     TableSpec("active_runs", "repos/node_runs.py", "session", f"node_id IN ({_NODES})", "live node lease records"),
     TableSpec("recent_user_ops", "repos/user_ops.py", "session", "thread_id = :t", "user operation log"),
     TableSpec("wake_outbox", "repos/wake_outbox.py", "session", "thread_id = :t", "wake and goal continuation outbox"),
+    TableSpec(
+        "tool_tasks",
+        "repos/tool_tasks.py",
+        "session",
+        "thread_id = :t",
+        "tool acquisition and setup task state",
+    ),
     TableSpec("run_decisions", "runtime/run_table.py", "session", f"run_id IN ({_RUNS})", "job decision log"),
     TableSpec("runs", "runtime/run_table.py", "session", "thread_id = :t", "job run state and plan"),
     TableSpec("agent_segment", "repos/agent_segments.py", "session", "thread_id = :t", "write-once segment summaries"),

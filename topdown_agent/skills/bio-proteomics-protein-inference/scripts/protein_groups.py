@@ -3,7 +3,7 @@
 Self-contained demo (no input files): a small INLINE peptide-to-protein mapping
 including decoy proteins, so the picked-FDR logic runs end to end. With a real
 search, replace SAMPLE_MAP with the peptide->protein lists parsed from an idXML
-(pyopenms.IdXMLFile) or a MaxQuant proteinGroups.txt, and replace the toy scores
+(pyopenms.IdXMLFile) or a tool:maxquant proteinGroups.txt, and replace the toy scores
 with the inference engine's group probabilities.
 '''
 # Reference: pandas 2.2+ | Verify API if version differs

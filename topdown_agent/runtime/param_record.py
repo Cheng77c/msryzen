@@ -145,14 +145,26 @@ def _rewrite_extra(text: str, values: Mapping[str, Any]) -> str:
     return text
 
 
-def _apply_derived_params(spec: Any, values: dict[str, Any], trace: list[dict[str, Any]]) -> None:
+def _apply_derived_params(
+    spec: Any,
+    values: dict[str, Any],
+    trace: list[dict[str, Any]],
+    *,
+    explicit: Mapping[str, Any] | None = None,
+) -> None:
     """Apply parameter defaults that follow from other parameters on the tool."""
+    from topdown_agent.service import checks
+
+    derived: dict[str, Any] = {}
+    pack_res = checks.apply_default_when(spec, values if explicit is None else explicit)
+    if pack_res.applied:
+        derived.update(pack_res.applied)
     builder = getattr(spec, "build_command", None)
     mod = sys.modules.get(getattr(builder, "__module__", "")) if builder is not None else None
     derive = getattr(mod, "effective_cutoffs", None)
-    if not callable(derive):
-        return
-    for k, v in derive(values).items():
+    if callable(derive):
+        derived.update(derive({**values, **derived}))
+    for k, v in derived.items():
         if not same(values.get(k, _MISSING), v):
             trace.append({
                 "k": k, "from": values.get(k), "to": v, "reason": TOOL_ADJUSTED,
@@ -240,7 +252,9 @@ def effective(spec: Any, *, graph: Mapping[str, Any], params: Mapping[str, Any],
     for k, v in file_keys.items():
         trace.append({"k": k, "from": None, "to": v, "reason": EXTRA_PARAMS, "by": BY_USER})
         values[k] = v
-    _apply_derived_params(spec, values, trace)
+    explicit = {k: _coerce(defs, k, v) for k, v in params.items()}
+    explicit.update({k: v for k, (_entry, v) in forced.items()})
+    _apply_derived_params(spec, values, trace, explicit=explicit)
     changed, cap = cap_resources(spec, values, total)
     run_params = _build_run_params(params, values, changed, forced)
     return EffectiveParams(values, run_params, trace + cap)
@@ -272,7 +286,7 @@ def tool_adjustments(effective_values: Mapping[str, Any], used: Mapping[str, Any
     ``extra_params`` replaced, the tool left it alone (``overrides`` is the record's list).
 
     ``heap`` is the run's per-start heap record (``execution.heap``): a JVM tool that starts more
-    than once, as IonQuant does, may start each time with another ``-Xmx``. When any start was
+    than once may start each time with another ``-Xmx``. When any start was
     not the planned heap, ``ram_gb`` is a system adjustment that lists every start in ``rounds``,
     even where the last start equals the value asked for."""
     rounds = [h.get("started_gb") for h in heap or () if isinstance(h, Mapping)]

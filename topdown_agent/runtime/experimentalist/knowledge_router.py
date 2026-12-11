@@ -9,7 +9,7 @@ slices:
 - reflect     : metric-interpretation rules + misjudgement guards
 
 Sections are extracted by ``## `` or ``### `` headers from the verbatim cards
-(``toppic`` / ``topfd`` / ``ptm``). ``acquire`` / ``execute`` get nothing.
+(search tool / deconvolution tool / ``ptm``). ``acquire`` / ``execute`` get nothing.
 """
 from __future__ import annotations
 
@@ -18,12 +18,17 @@ from pathlib import Path
 
 from topdown_agent.runtime.knowledge_loader import load_card
 
+from .tool_roles import DECONV_TOOL, SEARCH_TOOL
+
+_SEARCH_CARD = f"tool:{SEARCH_TOOL}"
+_DECONV_CARD = f"tool:{DECONV_TOOL}"
+
 # stage -> [(tool, section_title | None), ...]; None = whole card (frontmatter stripped)
 _ROUTES: dict[str, list[tuple[str, str | None]]] = {
-    "gap": [("toppic", "诊断与协议"), ("topfd", "诊断与协议")],
-    "hypothesize": [("toppic", "指标"), ("topfd", "指标")],
-    "design": [("ptm", None), ("toppic", "诊断与协议")],
-    "reflect": [("toppic", "指标"), ("toppic", "诊断与协议"), ("topfd", "指标")],
+    "gap": [(_SEARCH_CARD, "诊断与协议"), (_DECONV_CARD, "诊断与协议")],
+    "hypothesize": [(_SEARCH_CARD, "指标"), (_DECONV_CARD, "指标")],
+    "design": [("ptm", None), (_SEARCH_CARD, "诊断与协议")],
+    "reflect": [(_SEARCH_CARD, "指标"), (_SEARCH_CARD, "诊断与协议"), (_DECONV_CARD, "指标")],
 }
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")

@@ -1,0 +1,245 @@
+id: topfd
+label: TopFD
+summary: Top-down spectral deconvolution; writes msalign and feature files
+family:
+- top-down
+- deconvolution
+capabilities:
+- deconvolution
+binary:
+  program: topfd
+supported_input_extensions:
+- .mzML
+- .mzXML
+inputs:
+- role: spectra
+  extensions:
+  - .mzML
+  required: false
+  type: mzml
+  checks:
+  - mzml.integrity
+  where:
+    code: TOPFD_MERGED_RUNS
+    merged: false
+    message: 步骤 {upstream_step} 开启了合并（merge），会把 {spectra_count} 个原始文件合成一个 mzML，而 {step_id}（TopFD）不支持这样的输入，运行时会崩溃。请关闭 {upstream_step} 的合并，让每个原始文件分别处理
+  derive:
+    name: input_0
+    match:
+    - - .mzml
+      - .mzxml
+    missing: feature
+- role: spectra_mzxml
+  extensions:
+  - .mzXML
+  required: false
+  type: mzxml
+positional_roles:
+- spectra
+input_rules:
+  count:
+    exact: 1
+    message: topfd requires exactly one input file
+  collect: true
+  reject_unmatched:
+    message: topfd only accepts .mzML/.mzXML inputs
+  groups:
+  - group: spectra
+    count:
+      min: 1
+outputs:
+- pattern: '*_ms1.msalign'
+  type: msalign.ms1
+- pattern: '*_file/*_ms1.msalign'
+  type: msalign.ms1
+- pattern: '*_ms2.msalign'
+  type: msalign.ms2
+  required: true
+- pattern: '*_ms1.feature'
+  type: feature.ms1
+  required: true
+- pattern: '*_ms2.feature'
+  type: feature.ms2
+  required: true
+- pattern: '*_feature.xml'
+- pattern: '*_html'
+params:
+- name: activation
+  type: enum
+  default: FILE
+  core: true
+  enum_values:
+  - FILE
+  - CID
+  - ETD
+  - HCD
+  - MPD
+  - UVPD
+  description: MS/MS activation
+- name: max_charge
+  type: int
+  default: 30
+  core: true
+  min: 1
+  description: Maximum charge
+- name: max_mass
+  type: float
+  default: 70000.0
+  core: true
+  min: 0
+  exclusive_min: true
+  description: Maximum mass
+- name: mz_error
+  type: float
+  default: 0.02
+  core: true
+  min: 0
+  description: m/z tolerance (Da)
+- name: ms_one_sn_ratio
+  type: float
+  default: 3.0
+  core: true
+  min: 0
+  description: MS1 S/N ratio
+- name: ms_two_sn_ratio
+  type: float
+  default: 1.0
+  core: true
+  min: 0
+  description: MS2 S/N ratio
+- name: precursor_window
+  type: float
+  default: 3.0
+  description: Precursor window (m/z)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Thread count
+- name: use_msdeconv
+  type: bool
+  default: false
+  description: Use MS-Deconv score instead of the default EnvCNN scorer
+- name: env_cnn_cutoff
+  type: float
+  default: 0.0
+  min: 0.0
+  max: 1.0
+  description: EnvCNN score cutoff for MS/MS envelopes [0,1]
+- name: ecscore_cutoff
+  type: float
+  default: 0.1
+  core: true
+  min: 0.0
+  max: 1.0
+  description: ECScore cutoff for proteoform features [0,1]
+- name: min_scan_number
+  type: int
+  default: 1
+  enum_values:
+  - 1
+  - 2
+  - 3
+  description: Minimum MS1 scans for a proteoform feature (1|2|3)
+- name: split_intensity_ratio
+  type: float
+  default: 2.5
+  min: 0.0
+  exclusive_min: true
+  description: Intensity ratio required to split a feature
+- name: missing_level_one
+  type: bool
+  default: false
+  description: Missing MS1 spectra
+- name: single_scan_noise
+  type: bool
+  default: false
+  description: Use per-MS1-scan noise instead of LC-MS-wide noise
+- name: disable_additional_feature_search
+  type: bool
+  default: false
+  description: Disable the additional proteoform feature search
+- name: disable_frag_num_filtering
+  type: bool
+  default: false
+  description: Skip MS/MS fragment-number-based envelope filtering
+- name: skip_html_folder
+  type: bool
+  default: false
+  description: Skip HTML folder
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra topfd arguments inserted before the spectrum file (shell-quoted)'
+facts:
+  source_spectra:
+    kind: input_spectra
+viewer:
+  no_view_hint: 反卷积结果（msalign / feature）没有交互视图；等这条链的鉴定步骤跑完再看，或者直接看转换后的 mzML 谱图。
+  adaptable: false
+analysis:
+  analyzers:
+  - analyzer: feature_quality
+    file: _ms2.feature
+    pass:
+      reference_ms2_count: facts.spectra.count
+  - analyzer: msalign_quality
+    file: _ms2.msalign
+    pass:
+      mzml_ms2_count: facts.spectra.count
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      spectra:
+        suffixes:
+        - .mzml
+        - .mzxml
+        required: true
+    steps:
+    - args:
+      - binary
+      - present:-a=str:activation
+      - present:-c=str:max_charge
+      - present:-m=str:max_mass
+      - present:-e=str:mz_error
+      - present:-r=str:ms_one_sn_ratio
+      - present:-s=str:ms_two_sn_ratio
+      - present:-w=str:precursor_window
+      - present:-v=str:env_cnn_cutoff
+      - present:-t=str:ecscore_cutoff
+      - present:-b=str:min_scan_number
+      - present:-l=str:split_intensity_ratio
+      - present:-u=str:threads
+      - switch:-n=use_msdeconv
+      - switch:-o=missing_level_one
+      - switch:-d=disable_frag_num_filtering
+      - switch:-i=single_scan_noise
+      - switch:-f=disable_additional_feature_search
+      - switch:-g=skip_html_folder
+      - extra:extra_cmdline
+      - input_rel:spectra
+    chain: none
+extra:
+  param: extra_cmdline
+  style: argv
+resources:
+  staging:
+    copy_reason: writes_beside_inputs
+    staged_input_indexes:
+    - 0
+  progress:
+    tty: true
+    patterns:
+    - regex: (?i)Processing spectrum scan\s+\d+\s*\.\.\.\s+(?P<percent>[\d.]+)%
+dag:
+  fanout:
+    auto_inputs: true
+    with_upstream: true
+  reuse:
+    completed_runs: true
+    blocked_by_params:
+    - extra_cmdline

@@ -1,6 +1,6 @@
 ---
 name: bio-proteomics-quantification
-description: Quantifies protein abundance from mass spectrometry using label-free (LFQ/MaxLFQ, DIA fragment-level), isobaric (TMT/iTRAQ reporter ions, MS2 vs SPS-MS3), and metabolic (SILAC) approaches, including peptide-to-protein summarization (Tukey median polish, MaxLFQ, msqrob), sample-loading and IRS cross-plex normalization, and isotopic impurity correction. Use when turning peptide/PSM/reporter signal into a protein-by-sample abundance matrix for downstream analysis. Statistical testing of that matrix is differential-abundance; DIA quant mechanics and DIA-NN runs are dia-analysis; reading search-engine outputs is data-import; razor/shared-peptide group assignment is protein-inference.
+description: Quantifies protein abundance from mass spectrometry using label-free (LFQ/MaxLFQ, DIA fragment-level), isobaric (TMT/iTRAQ reporter ions, MS2 vs SPS-MS3), and metabolic (SILAC) approaches, including peptide-to-protein summarization (Tukey median polish, MaxLFQ, msqrob), sample-loading and IRS cross-plex normalization, and isotopic impurity correction. Use when turning peptide/PSM/reporter signal into a protein-by-sample abundance matrix for downstream analysis. Statistical testing of that matrix is differential-abundance; DIA quant mechanics and tool:diann runs are dia-analysis; reading search-engine outputs is data-import; razor/shared-peptide group assignment is protein-inference.
 compatibility: "需要 Python：pandas、numpy（标准分析环境已含）。R 包 MSstats、MSnbase、iq 不在标准环境中，需开启沙箱网络和共享包目录后安装，否则用 Python 实现。"
 metadata:
   pack: bottomup
@@ -28,7 +28,7 @@ package and adapt the example to match the actual API rather than retrying.
 - R: `MSnbase::quantify(reporters=TMT10)` + `purityCorrect()` for isobaric reporter extraction
 - R/Python: sample-loading + IRS scaling to bridge TMT plexes; per-sample median centering for LFQ
 
-Scope: this skill OWNS converting peptide/PSM/reporter signal into a normalized protein abundance matrix (LFQ, TMT/iTRAQ, SILAC; summarization; normalization; IRS). Statistical testing of the matrix -> differential-abundance. DIA quant mechanics and DIA-NN execution -> dia-analysis. Parsing MaxQuant/DIA-NN outputs -> data-import. Razor/shared-peptide group assignment -> protein-inference. OUT OF SCOPE: missing-value imputation and the downshift false-positive trap (modeled in differential-abundance), and absolute copy-number calibration beyond a one-line pointer.
+Scope: this skill OWNS converting peptide/PSM/reporter signal into a normalized protein abundance matrix (LFQ, TMT/iTRAQ, SILAC; summarization; normalization; IRS). Statistical testing of the matrix -> differential-abundance. DIA quant mechanics and tool:diann execution -> dia-analysis. Parsing tool:maxquant/tool:diann outputs -> data-import. Razor/shared-peptide group assignment -> protein-inference. OUT OF SCOPE: missing-value imputation and the downshift false-positive trap (modeled in differential-abundance), and absolute copy-number calibration beyond a one-line pointer.
 
 ## The Single Most Important Modern Insight
 
@@ -41,7 +41,7 @@ Scope: this skill OWNS converting peptide/PSM/reporter signal into a normalized 
 | Tool / method | Citation | Mechanism / role | When |
 |---|---|---|---|
 | MaxLFQ | Cox 2014 | delayed normalization + maximal shared-peptide log-ratio least-squares; peptide scale cancels in pairwise ratios | label-free DDA/DIA relative quant across many samples |
-| `iq::maxLFQ()` | Cox 2014 | R implementation of the real MaxLFQ; call it, do NOT reimplement | running MaxLFQ outside MaxQuant/DIA-NN |
+| `iq::maxLFQ()` | Cox 2014 | R implementation of the real MaxLFQ; call it, do NOT reimplement | running MaxLFQ outside tool:maxquant/tool:diann |
 | MSstats Tukey median polish | Choi 2014 | iteratively subtract peptide-medians + run-medians in log space; column effects = per-sample abundance; 50% breakdown | robust label-free default summarizer |
 | msqrob (peptide-level) | Sticker 2020; Goeminne 2016 | treats the peptide effect as a covariate not noise; ridge + empirical Bayes + Huber | accuracy-critical small-n, unbalanced coverage (route OUT to differential-abundance) |
 | iBAQ | -- | sum(peptide intensities) / number of theoretically observable tryptic peptides | rank / order-of-magnitude within-sample abundance |
@@ -56,9 +56,9 @@ Scope: this skill OWNS converting peptide/PSM/reporter signal into a normalized 
 
 | Scenario | Recommended | Why |
 |---|---|---|
-| Label-free DDA, MaxQuant evidence.txt | `MSstats::dataProcess` (TMP) | robust summarization with censored-value handling, the workhorse |
-| Label-free, need MaxLFQ outside MaxQuant | `iq::maxLFQ()` | the real algorithm; median centering is NOT MaxLFQ |
-| Label-free DIA matrix | -> dia-analysis | DIA-NN MaxLFQ at fragment level is owned there |
+| Label-free DDA, tool:maxquant evidence.txt | `MSstats::dataProcess` (TMP) | robust summarization with censored-value handling, the workhorse |
+| Label-free, need MaxLFQ outside tool:maxquant | `iq::maxLFQ()` | the real algorithm; median centering is NOT MaxLFQ |
+| Label-free DIA matrix | -> dia-analysis | tool:diann MaxLFQ at fragment level is owned there |
 | TMT, accuracy critical | SPS-MS3 acquisition + reporter extraction | co-isolation rejected at the instrument; software cannot fully undo compression |
 | TMT, single plex only | MS2 reporters + sample-loading normalization | within-plex ratios are stable |
 | TMT, multiple plexes | sample-loading THEN IRS bridge (Plubell 2017) | absolute reporter intensities are NOT comparable across runs without a reference channel |
@@ -75,7 +75,7 @@ Default when uncertain: label-free DDA -> `MSstats::dataProcess` with `summaryMe
 **Trigger:** A homebrew function named `maxlfq` that only subtracts per-sample medians.
 **Mechanism:** Real MaxLFQ is delayed normalization plus a maximal peptide-ratio least-squares solve; median centering shares only the name.
 **Symptom:** Plausible-looking but systematically different intensities; unbalanced peptide sets handled wrongly.
-**Fix:** Call `iq::maxLFQ()`, DIA-NN, or MaxQuant.
+**Fix:** Call `iq::maxLFQ()`, tool:diann, or tool:maxquant.
 
 ### TMT ratio compression
 **Trigger:** MS2-only reporter quant on a complex sample.
@@ -136,9 +136,9 @@ Default when uncertain: label-free DDA -> `MSstats::dataProcess` with `summaryMe
 | Error / symptom | Cause | Solution |
 |---|---|---|
 | `readMSnSet` does not extract reporters | it reads an already-quantified text matrix | use `readMSData(mode='onDisk')` then `quantify(reporters=TMT10, method='max')` |
-| `log2(0) = -inf` in the matrix | MaxQuant writes 0 for "not quantified" | replace 0 -> NaN before any transform |
+| `log2(0) = -inf` in the matrix | tool:maxquant writes 0 for "not quantified" | replace 0 -> NaN before any transform |
 | Reading `Intensity` when ratios needed | `Intensity` is raw, not normalized; `iBAQ` is within-sample only | use `LFQ intensity` for between-sample LFQ ratios (see data-import) |
-| Median centering called MaxLFQ | homebrew shares only the name | call `iq::maxLFQ()` / DIA-NN / MaxQuant |
+| Median centering called MaxLFQ | homebrew shares only the name | call `iq::maxLFQ()` / tool:diann / tool:maxquant |
 | `MBimpute=TRUE` injects values silently | AFT imputation in `dataProcess` | set `MBimpute=FALSE`; model missingness in differential-abundance |
 | Cross-plex TMT comparison is invalid | no reference channel / no IRS | add a pooled reference channel per plex, apply SL then IRS |
 | MSnbase deprecation warnings | MSnbase is in maintenance mode | current pipelines use Spectra + QFeatures (`readQFeatures`, `aggregateFeatures`) |
@@ -147,17 +147,17 @@ Default when uncertain: label-free DDA -> `MSstats::dataProcess` with `summaryMe
 
 Detailed material moved out of this file; read a file only when its topic comes up.
 
-- `references/label-free-workflow.md` -- read this when writing label-free code: MSstats `dataProcess` (TMP) summarization from MaxQuant evidence, the real `iq::maxLFQ()` call, or per-sample median centering.
+- `references/label-free-workflow.md` -- read this when writing label-free code: MSstats `dataProcess` (TMP) summarization from tool:maxquant evidence, the real `iq::maxLFQ()` call, or per-sample median centering.
 - `references/isobaric-and-silac-workflows.md` -- read this when extracting and impurity-correcting TMT reporters (MSnbase), bridging plexes with sample-loading + IRS, or computing SILAC heavy/light ratios with on/off handling.
 - `references/citations.md` -- read this when you need the full citation for a paper named in this skill (Cox 2014, Plubell 2017, Savitski 2013, ...).
 
 ## Related Skills
 
-- data-import - Parse MaxQuant/DIA-NN outputs and pick the right intensity column before quantifying
+- data-import - Parse tool:maxquant/tool:diann outputs and pick the right intensity column before quantifying
 - protein-inference - Razor/shared-peptide group assignment that determines which protein a peptide counts toward
 - differential-abundance - Statistical testing, missing-value modeling, and the downshift false-positive trap
 - proteomics-qc - CV, correlation, and PCA checks that confirm normalization worked
-- dia-analysis - DIA fragment-level MaxLFQ and DIA-NN execution
+- dia-analysis - DIA fragment-level MaxLFQ and tool:diann execution
 - differential-expression/de-results - Shared empirical-Bayes and FDR conventions for expression matrices
 - data-visualization/heatmaps-clustering - Visualize the normalized abundance matrix
 - workflows/proteomics-pipeline - End-to-end pipeline that calls this skill for the quant step

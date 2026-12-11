@@ -29,7 +29,7 @@ TERMINAL_NODE_STATUSES: frozenset[str] = frozenset(
 
 class ActiveJobRef(TypedDict, total=False):
     # Pipeline submissions now share the same shape as single-step ones —
-    # their ``node_id`` is the real msconvert node_id, not a sentinel. The
+    # their ``node_id`` is the real root-step node_id, not a sentinel. The
     # only surviving kind is "node"; ``kind="pipeline"`` may still appear in
     # very old checkpoints and is actively pruned on load.
     kind: Literal["node"]

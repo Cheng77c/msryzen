@@ -19,11 +19,12 @@ import pytest
 import yaml
 
 from topdown_agent.runtime.dag_runner import _topological_order
-from topdown_agent.service.connection_rules import BU_TOOLS
 from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.templates.loader import validate
 from topdown_agent.service.stepplan import StepPlan
 from tests.service._plans import main_argvs
+
+BU_TOOLS = frozenset(n for n, s in TOOL_SPECS.items() if "bottom-up" in s.family)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 

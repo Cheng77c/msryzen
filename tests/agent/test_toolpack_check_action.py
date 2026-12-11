@@ -15,7 +15,7 @@ import yaml
 
 from tests.agent.tools.test_register_toolpack import PACK
 from tests.api.conftest import _FakeService
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent import approval_tiers, bash_rules, permissions
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tool_registry import OP_POLICY
@@ -53,11 +53,6 @@ def _write_v2_script_pack(
     *,
     with_example: bool = True,
 ) -> Path:
-    d = ws / ".msryzen" / "toolpacks" / name
-    (d / "scripts").mkdir(parents=True, exist_ok=True)
-    sh = d / "scripts" / "run.sh"
-    sh.write_text(script_body, encoding="utf-8")
-    sh.chmod(sh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     manifest = {
         "schema_version": 2,
         "name": name,
@@ -80,16 +75,21 @@ def _write_v2_script_pack(
             },
         },
     }
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
+    suite_dir = write_pack_from_legacy(ws / ".msryzen" / "toolpacks", manifest)
+    tool_dir = suite_dir / "tools" / name
+    (tool_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    sh = tool_dir / "scripts" / "run.sh"
+    sh.write_text(script_body, encoding="utf-8")
+    sh.chmod(sh.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     if with_example:
-        ex = d / "example"
+        ex = tool_dir / "example"
         ex.mkdir(exist_ok=True)
         (ex / "sample.tsv").write_text("col_a\tcol_b\n1\t2\n", encoding="utf-8")
         (ex / "example.yaml").write_text(
             yaml.safe_dump({"inputs": ["sample.tsv"], "params": {"threads": 1}}, sort_keys=False),
             encoding="utf-8",
         )
-    return d
+    return suite_dir
 
 
 async def _invoke(adapter: AgentAdapter, path: str, *, action: str = "check", replace: bool = False,
@@ -129,12 +129,15 @@ async def test_attack_a1_no_example_start_failure_warns_and_matches_register(
     tmp_path: Path, with_workspace_inputs: bool
 ) -> None:
     ws = tmp_path / "ws"
-    d = ws / ".msryzen" / "toolpacks" / "bad-start"
-    (d / "bin").mkdir(parents=True)
-    exe = d / "bin" / "tool"
+    suite_dir = write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        {**PACK, "name": "bad-start", "default_binary": "bin/tool"},
+    )
+    tool_dir = suite_dir / "tools" / "bad-start"
+    (tool_dir / "bin").mkdir(parents=True)
+    exe = tool_dir / "bin" / "tool"
     exe.write_text("#!/nonexistent/interp_xyz\n", encoding="utf-8")
     exe.chmod(exe.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": "bad-start", "default_binary": "bin/tool"}, sort_keys=False))
     if with_workspace_inputs:
         (ws / "dataset.fasta").write_text(">seq1\nMKT\n", encoding="utf-8")
     adapter = AgentAdapter(Mock(), _DirectLocateService(), ws)
@@ -183,7 +186,10 @@ async def test_check_example_pass_with_real_toolservice_and_trial_report(
     assert data["example"]["ok"] is True and data["example"]["records"] == 2
     assert data["example"]["record_dir"] == ".msryzen/integrations/real-pass/check-1/"
     assert data["ready_to_register"] is True and data["missing"] == []
-    assert "trial_report.py" in chk["next"]
+    assert "trial_report.py" not in chk["next"]
+    assert "submit_result" in chk["next"]
+    assert (ws / ".msryzen" / "integrations" / "real-pass" / "trial-1.json").is_file()
+    assert (ws / ".msryzen" / "integrations" / "real-pass" / "integration_record.jsonl").is_file()
     _assert_draft_untouched_and_not_installed(ws, rel, "real-pass")
 
     exec_json = ws / ".msryzen" / "integrations" / "real-pass" / "check-1" / ".run" / "execution.json"
@@ -346,9 +352,10 @@ async def test_attack_a1_readiness_parity_between_check_and_register(
 ) -> None:
     ws = tmp_path / "ws"
     rel = ".msryzen/toolpacks/no-ex"
-    d = ws / rel
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": "no-ex", "default_binary": "/bin/true"}, sort_keys=False))
+    write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        {**PACK, "name": "no-ex", "default_binary": "/bin/true"},
+    )
     if with_workspace_inputs:
         (ws / "dataset.fasta").write_text(">seq1\nMKT\n", encoding="utf-8")
 
@@ -414,9 +421,10 @@ async def test_graph_uses_generic_card_for_check_action_in_interactive_mode(
     from topdown_agent.agent import graph
 
     ws = tmp_path / "ws"
-    d = ws / ".msryzen" / "toolpacks" / "chk-card"
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": "chk-card", "default_binary": "/bin/true"}, sort_keys=False))
+    write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        {**PACK, "name": "chk-card", "default_binary": "/bin/true"},
+    )
 
     adapter = AgentAdapter(Mock(), _DirectLocateService(), ws)
     for attr in ("build_tree_context_cached", "build_recent_user_ops_block", "build_canvas_summary",
@@ -734,9 +742,10 @@ async def test_p2_graph_rejects_action_escalation_from_check_via_confirmed_param
     from topdown_agent.agent import graph
 
     ws = tmp_path / "ws"
-    d = ws / ".msryzen" / "toolpacks" / "chk-escalate"
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": "chk-escalate", "default_binary": "/bin/true"}, sort_keys=False))
+    write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        {**PACK, "name": "chk-escalate", "default_binary": "/bin/true"},
+    )
 
     adapter = AgentAdapter(Mock(), _DirectLocateService(), ws)
     for attr in ("build_tree_context_cached", "build_recent_user_ops_block", "build_canvas_summary",
@@ -799,9 +808,10 @@ async def test_p2_registration_readiness_skips_trial_query_when_no_usable_inputs
 
     ws = tmp_path / "ws"
     rel = ".msryzen/toolpacks/no-inputs"
-    d = ws / rel
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump({**PACK, "name": "no-inputs", "default_binary": "/bin/true"}, sort_keys=False))
+    write_pack_from_legacy(
+        ws / ".msryzen" / "toolpacks",
+        {**PACK, "name": "no-inputs", "default_binary": "/bin/true"},
+    )
 
     digest_calls = 0
     real_digest = pack_verification.digest_tree
@@ -838,9 +848,10 @@ async def test_p2_registration_readiness_skips_trial_query_when_no_usable_inputs
     # When usable workspace inputs do exist, readiness queries trial evidence.
     ws2 = tmp_path / "ws2"
     rel2 = ".msryzen/toolpacks/with-inputs"
-    d2 = ws2 / rel2
-    d2.mkdir(parents=True)
-    write_tool_yaml(d2, yaml.safe_dump({**PACK, "name": "with-inputs", "default_binary": "/bin/true"}, sort_keys=False))
+    write_pack_from_legacy(
+        ws2 / ".msryzen" / "toolpacks",
+        {**PACK, "name": "with-inputs", "default_binary": "/bin/true"},
+    )
     (ws2 / "dataset.fasta").write_text(">seq1\nMKT\n", encoding="utf-8")
     digest_calls = 0
     list_runs.reset_mock()

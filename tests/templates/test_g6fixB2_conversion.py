@@ -63,7 +63,7 @@ def test_invalid_output_format_spelling_is_not_called_redundant():
 
 def test_conversion_with_upstream_input_of_unknown_format_is_not_claimed():
     graph = validate({"id": "conversion-chain", "label": "conversion", "description": "test",
-        "steps": [{"step_id": "upstream", "tool": "topfd"},
+        "steps": [{"step_id": "upstream", "tool": "diaumpire"},
                   {"step_id": "convert", "tool": "msconvert",
                    "params": {"output_format": "mzML", "filters": []}}],
         "edges": [{"from": "upstream", "to": "convert"}]}, origin="user")

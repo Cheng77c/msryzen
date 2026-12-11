@@ -15,7 +15,6 @@ from typing import Any
 import pytest
 
 from tests.launcher.test_tool_import import _make_zip, _seed_release
-from topdown_agent.launcher.academic_profile import AcademicProfile
 from topdown_agent.launcher.generations import INSTALL_LOCK_FILENAME, read_current_pointer
 from topdown_agent.launcher.installer import InstallerDeps
 from topdown_agent.launcher.restricted_acquire import (
@@ -23,8 +22,6 @@ from topdown_agent.launcher.restricted_acquire import (
     AcquireError,
     acquire_direct_license,
     acquire_from_url,
-    acquire_nesvilab_download,
-    request_nesvilab_verification,
 )
 from topdown_agent.platform_layer import file_lock
 from topdown_agent.service import tool_settings
@@ -59,15 +56,6 @@ class _FakeResponse:
 
 def _public_resolver(_host: str, _port: int) -> tuple[str, ...]:
     return ("93.184.216.34",)
-
-
-def _profile() -> AcademicProfile:
-    return AcademicProfile(
-        first_name="Ada",
-        last_name="Lovelace",
-        email="ada@example.org",
-        institution="State University",
-    )
 
 
 def _nesvilab_restricted(
@@ -333,197 +321,24 @@ class TestLicenseAndAgreementGates:
         assert called is False
         assert exc_info.value.error_code == "LICENSE_NOT_ACCEPTED"
 
-    def test_nesvilab_refuses_when_any_required_agreement_missing(self, tmp_path: Path) -> None:
-        paths, _, _ = _seed_release(
-            tmp_path,
-            restricted=_nesvilab_restricted(b"z", b"m", b"iq", b"mq"),
-        )
-        called = False
-
-        def opener(_req: urllib.request.Request, _timeout: float) -> _FakeResponse:
-            nonlocal called
-            called = True
-            return _FakeResponse()
-
-        deps = AcquireDeps(resolver=_public_resolver, http_opener=opener)
-        # Missing bruker_tdf (agreement3) for MSFragger.
-        partial = ("academic", "thermo_raw")
-        with pytest.raises(AcquireError) as exc_req:
-            request_nesvilab_verification(paths, "msfragger", _profile(), partial, deps=deps)
-        assert exc_req.value.error_code == "AGREEMENTS_NOT_ACCEPTED"
-        assert "bruker_tdf" in exc_req.value.message
-
-        with pytest.raises(AcquireError) as exc_dl:
-            acquire_nesvilab_download(paths, "msfragger", "CODE123", partial, deps=deps)
-        assert exc_dl.value.error_code == "AGREEMENTS_NOT_ACCEPTED"
-        assert called is False
-
-
 class TestThreeTierFlowsAndVerification:
-    def test_nesvilab_verification_submits_multipart_and_detects_non_institutional_email(
-        self, tmp_path: Path,
-    ) -> None:
-        paths, _, _ = _seed_release(
-            tmp_path,
-            restricted=_nesvilab_restricted(b"z", b"m", b"iq", b"mq"),
+    def test_expired_download_page_names_no_verification_code(self, tmp_path: Path) -> None:
+        paths, _, _ = _seed_release(tmp_path, restricted=_nesvilab_restricted(b"z", b"m", b"iq", b"mq"))
+        expired = _FakeResponse(
+            status=200,
+            body=b"<html><body>Your download link has expired.</body></html>",
+            headers={"Content-Type": "text/html; charset=utf-8"},
         )
-        captured: list[tuple[str, bytes, str]] = []
-
-        def ok_opener(req: urllib.request.Request, _timeout: float) -> _FakeResponse:
-            captured.append((req.full_url, bytes(req.data or b""), req.get_header("Content-type") or ""))
-            return _FakeResponse(status=200, body=b"Verification code sent to your email.")
-
-        deps_ok = AcquireDeps(resolver=_public_resolver, http_opener=ok_opener)
-        res = request_nesvilab_verification(
-            paths,
-            "msfragger",
-            _profile(),
-            ("academic", "thermo_raw", "bruker_tdf"),
-            deps=deps_ok,
-        )
-        assert res.tool == "msfragger"
-        assert res.email == "ada@example.org"
-        assert len(captured) == 1
-        url, body, ctype = captured[0]
-        assert url == "https://msfragger-upgrader.nesvilab.org/upgrader/upgrade_download.php"
-        assert ctype.startswith("multipart/form-data; boundary=")
-        body_text = body.decode("utf-8")
-        for expected_part in (
-            'name="first_name"\r\n\r\nAda',
-            'name="last_name"\r\n\r\nLovelace',
-            'name="email"\r\n\r\nada@example.org',
-            'name="organization"\r\n\r\nState University',
-            'name="transfer"\r\n\r\nacademic',
-            'name="agreement2"\r\n\r\ntrue',
-            'name="agreement3"\r\n\r\ntrue',
-            'name="download"\r\n\r\nRelease 4.4$zip',
-            'name="is_fragpipe"\r\n\r\ntrue',
-        ):
-            assert expected_part in body_text
-
-        # Non-institutional email error returns structured AcquireError with official_url.
-        def reject_opener(_req: urllib.request.Request, _timeout: float) -> _FakeResponse:
-            return _FakeResponse(status=200, body=b"Please use your institutional email address.")
-
-        deps_rej = AcquireDeps(resolver=_public_resolver, http_opener=reject_opener)
         with pytest.raises(AcquireError) as exc_info:
-            request_nesvilab_verification(
+            acquire_from_url(
                 paths,
-                "msfragger",
-                AcademicProfile("Ada", "Lovelace", "ada@example.com", "Home"),
-                ("academic", "thermo_raw", "bruker_tdf"),
-                deps=deps_rej,
+                "maxquant",
+                "https://maxquant.org/download_asset/maxquant/latest",
+                accept_license=True,
+                deps=AcquireDeps(resolver=_public_resolver, http_opener=lambda _r, _t: expired),
             )
-        assert exc_info.value.error_code == "INSTITUTIONAL_EMAIL_REQUIRED"
-        assert exc_info.value.official_url == "https://msfragger.nesvilab.org/"
-
-    def test_nesvilab_download_installs_verified_zip(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        msf_jar = b"PK\x03\x04msfragger-4.4-jar"
-        msf_zip = _zip_bytes({"MSFragger-4.4/MSFragger-4.4.jar": msf_jar})
-        iq_jar = b"PK\x03\x04ionquant-1.11.20-jar"
-        paths, _, _ = _seed_release(
-            tmp_path,
-            restricted=_nesvilab_restricted(msf_zip, msf_jar, iq_jar, b"mq"),
-        )
-        monkeypatch.setenv("STUDIO_STATE_DIR", str(paths.state_dir))
-        progress_events: list[tuple[int, int | None]] = []
-
-        def good_opener(req: urllib.request.Request, _timeout: float) -> _FakeResponse:
-            assert req.full_url == (
-                "https://msfragger-upgrader.nesvilab.org/upgrader/download.php"
-                "?token=CODE-42&download=Release+4.4%24zip"
-            )
-            return _FakeResponse(
-                status=200,
-                body=msf_zip,
-                headers={"Content-Type": "application/zip", "Content-Length": str(len(msf_zip))},
-            )
-
-        inst_deps = InstallerDeps(out=io.StringIO(), err=io.StringIO(), conda_unpack_fn=lambda _p: None)
-        deps_ok = AcquireDeps(
-            resolver=_public_resolver,
-            http_opener=good_opener,
-            installer_deps=inst_deps,
-            reload_backend_fn=lambda _p, _t: True,
-            on_progress=lambda d, t: progress_events.append((d, t)),
-        )
-        result = acquire_nesvilab_download(
-            paths,
-            "msfragger",
-            "CODE-42",
-            ("academic", "thermo_raw", "bruker_tdf"),
-            deps=deps_ok,
-        )
-        assert result.tool == "msfragger"
-        assert result.binary_path.is_file()
-        assert "java21" in result.installed_modules
-        assert progress_events and progress_events[-1][0] == len(msf_zip)
-
-    def test_nesvilab_download_rejects_expired_html_wrong_tool_and_tampered_sha(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        msf_jar = b"PK\x03\x04msfragger-4.4-jar"
-        msf_zip = _zip_bytes({"MSFragger-4.4/MSFragger-4.4.jar": msf_jar})
-        iq_jar = b"PK\x03\x04ionquant-1.11.20-jar"
-        iq_zip = _zip_bytes({"IonQuant-1.11.20/IonQuant-1.11.20.jar": iq_jar})
-        paths, _, _ = _seed_release(
-            tmp_path,
-            restricted=_nesvilab_restricted(msf_zip, msf_jar, iq_jar, b"mq"),
-        )
-        monkeypatch.setenv("STUDIO_STATE_DIR", str(paths.state_dir))
-        inst_deps = InstallerDeps(out=io.StringIO(), err=io.StringIO(), conda_unpack_fn=lambda _p: None)
-
-        def expired_opener(_req: urllib.request.Request, _timeout: float) -> _FakeResponse:
-            return _FakeResponse(
-                status=200,
-                body=b"<html><body>Your download link has expired.</body></html>",
-                headers={"Content-Type": "text/html; charset=utf-8"},
-            )
-
-        with pytest.raises(AcquireError) as exc_exp:
-            acquire_nesvilab_download(
-                paths,
-                "msfragger",
-                "OLD-CODE",
-                ("academic", "thermo_raw", "bruker_tdf"),
-                deps=AcquireDeps(resolver=_public_resolver, http_opener=expired_opener, installer_deps=inst_deps),
-            )
-        assert exc_exp.value.official_url == "https://msfragger.nesvilab.org/"
-
-        with pytest.raises(AcquireError) as exc_wrong:
-            acquire_nesvilab_download(
-                paths,
-                "msfragger",
-                "CODE-IQ",
-                ("academic", "thermo_raw", "bruker_tdf"),
-                deps=AcquireDeps(
-                    resolver=_public_resolver,
-                    http_opener=lambda _r, _t: _FakeResponse(
-                        status=200, body=iq_zip, headers={"Content-Type": "application/zip"}
-                    ),
-                    installer_deps=inst_deps,
-                ),
-            )
-        assert "msfragger" in exc_wrong.value.message.lower()
-
-        tampered_zip = _zip_bytes({"MSFragger-4.4/MSFragger-4.4.jar": b"tampered"})
-        with pytest.raises(AcquireError) as exc_sha:
-            acquire_nesvilab_download(
-                paths,
-                "msfragger",
-                "CODE-BAD",
-                ("academic", "thermo_raw", "bruker_tdf"),
-                deps=AcquireDeps(
-                    resolver=_public_resolver,
-                    http_opener=lambda _r, _t: _FakeResponse(
-                        status=200, body=tampered_zip, headers={"Content-Type": "application/zip"}
-                    ),
-                    installer_deps=inst_deps,
-                ),
-            )
-        assert exc_sha.value.official_url == "https://msfragger.nesvilab.org/"
+        assert exc_info.value.error_code == "DOWNLOAD_LINK_EXPIRED"
+        assert "verification code" not in f"{exc_info.value.message} {exc_info.value.next_step}".lower()
 
     def test_direct_license_and_url_or_import_succeed_and_reject_cross_tool(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -821,64 +636,11 @@ class TestDnsRebindingAndErrorWrapping:
             )
         assert exc_info.value.error_code == "DOWNLOAD_WRITE_ERROR"
 
-    @pytest.mark.parametrize(
-        "exc_factory",
-        [
-            lambda: http.client.IncompleteRead(b"part", 10),
-            lambda: TimeoutError("verification read timed out"),
-        ],
-    )
-    def test_nesvilab_verification_read_failure_wrapped_as_network_error(
-        self, tmp_path: Path, exc_factory: Any,
-    ) -> None:
+    def test_unready_release_wraps_as_acquire_error(self, tmp_path: Path) -> None:
         paths, _, _ = _seed_release(
             tmp_path,
             restricted=_nesvilab_restricted(b"z", b"m", b"iq", b"mq"),
         )
-
-        class _FailingBodyResp:
-            status = 200
-            headers: dict[str, str] = {"Content-Type": "text/plain"}
-
-            def read(self, _size: int = -1) -> bytes:
-                raise exc_factory()
-
-            def __enter__(self) -> _FailingBodyResp:
-                return self
-
-            def __exit__(self, *_args: object) -> None:
-                return None
-
-        with pytest.raises(AcquireError) as exc_info:
-            request_nesvilab_verification(
-                paths,
-                "msfragger",
-                _profile(),
-                ("academic", "thermo_raw", "bruker_tdf"),
-                deps=AcquireDeps(resolver=_public_resolver, http_opener=lambda _r, _t: _FailingBodyResp()),
-            )
-        assert exc_info.value.error_code == "NETWORK_ERROR"
-
-    def test_invalid_academic_profile_and_unready_release_wrap_as_acquire_error(
-        self, tmp_path: Path,
-    ) -> None:
-        paths, _, _ = _seed_release(
-            tmp_path,
-            restricted=_nesvilab_restricted(b"z", b"m", b"iq", b"mq"),
-        )
-        bad_profile = AcademicProfile(first_name="", last_name="Lovelace", email="not-email", institution="Org")
-        with pytest.raises(AcquireError) as exc_prof:
-            request_nesvilab_verification(
-                paths,
-                "msfragger",
-                bad_profile,
-                ("academic", "thermo_raw", "bruker_tdf"),
-                deps=AcquireDeps(resolver=_public_resolver, http_opener=lambda _r, _t: _FakeResponse()),
-            )
-        assert exc_prof.value.error_code == "INVALID_ACADEMIC_PROFILE"
-        assert exc_prof.value.official_url == "https://msfragger.nesvilab.org/"
-        assert exc_prof.value.license_url == "https://msfragger-upgrader.nesvilab.org/msfragger/LICENSE-ACADEMIC.pdf"
-
         (paths.data_dir / "current.json").write_text("{broken-json", encoding="utf-8")
         with pytest.raises(AcquireError) as exc_ptr:
             acquire_from_url(

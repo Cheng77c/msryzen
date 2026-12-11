@@ -158,11 +158,8 @@ def _session_toolpack_names(workspace_root: str | None) -> list[str]:
         packs_dir = session_root / tool_settings.USER_PACKS_SUBDIR
         if packs_dir.is_symlink() or not packs_dir.is_dir():
             return []
-        found = []
-        for entry in itertools.islice(sorted(packs_dir.iterdir(), key=lambda p: p.name), _TOOLPACK_REVIEW_PACKS):
-            if is_pack_dir(entry) and not entry.is_symlink() and (entry / "tool.yaml").is_file():
-                found.append(entry.name)
-        return found
+        from topdown_agent.service import toolpacks
+        return toolpacks.list_pack_tool_names(packs_dir, limit=_TOOLPACK_REVIEW_PACKS)
     except (OSError, ValueError, RuntimeError):
         return []
 

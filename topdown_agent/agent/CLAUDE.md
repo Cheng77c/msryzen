@@ -6,7 +6,9 @@
 - `permissions.py` / `approval*.py` / `bash_*.py` / `inplace_guard.py` / `sensitive_paths.py` — approval tiers & shell/path security gates
 - `tool_registry.py` / `tool_result.py` / `tools/_shared.py` — tool metadata, unified result reader, `tool_error`/`exception_to_error`
 - `prompts.py` / `prompt_budget.py` / `compaction.py` / `anomaly.py` / `heal.py` / `retry_ledger.py` — prompt layout, compaction, anomaly & retries
+- `tools/task_integrate*.py` — `task(profile='integrate_tool')` sub-agent: loop, gates, receipt; `_actions` decides which `register_toolpack` actions run inside it and records acquire/link as proposals for the parent's approval gate
 - `goal*.py` — goal-mode state machine, ledger, replay verification, progress/budget control
+- `tools/toolpack*.py` — `register_toolpack`, one tool for the §6.3 onboarding actions: schema/dispatch (`_onboard`), read-only catalog/help/plan/detect (`_catalog`), sandboxed program probing & draft linting (`_probe`), background acquire on `runtime/tool_tasks` (`_acquire`), link core shared with `/api/tools/guided` (`_link`), link/scaffold/verify/remove (`_actions`), approval cards (`_approval`), draft register/reopen (`toolpack.py`, `_check`)
 
 ## Rules
 - **Graph & node boundaries**: Keep `graph.py` strictly as node shells and graph wiring. Reasoning logic lives in `reason_steps.py` (`reason` body ≤60 lines); `goto=END` is allowed **only** in `finalize.py`, and every exit must write exactly one `agent_segment` record with an enum `exit` reason.

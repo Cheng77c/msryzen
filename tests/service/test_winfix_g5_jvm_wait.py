@@ -21,19 +21,30 @@ from topdown_agent.service import limits, specs
 from topdown_agent.service.specs import ToolSpec
 
 
-def test_second_msfragger_built_while_the_first_holds_its_heap_waits_not_fails(tmp_path, out_dir, monkeypatch):
+async def test_second_msfragger_built_while_the_first_holds_its_heap_waits_not_fails(tmp_path, out_dir, monkeypatch):
+    from topdown_agent.runtime import resource_gate
+    from topdown_agent.service import jvm_heap
+    from topdown_agent.service.executors import script as wrapper_exec
     _readings(monkeypatch, 41.9)
     first, lease = limits.lease_heap(limits.HeapDecision("msfragger-closed", 44, 2))
     assert first == 37                                  # as on winpc: the first takes the machine
-    limits.take_decision()
-    with pytest.raises(Exception) as err:
-        specs.TOOL_SPECS["msfragger-closed"].build_command(_params(_fasta(tmp_path / "db.fasta")),
-                                              (tmp_path / "a.mzML",), out_dir)
-    assert type(err.value).__name__ == "HeapsHeld", f"{type(err.value).__name__}: {err.value}"
+    spec = specs.TOOL_SPECS["msfragger-closed"]
+    decl = spec.pack.meta["resources"]["jvm_heap"]
+    plan = jvm_heap.evaluate_jvm_heap(decl, jvm_heap.JvmHeapInputs(tool=spec.name, params={}, inputs=()))
+    waiter = asyncio.create_task(resource_gate.GATE.lease_jvm_heap(plan))
+    await asyncio.sleep(0.15)
+    assert not waiter.done()                            # waiting for the first lease, not refused
     lease.release()
-    cmd = specs.TOOL_SPECS["msfragger-closed"].build_command(_params(_fasta(tmp_path / "db.fasta")),
-                                                (tmp_path / "a.mzML",), out_dir)
-    assert any(a.startswith("-Xmx") for a in cmd)
+    second = await asyncio.wait_for(waiter, 5)
+    assert second is not None
+    try:
+        assert jvm_heap.heap_mb_to_gb(second.granted_mb) >= 8
+    finally:
+        second.release()
+    mz = tmp_path / "a.mzML"
+    mz.write_text("<mzML/>", encoding="utf-8")
+    res = wrapper_exec.dry_run(spec, _params(_fasta(tmp_path / "db.fasta")), (mz,), out_dir)
+    assert any(a.startswith("-Xmx") for a in res.inner_argv)
 
 
 def test_short_even_with_nothing_held_is_refused_at_once():
@@ -54,8 +65,7 @@ def _timed_spec() -> ToolSpec:
         name="ionquant", default_binary=PY, version="0", supported_input_extensions=(), param_defs={},
         expected_output_patterns=(),
         build_command=lambda p, i, out: (limits.note_decision(limits.HeapDecision("ionquant", 25, 8))
-                                         or [PY, "-c", show, "-Xmx25G"]),
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda i, p: None})
+                                         or [PY, "-c", show, "-Xmx25G"]))
 
 
 async def test_two_jobs_started_together_run_one_after_the_other(monkeypatch, tmp_path):

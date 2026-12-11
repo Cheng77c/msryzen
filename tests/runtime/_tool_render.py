@@ -8,11 +8,13 @@ TMT-Integrator YAML, ...). Nothing is started; files are written only under ``wo
 """
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 from typing import Any
 
-from topdown_agent.service import hookkit
+from topdown_agent.service import hookkit, toolsandbox
+from topdown_agent.service.executors import script as wrapper_exec
 from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.service.stepplan import StepPlan
 
@@ -50,7 +52,31 @@ RUNTIME = {"binary_path": "/bin/true", "run_id": "probe"}
 BOUND = {"diann": {"library_path": "<box>/in/lib.tsv"}, "tmtintegrator": {"annotation_file": "<box>/in/annot.tsv"}}
 
 
+#: Pure render output cache keyed by ``(tool, canonical_params_json)`` since ``<box>`` is normalized.
+_RENDER_CACHE: dict[tuple[str, str], list[str]] = {}
+
+
+def _render_wrapper(spec: Any, run: dict[str, Any], ins: tuple[Path, ...], out: Path) -> list[str]:
+    """Expand a wrapper pack via ``dry_run`` into ``ARG`` and ``FILE`` lines."""
+    res = wrapper_exec.dry_run(spec, run, ins, out)
+    argv = (
+        [part for step in res.steps if step.get("run") for part in (*step["run"], "&&")]
+        if res.steps
+        else list(res.inner_argv)
+    )
+    lines = _pair_flags([str(part) for part in argv])
+    for rel, body in sorted(res.files.items()):
+        if body == "<dir>" or body.startswith("-> "):
+            continue
+        lines += [f"FILE {rel}: {l}" for l in body.splitlines() if l.strip()]
+    return lines
+
+
 def render(tool: str, params: dict[str, Any], work: Path) -> list[str]:
+    cache_key = (tool, json.dumps(params, sort_keys=True, default=str))
+    cached = _RENDER_CACHE.get(cache_key)
+    if cached is not None:
+        return list(cached)
     spec = TOOL_SPECS[tool]
     box = work / tool
     shutil.rmtree(box, ignore_errors=True)
@@ -72,6 +98,11 @@ def render(tool: str, params: dict[str, Any], work: Path) -> list[str]:
         db = box / "in" / "db.fasta"
         db.write_text(">p\nAAA\n")
         run.setdefault("database_path", str(db))
+    if toolsandbox.is_wrapper_pack(spec):
+        lines = _render_wrapper(spec, dict(run), tuple(ins), out)
+        rendered = [l.replace(str(box), "<box>") for l in lines]
+        _RENDER_CACHE[cache_key] = rendered
+        return list(rendered)
     lines: list[str] = []
     if tool in WRITES_FILES:
         cmd = spec.build_command(dict(run), tuple(ins), out)
@@ -85,7 +116,9 @@ def render(tool: str, params: dict[str, Any], work: Path) -> list[str]:
         f = out / name
         if f.is_file():
             lines += [f"FILE {name}: {l}" for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
-    return [l.replace(str(box), "<box>") for l in lines]
+    rendered = [l.replace(str(box), "<box>") for l in lines]
+    _RENDER_CACHE[cache_key] = rendered
+    return list(rendered)
 
 
 def _pair_flags(argv: list[str]) -> list[str]:

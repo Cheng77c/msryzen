@@ -2,17 +2,18 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from topdown_agent.common.timeutil import utcnow
 from topdown_agent.config.settings import LauncherEnv, secret_env
 from topdown_agent.launcher.config_gen import EnvReader, build_base_env, collect_forwarded_backend_env
-from topdown_agent.launcher.doctor import CheckStatus, DoctorHook, run_doctor
+from topdown_agent.launcher.doctor import BwrapProbeFn, CheckStatus, DoctorHook, run_doctor
 from topdown_agent.launcher.paths import LauncherError, LauncherPaths, RuntimeLayout, load_current_runtime
 from topdown_agent.launcher.ports import PortProbe, is_port_free
 from topdown_agent.launcher.probes import (
@@ -34,6 +35,15 @@ from topdown_agent.launcher.state import (
 from topdown_agent.launcher.supervisor import StopContext, stop_persisted_services
 from topdown_agent.platform_layer import launcher_posix
 
+if TYPE_CHECKING:
+    from topdown_agent.launcher.autosearch_stop import (
+        AutoSearchRunnerOps,
+        AutoSearchRunsSource,
+        AutoSearchStopRecord,
+    )
+
+logger = logging.getLogger(__name__)
+
 _START_WAIT_TIMEOUT_S = 150.0
 _STOP_WAIT_TIMEOUT_S = 25.0
 _POLL_INTERVAL_S = 0.2
@@ -45,6 +55,7 @@ class CommandDeps:
 
     runner: ProcessRunner = field(default_factory=RealProcessRunner)
     port_probe: PortProbe = is_port_free
+    bwrap_probe_fn: BwrapProbeFn | None = None
     mint_fn: Callable[[int, str], MintCodeResult] = mint_login_code
     open_fn: Callable[[str], bool] = open_url_in_browser
     clock: Callable[[], float] = time.monotonic
@@ -55,6 +66,8 @@ class CommandDeps:
     env_getter: EnvReader = secret_env
     out: TextIO = field(default_factory=lambda: sys.stdout)
     err: TextIO = field(default_factory=lambda: sys.stderr)
+    autosearch_runs: AutoSearchRunsSource | None = None
+    autosearch_ops: AutoSearchRunnerOps | None = None
 
 
 def _write_line(stream: TextIO, text: str) -> None:
@@ -251,34 +264,72 @@ def _mark_status_stopped(paths: LauncherPaths, status: LauncherStatus) -> None:
     )
 
 
+def _stop_detached_autosearch_runners(
+    paths: LauncherPaths,
+    deps: CommandDeps,
+) -> tuple[AutoSearchStopRecord, ...]:
+    from topdown_agent.launcher.autosearch_stop import (
+        AutoSearchStopError,
+        format_stop_record,
+        stop_autosearch_runners,
+    )
+
+    try:
+        records = stop_autosearch_runners(
+            paths.state_dir,
+            runs_source=deps.autosearch_runs,
+            runner_ops=deps.autosearch_ops,
+            clock=deps.clock,
+            sleep_fn=deps.sleep_fn,
+        )
+    except AutoSearchStopError as exc:
+        logger.warning("autosearch runner stop skipped state_dir=%s error=%s", paths.state_dir, exc)
+        _write_line(deps.err, f"Warning: could not inspect AutoSearch runners ({exc}).")
+        return ()
+    for record in records:
+        _write_line(deps.out, format_stop_record(record))
+    return records
+
+
+def _stop_supervisor_process(paths: LauncherPaths, status: LauncherStatus, deps: CommandDeps) -> bool:
+    if not deps.runner.verify_identity(status.supervisor_identity()):
+        return False
+    deps.runner.signal_process(status.supervisor_identity(), "SIGTERM")
+    deadline = deps.clock() + _STOP_WAIT_TIMEOUT_S
+    while deps.clock() < deadline:
+        if not launcher_posix.is_instance_locked(paths.lock_file) and not deps.runner.verify_identity(
+            status.supervisor_identity()
+        ):
+            return True
+        deps.sleep_fn(_POLL_INTERVAL_S)
+    deps.runner.terminate_group(status.supervisor_identity(), grace_seconds=2.0)
+    return False
+
+
 def cmd_stop(paths: LauncherPaths, *, deps: CommandDeps | None = None) -> int:
-    """Stop the running supervisor gracefully, or clean up verified residual services."""
+    """Stop the running supervisor gracefully, residual services, and detached AutoSearch runners."""
     active = deps or CommandDeps()
     locked = launcher_posix.is_instance_locked(paths.lock_file)
     status = read_status(paths.status_file)
     if not locked and (status is None or status.phase is SupervisorPhase.STOPPED):
-        _write_line(active.out, "MSRyzen is not running.")
+        records = _stop_detached_autosearch_runners(paths, active)
+        if any(rec.status in ("stopped", "already_dead") for rec in records):
+            _write_line(active.out, "MSRyzen stopped.")
+        else:
+            _write_line(active.out, "MSRyzen is not running.")
         return 0
-    if status is not None and active.runner.verify_identity(status.supervisor_identity()):
-        active.runner.signal_process(status.supervisor_identity(), "SIGTERM")
-        deadline = active.clock() + _STOP_WAIT_TIMEOUT_S
-        while active.clock() < deadline:
-            if not launcher_posix.is_instance_locked(paths.lock_file) and not active.runner.verify_identity(
-                status.supervisor_identity()
-            ):
-                _write_line(active.out, "MSRyzen stopped.")
-                return 0
-            active.sleep_fn(_POLL_INTERVAL_S)
-        active.runner.terminate_group(status.supervisor_identity(), grace_seconds=2.0)
-    if status is not None:
+    clean_exit = status is not None and _stop_supervisor_process(paths, status, active)
+    if status is not None and not clean_exit:
         runtime = _try_load_runtime_optional(paths.data_dir)
         home = Path.home() if active.home is None else active.home
         username = launcher_posix.current_username() if active.username is None else active.username
         stop_ctx = StopContext(runtime=runtime, paths=paths, runner=active.runner, home=home, username=username)
         stop_persisted_services(status, stop_ctx)
         _mark_status_stopped(paths, status)
-    with contextlib.suppress(OSError):
-        paths.token_file.unlink()
+    if not clean_exit:
+        with contextlib.suppress(OSError):
+            paths.token_file.unlink()
+    _stop_detached_autosearch_runners(paths, active)
     _write_line(active.out, "MSRyzen stopped.")
     return 0
 
@@ -409,6 +460,7 @@ def cmd_doctor(
         runner=active.runner,
         port_probe=active.port_probe,
         extra_hooks=extra_hooks,
+        bwrap_probe_fn=active.bwrap_probe_fn,
     )
     failed = False
     for item in checks:

@@ -20,8 +20,7 @@ def _gbk_spec(payload: bytes) -> ToolSpec:
     return ToolSpec(
         name="gbktool", default_binary="/usr/bin/python3", version="0",
         supported_input_extensions=(), param_defs={}, expected_output_patterns=(),
-        build_command=lambda params, inputs, out: [sys.executable, "-c", code],
-        hooks={"parse_progress": lambda *a: None, "validate_inputs": lambda inputs, params: None})
+        build_command=lambda params, inputs, out: [sys.executable, "-c", code])
 
 
 def test_gbk_line_decodes_through_the_console_code_page(monkeypatch):

@@ -1,0 +1,10 @@
+pack_schema: 1
+tools:
+  percolator:
+    comparability_locks:
+      locked:
+        - test_fdr
+        - train_fdr
+        - decoy_prefix
+        - train_fdr_initial
+        - spectral_counting_fdr

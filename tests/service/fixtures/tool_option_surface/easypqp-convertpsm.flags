@@ -1,5 +1,5 @@
 # `easypqp convertpsm --help` (fragpipe-speclib 0.1.59, 2026-07-27)
-# captured from the pinned venv /share/jubao/easypqp-venv/bin/easypqp
+# captured from the pinned easypqp venv
 --decoy_prefix
 --enable_massdiff
 --enable_specific_losses

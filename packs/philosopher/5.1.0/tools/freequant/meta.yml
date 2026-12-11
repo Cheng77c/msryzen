@@ -1,0 +1,178 @@
+id: freequant
+label: Philosopher freequant
+summary: MS1-based label-free quantification
+family:
+- bottom-up
+- quant
+suggests_next:
+- abacus
+binary:
+  under:
+    root: fragpipe
+    path: philosopher/philosopher
+  shares_program_with: philosopher
+supported_input_extensions:
+- .tsv
+- .mzML
+- .mzXML
+- .raw
+- .d
+inputs:
+- role: psms
+  extensions:
+  - .tsv
+  multiple: true
+  type: psm_tsv
+  exists:
+    mode: path
+    message: 'freequant input does not exist: {path}'
+  distinct_parents:
+    max: 1
+    message: freequant works on one experiment at a time, but its inputs come from {count} different report directories.
+      Give each philosopher-report step its own freequant node.
+  sibling_dir:
+    name: .meta
+    scope: first
+    message: freequant needs the philosopher workspace of the upstream philosopher-report step ({path} not found). Wire
+      it to a philosopher-report node — a psm.tsv copied out of its directory carries no filter state, and philosopher
+      would report nothing.
+- role: spectra
+  extensions:
+  - .mzML
+  required: false
+  multiple: true
+  type: mzml
+  match_extensions:
+  - .mgf
+  exists:
+    mode: path
+    message: 'freequant input does not exist: {path}'
+- role: spectra_mzxml
+  extensions:
+  - .mzXML
+  required: false
+  multiple: true
+  type: mzxml
+  exists:
+    mode: path
+    message: 'freequant input does not exist: {path}'
+- role: spectra_raw
+  extensions:
+  - .raw
+  required: false
+  multiple: true
+  type: raw
+  exists:
+    mode: path
+    message: 'freequant input does not exist: {path}'
+- role: spectra_bruker_d
+  extensions:
+  - .d
+  required: false
+  multiple: true
+  type: bruker_d
+  exists:
+    mode: path
+    message: 'freequant input does not exist: {path}'
+input_rules:
+  groups:
+  - group: psms
+    count:
+      min: 1
+    missing_message: freequant requires the philosopher-report output (psm.tsv) so it can find that step's workspace; got
+      {all_names}
+  - group: spectra
+    count:
+      min: 1
+    missing_message: 'freequant requires at least one spectra file (mzML/mzXML/raw); got {all_names}'
+outputs:
+- pattern: psm.tsv
+  type: psm_tsv.quant
+  required: true
+- pattern: peptide.tsv
+  type: peptide_tsv
+- pattern: ion.tsv
+  type: ion_tsv
+params:
+- name: ptw
+  type: float
+  default: 0.4
+  core: true
+  min: 0
+  description: Peak time window in minutes (--ptw)
+- name: tol
+  type: float
+  default: 10.0
+  core: true
+  min: 0
+  description: m/z tolerance in ppm (--tol)
+- name: faims
+  type: bool
+  default: false
+  core: true
+  description: Use FAIMS compensation-voltage information (--faims)
+- name: read_raw
+  type: bool
+  default: false
+  core: true
+  description: Read vendor raw files instead of converted mzML/mzXML (--raw)
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra `philosopher freequant` argv appended verbatim (shell-quoted)'
+facts:
+  psm:
+    kind: table_rows
+    output_type: psm_tsv.quant
+    nonzero_column: Intensity
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      psm_tsv:
+        suffixes:
+        - .tsv
+        required: true
+      spectra:
+        suffixes:
+        - .mzml
+        - .mzxml
+        - .raw
+        - .d
+        - .mgf
+        required: true
+    prepare:
+    - seed_from: psm_tsv
+    - stage: spectra
+    steps:
+    - args:
+      - binary
+      - const:freequant
+      - const:--dir
+      - const:.
+      - flag:--ptw=float:ptw
+      - flag:--tol=float:tol
+      - switch:--faims=faims
+      - switch:--raw=read_raw
+      - extra:extra_cmdline
+    - args:
+      - binary
+      - const:report
+    chain: bash
+extra:
+  param: extra_cmdline
+  style: argv
+resources:
+  progress:
+    patterns:
+    - regex: 'level=info msg="(?P<message>[^"]*Done[^"]*)"'
+      status: completed
+      max_log_line: 200
+    - regex: 'level=info msg="(?P<message>[^"]*(?:Label-free quantification|Indexing PSM information|Reading spectra|Processing|Assigning intensities|Creating reports)[^"]*)"'
+      status: running
+      max_log_line: 200
+  staging:
+    keeps_input_directories: true
+dag:
+  multi_parent: optional

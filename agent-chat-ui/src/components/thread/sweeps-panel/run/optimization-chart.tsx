@@ -3,7 +3,7 @@
 /**
  * Optimization history: one point per scored trial on the selection spectra,
  * the incumbent as a step line, the goal as a dashed rule. Point shape tells
- * which tool's knob the trial moved (circle TopPIC, square TopFD); filled
+ * which stage's knob the trial moved (circle search, square deconvolution); filled
  * points became the incumbent. Monochrome on purpose: tone is reserved for
  * warnings elsewhere on the page.
  */
@@ -21,6 +21,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAutosearchT } from "@/i18n/autosearch";
 import { useChartsT } from "@/i18n/charts";
 import { CHART_AXIS, CHART_COLORS, formatChartNumber } from "@/lib/chart-style";
+import { isDeconvTool } from "@/lib/tool-registry/roles";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 import type { TrialRow } from "./run-view";
 
 interface Point {
@@ -30,6 +32,7 @@ interface Point {
   pfm: number | null;
   best: number | null;
   block: string;
+  isDeconv: boolean;
   filled: boolean;
   label: string;
 }
@@ -56,7 +59,7 @@ function Dot(props: {
       strokeWidth={1}
     />
   ) : null;
-  if (payload.block === "topfd") {
+  if (payload.isDeconv) {
     return (
       <g>
         {ring}
@@ -87,6 +90,47 @@ function Dot(props: {
   );
 }
 
+function buildChartPoints(
+  trials: TrialRow[],
+  trajectory: number[],
+  snap: ReturnType<typeof useToolRegistrySnapshot>,
+  as: ReturnType<typeof useAutosearchT>,
+): { points: Point[]; best: number | null } {
+  const scored = trials.filter((t) => t.role !== "verify" && t.role !== "final");
+  let best: number | null = null;
+  if (scored.length > 0) {
+    const points = scored.map((t, i) => {
+      if (t.becameIncumbent && t.pfm != null) best = t.pfm;
+      const block = t.role === "baseline" ? "baseline" : (t.block ?? t.changes[0]?.tool ?? "search");
+      return {
+        i: i + 1,
+        cycleId: t.role === "baseline" ? null : t.cycleId,
+        pfm: t.pfm,
+        best,
+        block,
+        isDeconv: block !== "baseline" && isDeconvTool(block, snap),
+        filled: t.becameIncumbent,
+        label: t.role === "baseline" ? as("as.chart.baseline") : as("as.cycleN", { id: t.cycleId }),
+      };
+    });
+    return { points, best };
+  }
+  const points = trajectory.map((v, i) => {
+    best = best == null ? v : Math.max(best, v);
+    return {
+      i: i + 1,
+      cycleId: null,
+      pfm: v,
+      best,
+      block: "search",
+      isDeconv: false,
+      filled: v === best,
+      label: `${i + 1}`,
+    };
+  });
+  return { points, best };
+}
+
 export function OptimizationChart({
   trials,
   trajectory,
@@ -108,41 +152,8 @@ export function OptimizationChart({
 }) {
   const as = useAutosearchT();
   const t = useChartsT();
-  const scored = trials.filter(
-    (t) => t.role !== "verify" && t.role !== "final",
-  );
-  let best: number | null = null;
-  const points: Point[] = scored.length
-    ? scored.map((t, i) => {
-        if (t.becameIncumbent && t.pfm != null) best = t.pfm;
-        return {
-          i: i + 1,
-          cycleId: t.role === "baseline" ? null : t.cycleId,
-          pfm: t.pfm,
-          best,
-          block:
-            t.role === "baseline"
-              ? "baseline"
-              : (t.block ?? t.changes[0]?.tool ?? "toppic"),
-          filled: t.becameIncumbent,
-          label:
-            t.role === "baseline"
-              ? as("as.chart.baseline")
-              : as("as.cycleN", { id: t.cycleId }),
-        };
-      })
-    : trajectory.map((v, i) => {
-        best = best == null ? v : Math.max(best, v);
-        return {
-          i: i + 1,
-          cycleId: null,
-          pfm: v,
-          best,
-          block: "toppic",
-          filled: v === best,
-          label: `${i + 1}`,
-        };
-      });
+  const snap = useToolRegistrySnapshot();
+  const { points, best } = buildChartPoints(trials, trajectory, snap, as);
 
   if (loading && points.length === 0)
     return (
@@ -178,8 +189,8 @@ export function OptimizationChart({
     >
       <div className="text-fg-muted mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         <span>{t("result")}</span>
-        <span className="ml-auto">○ {t("toppic")}</span>
-        <span>□ {t("topfd")}</span>
+        <span className="ml-auto">○ {t("searchParams")}</span>
+        <span>□ {t("deconvParams")}</span>
         <span>
           {t("best")} {formatChartNumber(best)}
         </span>

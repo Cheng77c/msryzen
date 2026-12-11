@@ -24,8 +24,8 @@ class MultiParentPolicy(str, Enum):
     """
 
     SINGLE = "single"      # Exactly 1 parent (all top-down tools default to this)
-    OPTIONAL = "optional"  # 1 or N parents accepted (e.g. IonQuant: single-sample or cross-sample LFQ)
-    REQUIRED = "required"  # Must have >= 2 parents (pure merge nodes: iProphet, group-FDR)
+    OPTIONAL = "optional"  # 1 or N parents accepted (e.g. single-sample or cross-sample LFQ)
+    REQUIRED = "required"  # Must have >= 2 parents (pure merge nodes: group-FDR / consensus)
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,11 +130,9 @@ class ToolBinaryConfig:
     # builder's own ParamDefs whose default is a sibling path on the machine
     # that built the Linux default (a co-located jar, a native reader dir).
     # Merged under whatever the caller already passed (per-tool sibling-path
-    # defaults such as msbooster's diann_path/unimod_obo/batmass_io_jar, crystalc's
-    # grppr_jar_path, and opair's glycan_mods_file/dotnet_bin).
-    # dotnet_bin, ptmshepherd's classpath_extra, diatracer's bruker_lib_dir —
+    # defaults such as auxiliary jars, ontology files, or native reader dirs;
     # none of those are `binary`/`launcher`, so registry.locate() never saw
-    # them and every one stayed hardcoded to an /opt/fragpipe-tools path).
+    # them and they stayed hardcoded to a fixed deployment directory).
     params: dict[str, Any] = field(default_factory=dict)
 
 
@@ -204,11 +202,11 @@ class ValidationError(ToolError):
         self.command_preview = command_preview
 
 
-class InputError(ValidationError):
+class InputError(ValidationError, ValueError):
     pass
 
 
-class ParamError(ValidationError):
+class ParamError(ValidationError, ValueError):
     pass
 
 

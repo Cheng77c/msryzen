@@ -40,15 +40,27 @@ the argv the spec builds, and the table the exporter writes.
 """
 from __future__ import annotations
 
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from tests.service._plans import chain as _chain
+from topdown_agent.service.executors import script as wrapper_exec
 from topdown_agent.service.specs import TOOL_SPECS
-from topdown_agent.service.tooldefs import hooks_module
+
+
+def _export_script() -> Path:
+    pack = TOOL_SPECS["easypqp"].pack
+    assert pack is not None
+    return pack.tool_dir / "resources" / "easypqp_lib_export.py"
+
+
+def _chain(params: dict, inputs: tuple[Path, ...], out: Path) -> str:
+    out.mkdir(parents=True, exist_ok=True)
+    dry = wrapper_exec.dry_run(TOOL_SPECS["easypqp"], params, inputs, out)
+    return " && ".join(shlex.join(step["run"]) for step in dry.steps if "run" in step)
 
 pd = pytest.importorskip("pandas")
 
@@ -96,17 +108,17 @@ class TestBuildCommand:
         """`easypqp library --out` must target the intermediate; library.tsv is
         the exporter's product, not easypqp's."""
         out = tmp_path / "out"
-        chain = _chain(TOOL_SPECS["easypqp"].build_command(_defaults(), _make_inputs(tmp_path), out))
+        chain = _chain(_defaults(), _make_inputs(tmp_path), out)
         assert f"--out {out / 'easypqp_lib_openswath.tsv'}" in chain
         assert f"--out {out / 'library.tsv'}" not in chain
 
     def test_chain_ends_with_the_fragpipe_export(self, tmp_path: Path) -> None:
         out = tmp_path / "out"
         inputs = _make_inputs(tmp_path)
-        chain = _chain(TOOL_SPECS["easypqp"].build_command(_defaults(), inputs, out))
+        chain = _chain(_defaults(), inputs, out)
         psm = inputs[-1]
         assert chain.rstrip().endswith(
-            f"{hooks_module("easypqp")._EASYPQP_LIB_EXPORT} {out} {psm}"
+            f"{_export_script()} {out} {psm}"
         ), chain[-200:]
 
     def test_single_run_no_longer_disables_rt_calibration(
@@ -119,19 +131,17 @@ class TestBuildCommand:
         It is not: on PXD027578 (1 run) the self-merge finds all 14207 peptides
         and alignment succeeds. FragPipe never passes the flag at all."""
         out = tmp_path / "out"
-        chain = _chain(TOOL_SPECS["easypqp"].build_command(
-            _defaults(), _make_inputs(tmp_path, n_mzml=1), out
-        ))
+        chain = _chain(_defaults(), _make_inputs(tmp_path, n_mzml=1), out)
         assert "--perform_rt_calibration True" in chain
         assert "--perform_im_calibration True" in chain
 
     def test_explicit_opt_out_still_honoured(self, tmp_path: Path) -> None:
         out = tmp_path / "out"
-        chain = _chain(TOOL_SPECS["easypqp"].build_command(
+        chain = _chain(
             _defaults({"perform_rt_calibration": False,
                        "perform_im_calibration": False}),
             _make_inputs(tmp_path, n_mzml=2), out,
-        ))
+        )
         assert "--perform_rt_calibration False" in chain
         assert "--perform_im_calibration False" in chain
 
@@ -176,7 +186,7 @@ def _seed_export_inputs(d: Path) -> Path:
 
 def _run_export(d: Path, psm: Path) -> pd.DataFrame:
     proc = subprocess.run(
-        [sys.executable, str(hooks_module("easypqp")._EASYPQP_LIB_EXPORT), str(d), str(psm)],
+        [sys.executable, str(_export_script()), str(d), str(psm)],
         capture_output=True, text=True,
     )
     assert proc.returncode == 0, proc.stderr
@@ -237,7 +247,7 @@ class TestExport:
         psm = _seed_export_inputs(tmp_path)
         (tmp_path / "easypqp_rt_alignment_run0.alignment_pkl").unlink()
         proc = subprocess.run(
-            [sys.executable, str(hooks_module("easypqp")._EASYPQP_LIB_EXPORT), str(tmp_path), str(psm)],
+            [sys.executable, str(_export_script()), str(tmp_path), str(psm)],
             capture_output=True, text=True,
         )
         assert proc.returncode != 0

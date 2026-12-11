@@ -53,12 +53,6 @@ PENDING: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
             ('_write_grant_root.too_broad', 'in .parents', 'p in ws.parents'),
             ('_write_grant_root.too_broad', 'in .parents', 'p in home.parents'),
         ]),
-    'agent/review_snapshot.py': (
-        'Placement, not access control: a lexical PurePath test that chooses whether the snapshot is stored beside the state DB or in the local state directory. It follows no symlinks and grants or denies nothing.',
-        [
-            ('creatable_storage_directories', 'is_relative_to', 'db.parent.is_relative_to(ws)'),
-            ('path_for', 'is_relative_to', 'db.parent.is_relative_to(ws)'),
-        ]),
     'agent/sensitive_paths.py': (
         'PF-10 later batch: agent/ tool-side check, not converted yet',
         [
@@ -109,11 +103,6 @@ PENDING: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
             ('_render_from_template', 'in .parents', 'pack_dir.resolve() not in src.parents'),
             ('template_problems', 'in .parents', 'pack_dir.resolve() not in src.parents'),
         ]),
-    'service/executors/steps.py': (
-        'PF-10 later batch: service/ check, not converted yet',
-        [
-            ('_script', 'in .parents', 'scripts not in full.parents'),
-        ]),
     'service/gitbash.py': (
         'PF-10 later batch: service/ check, not converted yet',
         [
@@ -139,7 +128,6 @@ PENDING: dict[str, tuple[str, list[tuple[str, str, str]]]] = {
         'PF-10 later batch: service/ check, not converted yet',
         [
             ('_resolve_binary', 'in .parents', 'pack.resolve() not in src.parents'),
-            ('_load_unreviewed_pack', 'in .parents', 'root not in d.parents'),
         ]),
 }
 

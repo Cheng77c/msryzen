@@ -16,12 +16,11 @@ from pydantic import BaseModel, Field
 from topdown_agent.api.tools_setup_adopt import (
     adopt_detected_restricted_tools,
     adopt_restricted_tool,
-    batch_request_nesvilab_codes,
 )
+from topdown_agent.api.tools_setup_guided import onboarding_fields, resume_guided_task, start_guided_batch
 from topdown_agent.common.atomic import StateFileWriteError, write_json_atomic
 from topdown_agent.common.jsonio import StateFileCorrupt, read_json
-from topdown_agent.launcher import academic_profile, installer, scan_dirs
-from topdown_agent.launcher.academic_profile import AcademicProfile
+from topdown_agent.launcher import installer, scan_dirs
 from topdown_agent.launcher.generations import GenerationPointer, read_installed_modules
 from topdown_agent.launcher.manifest import (
     ModuleSpec,
@@ -30,8 +29,9 @@ from topdown_agent.launcher.manifest import (
     resolve_module_closure,
 )
 from topdown_agent.launcher.paths import LauncherError, LauncherPaths
-from topdown_agent.launcher.restricted_acquire import AcquireDeps, AcquireError, request_nesvilab_verification
+from topdown_agent.launcher.restricted_acquire import AcquireDeps
 from topdown_agent.launcher.tool_scan import scan_directory_for_restricted_tools
+from topdown_agent.runtime.tool_catalog_rows import load_setup_scenarios
 from topdown_agent.runtime.tool_discovery_view import (
     ScenarioSpec,
     build_discovery_bundle,
@@ -53,7 +53,7 @@ from topdown_agent.runtime.tool_tasks import (
     run_module_install_worker,
     run_restricted_acquire_worker,
 )
-from topdown_agent.service import tool_supply
+from topdown_agent.service import tool_discovery, tool_supply
 
 logger = logging.getLogger(__name__)
 
@@ -68,55 +68,12 @@ _SCAN_MAX_ENTRIES = 5000
 _SCAN_TIMEOUT_S = 10.0
 _CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 
-_SCENARIO_DEFS: tuple[ScenarioSpec, ...] = (
-    ScenarioSpec(
-        id="topdown-default",
-        required_tools=("topfd", "toppic", "msconvert", "flashdeconv"),
-        candidate_modules=("toppic", "raw-converter", "openms", "topdown"),
-    ),
-    ScenarioSpec(
-        id="topdown-informed",
-        required_tools=("pbfgen", "promex", "mspathfindert", "msconvert"),
-        candidate_modules=("informed-proteomics", "raw-converter", "topdown"),
-    ),
-    ScenarioSpec(
-        id="bottomup-open",
-        required_tools=("sage", "philosopher", "percolator"),
-        candidate_modules=("sage", "fragpipe-open", "bottomup-open"),
-    ),
-    ScenarioSpec(
-        id="bottomup-fragpipe",
-        required_tools=("java21", "philosopher", "percolator", "msfragger", "ionquant", "diatracer"),
-        candidate_modules=("java21", "fragpipe-open", "bottomup-open"),
-        restricted=("msfragger", "ionquant", "diatracer"),
-    ),
-    ScenarioSpec(
-        id="dia",
-        required_tools=("java21", "diann", "diatracer"),
-        candidate_modules=("java21",),
-        restricted=("diann", "diatracer"),
-    ),
-    ScenarioSpec(
-        id="maxquant",
-        required_tools=("dotnet8", "maxquant"),
-        candidate_modules=("dotnet8",),
-        restricted=("maxquant",),
-    ),
-    ScenarioSpec(
-        id="stats-r",
-        required_tools=("stats-r",),
-        candidate_modules=("stats-r",),
-    ),
-)
+_SCENARIO_DEFS: tuple[ScenarioSpec, ...] = load_setup_scenarios()
 
-_UPSTREAM_ERROR_CODES = frozenset({
-    "HTTP_ERROR",
-    "NETWORK_ERROR",
-    "DNS_RESOLUTION_FAILED",
-    "TOO_MANY_REDIRECTS",
-    "INVALID_REDIRECT",
-    "UNEXPECTED_ERROR_PAGE",
-})
+
+def _detect_suite_labels() -> dict[str, str]:
+    """External suite display labels declared under ``packs/_detect/*.yml``."""
+    return {p.id: p.label for p in tool_discovery.detect_probes() if p.label}
 
 
 class _ApiError(Exception):
@@ -162,25 +119,13 @@ class ModuleInstallBody(BaseModel):
     offline: str | None = None
 
 
-class AcademicProfileBody(BaseModel):
-    first_name: str
-    last_name: str
-    email: str
-    institution: str
-
-
 class RestrictedAcquireBody(BaseModel):
-    mode: Literal["direct_license", "nesvilab_upgrader", "url", "local_path"]
-    action: Literal["request_code", "download"] = "download"
+    mode: Literal["direct_license", "url", "local_path"]
     accepted_licenses: bool = False
-    accepted_agreements: list[str] = Field(default_factory=list)
     accepted_vendor_licenses: list[str] = Field(default_factory=list)
-    profile: AcademicProfileBody | None = None
-    verification_code: str | None = None
     url: str | None = None
     path: str | None = None
     link: bool = False
-    save_profile: bool = False
     mirror: str | None = None
     offline: str | None = None
 
@@ -228,32 +173,6 @@ def _service() -> Any | None:
         return None
 
 
-def _acquire_error_status(code: str) -> int:
-    if code in _UPSTREAM_ERROR_CODES:
-        return 502
-    if code == "INSTALL_LOCK_BUSY":
-        return 409
-    if code == "UNKNOWN_TOOL":
-        return 404
-    if code in ("RELEASE_NOT_READY", "NO_ACTIVE_RUNTIME"):
-        return 503
-    return 422
-
-
-def _acquire_error_response(exc: AcquireError) -> JSONResponse:
-    return JSONResponse(
-        status_code=_acquire_error_status(exc.error_code),
-        content={
-            "ok": False,
-            "error_code": exc.error_code,
-            "message": exc.message,
-            "next_step": exc.next_step,
-            "official_url": exc.official_url,
-            "license_url": exc.license_url,
-        },
-    )
-
-
 def _require_managed_release(paths: LauncherPaths) -> tuple[GenerationPointer, ReleaseManifest]:
     loaded = load_managed_release(paths)
     if loaded is None:
@@ -295,6 +214,7 @@ def _build_catalog_sync() -> dict[str, Any]:
             "product_version": None,
             "wizard_completed": wizard_completed,
             "discovery": bundle.discovery,
+            "suite_labels": _detect_suite_labels(),
             "scenarios": build_scenario_rows(_SCENARIO_DEFS, {}, restricted_specs, {}, bundle.all_ready_ids),
             "modules": [],
             "restricted": [
@@ -316,6 +236,7 @@ def _build_catalog_sync() -> dict[str, Any]:
         "product_version": manifest.product_version,
         "wizard_completed": wizard_completed,
         "discovery": bundle.discovery,
+        "suite_labels": _detect_suite_labels(),
         "scenarios": build_scenario_rows(
             _SCENARIO_DEFS, manifest.modules, manifest.restricted, module_states, bundle.all_ready_ids,
         ),
@@ -341,20 +262,6 @@ def _check_vendor_licenses(closure: Sequence[ModuleSpec], accepted_vendor_licens
         )
 
 
-def _check_agreements(spec: RestrictedToolSpec, accepted_agreements: Sequence[str]) -> None:
-    accepted = set(accepted_agreements)
-    missing = [ag.id for ag in spec.agreements if ag.id not in accepted]
-    if missing:
-        raise _spec_api_error(
-            422,
-            "AGREEMENTS_NOT_ACCEPTED",
-            f"All required agreements for {spec.name} must be accepted; missing: {', '.join(missing)}",
-            spec,
-            next_step="Review and accept every required license agreement before continuing.",
-            extra={"missing_agreements": missing},
-        )
-
-
 def _prepare_module_install(body: ModuleInstallBody) -> tuple[LauncherPaths, tuple[str, ...]]:
     paths = resolve_backend_launcher_paths()
     _, manifest = _require_managed_release(paths)
@@ -371,7 +278,7 @@ def _prepare_module_install(body: ModuleInstallBody) -> tuple[LauncherPaths, tup
 
 
 def _validate_mode_matches_spec(spec: RestrictedToolSpec, mode: str) -> None:
-    expected = {"direct_license": "direct_license", "nesvilab_upgrader": "nesvilab_upgrader", "url": "url_or_import"}
+    expected = {"direct_license": "direct_license", "url": "url_or_import"}
     required_acquire = expected.get(mode)
     if required_acquire is not None and spec.acquire != required_acquire:
         raise _spec_api_error(
@@ -380,20 +287,6 @@ def _validate_mode_matches_spec(spec: RestrictedToolSpec, mode: str) -> None:
             f"Tool {spec.name!r} uses acquire={spec.acquire!r}, not mode={mode!r}.",
             spec,
         )
-
-
-def _validate_profile_body(raw: AcademicProfileBody | None, spec: RestrictedToolSpec) -> AcademicProfile:
-    if raw is None:
-        raise _spec_api_error(
-            422, "INVALID_ACADEMIC_PROFILE", "Academic profile is required to request a verification code.", spec,
-        )
-    candidate = AcademicProfile(
-        first_name=raw.first_name, last_name=raw.last_name, email=raw.email, institution=raw.institution,
-    )
-    try:
-        return academic_profile.validate_academic_profile(candidate)
-    except LauncherError as exc:
-        raise _spec_api_error(422, "INVALID_ACADEMIC_PROFILE", str(exc), spec) from exc
 
 
 def _validate_local_path_input(value: str | None, *, spec: RestrictedToolSpec | None = None) -> str:
@@ -405,16 +298,7 @@ def _validate_local_path_input(value: str | None, *, spec: RestrictedToolSpec | 
     return value.strip()
 
 
-def _validate_non_empty_token(value: str | None, code: str, message: str, spec: RestrictedToolSpec) -> str:
-    if not isinstance(value, str) or _CTRL_CHAR_RE.search(value):
-        raise _spec_api_error(422, code, message, spec)
-    cleaned = value.strip()
-    if not cleaned or any(ch.isspace() for ch in cleaned):
-        raise _spec_api_error(422, code, message, spec)
-    return cleaned
-
-
-def _validate_non_nesvilab_body(spec: RestrictedToolSpec, body: RestrictedAcquireBody) -> None:
+def _validate_license_body(spec: RestrictedToolSpec, body: RestrictedAcquireBody) -> None:
     if not body.accepted_licenses:
         raise _spec_api_error(
             422,
@@ -438,34 +322,11 @@ def _validate_acquire_request(name: str, body: RestrictedAcquireBody) -> _Valida
     _validate_mode_matches_spec(spec, body.mode)
     if body.mirror and body.offline:
         raise _ApiError(422, "INVALID_INSTALL_SOURCE", "Cannot specify both mirror and offline.")
-    if body.mode == "nesvilab_upgrader":
-        _check_agreements(spec, body.accepted_agreements)
-        if body.action == "request_code":
-            _validate_profile_body(body.profile, spec)
-            return _ValidatedAcquirePlan(paths=paths, spec=spec, body=body)
-        _validate_non_empty_token(
-            body.verification_code,
-            "INVALID_VERIFICATION_CODE",
-            "Verification code must be a non-empty token without whitespace.",
-            spec,
-        )
-    else:
-        _validate_non_nesvilab_body(spec, body)
+    _validate_license_body(spec, body)
     if spec.requires:
         closure = resolve_module_closure(manifest, spec.requires)
         _check_vendor_licenses(closure, body.accepted_vendor_licenses)
     return _ValidatedAcquirePlan(paths=paths, spec=spec, body=body)
-
-
-def _execute_request_code(plan: _ValidatedAcquirePlan) -> dict[str, Any]:
-    profile = _validate_profile_body(plan.body.profile, plan.spec)
-    if plan.body.save_profile:
-        academic_profile.save_academic_profile(plan.paths.state_dir, profile)
-    deps = AcquireDeps(resolver=_default_resolver(), http_opener=_default_http_opener())
-    res = request_nesvilab_verification(
-        plan.paths, plan.spec.name, profile, plan.body.accepted_agreements, deps=deps,
-    )
-    return {"ok": True, "email_sent": True, "tool": res.tool, "email": res.email, "message": res.message}
 
 
 def _scan_dir_sync(body: ScanDirBody) -> dict[str, Any]:
@@ -528,37 +389,6 @@ def _remove_scan_dir_sync(raw_path: str) -> dict[str, list[str]]:
     return {"default_dirs": scan_dirs.default_linux_scan_dirs(), "custom_dirs": custom}
 
 
-def _serialize_profile(profile: AcademicProfile) -> dict[str, str]:
-    return {
-        "first_name": profile.first_name,
-        "last_name": profile.last_name,
-        "email": profile.email,
-        "institution": profile.institution,
-    }
-
-
-def _read_profile_sync() -> dict[str, Any]:
-    paths = resolve_backend_launcher_paths()
-    try:
-        profile = academic_profile.load_academic_profile(paths.state_dir)
-    except LauncherError as exc:
-        raise _ApiError(409, "PROFILE_UNREADABLE", str(exc)) from exc
-    return {"profile": _serialize_profile(profile) if profile is not None else None}
-
-
-def _write_profile_sync(body: AcademicProfileBody) -> dict[str, Any]:
-    paths = resolve_backend_launcher_paths()
-    candidate = AcademicProfile(
-        first_name=body.first_name, last_name=body.last_name, email=body.email, institution=body.institution,
-    )
-    try:
-        normalized = academic_profile.validate_academic_profile(candidate)
-        academic_profile.save_academic_profile(paths.state_dir, normalized)
-    except LauncherError as exc:
-        raise _ApiError(422, "INVALID_ACADEMIC_PROFILE", str(exc)) from exc
-    return {"profile": _serialize_profile(normalized)}
-
-
 def _read_setup_state_sync() -> dict[str, bool]:
     return {"wizard_completed": _read_wizard_completed(resolve_backend_launcher_paths().state_dir)}
 
@@ -575,8 +405,8 @@ def _write_setup_state_sync(completed: bool) -> dict[str, bool]:
 
 
 async def get_tools_catalog() -> dict[str, Any]:
-    """Return managed runtime status, scenarios, modules, and restricted tools."""
-    return await asyncio.to_thread(_build_catalog_sync)
+    """Return managed runtime status, scenarios, modules, restricted tools and tasks waiting for the user."""
+    return {**await asyncio.to_thread(_build_catalog_sync), **await onboarding_fields()}
 
 
 async def install_modules(body: ModuleInstallBody) -> JSONResponse:
@@ -599,24 +429,16 @@ async def install_modules(body: ModuleInstallBody) -> JSONResponse:
 
 
 async def acquire_restricted_tool(name: str, body: RestrictedAcquireBody) -> JSONResponse:
-    """Request a Nesvilab verification code or start an async restricted tool acquisition task."""
+    """Start an async restricted tool acquisition task."""
     try:
         plan = await asyncio.to_thread(_validate_acquire_request, name, body)
     except _ApiError as exc:
         return JSONResponse(status_code=exc.status_code, content=exc.payload)
-    if body.mode == "nesvilab_upgrader" and body.action == "request_code":
-        try:
-            payload = await asyncio.to_thread(_execute_request_code, plan)
-        except AcquireError as exc:
-            return _acquire_error_response(exc)
-        return JSONResponse(status_code=200, content=payload)
     svc = _service()
     work = RestrictedAcquireWork(
         paths=plan.paths,
         spec=plan.spec,
         mode=body.mode,
-        accepted_agreements=tuple(body.accepted_agreements),
-        verification_code=body.verification_code,
         url=body.url,
         path=body.path,
         link=body.link,
@@ -674,12 +496,12 @@ async def refresh_discovery() -> JSONResponse:
 
 async def list_tool_tasks() -> dict[str, Any]:
     """List active and recently finished tool setup tasks."""
-    return {"tasks": [snap.to_dict() for snap in get_tool_task_manager().list_tasks()]}
+    return {"tasks": [snap.to_dict() for snap in await get_tool_task_manager().list_tasks_async()]}
 
 
 async def get_tool_task(task_id: str) -> dict[str, Any]:
     """Fetch status and live progress for a single tool setup task."""
-    snap = get_tool_task_manager().get(task_id)
+    snap = await get_tool_task_manager().get_async(task_id)
     if snap is None:
         raise HTTPException(404, f"unknown tool task {task_id!r}")
     return snap.to_dict()
@@ -687,28 +509,10 @@ async def get_tool_task(task_id: str) -> dict[str, Any]:
 
 async def cancel_tool_task(task_id: str) -> dict[str, Any]:
     """Request cooperative cancellation of a running or queued tool setup task."""
-    snap = get_tool_task_manager().cancel(task_id)
+    snap = await get_tool_task_manager().cancel_async(task_id)
     if snap is None:
         raise HTTPException(404, f"unknown tool task {task_id!r}")
     return snap.to_dict()
-
-
-async def get_academic_profile() -> JSONResponse:
-    """Read the locally stored academic registration profile (never stores secrets)."""
-    try:
-        payload = await asyncio.to_thread(_read_profile_sync)
-    except _ApiError as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.payload)
-    return JSONResponse(status_code=200, content=payload)
-
-
-async def put_academic_profile(body: AcademicProfileBody) -> JSONResponse:
-    """Validate and atomically persist the user's academic registration profile."""
-    try:
-        payload = await asyncio.to_thread(_write_profile_sync, body)
-    except _ApiError as exc:
-        return JSONResponse(status_code=exc.status_code, content=exc.payload)
-    return JSONResponse(status_code=200, content=payload)
 
 
 async def get_setup_state() -> dict[str, bool]:
@@ -728,7 +532,6 @@ async def put_setup_state(body: SetupStateBody) -> JSONResponse:
 router.add_api_route("/catalog", get_tools_catalog, methods=["GET"])
 router.add_api_route("/modules/install", install_modules, methods=["POST"], status_code=202)
 router.add_api_route("/restricted/adopt-detected", adopt_detected_restricted_tools, methods=["POST"])
-router.add_api_route("/restricted/nesvilab/request-codes", batch_request_nesvilab_codes, methods=["POST"])
 router.add_api_route("/restricted/{name}/adopt", adopt_restricted_tool, methods=["POST"])
 router.add_api_route("/restricted/{name}/acquire", acquire_restricted_tool, methods=["POST"])
 router.add_api_route("/scan-dir", scan_directory, methods=["POST"])
@@ -739,7 +542,7 @@ router.add_api_route("/discovery/refresh", refresh_discovery, methods=["POST"], 
 router.add_api_route("/tasks", list_tool_tasks, methods=["GET"])
 router.add_api_route("/tasks/{task_id}", get_tool_task, methods=["GET"])
 router.add_api_route("/tasks/{task_id}/cancel", cancel_tool_task, methods=["POST"])
-router.add_api_route("/academic-profile", get_academic_profile, methods=["GET"])
-router.add_api_route("/academic-profile", put_academic_profile, methods=["PUT"])
+router.add_api_route("/tasks/{task_id}/resume", resume_guided_task, methods=["POST"], status_code=202)
+router.add_api_route("/guided/batch", start_guided_batch, methods=["POST"], status_code=202)
 router.add_api_route("/setup-state", get_setup_state, methods=["GET"])
 router.add_api_route("/setup-state", put_setup_state, methods=["PUT"])

@@ -22,6 +22,7 @@ The callers run these functions in a worker thread, never on the event loop.
 from __future__ import annotations
 
 import html
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,7 +31,7 @@ from urllib.parse import unquote
 
 from topdown_agent.runtime.ptm_format import PTM_FORMAT, PTM_POSITIONS, modification_problems
 from topdown_agent.runtime.sharding import run_stem
-from topdown_agent.service.hookkit import inspect_fasta_decoys
+from topdown_agent.service import beneath_read, hookkit
 
 FASTA_HEAD_BYTES = 8 << 20
 SMALL_FILE_BYTES = 1 << 20
@@ -58,11 +59,17 @@ class Finding:
 def _read(path: Path, limit: int) -> tuple[str, bool] | None:
     """The first ``limit`` bytes decoded, and whether the file goes on; None if unreadable."""
     try:
-        with path.open("rb") as fh:
+        with beneath_read.open_regular_stream(path, workspace_root=hookkit.active_workspace_root()) as fh:
             raw = fh.read(limit + 1)
+    except beneath_read.UnsafeInputReadError:
+        raise
     except OSError:
         return None
     return raw[:limit].decode("utf-8-sig", errors="replace"), len(raw) > limit
+
+
+def _unsafe_finding(path: Path, code: str, exc: beneath_read.UnsafeInputReadError) -> list[Finding]:
+    return [Finding(code, f"cannot inspect '{path.name}': {exc}", blocking=True)]
 
 
 def _where(path: Path, line: int | None = None) -> str:
@@ -106,12 +113,15 @@ def _source_run(attrs: str) -> str | None:
 
 def check_mzml_not_merged(path: Path) -> list[Finding]:
     """An mzML whose header lists raw source files of two or more different runs is several raw files
-    merged into one (msconvert --merge). TopFD crashes on it. Counting every ``<sourceFile>`` would
+    merged into one (e.g. --merge). Top-down deconvolution crashes on it. Counting every ``<sourceFile>`` would
     refuse a single run converted twice (``x.raw`` + ``x.mzML``) and a vendor format spread over
     several files (``.wiff`` + ``.wiff.scan``); so the mzML entries are skipped and the rest are
     counted by ``run_stem``. Only the head is read; a file with no source list (or an unreadable or
     compressed one) is let through. Not covered: a merge whose runs share a file name."""
-    head = _read(path, MZML_HEAD_BYTES)
+    try:
+        head = _read(path, MZML_HEAD_BYTES)
+    except beneath_read.UnsafeInputReadError as exc:
+        return _unsafe_finding(path, "MZML_INVALID", exc)
     if head is None:
         return []
     found = _SOURCE_LIST.search(head[0])
@@ -120,15 +130,16 @@ def check_mzml_not_merged(path: Path) -> list[Finding]:
     runs = {r for r in map(_source_run, _SOURCE_FILE.findall(found.group(0))) if r}
     if len(runs) < 2:
         return []
+    from topdown_agent.runtime.experimentalist import tool_roles
     return [Finding("MZML_MERGED_RUNS",
                     f"{_where(path)}的头部记录了 {len(runs)} 个不同的原始文件，是多个原始文件合并成的 mzML，"
-                    "TopFD 不支持这样的输入；请对各原始文件分别转换、分别处理")]
+                    f"{tool_roles.DECONV_LABEL} 不支持这样的输入；请对各原始文件分别转换、分别处理")]
 
 
 # ---------------------------------------------------------------- PTM files
 
 def ptm_problems(text: str) -> list[tuple[int, str]]:
-    """Use the same TopPIC reader rules as both table writers."""
+    """Use the same top-down reader rules as both table writers."""
     return modification_problems(text)
 
 
@@ -159,15 +170,12 @@ def _submission_ptm_problems(text: str) -> list[tuple[int, str]]:
     return problems
 
 
-def check_ptm_file(path: Path) -> list[Finding]:
-    got = _read(path, SMALL_FILE_BYTES)
-    if got is None:
-        return []
-    admission = _capped(path, "PTM_FILE_INVALID", _submission_ptm_problems(got[0]))
-    if got[1]:
+def _check_ptm_decoded(path: Path, text: str, truncated: bool) -> list[Finding]:
+    admission = _capped(path, "PTM_FILE_INVALID", _submission_ptm_problems(text))
+    if truncated:
         return admission + [Finding("PTM_FILE_UNVERIFIED",
             f"{_where(path)}：修饰表超出完整校验的读取范围，未完整核实；不据此判断是否执行", False)]
-    problems = [(n or None, why) for n, why in ptm_problems(got[0])]
+    problems = [(n or None, why) for n, why in ptm_problems(text)]
     if not problems:
         return []
     if admission:
@@ -176,15 +184,26 @@ def check_ptm_file(path: Path) -> list[Finding]:
             for f in _capped(path, "PTM_FILE_DIAGNOSTIC", problems)]
 
 
+def check_ptm_stream(path: Path, fh: Any) -> list[Finding]:
+    """Validate an already-opened PTM file binary stream using the standard bounded rules."""
+    raw = fh.read(SMALL_FILE_BYTES + 1)
+    text = raw[:SMALL_FILE_BYTES].decode("utf-8-sig", errors="replace")
+    return _check_ptm_decoded(path, text, len(raw) > SMALL_FILE_BYTES)
+
+
+def check_ptm_file(path: Path) -> list[Finding]:
+    try:
+        got = _read(path, SMALL_FILE_BYTES)
+    except beneath_read.UnsafeInputReadError as exc:
+        return _unsafe_finding(path, "PTM_FILE_INVALID", exc)
+    if got is None:
+        return []
+    return _check_ptm_decoded(path, got[0], got[1])
+
+
 # ---------------------------------------------------------------- FASTA
 
-def _read_fasta_head(path: Path, limit: int) -> tuple[str, bool, bool] | None:
-    """Read up to ``limit`` FASTA bytes: ``(text, truncated, is_binary)`` or None on OSError."""
-    try:
-        with path.open("rb") as fh:
-            raw = fh.read(limit + 1)
-    except OSError:
-        return None
+def _decode_fasta_head(raw: bytes, limit: int) -> tuple[str, bool, bool]:
     sample = raw[:limit]
     if b"\x00" in sample or sample.startswith(_FASTA_BINARY_PREFIXES):
         return ("", False, True)
@@ -197,6 +216,25 @@ def _read_fasta_head(path: Path, limit: int) -> tuple[str, bool, bool] | None:
     return (text, len(raw) > limit, False)
 
 
+def _read_fasta_and_decoys(
+    path: Path, limit: int, need_decoys: bool,
+) -> tuple[tuple[str, bool, bool], hookkit.FastaDecoySummary | None] | None:
+    """Open *path* once to read its head and (optionally) decoy summary without TOCTOU re-open."""
+    try:
+        with beneath_read.open_regular_stream(path, workspace_root=hookkit.active_workspace_root()) as fh:
+            head = _decode_fasta_head(fh.read(limit + 1), limit)
+            summary: hookkit.FastaDecoySummary | None = None
+            if need_decoys and not head[2]:
+                fh.seek(0)
+                size = os.fstat(fh.fileno()).st_size
+                summary = hookkit.inspect_fasta_decoys_stream(fh, size)
+    except beneath_read.UnsafeInputReadError:
+        raise
+    except OSError:
+        return None
+    return head, summary
+
+
 def _unverified_decoy_finding(path: Path, why: str) -> Finding:
     return Finding(
         "DECOY_CHECK_UNVERIFIED",
@@ -207,13 +245,13 @@ def _unverified_decoy_finding(path: Path, why: str) -> Finding:
 
 def _fasta_decoy_findings(
     path: Path,
+    summary: hookkit.FastaDecoySummary | None,
     decoy_prefixes: dict[str, str] | None,
     adds_decoys_by: list[str] | None,
     contam_steps: list[str] | None,
 ) -> list[Finding]:
     if not adds_decoys_by and not decoy_prefixes:
         return []
-    summary = inspect_fasta_decoys(path)
     if summary is None:
         return [_unverified_decoy_finding(path, "文件无法读取或格式无法解析")] if adds_decoys_by else []
     if not summary.decoys:
@@ -314,10 +352,14 @@ def check_fasta(path: Path, decoy_prefixes: dict[str, str] | None = None,
                 contam_steps: list[str] | None = None) -> list[Finding]:
     """Format findings, then decoy/duplicate findings. ``decoy_prefixes``: ``step_id -> decoy_prefix``
     of steps that read decoys; ``adds_decoys_by``: ids of steps that generate decoys."""
-    got = _read_fasta_head(path, FASTA_HEAD_BYTES)
-    if got is None:
+    need_decoys = bool(adds_decoys_by or decoy_prefixes)
+    try:
+        loaded = _read_fasta_and_decoys(path, FASTA_HEAD_BYTES, need_decoys)
+    except beneath_read.UnsafeInputReadError as exc:
+        return _unsafe_finding(path, "FASTA_INVALID", exc)
+    if loaded is None:
         return [_unverified_decoy_finding(path, "无法读取文件")] if adds_decoys_by else []
-    text, truncated, is_binary = got
+    (text, truncated, is_binary), decoy_summary = loaded
     if is_binary:
         return [Finding("FASTA_INVALID", f"{_where(path)}：文件为二进制或损坏格式，不是 FASTA 文件")]
     lines = text.splitlines()
@@ -376,7 +418,7 @@ def check_fasta(path: Path, decoy_prefixes: dict[str, str] | None = None,
             "FASTA_DUPLICATE_ID",
             f"{_where(path)}：有 {len(dups)} 个重复的蛋白 ID（例如 {acc}，第 {a} 行与第 {b} 行），"
             "搜库可能重复计数；不影响本次运行", blocking=False))
-    return out + _fasta_decoy_findings(path, decoy_prefixes, adds_decoys_by, contam_steps)
+    return out + _fasta_decoy_findings(path, decoy_summary, decoy_prefixes, adds_decoys_by, contam_steps)
 
 
 # ---------------------------------------------------------------- annotation (TMT / iTRAQ)
@@ -397,7 +439,10 @@ def _plex_bases(plex: int) -> set[int] | None:
 
 def check_annotation(path: Path, plex: int | None = None, ref_tag: str = "pool",
                      add_ref: int = -1) -> list[Finding]:
-    got = _read(path, SMALL_FILE_BYTES)
+    try:
+        got = _read(path, SMALL_FILE_BYTES)
+    except beneath_read.UnsafeInputReadError as exc:
+        return _unsafe_finding(path, "ANNOTATION_INVALID", exc)
     if got is None:
         return []
     problems: list[tuple[int | None, str]] = []
@@ -410,7 +455,7 @@ def check_annotation(path: Path, plex: int | None = None, ref_tag: str = "pool",
         if len(cols) == 1 and ("," in line or ";" in line):
             problems.append((n, "用逗号或分号分隔，应为制表符或空格分隔的两列「通道 样本名」"))
         elif len(cols) != 2:
-            problems.append((n, f"共 {len(cols)} 列，应为 2 列「通道 样本名」（样本名不能含空格：IonQuant 会拒绝该文件，LabelQuant 会在空格处截断样本名）"))
+            problems.append((n, f"共 {len(cols)} 列，应为 2 列「通道 样本名」（样本名不能含空格：下游定量工具会拒绝该文件或在空格处截断样本名）"))
         else:
             rows.append((n, cols[0], cols[1]))
     if not rows and not problems:

@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 import os
 import shutil
+import time
+import uuid
 from pathlib import Path
 
 import pytest
@@ -142,7 +144,7 @@ async def test_a_timeout_kills_the_whole_process_tree(kernel):
     — and it does not depend on pid numbers, which inside the sandbox belong to
     its own PID namespace.
     """
-    marker = "119.371"
+    marker = f"119.{os.getpid() % 10000:04d}{uuid.uuid4().int % 10000:04d}"
     assert not _hosts_running(marker), "the marker duration is not unique after all"
 
     started = await kernel.execute(
@@ -155,7 +157,10 @@ async def test_a_timeout_kills_the_whole_process_tree(kernel):
     assert timed_out.timed_out is True
     assert kernel.alive is False
 
-    await asyncio.sleep(1)
+    # Wait for the kernel PID namespace and sleeper entry to clear from /proc.
+    deadline = time.monotonic() + 5.0
+    while _hosts_running(marker) and time.monotonic() < deadline:
+        await asyncio.sleep(0.05)
     assert not _hosts_running(marker), "the sleeper survived the timeout"
 
 

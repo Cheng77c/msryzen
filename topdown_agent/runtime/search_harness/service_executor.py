@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -16,11 +16,18 @@ from .protocols import (
     ActionResolution,
     CascadeJudge,
     Policy,
+    ResultParser,
     SearchProgram,
     StepExecutionOutcome,
     StepExecutionRequest,
+    ToolAdapter,
 )
-from .tool_adapter import ParameterValidationError, RegistryToolAdapter, resolve_confined_output
+from .tool_adapter import (
+    ParameterValidationError,
+    RegistryToolAdapter,
+    _spec_path_like_params,
+    resolve_confined_output,
+)
 
 
 class CompositeProgram:
@@ -41,13 +48,21 @@ class CompositeProgram:
             {c for spec, prog in phases for c in (*spec.required_capabilities, *prog.metadata.required_capabilities)}
         )
         req_fams = sorted({f for _spec, prog in phases for f in prog.metadata.required_families})
+        actions = tuple(dict.fromkeys(a for _spec, prog in phases for a in prog.metadata.supported_actions))
+        dims = tuple(dict.fromkeys(d for _spec, prog in phases for d in prog.metadata.metric_dimensions))
+        objectives = tuple(dict.fromkeys(o for _spec, prog in phases for o in prog.metadata.supported_objectives))
+        phase_specs = tuple(spec for spec, _ in phases)
         self._metadata = ProgramMetadata(
             name=name,
             title=title or name,
             description=description or f"Composite search program ({len(phases)} phases)",
             required_capabilities=tuple(req_caps),
             required_families=tuple(req_fams),
-            phases=tuple(spec for spec, _ in phases),
+            supported_objectives=objectives or ("balanced", "depth", "annotation"),
+            phases=phase_specs,
+            supported_actions=actions or ("tune_params",),
+            metric_dimensions=dims,
+            phase_names=tuple(spec.phase_id for spec in phase_specs),
         )
 
     @property
@@ -73,6 +88,25 @@ class CompositeProgram:
             merged.update(prog.elite_dimensions(request))
         return merged
 
+    def extra_parsers(self, request: SearchRequest | None = None) -> dict[str, tuple[ResultParser, ...]]:
+        """Aggregate extra ResultParsers declared by all child phase programs."""
+        merged: dict[str, list[ResultParser]] = {}
+        for _spec, prog in self._phases:
+            getter = getattr(prog, "extra_parsers", None)
+            if not callable(getter):
+                continue
+            sig = inspect.signature(getter)
+            pos = [
+                p for p in sig.parameters.values()
+                if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+            ]
+            raw_map = getter(request) if pos and request is not None else getter()
+            for analyzer_id, parser_or_seq in (raw_map or {}).items():
+                items = parser_or_seq if isinstance(parser_or_seq, (list, tuple)) else (parser_or_seq,)
+                bucket = merged.setdefault(str(analyzer_id), [])
+                bucket.extend(p for p in items if all(type(e) is not type(p) for e in bucket))
+        return {k: tuple(v) for k, v in merged.items()}
+
 
 class UnsupportedActionError(ValueError):
     """Raised fail-closed when an Action kind has no registered ActionHandler."""
@@ -81,15 +115,27 @@ class UnsupportedActionError(ValueError):
 class TuneParamsActionHandler:
     """Built-in handler applying validated parameter overrides to a known pipeline step."""
 
+    def __init__(self, adapter: ToolAdapter | None = None) -> None:
+        self._adapter = adapter
+
     def resolve(self, action: Action, context: ActionContext) -> ActionResolution:
         if not isinstance(action, TuneParamsAction):
             raise UnsupportedActionError(f"TuneParamsActionHandler cannot handle {action.kind!r}")
-        valid_steps = {step.step_id for step in context.pipeline.steps}
-        if action.step_id not in valid_steps:
+        step = next((s for s in context.pipeline.steps if s.step_id == action.step_id), None)
+        if step is None:
             raise ParameterValidationError(
                 f"unknown step_id {action.step_id!r} in pipeline {context.pipeline.pipeline_id!r}"
             )
-        merged = {step: dict(params) for step, params in context.base_config.items()}
+        if self._adapter is not None:
+            spec = self._adapter.get_spec(self._adapter.resolve_step_tool(step))
+            path_param_names = _spec_path_like_params(spec)
+            step_base = context.base_config.get(action.step_id, {})
+            for pname, val in action.params.items():
+                if pname in path_param_names and val != step_base.get(pname):
+                    raise ParameterValidationError(
+                        f"TuneParamsAction cannot modify file_param {pname!r} on step {action.step_id!r}"
+                    )
+        merged = {s: dict(params) for s, params in context.base_config.items()}
         merged.setdefault(action.step_id, {}).update(action.params)
         return ActionResolution(config=merged, pipeline=context.pipeline)
 
@@ -97,8 +143,13 @@ class TuneParamsActionHandler:
 class ActionDispatcher:
     """Extensible Action kind -> ActionHandler registry with fail-closed dispatch."""
 
-    def __init__(self, handlers: Mapping[str, ActionHandler] | None = None) -> None:
-        self._handlers: dict[str, ActionHandler] = {"tune_params": TuneParamsActionHandler()}
+    def __init__(
+        self,
+        handlers: Mapping[str, ActionHandler] | None = None,
+        *,
+        adapter: ToolAdapter | None = None,
+    ) -> None:
+        self._handlers: dict[str, ActionHandler] = {"tune_params": TuneParamsActionHandler(adapter=adapter)}
         if handlers:
             self._handlers.update(handlers)
 
@@ -143,6 +194,83 @@ class StaticSplitProvider:
         return self._splits[split]
 
 
+def ensure_holdout_splittable(inputs: Sequence[str]) -> None:
+    """Fail closed when validation='holdout' is requested without a splittable .msalign input."""
+    if not any(Path(p).suffix.lower() == ".msalign" for p in inputs):
+        raise ValueError(
+            "validation='holdout' requires a deconvoluted .msalign input for A/B spectrum splitting; "
+            "use validation='none' or deconvolute spectra to .msalign before enabling validation='holdout'"
+        )
+
+
+class SpectrumSplitProvider:
+    """Deterministic A/B spectrum split provider backed by experimentalist.splits.split_msalign."""
+
+    def __init__(
+        self,
+        *,
+        split_root: Path,
+        salt: str,
+        anchor: str | Path | None = None,
+        feature_path: Path | None = None,
+    ) -> None:
+        self._split_root = Path(split_root)
+        self._salt = salt
+        self._anchor = anchor
+        self._feature_path = feature_path
+
+    def _split_sync(self, inputs: tuple[str, ...], half: str) -> tuple[str, ...]:
+        from topdown_agent.runtime.experimentalist import splits as exp_splits
+
+        ensure_holdout_splittable(inputs)
+        ms_idx = next(i for i, p in enumerate(inputs) if Path(p).suffix.lower() == ".msalign")
+        ms_path = Path(inputs[ms_idx])
+        src_roots = (Path(self._anchor),) if self._anchor is not None else ()
+        feat_arg = self._feature_path or next(
+            (Path(p) for p in inputs if Path(p).suffix.lower() == ".feature"), None,
+        )
+        groups = beneath_io.call_with_anchor(
+            self._anchor, exp_splits.group_map, ms_path, src_roots=src_roots,
+        )
+        res = beneath_io.call_with_anchor(
+            self._anchor,
+            exp_splits.split_msalign,
+            ms_path,
+            self._split_root,
+            self._salt,
+            groups,
+            feature_path=feat_arg,
+            src_roots=src_roots,
+        )
+        half_ms = res.paths[half]
+        half_feat = half_ms.with_suffix(".feature") if res.feature_split else None
+        out: list[str] = []
+        replaced_feat = False
+        for idx, raw in enumerate(inputs):
+            if idx == ms_idx:
+                out.append(str(half_ms))
+            elif half_feat is not None and Path(raw).suffix.lower() == ".feature":
+                out.append(str(half_feat))
+                replaced_feat = True
+            else:
+                out.append(raw)
+        if half_feat is not None and not replaced_feat:
+            out.append(str(half_feat))
+        return tuple(out)
+
+    async def resolve_inputs(
+        self,
+        inputs: tuple[str, ...],
+        split: str,
+        work_dir: Path,
+    ) -> tuple[str, ...]:
+        del work_dir
+        if split == "full" or split not in ("selection", "heldout"):
+            return inputs
+        half = "A" if split == "selection" else "B"
+        return await asyncio.to_thread(self._split_sync, inputs, half)
+
+
 class ToolServiceStepExecutor:
     """Production StepExecutor bridging declarative steps to ToolService.submit."""
 
@@ -163,7 +291,7 @@ class ToolServiceStepExecutor:
         if self._tool_service is None:
             from topdown_agent.service.service import ToolService
 
-            self._tool_service = ToolService()
+            self._tool_service = ToolService.auto()
         return self._tool_service
 
     async def execute_step(self, request: StepExecutionRequest) -> StepExecutionOutcome:

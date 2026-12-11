@@ -15,6 +15,7 @@ from typing import Any
 
 from topdown_agent.path_bounds import is_within
 
+from .. import checks
 from ..declarative import (
     _SAFE_NAME,
     _validate_from,
@@ -26,8 +27,7 @@ from ..declarative import (
     contained_path,
     render_config,
 )
-from ..hookkit import build_progress_snapshot, require_file
-from ..models import FieldError, InputError, ToolProgress
+from ..models import InputError
 
 
 #: Every key an entry of `command.inputs` may carry. The executor reads exactly
@@ -84,8 +84,8 @@ CONTRACT_KEYS = frozenset({"checks", "facts"})
 #: Every key an entry of `command.contract.checks` may carry. `id` is validated
 #: against the CHECKS registry; `args` is carried for the check functions'
 #: second parameter — dormant since content checks were retired, nothing in
-#: the product ever calls. `args` stays allowed because `toolpacks/sage`
-#: declares it on all five of its checks and must keep loading; that the whole
+#: the product ever calls. `args` stays allowed because existing packs
+#: declare it on their checks and must keep loading; that the whole
 #: section is dormant is a separate finding, not a reason to reject it here.
 CHECK_KEYS = frozenset({"id", "args"})
 
@@ -544,8 +544,10 @@ def _emit(flag: str | None, value: str, attached: bool) -> list[str]:
 
 
 def _match(slot: dict, p: Path) -> bool:
-    exts = [e.lower() for e in (slot.get("extensions") or [])]
-    return (not exts) or p.suffix.lower() in exts or p.name.lower().endswith(tuple(exts))
+    exts = slot.get("extensions")
+    if exts is None:
+        return True
+    return checks.match_slot_extensions(exts, p)
 
 
 def _output_name(cmd: dict, inputs: tuple[Path, ...]) -> str:
@@ -662,7 +664,7 @@ def callbacks(manifest: Path, tool: str, cmd: dict, *,
             argv.append(argv_out)
         # A config-driven tool keeps its parameters in the config file, not on
         # the command line. Emitting them as flags too is how the first draft of
-        # this adapter produced `sage ... -decoy_tag rev_`, which the tool does
+        # this adapter emitted `-decoy_tag rev_` on argv, which the tool does
         # not accept. So when `config:` is present, params are config-only
         # unless the declaration names them in `argv_params`.
         argv_params = cmd.get("argv_params")
@@ -682,35 +684,7 @@ def callbacks(manifest: Path, tool: str, cmd: dict, *,
             argv.extend(style(flag_map.get(name, f"-{name.replace('__', ':')}"), value))
         return argv
 
-    def parse_progress(line: str, params: dict[str, Any], started_at: str,
-                       elapsed: float) -> ToolProgress | None:
-        del params, started_at
-        text = line.strip()
-        if not text:
-            return None
-        return build_progress_snapshot(tool, text[:200], None, None, None, elapsed)
-
-    def validate_inputs(inputs: tuple[Path, ...], params: dict[str, Any]) -> None:
-        del params
-        bound = _bind(inputs)
-        missing = [s["role"] for s in slots if s.get("required", True) and not bound[s["role"]]]
-        if missing:
-            raise InputError(
-                f"{tool} needs input(s) for {missing}, got "
-                f"{[p.name for p in inputs]}")
-        errors: list[FieldError] = []
-        for role, paths in bound.items():
-            for i, p in enumerate(paths):
-                require_file(p, f"{role}[{i}]", errors)
-        if errors:
-            raise InputError(f"{tool} input validation failed: "
-                             + "; ".join(e.message for e in errors))
-
-    return {
-        "build_command": build_command,
-        "parse_progress": parse_progress,
-        "validate_inputs": validate_inputs,
-    }
+    return {"build_command": build_command}
 
 
 def input_roles(adapter: dict) -> tuple:
@@ -730,6 +704,6 @@ def build_callbacks(manifest_dir: Path, name: str, adapter: dict,
         raise DeclarationError(
             f"{manifest_dir}: kind argv renders no config file; a `config:` "
             f"section needs kind config_file")
-    return callbacks(Path(manifest_dir) / "tool.yaml", name, adapter,
+    return callbacks(Path(manifest_dir) / "meta.yml", name, adapter,
                      from_adapter=True, validate=validate,
                      staged_roles=staged_roles)

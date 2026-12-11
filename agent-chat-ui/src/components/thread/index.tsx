@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils";
 import { useStreamContext } from "@/providers/Stream";
 import { useThreadRunState } from "@/providers/ThreadActivity";
 import { useRefreshOnRegistration } from "@/lib/tool-registry/useRefreshOnRegistration";
+import { useEnsureToolRegistry } from "@/lib/tool-registry/useToolRegistry";
 
 import { useTheme } from "@/lib/theme";
 import { useUiScale } from "../settings/ui-scale";
@@ -54,6 +55,7 @@ export function Thread() {
 
   const [threadId, _setThreadId] = useRegisteredThreadId();
   useStartupWorkbenchProbe(threadId);
+  useEnsureToolRegistry(threadId);
   const threadConfig = useThreadConfig(threadId);
   const [chatHistoryOpen, setChatHistoryOpen] = useQueryState(
     "chatHistoryOpen",

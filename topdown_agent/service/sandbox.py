@@ -38,15 +38,10 @@ Differences beyond "no bwrap": `desktop` shares the host's `/tmp`, its network
 (no proxy variables are injected — `network_profile` reports ``"direct"``), and
 its `$HOME` configuration, and it masks nothing from reads.
 
-No subprocess is spawned here. The module is side-effect free except for two
-deliberate cases: `check_sandbox` probes PATH, and a single process-wide empty
-directory is created to mask missing intermediate deny components. Async callers
-should pre-create that directory with `await prepare_empty_dir()` — creating it
-inline would run os.mkdir on the event loop, which blockbuster flags.
+No subprocess is spawned here. Side effects: `check_sandbox` probes PATH, and a shared empty
+directory masks missing deny components (async callers: `await prepare_empty_dir()` first).
 """
 from __future__ import annotations
-
-from . import bounded_walk
 
 import asyncio
 import atexit
@@ -64,11 +59,11 @@ import threading
 from pathlib import Path
 
 from topdown_agent.path_bounds import PathBoundsError, is_within, str_within
+from topdown_agent.platform_layer import fd as fd_helpers
 from topdown_agent.workspace.layout import (DIRS, PRODUCT_DIR, REGISTRY_DIR, bash_deny_write, ensure_dir_nofollow,
                                             ensure_layout, sandbox_layout_mounts, session_scratch_dir)
 
-from . import netproxy, param_decls, sandbox_subagent, seccomp, state_dir_guard
-
+from . import bounded_walk, netproxy, param_decls, sandbox_subagent, seccomp, state_dir_guard
 
 logger = logging.getLogger(__name__)
 DEMO_CONFINED_EXECUTION: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
@@ -226,18 +221,17 @@ DEFAULT_DENY_READ_SHELL_RC: tuple[str, ...] = (
     "~/.zshrc", "~/.zprofile", "~/.zshenv", "~/.zlogin",
 )
 
-# Under the masked source, the one directory written for the agent to read:
-# the built-in skills. A skill lists its scripts by absolute path and says to
-# run them with bash; masked, every such call failed "No such file" and forced
-# callers to reimplement matchers instead. Bound back read-only after the masks.
-#
-# Also the sandbox-only `sitecustomize` (see `build_bwrap_argv`), which has to
-# be readable for the interpreter to import it.
+# Read-back directories under masked source: built-in skills (so scripts run via
+# bash) plus sandbox-only sitecustomize hooks.
 PYTHON_HOOK_DIR = os.path.join(DEPLOYMENT_ROOT, "topdown_agent", "service", "pyhooks")
-READ_BACK_UNDER_MASKS: tuple[str, ...] = (
-    os.path.join(DEPLOYMENT_ROOT, "topdown_agent", "skills"),
-    PYTHON_HOOK_DIR,
-)
+READ_BACK_UNDER_MASKS: tuple[str, ...] = (os.path.join(DEPLOYMENT_ROOT, "topdown_agent", "skills"), PYTHON_HOOK_DIR)
+
+
+def read_back_under_masks() -> tuple[str, ...]:
+    """Built-in read-back directories, including registered builtin pack skills/ dirs."""
+    from topdown_agent.runtime.skills import builtin_pack_skill_roots
+
+    return (*READ_BACK_UNDER_MASKS, *(str(p) for p in builtin_pack_skill_roots()))
 
 DEFAULT_DENY_READ: tuple[str, ...] = (
     os.path.join(DEPLOYMENT_ROOT, ".env.studio"),
@@ -304,20 +298,20 @@ def _secrets_env_file() -> str | None:
 def product_secret_paths() -> list[str]:
     """Runtime product secrets, backups, SECRETS_ENV_FILE, and DBs (index 0 stays <state_dir>/secrets/models)."""
     from topdown_agent.runtime.state_db import state_dir, studio_db_path
-    from topdown_agent.agent.review_snapshot import storage_directories as review_snapshot_directories
+    from topdown_agent.workspace.review_snapshot_paths import storage_directories as review_snapshot_directories
 
     sdir, db = state_dir(), Path(studio_db_path())
+    default_paths = state_dir_guard.default_state_secret_paths(sdir)
     try:
         review_dirs = [str(path) for path in review_snapshot_directories()]
     except (OSError, ValueError) as exc:
         logger.warning("review snapshot path unavailable (%s)", type(exc).__name__)
         review_dirs = [str(db.parent / "completion_reviews")]
     return [
-        str(sdir / "secrets" / "models"), str(sdir / "config" / "models.yaml"), str(sdir / "backups"),
+        *default_paths[:3],
         *review_dirs, os.path.join(DEPLOYMENT_ROOT, ".env.studio"),
         os.path.join(DEPLOYMENT_ROOT, "config", "models.yaml"), os.path.join(DEPLOYMENT_ROOT, "secrets", "models"),
-        *([p] if (p := _secrets_env_file()) else ()),
-        *(str(db.with_name(n + s)) for n in (db.name, "checkpoints.db") for s in ("", "-wal", "-shm", "-journal")),
+        *([p] if (p := _secrets_env_file()) else ()), *default_paths[4:],
     ]
 
 
@@ -434,38 +428,46 @@ def masked_thread_workspace(path: str, own_workspace: str) -> bool:
 
 
 _EMPTY_DIR: str | None = None
+_EMPTY_DIR_LOCK = threading.Lock()
+
+
+def _empty_dir_usable(path: str | None) -> bool:
+    """True if *path* is still our empty real dir; retires a populated own dir, abandons anything else."""
+    try:
+        st = os.lstat(path or "")
+        if stat.S_ISDIR(st.st_mode) and (not hasattr(os, "geteuid") or st.st_uid == os.geteuid()):
+            if not os.listdir(path):
+                return True
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            logger.warning("sandbox: abandoning replaced empty dir %s (mode=%o)", path, st.st_mode)
+    except OSError as exc:
+        if not isinstance(exc, FileNotFoundError):
+            logger.warning("sandbox: abandoning stale empty dir %s (%s)", path, exc)
+    return False
 
 
 def _empty_dir() -> str:
-    """The shared empty directory used to mask missing intermediate components.
-
-    Cached, so a process creates at most one. Prefer `prepare_empty_dir()` from
-    async code: this synchronous path calls os.mkdir, which blockbuster reports
-    as a blocking call when it happens on the event loop.
-    """
+    """Shared empty dir masking missing components; validated per call, recreated if invalid."""
     global _EMPTY_DIR
-    if _EMPTY_DIR is None:
-        _EMPTY_DIR = tempfile.mkdtemp(prefix="td-sandbox-empty-")
-        atexit.register(cleanup_empty_dir)
-    return _EMPTY_DIR
+    with _EMPTY_DIR_LOCK:
+        if not _empty_dir_usable(_EMPTY_DIR):
+            _EMPTY_DIR = tempfile.mkdtemp(prefix="td-sandbox-empty-")
+            atexit.register(cleanup_empty_dir)
+        return _EMPTY_DIR
 
 
 async def prepare_empty_dir() -> str:
-    """Create the shared empty directory off the event loop.
-
-    Mirrors the existing convention in service.py, which wraps tempfile.mkdtemp
-    in asyncio.to_thread for exactly this reason. Call once at startup so
-    `build_bwrap_argv` only ever reads the cached value.
-    """
+    """Ensure the shared empty directory exists off the event loop."""
     return await asyncio.to_thread(_empty_dir)
 
 
 def cleanup_empty_dir() -> None:
     """Remove the shared empty directory, if one was created."""
     global _EMPTY_DIR
-    if _EMPTY_DIR is not None:
-        shutil.rmtree(_EMPTY_DIR, ignore_errors=True)
-        _EMPTY_DIR = None
+    with _EMPTY_DIR_LOCK:
+        path, _EMPTY_DIR = _EMPTY_DIR, None
+    shutil.rmtree(path or "", ignore_errors=True)
 
 
 def _expand_deny_write(entries: list[str], roots: list[str]) -> list[str]:
@@ -664,12 +666,12 @@ def mounted_paths() -> set[str]:
             ns = os.readlink(f"/proc/{pid}/ns/mnt")
             if ns in seen:
                 continue
-            seen.add(ns)
             with open(f"/proc/{pid}/mountinfo", encoding="utf-8", errors="replace") as fh:
                 for line in fh:
                     parts = line.split(" ", 5)
                     if len(parts) > 4:
                         points.add(_unescape_mountinfo(parts[4]))
+            seen.add(ns)
         except OSError:
             continue
     return points
@@ -839,19 +841,18 @@ def lease_tmp_mount_points(
 
 
 def release_mount_points(paths: list[str]) -> None:
-    """Give back a lease; remove what no live sandbox still uses.
+    """Give back a lease once; remove empty stubs no live sandbox still uses.
 
-    Only a still-empty file or directory is removed (see
-    `cleanup_mount_points`), deepest first so a stub inside `.claude` goes
-    before `.claude`, and nothing another mount namespace still has mounted.
-    Blocking: call from a worker thread.
+    Deepest first, skipping anything still mounted elsewhere. Blocking: run in a worker thread.
     """
-    close_demo_mount_fds(paths)
-    parents = getattr(paths, "parents", {})
-    try:
-        with _lease_lock:
+    with _lease_lock:
+        parents = getattr(paths, "parents", {})
+        try:
+            close_demo_mount_fds(paths)
+            items = list(dict.fromkeys(paths))
+            paths.clear()
             free: list[tuple[str, tuple[int, int], str | None]] = []
-            for path in dict.fromkeys(paths):
+            for path in items:
                 if path not in _leases:
                     continue
                 left = _leases[path] - 1
@@ -878,10 +879,10 @@ def release_mount_points(paths: list[str]) -> None:
                         os.unlink(parent[1], dir_fd=parent[0]) if parent else os.unlink(path)
                 except OSError:
                     continue
-    finally:
-        for parent_fd, _ in parents.values():
-            os.close(parent_fd)
-        parents.clear()
+        finally:
+            for parent_fd, _ in parents.values():
+                os.close(parent_fd)
+            parents.clear()
 
 
 async def plan_with_mount_cleanup(planner, *, inventory: bool = False):
@@ -1574,8 +1575,7 @@ def close_demo_mount_fds(paths: list[str]) -> None:
 
 
 def _dup_above_seccomp(fd: int) -> int:
-    import fcntl
-    return fcntl.fcntl(fd, fcntl.F_DUPFD_CLOEXEC, seccomp.SECCOMP_FD + 1)
+    return fd_helpers.dup_fd_above(fd, seccomp.SECCOMP_FD + 1, cloexec=True)
 
 
 def pin_demo_mounts(plan: dict, mount_points: list[str]) -> DemoMountPoints:
@@ -1680,9 +1680,8 @@ def build_bwrap_argv(
     substitutes a private tmpfs.
 
     `empty_dir` is the read-only directory bind-mounted over a missing
-    *intermediate* deny component, and the empty CURL_HOME. Pass one explicitly
-    to keep the argv fully deterministic (tests do); otherwise a process-wide
-    one is created lazily, which is the only impurity in this function.
+    intermediate deny component and used as CURL_HOME. Pass one explicitly for
+    deterministic argv; otherwise `_empty_dir()` lazily creates/validates one.
 
     The returned argv starts with bwrap unless a seccomp filter applies, in
     which case a `/bin/sh -c 'exec "$@" 9<"$0"'` preamble opens the filter on
@@ -1880,7 +1879,7 @@ def build_bwrap_argv(
             thread_workspace_root,
             configured_thread_root,
             DEPLOYMENT_ROOT,
-            *READ_BACK_UNDER_MASKS,
+            *read_back_under_masks(),
             *(src for src, _ in readonly_mounts),
             *(tgt for _, tgt in readonly_mounts),
             *(p for p in readonly_extra() if os.path.isabs(os.path.expanduser(p))),
@@ -1935,8 +1934,8 @@ def build_bwrap_argv(
     #    Except creatable storage dirs (review snapshots, <state_dir>/backups): a persistent sandbox
     #    mounts --tmpfs over them up front so later host writes never show under the live view.
     #    backups only when its state dir already is a real directory (never create parents here). No _within filter.
-    from topdown_agent.agent.review_snapshot import creatable_storage_directories
     from topdown_agent.runtime.state_db import state_dir as _state_dir
+    from topdown_agent.workspace.review_snapshot_paths import creatable_storage_directories
     _bk = [_sd / "backups"] if (_sd := _state_dir()).is_dir() and not _sd.is_symlink() else []
     creatable = {v for d in (*creatable_storage_directories(_allow_cwd=True), *_bk)
                  for v in (str(d), os.path.realpath(d))}
@@ -1946,7 +1945,7 @@ def build_bwrap_argv(
     ) if deny_read else ()
     ro_dirs = ({p for p in (*secret_anc, *(_norm(s) for s in product_secret_paths())) if _within(p, allowed)}
                if deny_write and deny_read else set())
-    read_backs = [p for p in READ_BACK_UNDER_MASKS if os.path.isdir(p) and _within(p, deny_read_paths)]
+    read_backs = [p for p in read_back_under_masks() if os.path.isdir(p) and _within(p, deny_read_paths)]
     state_dir_guard.append_deny_read_masks(
         argv, (p for p in deny_read_paths if p not in covering), creatable, ro_dirs, empty, read_backs=read_backs,
     )

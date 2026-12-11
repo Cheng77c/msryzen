@@ -2,10 +2,11 @@
 
 Classification, bounds and CLI flags all come from `knobs`; this module is the
 query surface the reasoning stages use, scoped to the tools a sweep's mode may
-change. A `toppic` sweep searches a pre-deconvoluted msalign, so TopFD knobs are
-not offered there — they would be inert (101 controlled comparisons that varied
-only TopFD parameters on such runs returned the same count 100 times). A `topfd`
-or `joint` sweep runs TopFD in the loop, and offers them.
+change. A search-only sweep runs on a pre-deconvoluted msalign, so upstream
+deconvolution knobs are not offered there — they would be inert (101 controlled
+comparisons that varied only deconvolution parameters on such runs returned the
+same count 100 times). A deconvolution or joint sweep runs deconvolution in the
+loop, and offers them.
 
 Plans are expressed as changes to the incumbent keyed `tool.param`; `validate_changes`
 is the single point where a proposed change becomes a runnable one or is
@@ -20,40 +21,17 @@ from typing import Any
 
 from topdown_agent.runtime.experimentalist import knobs
 from topdown_agent.runtime.experimentalist.knobs import ParamClass
+from topdown_agent.runtime.experimentalist.tool_roles import SEARCH_TOOL
 
 # Derived view, kept for callers that read the old mapping directly.
 SEARCH_SPACE: dict[str, dict[str, ParamClass]] = {
-    "toppic": {k.param: k.cls for k in knobs.KNOBS},
-    "topfd": {k.param: k.cls for k in knobs.TOPFD_KNOBS},
+    tool: {k.param: k.cls for k in knobs.knobs_for(tool)}
+    for tool in knobs.TOOLS
 }
-
-
-def _num_shift(c: dict[str, dict[str, Any]]) -> int:
-    try:
-        return int((c.get("toppic") or {}).get("num_shift", 1))
-    except (TypeError, ValueError):
-        return 1
-
-
-def _has_var_mods(c: dict[str, dict[str, Any]]) -> bool:
-    t = c.get("toppic") or {}
-    return bool(t.get("variable_ptms")) or t.get("ptm_strategy") not in (None, "", "unknown_only")
-
 
 #: A knob that only acts when another knob allows it. Moving it otherwise runs a
 #: search identical to its parent and spends a cycle measuring nothing.
-CONDITIONS: dict[tuple[str, str], tuple[str, Any]] = {
-    ("toppic", "min_shift"): ("num_shift ≥ 1", lambda c: _num_shift(c) >= 1),
-    ("toppic", "max_shift"): ("num_shift ≥ 1", lambda c: _num_shift(c) >= 1),
-    ("toppic", "miscore_threshold"): (
-        "num_shift ≥ 1 (auto-binds -B/--local-ptm-file-name to a generated local_ptm_mod.txt)",
-        lambda c: _num_shift(c) >= 1,
-    ),
-    ("toppic", "variable_ptm_num"): ("a variable-modification set (ptm_strategy / variable_ptms)",
-                                     _has_var_mods),
-    ("topfd", "env_cnn_cutoff"): ("use_msdeconv off (EnvCNN scoring)",
-                                  lambda c: not (c.get("topfd") or {}).get("use_msdeconv")),
-}
+CONDITIONS: dict[tuple[str, str], tuple[str, Any]] = knobs.conditions_map()
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,8 +61,8 @@ def effective_config(config: dict[str, dict[str, Any]],
 
     A PTM strategy rewrites `num_shift` (`*_var_only` forces 0, `*_hybrid` the
     scenario default); the ledger used to record the requested value, so a
-    run that pinned num_shift=2 logged 2 while TopPIC searched with 0, and the
-    change was attributed as a single-knob move. Resolving here makes the
+    run that pinned num_shift=2 logged 2 while the search engine ran with 0, and
+    the change was attributed as a single-knob move. Resolving here makes the
     fingerprint, the attribution and the command line agree.
 
     Raises ValueError for an unknown strategy (it used to fall back to
@@ -93,26 +71,26 @@ def effective_config(config: dict[str, dict[str, Any]],
     from topdown_agent.runtime.experimentalist.ptm_protocol import PTMLoaderError, suggest_protocol
 
     out = {t: dict(p) for t, p in (config or {}).items()}
-    toppic = out.get("toppic")
-    if not toppic:
+    search_cfg = out.get(SEARCH_TOOL)
+    if not search_cfg:
         return out
-    composed = toppic.get("variable_ptms")
+    composed = search_cfg.get("variable_ptms")
     strategy = ("+".join(composed) if isinstance(composed, (list, tuple)) else composed) \
-        or toppic.get("ptm_strategy")
+        or search_cfg.get("ptm_strategy")
     if not strategy or strategy == "unknown_only":
         return out
     try:
-        current = int(toppic.get("num_shift", 1))
+        current = int(search_cfg.get("num_shift", 1))
         protocol = suggest_protocol(str(strategy), num_shift=current)
     except (PTMLoaderError, ValueError, TypeError) as exc:
         raise ValueError(f"invalid PTM strategy {strategy!r}: {exc}") from exc
     if protocol.num_shift != current:
-        pinned = (fixed or {}).get("toppic", {})
+        pinned = (fixed or {}).get(SEARCH_TOOL, {})
         if "num_shift" in pinned:
             raise ValueError(
                 f"PTM strategy {strategy!r} sets num_shift={protocol.num_shift}, "
                 f"but the run pins num_shift={pinned['num_shift']}")
-        toppic["num_shift"] = protocol.num_shift
+        search_cfg["num_shift"] = protocol.num_shift
     return out
 
 
@@ -142,7 +120,7 @@ class SearchSpace:
 
     def __init__(
         self,
-        tools: tuple[str, ...] = ("toppic",),
+        tools: tuple[str, ...] = (SEARCH_TOOL,),
         fixed: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         self._tools = tuple(tools)
@@ -251,7 +229,7 @@ class SearchSpace:
         return cleaned, dropped
 
     @staticmethod
-    def _clamp(param: str, value: Any, tool: str = "toppic") -> Any:
+    def _clamp(param: str, value: Any, tool: str = SEARCH_TOOL) -> Any:
         spec = knobs.get(tool, param)
         if spec is None or isinstance(value, bool) or not isinstance(value, (int, float)):
             return value

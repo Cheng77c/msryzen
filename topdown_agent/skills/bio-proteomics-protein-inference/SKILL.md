@@ -1,6 +1,6 @@
 ---
 name: bio-proteomics-protein-inference
-description: Groups proteins from peptide identifications and controls protein-level FDR, framing inference as a chosen explanation (parsimony or a probability model) of underdetermined peptide evidence rather than a measurement. Reports protein GROUPS (proteins indistinguishable by observed peptides) with a leading protein, not flat lists. Covers shared-vs-unique peptides, indistinguishable/subsumable proteins, parsimony vs probabilistic (ProteinProphet, EPIFANY) vs razor inference, picked-protein and picked-group FDR, and why the two-peptide rule is wrong. Use when resolving which proteins are present from a peptide list, building protein groups, or estimating protein-level FDR. PSM/peptide FDR and search engines are peptide-identification; razor-vs-unique quant consequences are quantification; isoform/proteoform resolution is top-down and out of scope.
+description: Groups proteins from peptide identifications and controls protein-level FDR, framing inference as a chosen explanation (parsimony or a probability model) of underdetermined peptide evidence rather than a measurement. Reports protein GROUPS (proteins indistinguishable by observed peptides) with a leading protein, not flat lists. Covers shared-vs-unique peptides, indistinguishable/subsumable proteins, parsimony vs probabilistic (tool:proteinprophet, EPIFANY) vs razor inference, picked-protein and picked-group FDR, and why the two-peptide rule is wrong. Use when resolving which proteins are present from a peptide list, building protein groups, or estimating protein-level FDR. PSM/peptide FDR and search engines are peptide-identification; razor-vs-unique quant consequences are quantification; isoform/proteoform resolution is top-down and out of scope.
 compatibility: "需要 Python：pandas、pyopenms（标准分析环境已含）。"
 metadata:
   pack: bottomup
@@ -27,7 +27,7 @@ The pyOpenMS protein-inference class names have varied across releases. Confirm 
 **"Tell me which proteins are present from my identified peptides"** -> Assign the observed peptides to a minimal or probability-weighted set of proteins, reported as groups of indistinguishable proteins with a leading accession -- because bottom-up MS measures peptides, and the protein set behind them is inferred, not observed.
 - Python: `pyopenms.BasicProteinInferenceAlgorithm().run(peptide_ids, protein_ids)` for parsimony grouping
 - Python: `pyopenms.EpifanyAlgorithm` (TOPP tool `Epifany`) for Bayesian belief-propagation inference
-- CLI: `ProteinProphet` (TPP) for EM-based probabilistic inference; `Philosopher filter` for FragPipe FDR
+- CLI: `tool:proteinprophet` (TPP) for EM-based probabilistic inference; `Philosopher filter` for FragPipe FDR
 
 Scope: this skill OWNS peptide-to-protein grouping, the indistinguishable/subsumable distinction, the leading-protein convention, inference-method choice, and protein/protein-group FDR. PSM-level and peptide-level FDR plus the search engines that produce the peptide list -> peptide-identification. The quantitative fallout of razor vs unique peptides on protein abundance -> quantification. OUT OF SCOPE: resolving splice isoforms, single-AA variants, or PTM-defined proteoforms (bottom-up groups cannot separate them; that is top-down / proteoform work).
 
@@ -53,10 +53,10 @@ Scope: this skill OWNS peptide-to-protein grouping, the indistinguishable/subsum
 | Tool / method | Citation | Mechanism / role | When |
 |---------------|----------|------------------|------|
 | Parsimony (Occam) | -- | Greedy minimal protein set explaining all peptides | Fast default; ties broken arbitrarily; anticonservative group-FDR on large data unless picked |
-| ProteinProphet | Nesvizhskii 2003 | EM APPORTIONS shared peptides across candidate proteins, weighted by other evidence | TPP / FragPipe pipelines; the classic probabilistic standard |
+| tool:proteinprophet | Nesvizhskii 2003 | EM APPORTIONS shared peptides across candidate proteins, weighted by other evidence | TPP / FragPipe pipelines; the classic probabilistic standard |
 | EPIFANY | Pfeuffer 2020 | Bayesian network over the peptide-protein graph, loopy belief propagation + convolution trees | OpenMS-recommended modern inference; strong at controlled protein-group FDR |
-| Fido | -- | Bayesian generative model (Percolator `--protein`) | Percolator pipelines; superseded by picked-protein for FDR |
-| Razor peptide | -- | Shared peptide assigned winner-take-all to the group with most evidence (MaxQuant) | MaxQuant default; ID-fine but distorts QUANT (route to quantification) |
+| Fido | -- | Bayesian generative model (tool:percolator `--protein`) | tool:percolator pipelines; superseded by picked-protein for FDR |
+| Razor peptide | -- | Shared peptide assigned winner-take-all to the group with most evidence (tool:maxquant) | tool:maxquant default; ID-fine but distorts QUANT (route to quantification) |
 | Picked-protein FDR | Savitski 2015 | Pair target with its decoy, keep the higher-scoring of the pair, then count decoys | Protein-level FDR on any non-trivial dataset |
 | Picked-group FDR | The & Kall 2016 | Picking applied at the protein-GROUP level | When the inference unit is the group (the correct unit on deep data) |
 | All-proteins / inclusive | -- | Report every protein any peptide could come from | Almost never; massive false-positive protein inflation |
@@ -66,8 +66,8 @@ Scope: this skill OWNS peptide-to-protein grouping, the indistinguishable/subsum
 | Scenario | Recommended | Why |
 |----------|-------------|-----|
 | Standard DDA run, OpenMS-based pipeline | `EpifanyAlgorithm` (or `BasicProteinInferenceAlgorithm` for parsimony) + picked-group FDR | Modern, group-FDR aware; well-calibrated on benchmarks |
-| MaxQuant output (`proteinGroups.txt`) | Parse groups as-is; quantify on UNIQUE peptides | Groups already inferred; razor quant is the trap, not the inference |
-| FragPipe / TPP pipeline | ProteinProphet inference + Philosopher/Philosopher-style FDR filtering | Native EM apportionment + 2-level FDR |
+| tool:maxquant output (`proteinGroups.txt`) | Parse groups as-is; quantify on UNIQUE peptides | Groups already inferred; razor quant is the trap, not the inference |
+| FragPipe / TPP pipeline | tool:proteinprophet inference + Philosopher/Philosopher-style FDR filtering | Native EM apportionment + 2-level FDR |
 | Deep dataset (many thousands of proteins) | Picked-GROUP FDR, NOT naive decoy/target | Naive protein-FDR inflates to 10-30% from one-hit-wonders |
 | Sensitive differential abundance downstream | Quantify on unique peptides only -> quantification | Razor assignment can flip between conditions and fake DE |
 | Want isoform-level answers | Stop -- route to top-down / proteoform methods | Bottom-up groups cannot resolve proteoforms |
@@ -107,7 +107,7 @@ for prot_id in protein_ids:
 
 **Goal:** Assign calibrated protein/group posteriors and control protein-group FDR with a probability model rather than greedy parsimony.
 
-**Approach:** EPIFANY consumes idXML whose PSMs already carry posterior error probabilities (from Percolator or IDPosteriorErrorProbability), then propagates belief over the peptide-protein graph. The TOPP tool is reliably named `Epifany`; the pyOpenMS class spelling has varied across releases, so introspect first.
+**Approach:** EPIFANY consumes idXML whose PSMs already carry posterior error probabilities (from tool:percolator or IDPosteriorErrorProbability), then propagates belief over the peptide-protein graph. The TOPP tool is reliably named `Epifany`; the pyOpenMS class spelling has varied across releases, so introspect first.
 
 ```python
 import pyopenms
@@ -177,7 +177,7 @@ def picked_group_fdr(groups, decoy_prefix='DECOY_'):
 **Fix:** Drop the rule; control picked protein-level FDR and score single-peptide IDs individually.
 
 ### Razor-peptide quantification
-**Trigger:** Quantifying on MaxQuant's default unique+razor peptides for a sensitive comparison.
+**Trigger:** Quantifying on tool:maxquant's default unique+razor peptides for a sensitive comparison.
 **Mechanism:** A shared peptide's full intensity is credited to one group; that razor assignment can flip between conditions when peptide counts shift, so a protein's quantity changes for inference reasons, not biology.
 **Symptom:** Spurious differential abundance concentrated on proteins sharing peptides with paralogs.
 **Fix:** Quantify on unique peptides only for sensitive comparisons -> quantification.
@@ -186,7 +186,7 @@ def picked_group_fdr(groups, decoy_prefix='DECOY_'):
 **Trigger:** Multiple minimal protein sets explain the peptides equally well.
 **Mechanism:** Greedy parsimony breaks ties arbitrarily; minimality is a heuristic, not truth, and a real protein with only shared peptides is silently dropped.
 **Symptom:** Reported lead protein differs run-to-run or pipeline-to-pipeline on the same data.
-**Fix:** Prefer a probabilistic method (EPIFANY/ProteinProphet) that apportions shared evidence; retain group membership.
+**Fix:** Prefer a probabilistic method (EPIFANY/tool:proteinprophet) that apportions shared evidence; retain group membership.
 
 ### Proteoform overreach
 **Trigger:** Reporting "isoform X is present" from a group whose evidence is shared peptides.

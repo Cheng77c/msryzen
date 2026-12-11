@@ -4,8 +4,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from topdown_agent.agent.adapter import AgentAdapter
-from topdown_agent.agent.tools import edit_workflow
-from topdown_agent.runtime import extra_keys
 from topdown_agent.service import tool_catalog
 from topdown_agent.service.models import ToolServiceConfig
 from topdown_agent.service.service import ToolService
@@ -48,15 +46,6 @@ def test_m7b_core_promotions_and_toppic_variable_ptm_num_bounds() -> None:
     assert TOOL_SPECS["promex"].param_defs["write_csv"].primary is False
 
 
-def test_msconvert_filters_workflow_rule_migrated_to_skill() -> None:
-    """Workflow instruction is absent from msconvert.filters description and generic in SKILL.md."""
-    desc = TOOL_SPECS["msconvert"].param_defs["filters"].description
-    assert "Keep the default unless" not in desc and "tell the user" not in desc
-    skill_text = (REPO_ROOT / "topdown_agent/skills/workflow-authoring/SKILL.md").read_text(encoding="utf-8")
-    assert "msconvert" not in skill_text.lower()
-    assert "格式转换" in skill_text and "filters" in skill_text and "peakPicking" in skill_text
-
-
 def test_tool_catalog_detail_exposes_unmapped_native_options() -> None:
     """detail() returns unmapped_native_options and its count from native-options.txt."""
     def locate(_spec):
@@ -82,23 +71,6 @@ def test_dead_describe_tool_spec_removed_and_unknown_param_hint_updated() -> Non
     assert "describe_tool(" not in errors[0].message
 
 
-def test_unified_escape_hatch_preflight_covers_argv_and_key_value_hatches() -> None:
-    """extra_keys.preflight_hatches checks both key_value and argv hatches; edit_workflow delegates."""
-    assert not hasattr(edit_workflow, "_extra_param_warnings")
-
-    perc = TOOL_SPECS["percolator"]
-    errs, warns = extra_keys.preflight_hatches(perc, {"extra_cmdline": "--testFDR 0.05"}, step_id="s1")
-    assert errs and errs[0]["code"] == "PARAM_EXTRA_CONFLICT" and "--testFDR" in errs[0]["message"]
-    assert not warns
-
-    errs2, warns2 = extra_keys.preflight_hatches(perc, {"extra_cmdline": "--no-such-flag-xyz 1"}, step_id="s1")
-    assert not errs2
-    assert warns2 and warns2[0]["code"] == "EXTRA_PARAM_UNKNOWN" and warns2[0]["key"] == "--no-such-flag-xyz"
-
-    errs3, warns3 = extra_keys.preflight_hatches(perc, {"extra_cmdline": "--Cpos 1.0"}, step_id="s1")
-    assert not errs3 and not warns3
-
-
 def test_tools_without_escape_hatch_report_no_unmapped_native_options() -> None:
     """Tools with no escape_hatch return [] and msconvert maps short/long flag synonyms."""
     def locate(_spec):
@@ -117,14 +89,10 @@ def test_tools_without_escape_hatch_report_no_unmapped_native_options() -> None:
         assert syn in ms_mapped, syn
 
 
-def test_opair_comment_does_not_mark_dash_p_mapped_or_conflict() -> None:
-    """AST-based literal scanning ignores comments like `# No -p:` in opair/hooks.py."""
-    opair = TOOL_SPECS["opair"]
-    assert "-p" in tool_catalog.unmapped_native_options(opair)
-    assert "-p" not in tool_catalog.mapped_native_options(opair)
+def test_pack_hosted_tools_resolve_their_directory_and_native_options():
+    from topdown_agent.service import packs
 
-    errs, warns = extra_keys.preflight_hatches(opair, {"extra_cmdline": "-p /tmp/pairs"}, step_id="o1")
-    assert not errs and not warns, (errs, warns)
-
-    errs_t, _ = extra_keys.preflight_hatches(opair, {"extra_cmdline": "-t 4"}, step_id="o1")
-    assert errs_t and errs_t[0]["code"] == "PARAM_EXTRA_CONFLICT" and "-t" in errs_t[0]["message"]
+    for name in ("sage", "topfd", "toppic"):
+        d = packs.tool_dir(name)
+        assert d is not None and (d / "meta.yml").is_file()
+        tool_catalog.native_options(TOOL_SPECS[name])

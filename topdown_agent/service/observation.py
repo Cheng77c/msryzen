@@ -8,8 +8,8 @@ incomparable, which defeats the purpose.
 
 Three deliberate choices, each of which was got wrong first:
 
-1. **`rows` is a STRUCTURAL count, not a domain count.** On the archived healthy
-   TopPIC PrSM table, `hookkit.count_data_rows` reports 45 (it counts the
+1. **`rows` is a STRUCTURAL count, not a domain count.** On an archived healthy
+   PrSM table, `hookkit.count_data_rows` reports 45 (it counts the
    parameter block as data), a tab-width heuristic reports 17 (it counts
    homologue continuation lines), and the file's own header says 14. Those are
    three different questions. This module answers only the structural one and
@@ -42,7 +42,7 @@ from ..path_bounds import is_link_or_junction
 
 # Hashing is bounded: past this size we record the size and say we skipped.
 # Chosen so the common top-down artifacts (msalign ~1MB, PrSM tables ~100KB)
-# always hash, while MSFragger/TopPIC multi-GB outputs do not stall the runner.
+# always hash, while multi-GB search outputs do not stall the runner.
 MAX_HASH_BYTES = 256 * 1024 * 1024
 _HASH_CHUNK = 1 << 20
 
@@ -265,7 +265,7 @@ def _env(spec_name: str, binary: str | None, params: dict[str, Any],
             except OSError as exc:
                 env["binary_sha256_status"] = f"error:{type(exc).__name__}"
         else:
-            # A bare name resolved through PATH ("java", "easypqp") is not a
+            # A bare name resolved through PATH (e.g. "java") is not a
             # path we can hash; say so instead of leaving the field absent.
             env["binary_sha256_status"] = "skipped:not_a_file"
     if "threads" in params:

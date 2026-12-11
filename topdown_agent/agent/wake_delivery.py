@@ -20,6 +20,7 @@ from topdown_agent.agent import goal_controller, wake
 from topdown_agent.db.bootstrap import ensure_open
 from topdown_agent.db.connection import Database
 from topdown_agent.repos import agent_requests, agent_segments, wake_outbox
+from topdown_agent.repos import tool_tasks as tool_tasks_repo
 from topdown_agent.runtime import deletion_gate, run_table, state_db, task_lifecycle, thread_events
 
 logger = logging.getLogger(__name__)
@@ -34,8 +35,9 @@ _ACTIVE_SWEEP_STATES = frozenset({"CREATED", "RUNNING", "PAUSED", "AWAITING_APPR
 _TERMINAL_STATES = frozenset({"COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED"})
 
 _EVENT_PRIORITY = {
-    "final": 0, "needs_decision": 0, "interrupted": 0, "samples_confirmed": 0,
-    "resumed": 0, "progress": 1, "goal_continue": 2, "goal_closing": 3,
+    "final": 0, "needs_decision": 0, "interrupted": 0, "samples_confirmed": 0, "resumed": 0,
+    "tool_acquire_completed": 0, "tool_acquire_failed": 0, "tool_acquire_awaiting_user": 0,
+    "progress": 1, "goal_continue": 2, "goal_closing": 3,
 }
 
 
@@ -99,12 +101,8 @@ def _injected_store_closed(get_store: Callable[[], Any] | None) -> bool:
             return False
         return db in _STATE.seen_open_dbs
     shared = _STATE.shared_db_ref() if _STATE.shared_db_ref is not None else None
-    return bool(
-        shared is not None
-        and not shared.is_open
-        and state_db._database is None
-        and state_db.get_job_store.cache_info().currsize == 0
-    )
+    return bool(shared is not None and not shared.is_open
+                and state_db._database is None and state_db.get_job_store.cache_info().currsize == 0)
 
 
 def _is_shutting_down() -> bool:
@@ -156,15 +154,10 @@ def _clear_transient_state() -> None:
         getattr(_STATE, attr).clear()
     _STATE.shutting_down = False
 
-
 def _loop_stopping() -> bool:
     cur = asyncio.current_task()
-    return (
-        _is_shutting_down()
-        or (_STATE.stop_event is not None and _STATE.stop_event.is_set())
-        or (cur is not None and cur.cancelling())
-        or _injected_store_closed(_STATE.get_store)
-    )
+    return (_is_shutting_down() or (_STATE.stop_event is not None and _STATE.stop_event.is_set())
+            or (cur is not None and cur.cancelling()) or _injected_store_closed(_STATE.get_store))
 
 
 def kick(thread_id: str | None = None) -> None:
@@ -499,24 +492,30 @@ async def _deliver_conversion(
 
 async def _load_planning_context(
     db: Database, row: Row | Mapping[str, Any], facts: Mapping[str, Any],
-) -> tuple[Any, Any, str | None, Any, bool, list[Row]]:
+) -> tuple[Any, Any, Any, str | None, Any, bool, list[Row]]:
     thread_id = str(row["thread_id"])
+    task_id = row["tool_task_id"] if "tool_task_id" in row.keys() else None  # noqa: SIM118 — Row or Mapping
     async with db.read() as conn:
         run_row = await run_table.get_run(conn, run_id=row["run_id"]) if row["run_id"] else None
-        req_id = facts.get("request_id") or row["request_id"] or (run_row["request_id"] if run_row else None)
+        task_row = await tool_tasks_repo.get(conn, str(task_id)) if task_id else None
+        req_id = (facts.get("request_id") or row["request_id"]
+                  or (run_row["request_id"] if run_row else None) or (task_row["request_id"] if task_row else None))
         request = await agent_requests.get(conn, req_id) if req_id else None
-        latest, segs = await agent_requests.latest(conn, thread_id), (
-            await agent_segments.for_request(conn, str(req_id)) if req_id else []
-        )
+        latest = await agent_requests.latest(conn, thread_id)
+        segs = await agent_segments.for_request(conn, str(req_id)) if req_id else []
         latest_attempt = None
         if run_row is not None and run_row["kind"] == "autosearch":
             from topdown_agent.runtime.experimentalist.store import autosearch_latest_and_sweep
             _, latest_attempt = await autosearch_latest_and_sweep(conn, str(run_row["run_id"]))
     latest_req_id, facts_attempt = (latest["request_id"] if latest is not None else None), facts.get("attempt")
-    eff_attempt = max(int(run_row["attempt"]), int(latest_attempt or 0)) if run_row is not None else 0
-    attempt_advanced = bool(run_row is not None and facts_attempt is not None and eff_attempt > int(facts_attempt))
+    eff_attempt = (
+        max(int(run_row["attempt"]), int(latest_attempt or 0)) if run_row is not None
+        else (int(task_row["attempt"]) if task_row is not None else 0)
+    )
+    has_subject = run_row is not None or task_row is not None
+    attempt_advanced = bool(has_subject and facts_attempt is not None and eff_attempt > int(facts_attempt))
     goal = await asyncio.to_thread(goal_mode.load, thread_id)
-    return run_row, request, latest_req_id, goal, attempt_advanced, segs
+    return run_row, task_row, request, latest_req_id, goal, attempt_advanced, segs
 
 
 def _already_reported_in_messages(event: str, facts: Mapping[str, Any], messages: list[Any]) -> bool:
@@ -557,9 +556,12 @@ async def _send_rendered_wake(
 
 
 def _normalize_run_facts(
-    facts: dict[str, Any], row: Row | Mapping[str, Any], run_row: Mapping[str, Any] | None,
+    facts: dict[str, Any], row: Row | Mapping[str, Any],
+    run_row: Mapping[str, Any] | None, task_row: Mapping[str, Any] | None = None,
 ) -> Any:
-    req_id = facts.get("request_id") or row["request_id"] or (run_row["request_id"] if run_row is not None else None)
+    req_id = (facts.get("request_id") or row["request_id"]
+              or (run_row["request_id"] if run_row is not None else None)
+              or (task_row["request_id"] if task_row is not None else None))
     if req_id:
         facts["request_id"] = req_id
     if run_row is not None:
@@ -568,6 +570,8 @@ def _normalize_run_facts(
         if run_row["job_group_id"]:
             facts.setdefault("job_group_id", run_row["job_group_id"])
         facts["job_id"] = str(run_row["run_id"])
+    elif task_row is not None or str(row["event"]) in wake_outbox.TOOL_ACQUIRE_EVENTS:
+        tool_tasks_repo.apply_task_facts(facts, task_row)
     elif not facts.get("job_kind") and (rk := facts.get("source") or facts.get("kind")) in wake._VALID_JOB_KINDS:
         facts["job_kind"] = rk
     return req_id
@@ -584,13 +588,13 @@ async def _deliver_locked(ctx: _DeliveryCtx) -> str:
     if verdict == "busy":
         return "busy"
     messages = (state.get("values") or {}).get("messages") or []
-    run_row, request, latest_req_id, goal, attempt_advanced, segs = await _load_planning_context(
+    run_row, task_row, request, latest_req_id, goal, attempt_advanced, segs = await _load_planning_context(
         ctx.db, ctx.row, ctx.facts,
     )
     if await goal_controller.is_stale_outbox_row(ctx.row, ctx.facts, db=ctx.db, goal=goal):
         await _mark_delivered_and_publish(ctx.db, nid, thread_id, "history", publish=False)
         return "history"
-    req_id = _normalize_run_facts(ctx.facts, ctx.row, run_row)
+    req_id = _normalize_run_facts(ctx.facts, ctx.row, run_row, task_row)
     jid = str(ctx.facts.get("job_group_id") or (run_row or {}).get("job_group_id") or ctx.facts.get("job_id") or "")
     ctx.facts = await _rw()._enrich_delivery_facts(
         ctx.facts, ctx.get_store, ctx.db, run_row,
@@ -618,6 +622,7 @@ def _row_facts(row: Row | Mapping[str, Any]) -> dict[str, Any]:
         facts.setdefault(key, row[key])
     if "is_last" in row.keys():  # noqa: SIM118 — supports both sqlite3.Row and Mapping
         facts.setdefault("is_last", bool(row["is_last"]))
+    tool_tasks_repo.apply_row_task_id(facts, row)
     return facts
 
 
@@ -662,10 +667,8 @@ async def deliver_row(
                 or await _autosearch_superseded(db, facts)):
             await _mark_delivered_and_publish(db, nid, thread_id, "history", publish=False)
             return "history"
-        ctx = _DeliveryCtx(
-            db=db, sdk=_resolve_sdk_client(client), row=row, facts=facts,
-            mid=_message_id(nid, facts), get_store=get_store or _STATE.get_store,
-        )
+        ctx = _DeliveryCtx(db=db, sdk=_resolve_sdk_client(client), row=row, facts=facts,
+                           mid=_message_id(nid, facts), get_store=get_store or _STATE.get_store)
         return await _attempt_delivery(ctx)
 
 
@@ -741,7 +744,6 @@ async def _pump_thread(thread_id: str) -> bool:
         return False
     return not (counts.get("run") or counts.get("deleting") or counts.get("stopping") or not counts)
 
-
 async def _deliver_thread_worker(thread_id: str) -> None:
     try:
         while not _loop_stopping() and await _pump_thread(thread_id):
@@ -757,7 +759,6 @@ async def _deliver_thread_worker(thread_id: str) -> None:
             _STATE.kicked_threads.discard(thread_id)
             kick()
 
-
 def _spawn_thread_workers(loop: asyncio.AbstractEventLoop, rows: list[Row]) -> None:
     for tid, t in list(_STATE.thread_tasks.items()):
         if t.done():
@@ -771,7 +772,6 @@ def _spawn_thread_workers(loop: asyncio.AbstractEventLoop, rows: list[Row]) -> N
         _STATE.busy_threads.discard(tid)
         _STATE.kicked_threads.discard(tid)
         _STATE.thread_tasks[tid] = loop.create_task(_deliver_thread_worker(tid), name=f"wake_delivery.{tid}")
-
 
 async def _scheduler_loop(*, poll_immediately: bool = True) -> None:
     assert _STATE.stop_event is not None and _STATE.wake_event is not None

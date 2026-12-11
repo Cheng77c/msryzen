@@ -8,6 +8,7 @@ from pathlib import Path
 
 from topdown_agent.common.jsonio import StateFileCorrupt, read_json
 from topdown_agent.config.settings import LauncherEnv, launcher_env
+from topdown_agent.launcher import tools_root
 from topdown_agent.platform_layer.launcher_posix import current_uid
 
 APP_DIR_NAME = "msryzen"
@@ -61,6 +62,10 @@ class LauncherPaths:
     @property
     def agent_bin_dir(self) -> Path:
         return self.state_dir / "agent-bin"
+
+    @property
+    def tools_dir(self) -> Path:
+        return tools_root.primary_tools_dir(self.data_dir)
 
     @property
     def lock_file(self) -> Path:
@@ -158,6 +163,11 @@ class RuntimeLayout:
     @property
     def files_sha256(self) -> Path:
         return self.root / "files.sha256"
+
+    @property
+    def packs_offline_dir(self) -> Path:
+        direct = self.root / "packs-offline"
+        return direct if direct.is_dir() else self.app_dir / "packs-offline"
 
 
 def pg_socket_path(sock_dir: Path) -> Path:

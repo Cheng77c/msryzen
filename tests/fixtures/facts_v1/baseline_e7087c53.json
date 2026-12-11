@@ -172,6 +172,16 @@
    }
   }
  },
+ "pbfgen": {
+  "facts_status": "ok",
+  "outputs": {
+   "count": 1,
+   "files": {
+    "<T>/out/s.pbf": 8
+   },
+   "total_bytes": 8
+  }
+ },
  "peptideprophet": {
   "facts_status": "ok",
   "psm": {

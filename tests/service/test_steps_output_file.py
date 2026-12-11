@@ -160,7 +160,7 @@ def test_output_file_handles_windows_backslash_input_path(tmp_path: Path) -> Non
 def test_skill_card_documents_output_file_piece() -> None:
     skill_dir = Path(__file__).resolve().parents[2] / "topdown_agent" / "skills" / "tool-integration"
     body = (skill_dir / "SUBAGENT.md").read_text(encoding="utf-8")
-    assert "字段、`steps.args`（含 `output_file`/`output_dir`）与 `type:` 全看 `--schema` 与 `check` 报错" in body
+    assert "字段、`steps.args`（含 `output_file`/`output_dir`）与 `type:` 全看 `scaffold` 骨架与 `check` 报错" in body
     assert "output_file" in steps._HEADS and "output_dir" in steps._BARE
 
 

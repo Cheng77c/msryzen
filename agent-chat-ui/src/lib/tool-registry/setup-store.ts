@@ -1,5 +1,4 @@
-// Module-level shared store for /api/tools setup state (catalog, async tasks,
-// academic profile) with monotonic sequence guards against out-of-order polls,
+// Module-level shared store for /api/tools setup state (catalog and async tasks) with monotonic sequence guards against out-of-order polls,
 // single shared polling lifecycle, and automatic registry reload on task settlement.
 
 import { loadRegistry, registryCache } from "./registry";
@@ -7,22 +6,17 @@ import {
   acquireRestrictedTool,
   addCustomScanDir,
   cancelToolTask,
-  fetchAcademicProfile,
   fetchToolTasks,
   fetchToolsCatalog,
   installToolModules,
-  isRequestCodeResponse,
   isTaskActive,
   refreshDiscovery,
   removeCustomScanDir,
-  saveAcademicProfile,
   saveSetupState,
-  type AcademicProfile,
   type AddScanDirResponse,
   type DiscoveredRestrictedCandidate,
   type ModuleInstallRequest,
   type RefreshDiscoveryResponse,
-  type RequestCodeResponse,
   type RestrictedAcquireRequest,
   type ScanDirsResponse,
   type ToolSetupError,
@@ -32,13 +26,11 @@ import {
 import {
   adoptDetectedRestrictedTools,
   adoptRestrictedTool,
-  requestNesvilabBatchCodes,
   type AdoptDetectedResponse,
   type AdoptRestrictedRequest,
   type AdoptRestrictedResponse,
-  type BatchNesvilabCodesRequest,
-  type BatchNesvilabCodesResponse,
 } from "./setup-adopt";
+import { resumeGuidedTask, startGuidedBatch, type GuidedResumeRequest } from "./setup-guided";
 
 export const DEFAULT_TOOL_TASK_POLL_MS = 1500;
 const MAX_DISCOVERY_POLL_FAILURES = 3;
@@ -48,7 +40,6 @@ export type ToolSetupStoreSnapshot = {
   catalog: ToolsCatalog | null;
   catalogLoaded: boolean;
   tasks: ToolTaskSnapshot[];
-  academicProfile: AcademicProfile | null;
   loading: boolean;
   error: ToolSetupError | null;
 };
@@ -57,7 +48,6 @@ const EMPTY_STATE: ToolSetupStoreSnapshot = {
   catalog: null,
   catalogLoaded: false,
   tasks: [],
-  academicProfile: null,
   loading: false,
   error: null,
 };
@@ -66,7 +56,6 @@ let state: ToolSetupStoreSnapshot = EMPTY_STATE;
 let hydrated = false;
 let catalogSeq = 0;
 let tasksSeq = 0;
-let profileSeq = 0;
 let resetEpoch = 0;
 let catalogInFlightCount = 0;
 let discoveryPollFailures = 0;
@@ -241,18 +230,6 @@ export async function refreshCatalogStore(): Promise<ToolsCatalog | null> {
   return fetchCatalogIntoStore(false);
 }
 
-export async function refreshProfileStore(): Promise<AcademicProfile | null> {
-  const seq = ++profileSeq;
-  try {
-    const profile = await fetchAcademicProfile();
-    if (seq !== profileSeq) return state.academicProfile;
-    publish({ academicProfile: profile });
-    return profile;
-  } catch {
-    return null;
-  }
-}
-
 export async function refreshTasksStore(): Promise<ToolTaskSnapshot[]> {
   const seq = ++tasksSeq;
   try {
@@ -273,7 +250,7 @@ export async function refreshAllStore(): Promise<void> {
   resetDiscoveryPollState();
   publish({ loading: true });
   try {
-    await Promise.all([refreshCatalogStore(), refreshTasksStore(), refreshProfileStore()]);
+    await Promise.all([refreshCatalogStore(), refreshTasksStore()]);
   } finally {
     publish({ loading: false });
   }
@@ -300,12 +277,8 @@ export async function installModulesStore(req: ModuleInstallRequest): Promise<To
 export async function acquireRestrictedStore(
   name: string,
   req: RestrictedAcquireRequest,
-): Promise<ToolTaskSnapshot | RequestCodeResponse> {
+): Promise<ToolTaskSnapshot> {
   const res = await acquireRestrictedTool(name, req);
-  if (isRequestCodeResponse(res)) {
-    if (req.save_profile) void refreshProfileStore();
-    return res;
-  }
   applyTaskMutation(res);
   return res;
 }
@@ -331,25 +304,22 @@ export async function adoptDetectedRestrictedStore(
   return res;
 }
 
-export async function requestNesvilabBatchCodesStore(
-  req: BatchNesvilabCodesRequest,
-): Promise<BatchNesvilabCodesResponse> {
-  const res = await requestNesvilabBatchCodes(req);
-  if (req.save_profile) void refreshProfileStore();
-  return res;
+export async function startGuidedBatchStore(suites: string[]): Promise<ToolTaskSnapshot> {
+  const opened = await startGuidedBatch(suites);
+  applyTaskMutation(opened);
+  return opened;
+}
+
+export async function resumeGuidedTaskStore(taskId: string, req: GuidedResumeRequest): Promise<ToolTaskSnapshot> {
+  const snap = await resumeGuidedTask(taskId, req);
+  applyTaskMutation(snap);
+  return snap;
 }
 
 export async function cancelTaskStore(taskId: string): Promise<ToolTaskSnapshot> {
   const snap = await cancelToolTask(taskId);
   applyTaskMutation(snap);
   return snap;
-}
-
-export async function updateAcademicProfileStore(profile: AcademicProfile): Promise<AcademicProfile> {
-  const saved = await saveAcademicProfile(profile);
-  profileSeq += 1;
-  publish({ academicProfile: saved });
-  return saved;
 }
 
 export async function setWizardCompletedStore(completed: boolean): Promise<boolean> {
@@ -462,7 +432,6 @@ export function resetToolSetupStore(): void {
   stopPolling();
   catalogSeq += 1;
   tasksSeq += 1;
-  profileSeq += 1;
   resetEpoch += 1;
   catalogInFlightCount = 0;
   resetDiscoveryPollState();

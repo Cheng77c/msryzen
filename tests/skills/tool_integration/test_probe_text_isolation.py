@@ -14,6 +14,8 @@ from pathlib import Path
 
 import yaml
 
+from tests.helpers.user_pack import write_user_pack
+
 FIX = Path(__file__).resolve().parent / "fixtures"
 INI = FIX / "DecoyDemo.ini"
 HELP = FIX / "DecoyDemo.help.txt"
@@ -68,20 +70,33 @@ def _probe_dir(ws: Path, name: str = "decoy-demo") -> Path:
 
 def _pack(ws: Path, summary: str, desc: str, name: str = "decoy-demo", *, program: str = "/bin/true",
           label: str = "DecoyDemo") -> Path:
-    pack = ws / ".msryzen" / "toolpacks" / name
-    pack.mkdir(parents=True)
-    doc = {
-        "schema_version": 2, "name": name, "version": "1.0", "label": label, "summary": summary,
-        "family": ["bottom-up"], "binary": {"program": program}, "supported_input_extensions": [".fasta"],
-        "inputs": [{"role": "in", "extensions": [".fasta"], "type": "file", "required": True}],
-        "outputs": [{"pattern": "*.fasta", "type": "file"}],
-        "params": [{"name": "decoy_string", "type": "str", "default": "DECOY_", "core": True, "description": desc}],
-        "run": {"kind": "argv", "argv": {"param_style": "openms",
-                                         "inputs": [{"role": "in", "extensions": [".fasta"], "required": True}],
-                                         "output": {"flag": "-out", "name": "{stem}.fasta"}}},
-    }
-    (pack / "tool.yaml").write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
-    return pack
+    return write_user_pack(
+        ws / ".msryzen" / "toolpacks",
+        name,
+        "1.0",
+        tools={
+            name: {
+                "label": label,
+                "summary": summary,
+                "family": ["bottom-up"],
+                "binary": {"program": program},
+                "supported_input_extensions": [".fasta"],
+                "inputs": [{"role": "in", "extensions": [".fasta"], "type": "file", "required": True}],
+                "outputs": [{"pattern": "*.fasta", "type": "file"}],
+                "params": [
+                    {"name": "decoy_string", "type": "str", "default": "DECOY_", "core": True, "description": desc},
+                ],
+                "run": {
+                    "kind": "argv",
+                    "argv": {
+                        "param_style": "openms",
+                        "inputs": [{"role": "in", "extensions": [".fasta"], "required": True}],
+                        "output": {"flag": "-out", "name": "{stem}.fasta"},
+                    },
+                },
+            },
+        },
+    )
 
 
 COPIED_SUMMARY = "Creates combined target+decoy sequence database from forward sequence database."
@@ -93,14 +108,15 @@ OWN_DESC = "Prefix put on each decoy accession; keep the default unless a search
 def test_the_draft_carries_no_probe_text_in_summary_or_descriptions(tmp_path: Path) -> None:
     rc, env = _run("scaffold_manifest.py", tmp_path, "--openms-ini", str(INI), "--binary", "/usr/bin/DecoyDemo")
     assert rc == 0 and env["ok"], env
-    doc = yaml.safe_load((tmp_path / ".msryzen/toolpacks/decoy-demo/tool.yaml").read_text())
+    meta_path = tmp_path / ".msryzen/toolpacks/decoy-demo/3.5.0/tools/decoy-demo/meta.yml"
+    doc = yaml.safe_load(meta_path.read_text())
     tiles = _probe_tiles()
     assert tiles, "the probe fixtures must produce tiles"
     hits = [t for t in _echoed_texts(doc) if _windows(_fold(t, _DROP)) & tiles]
     assert hits == []
     assert "TODO(subagent)" in doc["summary"]
     assert all("TODO(subagent)" in p["description"] for p in doc["params"])
-    text = (tmp_path / ".msryzen/toolpacks/decoy-demo/tool.yaml").read_text()
+    text = meta_path.read_text()
     assert "Every field below is derived" not in text
 
 
@@ -110,14 +126,9 @@ def test_lint_rejects_probe_text_kept_in_the_manifest(tmp_path: Path) -> None:
     rc, env = _run("lint_pack.py", tmp_path, str(pack))
     assert rc == 1 and not env["ok"] and env["error_code"] == "PROBE_TEXT_COPIED", env
     assert env["field"] == "summary"
-    pack2 = tmp_path / ".msryzen/toolpacks/other"
     (tmp_path / ".msryzen/integrations/other").mkdir()
     (tmp_path / ".msryzen/integrations/other/help.txt").write_text(HELP.read_text())
-    pack2.mkdir()
-    doc = yaml.safe_load((pack / "tool.yaml").read_text())
-    doc.update(name="other", summary=OWN_SUMMARY)
-    doc["params"][0]["description"] = "Input FASTA file(s), each containing a database."
-    (pack2 / "tool.yaml").write_text(yaml.safe_dump(doc, sort_keys=False))
+    pack2 = _pack(tmp_path, OWN_SUMMARY, "Input FASTA file(s), each containing a database.", name="other")
     rc2, env2 = _run("lint_pack.py", tmp_path, str(pack2))
     assert rc2 == 1 and env2["error_code"] == "PROBE_TEXT_COPIED" and env2["field"] == "params.decoy_string.description"
 

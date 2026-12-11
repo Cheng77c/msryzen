@@ -96,12 +96,12 @@ def test_invalid_windows(log_client, params):
 def test_busy_preserves_cursor(log_client, monkeypatch):
     client, path, _ = log_client
     path.write_bytes(b"line\n")
-    original = os.open
+    original = logs.fd_helpers.open_shared_read
     def denied(p, *args, **kwargs):
         if str(p) == str(path):
             raise PermissionError("sharing violation")
         return original(p, *args, **kwargs)
-    monkeypatch.setattr(os, 'open', denied)
+    monkeypatch.setattr(logs.fd_helpers, 'open_shared_read', denied)
     result = poll(client, path, offset=3)
     assert result['busy'] and result['offset'] == 3 and result['lines'] == []
 
@@ -210,10 +210,10 @@ def test_opened_handle_must_match_authorized_path(log_client, monkeypatch):
     path.write_bytes(b'allowed\n')
     other = path.parent / 'different.txt'
     other.write_bytes(b'not this log\n')
-    original = os.open
+    original = logs.fd_helpers.open_shared_read
     def swap(p, *args, **kwargs):
         return original(other if str(p) == str(path) else p, *args, **kwargs)
-    monkeypatch.setattr(os, 'open', swap)
+    monkeypatch.setattr(logs.fd_helpers, 'open_shared_read', swap)
     response = client.get('/log-content', params=dict(output_dir=str(path.parent)))
     assert response.status_code == 403
     assert 'not this log' not in response.text

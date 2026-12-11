@@ -13,7 +13,7 @@ import {
   setToolEnabled,
   type RegistryTool,
 } from "./registry";
-import { useToolRegistry } from "./useToolRegistry";
+import { useEnsureToolRegistry, useToolRegistry } from "./useToolRegistry";
 
 function tool(name: string, extra: Partial<RegistryTool> = {}): RegistryTool {
   return {
@@ -292,5 +292,13 @@ describe("tool management API", () => {
         reply(400, { detail: "内置工具只能停用，不能删除" }),
     }));
     await expect(deleteToolPack("toppic")).rejects.toThrow("内置工具只能停用，不能删除");
+  });
+
+  it("useEnsureToolRegistry loads /api/tools on web even when workbench is not mounted", async () => {
+    const f = managed({ rev: "r1", tools: [tool("msconvert", { label: "MSConvert" })] }, {});
+    vi.stubGlobal("fetch", f);
+    renderHook(() => useEnsureToolRegistry("t1"));
+    await waitFor(() => expect(registryCache.byName.msconvert?.label).toBe("MSConvert"));
+    expect(listCalls(f)).toBe(1);
   });
 });

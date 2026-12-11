@@ -37,20 +37,30 @@ describe("tool labels", () => {
     vi.unstubAllGlobals();
   });
 
-  it("an empty registry keeps the old tables", () => {
-    expect(formatToolLabel("topfd", t)).toBe("TopFD");
+  it("falls back to raw tool id when registry is empty (no static tool label table)", () => {
+    expect(formatToolLabel("topfd", t)).toBe("topfd");
+    expect(formatToolLabel("msconvert", t)).toBe("msconvert");
     expect(formatToolLabel("start_autosearch", t)).toBe("AutoSearch");
     expect(formatToolLabel("ws-demo", t)).toBe("ws-demo");
     expect(formatToolLabel(null, t)).toBe("tool");
-    expect(getJobTitle(job("TopPIC"))).toBe("TopPIC");
+    expect(getJobTitle(job("toppic"))).toBe("toppic");
     expect(getJobTitle(job("ws-demo"))).toBe("ws-demo");
   });
 
-  it("the registry label comes first, the old tables cover the rest", async () => {
-    await seedRegistry([tool("ws-demo", "WS Demo")]);
+  it("reads display names exclusively from /api/tools registry labels (case-insensitive)", async () => {
+    await seedRegistry([
+      tool("ws-demo", "WS Demo"),
+      tool("topfd", "TopFD"),
+      tool("toppic", "TopPIC"),
+      tool("msconvert", "MSConvert"),
+      tool("flashdeconv", "FlashDeconv"),
+    ]);
     expect(formatToolLabel("ws-demo", t)).toBe("WS Demo");
     expect(getJobTitle(job("ws-demo"))).toBe("WS Demo");
     expect(formatToolLabel("topfd", t)).toBe("TopFD");
     expect(getJobTitle(job("topfd"))).toBe("TopFD");
+    expect(getJobTitle(job("TopPIC"))).toBe("TopPIC");
+    expect(formatToolLabel("msconvert", t)).toBe("MSConvert");
+    expect(formatToolLabel("flashdeconv", t)).toBe("FlashDeconv");
   });
 });

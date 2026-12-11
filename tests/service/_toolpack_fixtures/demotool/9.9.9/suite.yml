@@ -1,0 +1,12 @@
+pack_schema: 1
+id: demotool
+version: 9.9.9
+pack_rev: 1
+license:
+  spdx: MIT
+  redistributable: true
+platforms:
+  linux-64:
+    source: link
+  win-64:
+    source: link

@@ -33,7 +33,6 @@ def _spec() -> ToolSpec:
         supported_input_extensions=(), param_defs={},
         expected_output_patterns=("seen.txt",),
         build_command=lambda params, inputs, out: ["wine", "tool.exe"],
-        hooks={"parse_progress": lambda *args: None, "validate_inputs": lambda inputs, params: None},
         outputs=(OutputDecl("seen.txt", "text"),),
     )
 
@@ -141,6 +140,7 @@ def test_wine_startup_probe_reports_a_missing_display(tmp_path: Path, monkeypatc
         called.update(kwargs)
         return ["/bin/true"]
 
+    monkeypatch.setattr(toolsandbox, "bwrap_functional", lambda: (True, "bwrap"))
     monkeypatch.setattr(toolsandbox, "display_launcher", lambda: None, raising=False)
     monkeypatch.setattr(toolsandbox, "build_argv", build)
     report = user_packs.startup_probe(spec, str(tmp_path), lambda spec: (binary, launcher))

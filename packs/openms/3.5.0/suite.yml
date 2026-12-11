@@ -1,0 +1,32 @@
+pack_schema: 1
+id: openms
+version: 3.5.0
+pack_rev: 1
+license:
+  spdx: BSD-3-Clause
+  redistributable: true
+platforms:
+  linux-64:
+    source: pixi
+  win-64:
+    source: fetch
+    file: OpenMS-3.5.0-Win64.exe
+    url: https://github.com/OpenMS/OpenMS/releases/download/release/3.5.0/OpenMS-3.5.0-Win64.exe
+    sha256: ff6f97fab757e29ab2dac13b0e29bfb869c7320baefde6225e9f42990e381bd5
+requires_types:
+- _formats>=1
+probe:
+  files:
+  - FileInfo.exe
+  - FileInfo
+  - FLASHDeconv.exe
+  - FLASHDeconv
+  - DecoyDatabase.exe
+  - DecoyDatabase
+  uninstall_names:
+  - openms
+  version:
+    cmd:
+    - FLASHDeconv
+    - --help
+    regex: (\d+(?:\.\d+)+)

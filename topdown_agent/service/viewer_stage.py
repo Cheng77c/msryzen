@@ -1,8 +1,8 @@
-"""Give the viewer the mzML a TopPIC run actually used.
+"""Give the viewer the mzML a top-down search run actually used.
 
-A TopPIC step's own directory holds identifications only; the spectra it was
-searched against live upstream (msconvert -> topfd -> toppic), and the viewer
-refuses a TopPIC tree without them ("no mzML files found in extracted archive").
+A top-down search step's own directory holds identifications only; the spectra it was
+searched against live upstream (convert -> deconv -> search), and the viewer
+refuses an identification tree without them ("no mzML files found in extracted archive").
 Offering the run's group directory works only while the upstream mzML happens to
 sit in it.
 
@@ -15,10 +15,10 @@ like an mzML:
   not a request the viewer is bound to refuse;
 * every recorded mzML is already under the group directory -> unchanged: the
   viewer finds them there;
-* otherwise a staging tree ``<run dir>/.viewer-stage/<node_id>/{topfd,toppic,
-  msconvert}`` is built and offered instead. The run directory is the unit a
+* otherwise a staging tree ``<run dir>/.viewer-stage/<node_id>/{deconv,search,
+  convert}`` is built and offered instead. The run directory is the unit a
   conversation delete removes, so the tree goes with it. The name is hidden (a
-  single-step TopPIC's output_dir is the run directory itself) so that browsing
+  single-step search's output_dir is the run directory itself) so that browsing
   the step's products never lists the copies.
 
 Every file in it is an independent copy (clone where the volume can, else a
@@ -36,7 +36,6 @@ import hashlib
 import os
 import re
 import stat
-import sys
 import threading
 import time
 import uuid
@@ -49,7 +48,7 @@ from topdown_agent import path_bounds
 from topdown_agent.platform_layer import fs
 from topdown_agent.runtime.node_origin import resolve_origin
 from topdown_agent.runtime.run_records import RUN_SUBDIR
-from topdown_agent.service import beneath_io, bounded_walk, staging, viewer_client
+from topdown_agent.service import beneath_io, bounded_walk, role_labels, staging, viewer_client
 from topdown_agent.workspace import layout
 
 _TOPPIC_TYPES = ("TD_TOPPIC_NATIVE", "TD_TOPPIC_HTML")
@@ -418,8 +417,11 @@ def _is_feature(path: str) -> bool:
     return path.lower().endswith(".feature")
 
 
+_stage_role_dirs = role_labels.stage_role_dirs
+
+
 _TOPFD_PRODUCTS = (".msalign", ".feature", "_feature.xml")
-_VIEWER_TOPPIC_LAYOUT_DIRS = ("toppic_prsm_cutoff", "toppic_proteoform_cutoff", "topfd", "data")
+_VIEWER_TOPPIC_LAYOUT_DIRS = ("toppic_prsm_cutoff", "toppic_proteoform_cutoff", _stage_role_dirs()[1], "data")
 
 
 def _is_topfd_product(path: str) -> bool:
@@ -639,14 +641,7 @@ def _copy_open_source_to_dir_fd(incoming: Any, hold_fd: int) -> bool:
     out_fd = os.open("data", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=hold_fd)
     cloned = False
     try:
-        if sys.platform.startswith("linux"):
-            try:
-                import fcntl
-
-                fcntl.ioctl(out_fd, fs._FICLONE, incoming.fileno())
-                cloned = True
-            except Exception:  # noqa: BLE001 - "cannot clone" is any failure; copy the bytes
-                cloned = False
+        cloned = fs.clone_fd(incoming.fileno(), out_fd)
         if not cloned:
             _write_all_chunks(incoming, out_fd)
         st = os.fstat(incoming.fileno())
@@ -782,7 +777,6 @@ def _place_single(
     register: Any,
 ) -> None:
     _check_budget()
-    run = stage.parent.parent
     if parent_fd is not None:
         _place_pinned_one(
             src,
@@ -822,7 +816,6 @@ def _place_single(
             raise
         _cleanup_hold_path(hold)
         register((src, dst, method))
-        _stage_dir(run, dst.parent, stage=stage)
     except (FileExistsError, staging.RemovalRefused):
         # Another caller is publishing the same file: wait for its copy to be complete.
         for _ in range(40):
@@ -952,24 +945,25 @@ def _build(node: Any, mzml: list[Path], upstream: list[Path], stage: Path, scope
     sources = [*mzml, *upstream]
     _stage_dir(stage.parent.parent, stage, stage=stage)
     _verify_stage_tree(stage.parent.parent, stage)
+    search_dir, deconv_dir, conv_dir = _stage_role_dirs()
     items: list[tuple[Path, Path]] = []
     for name in node.output_files or ():
         src = Path(name)
         if src.is_file():
             rel = _relative_to_own(src, own, fallback_name=True, own_real=own_real)
-            items.append((src, stage / "toppic" / rel))
+            items.append((src, stage / search_dir / rel))
     for src in upstream:
-        items.append((src, stage / "topfd" / src.name))
+        items.append((src, stage / deconv_dir / src.name))
     for src in mzml:
-        items.append((src, stage / "msconvert" / src.name))
+        items.append((src, stage / conv_dir / src.name))
     with staging.run_scope(stage, sources, None, {}):
         _place_batch(items, stage, sources, scope)
-        _stage_dir(stage.parent.parent, stage / "toppic", stage=stage)
-        _stage_dir(stage.parent.parent, stage / "topfd", stage=stage)
+        _stage_dir(stage.parent.parent, stage / search_dir, stage=stage)
+        _stage_dir(stage.parent.parent, stage / deconv_dir, stage=stage)
 
 
 def _parent_ready_for_viewer(own: Path, present: list[Path], upstream: list[Path]) -> bool:
-    """Return True only when *own.parent* matches the viewer's TopPIC layout without symlinks or .raw files."""
+    """Return True only when *own.parent* matches the viewer's top-down layout without symlinks or .raw files."""
     parent = own.parent
     if path_bounds.is_link_or_junction(own) or path_bounds.is_link_or_junction(parent):
         return False
@@ -1055,7 +1049,8 @@ def _companion_mzml_for_msalign(msalign: Path, scope: SessionScope) -> Path | No
     if not low.endswith("_ms2.msalign"):
         return None
     stem = msalign.name[: -len("_ms2.msalign")]
-    for folder in (msalign.parent, msalign.parent.parent / "msconvert", msalign.parent.parent):
+    _, _, conv_dir = _stage_role_dirs()
+    for folder in (msalign.parent, msalign.parent.parent / conv_dir, msalign.parent.parent):
         for ext in (".mzML", ".mzml", ".mzML.gz", ".mzml.gz"):
             _check_budget()
             cand = folder / f"{stem}{ext}"
@@ -1151,18 +1146,16 @@ def _decide_path(path: str,
     safe_leaf = re.sub(r"[^A-Za-z0-9._-]+", "-", own.name).strip("-") or "trial"
     stage = run_dir / ".viewer-stage" / safe_leaf
     sources = [*own_files, *mzml_files, *upstream]
-    items: list[tuple[Path, Path]] = [
-        (src, stage / "toppic" / _relative_to_own(src, own, own_real=own_real))
-        for src in own_files
-    ]
-    items.extend((src, stage / "topfd" / src.name) for src in upstream)
-    items.extend((src, stage / "msconvert" / src.name) for src in mzml_files)
+    search_dir, deconv_dir, conv_dir = _stage_role_dirs()
+    items = [(src, stage / search_dir / _relative_to_own(src, own, own_real=own_real)) for src in own_files]
+    items.extend((src, stage / deconv_dir / src.name) for src in upstream)
+    items.extend((src, stage / conv_dir / src.name) for src in mzml_files)
     _stage_dir(run_dir, stage, stage=stage)
     _verify_stage_tree(run_dir, stage)
     with staging.run_scope(stage, sources, None, {}):
         _place_batch(items, stage, sources, scope)
-        _stage_dir(run_dir, stage / "toppic", stage=stage)
-        _stage_dir(run_dir, stage / "topfd", stage=stage)
+        _stage_dir(run_dir, stage / search_dir, stage=stage)
+        _stage_dir(run_dir, stage / deconv_dir, stage=stage)
     _verify_stage_tree(run_dir, stage)
     return [(str(stage), t) for t in _TOPPIC_TYPES], None
 

@@ -26,6 +26,8 @@ from topdown_agent.agent.request_scope import segments
 from topdown_agent.agent.tools._schema_validation import TOOL_INPUT_EXAMPLES
 from topdown_agent.agent.tools._shared import *  # noqa: F403 - re-exported shared helpers for sweep callers
 from topdown_agent.agent.tools._shared import (
+    Field,
+    ToolOptionalStr,
     _json,
     _make_envelope,
     exception_to_error,
@@ -37,15 +39,24 @@ from topdown_agent.agent.tools._sweep_format import (
     _concise_report,
     _concise_trace,
     _detailed_report_payload,
+    _fetch_trace_payload,
     _relativize_value,
+    _resolve_confined_variant_table,
+    _validate_v2_tool_args,
     _verification_summary,
 )
 from topdown_agent.path_bounds import is_within
 from topdown_agent.runtime import background as bg
 from topdown_agent.runtime import run_io, run_table
+from topdown_agent.runtime.experimentalist import tool_roles as _tool_roles
 from topdown_agent.runtime.experimentalist.config import MODES as _SWEEP_MODES
 from topdown_agent.runtime.experimentalist.config import ConfigInputError
 from topdown_agent.runtime.experimentalist.objective import OBJECTIVES as _SWEEP_OBJECTIVES
+
+_SEARCH_TOOL = _tool_roles.SEARCH_TOOL
+_DECONV_TOOL = _tool_roles.DECONV_TOOL
+_CONVERTER_TOOL = _tool_roles.CONVERTER_TOOL
+_ALL_OBJECTIVES: tuple[str, ...] = (*_SWEEP_OBJECTIVES, "sav_disambiguation")
 from topdown_agent.service import beneath_io
 from topdown_agent.service.specs import TOOL_SPECS
 from topdown_agent.workspace import WorkspaceError, WorkspacePathNotFoundError, layout
@@ -64,64 +75,72 @@ DEFAULT_WALL_CLOCK_HOURS = 6.0
 class StartSweepRunSchema(ToolArgsSchema):
     mode: Literal[_SWEEP_MODES] | SkipJsonSchema[None] = Field(
         default=None,
-        description="调什么：'toppic'（只调搜索参数，给 dataset_path）/ 'topfd'（只调反卷积参数，"
-                    "TopPIC 固定为默认参数打分，给 mzml_path）/ 'joint'（TopFD 与 TopPIC 联合调，给 mzml_path）。"
-                    "不填按输入推断：给 msalign → toppic，只给 mzML → joint",
+        description=f"调参范围：{_SEARCH_TOOL}（msalign）/ {_DECONV_TOOL}（仅反卷积，mzML）/ joint（联合，mzML）；不填按输入推断",
     )
-    objective: Literal[_SWEEP_OBJECTIVES] = Field(
-        default="balanced",
-        description="优化目标，按用户关注点选（默认 balanced）："
-                    "balanced 综合 / depth 鉴定深度 / annotation 具名 PTM 解释",
+    objective: Literal[_ALL_OBJECTIVES] | SkipJsonSchema[None] = Field(
+        default=None,
+        description="优化目标（默认按程序或 balanced）：balanced/depth/annotation/sav_disambiguation",
     )
     dataset_path: ToolOptionalStr = Field(
         default=None,
-        description="mode=toppic 时必填：已反卷积的 *_ms2.msalign 绝对路径。topfd/joint 模式不要填",
+        description=f"mode={_SEARCH_TOOL} 必填：*_ms2.msalign 绝对路径；{_DECONV_TOOL}/joint 不填",
     )
     mzml_path: ToolOptionalStr = Field(
         default=None,
-        description="mode=topfd/joint 时必填：原始 mzML 绝对路径",
+        description=f"mode={_DECONV_TOOL}/joint 必填：mzML 绝对路径",
     )
     fasta_path: str = Field(description="蛋白数据库 FASTA 绝对路径")
     goal_op: str = Field(default=">=", description="目标比较符；通常 '>='")
     goal_value: ToolOptionalFloat = Field(
         default=None,
-        description="可选目标阈值；如 1800 表示 PFM ≥ 1800 时停止。没有明确目标时省略（不要填大数），"
-                    "运行优化到收敛或预算用尽",
+        description="可选目标阈值（如 1800）；无明确目标请省略，优化到收敛或预算尽",
     )
-    max_cpu_hours: float = Field(default=24.0, description="CPU-h 硬墙；用尽即 abort 正在跑的 job 并停")
+    max_cpu_hours: float = Field(default=24.0, description="CPU-h 硬墙")
     max_wall_clock_hours: float = Field(
         default=DEFAULT_WALL_CLOCK_HOURS,
-        description="墙钟预算（小时），累计的是实际工作时间（暂停不计）。用户给了时长就按用户的设；"
-                    "用户没说时，按完成基线再加至少两轮搜索、并能当天交付来设，一般不超过 6 小时，"
-                    "可先查运行经验或本工作区以往运行的阶段耗时来估，但不能少于完成基线和一轮搜索所需。"
-                    "结束后向用户汇报结果，并说明：已完成的运行不能 resume 或延长，需要更多探索时可用更长预算另起一次运行"
-                    "（可参考上次结果）。到达前会留出验证的时间，"
-                    "不够验证时结论如实标注「未验证」；想提前出结论用 control_autosearch 的 finish",
+        description="墙钟预算（小时，暂停不计）。用户给了时长就按用户的设；"
+                    "没说时按基线加至少两轮搜索、当天交付设，一般不超过 6 小时，"
+                    "不能少于完成基线和一轮搜索所需。"
+                    "结束后说明已完成运行不能 resume 或延长，需更多探索可另起一次运行。"
+                    "到达前会留出验证时间，不够时标「未验证」；提前收尾用 control_autosearch finish",
     )
     budget_from_user: bool = Field(
         default=False,
-        description="用户明确限定了总时长时填 true：预算低于按以往运行估出的基线加一轮耗时也照常启动，"
-                    "回执会提示可能完成不了基线，须如实转述给用户；不是用户限定的时长不要填",
+        description="用户明确限定时长时填 true：低于估算耗时也启动，回执提示须如实转述给用户",
     )
-    max_disk_gb: float = Field(default=50.0, description="磁盘软警告阈值（不阻断，仅提示）")
-    max_cycles: ToolOptionalInt = Field(default=None, description="可选 cycle 数上限；一般不填，以墙钟预算为准")
-    run_id: ToolOptionalStr = Field(default=None, description="可选 run-id；不填自动生成 autosearch-<hex>")
+    max_disk_gb: float = Field(default=50.0, description="磁盘软警告阈值")
+    max_cycles: ToolOptionalInt = Field(default=None, description="可选 cycle 上限")
+    run_id: ToolOptionalStr = Field(default=None, description="可选 run-id")
     validation: ToolOptionalStr = Field(
         default=None,
-        description="'holdout'（默认：在一半谱图上选参，只有在另一半上也赢过默认参数才采纳）/ "
-                    "'none'（全部谱图选参，无验证）",
+        description="'holdout'（默认，留出半区验证）/ 'none'（全谱无验证）",
     )
-    fixed_params: dict[str, dict[str, Any]] | None = Field(
+    fixed_params: dict[str, dict[str, Any]] | SkipJsonSchema[None] = Field(
         default=None,
-        description="每次试验都固定、不参与调参的参数，按工具分组，如 "
-                    "{\"toppic\": {\"num_shift\": 2}}。"
-                    "参数名须是该工具的已知旋钮，FDR/decoy 不可设",
+        description=f"每轮固定的工具参数（如 {{\"{_SEARCH_TOOL}\":{{\"num_shift\":2}}}}）；FDR/decoy 不可设",
     )
     depth_gate: ToolOptionalInt = Field(
-        default=None, description="可选：选参半区上基线鉴定数低于此值则不调参、保留默认",
+        default=None, description="选参半区基线低于此值则保留默认",
     )
     proposer: ToolOptionalStr = Field(
-        default=None, description="'hybrid'（默认：LLM 与经典提议器合池）/ 'classic'（不用 LLM，对照臂）",
+        default=None, description="'hybrid'（默认，LLM+经典）/ 'classic'（对照臂）",
+    )
+    program: ToolOptionalStr = Field(
+        default=None,
+        description="v2 程序（param_tuning/ptm_discovery/truncation_profiling/sav_mutation/deep_characterization）",
+    )
+    pipeline: dict[str, Any] | SkipJsonSchema[None] = Field(
+        default=None, description="v2 自定义管线 PipelineSpec（与 template 互斥）",
+    )
+    template: ToolOptionalStr = Field(
+        default=None, description="v2 官方模板名（与 pipeline 互斥）",
+    )
+    phases: list[dict[str, Any]] | SkipJsonSchema[None] = Field(
+        default=None, description="v2 自定义阶段列表（与 program 互斥）",
+    )
+    variant_table_path: ToolOptionalStr = Field(
+        default=None,
+        description="SAV 本地变异表（VCF/TSV/CSV）工作区内路径",
     )
 
 
@@ -132,9 +151,12 @@ class InspectSweepSchema(ToolArgsSchema):
     run_id: ToolOptionalStr = Field(
         default=None, description="AutoSearch 的 run_id，由 start_autosearch 返回；view='list' 时不填",
     )
-    kind: Literal["cycles", "cycle", "hypothesis", "log"] | SkipJsonSchema[None] = Field(
+    kind: Literal["cycles", "cycle", "hypothesis", "log", "evidence", "world_state"] | SkipJsonSchema[None] = Field(
         default=None,
-        description="view='trace' 时的下钻：cycles / cycle（需 ref=cycle_id）/ hypothesis（需 ref=hypothesis_id）/ log",
+        description=(
+            "view='trace' 时的下钻：cycles / cycle（需 ref=cycle_id）/ hypothesis（需 ref=hypothesis_id）/ "
+            "log / evidence（可选 ref=证据类型 kind 过滤）/ world_state"
+        ),
     )
     ref: ToolOptionalStr = Field(
         default=None,
@@ -171,7 +193,7 @@ class ManageSweepSchema(ToolArgsSchema):
 
 _INSPECT_VIEWS = ("status", "report", "list", "scratch", "trace")
 _CONTROL_ACTIONS = ("pause", "resume", "abort", "steer", "finish")
-_TRACE_KINDS = ("cycles", "cycle", "hypothesis", "log")
+_TRACE_KINDS = ("cycles", "cycle", "hypothesis", "log", "evidence", "world_state")
 
 _NEXT_CONFIRM_SAMPLES = "Ask the user to confirm the sample list, then start the run again."
 _NEXT_RUN_ID = "Check the run_id with inspect_autosearch(view='list'), then send the call again."
@@ -197,23 +219,23 @@ async def _resolve_fixed_params(fixed: dict[str, dict[str, Any]] | None, ctx: Pa
         raise _FixedInputRefused(str(exc)) from exc
 
 
-_TOPPIC_NEXT = "a *_ms2.msalign in dataset_path (mode='toppic') or .mzML in mzml_path (mode='joint'/'topfd')."
+_SEARCH_NEXT = f"a *_ms2.msalign in dataset_path (mode='{_SEARCH_TOOL}') or .mzML in mzml_path (mode='joint'/'{_DECONV_TOOL}')."
 _CONFIG_ERROR_GUIDANCE: dict[tuple[str, str | None], tuple[str | None, str]] = {
     ("INPUT_NEEDS_CONVERSION", "dataset_path"): (
-        "mode=toppic requires a .msalign dataset; raw input must convert.",
-        f"Convert raw files to .mzML with msconvert first, then pass {_TOPPIC_NEXT}",
+        f"mode={_SEARCH_TOOL} requires a .msalign dataset; raw input must convert.",
+        f"Convert raw files to .mzML with {_CONVERTER_TOOL} first, then pass {_SEARCH_NEXT}",
     ),
     ("INPUT_NEEDS_CONVERSION", "mzml_path"): (
         None,
-        "Convert raw files to .mzML with msconvert, then call start_autosearch with the .mzML path.",
+        f"Convert raw files to .mzML with {_CONVERTER_TOOL}, then call start_autosearch with the .mzML path.",
     ),
     ("INVALID_ARGUMENT", "mzml_path"): (
         "Invalid mzml_path: expected a .mzML or .mzXML spectrum file.",
-        "Pass a .mzML/.mzXML file in mzml_path, or mode='toppic' with dataset_path for *_ms2.msalign.",
+        f"Pass a .mzML/.mzXML file in mzml_path, or mode='{_SEARCH_TOOL}' with dataset_path for *_ms2.msalign.",
     ),
     ("INVALID_ARGUMENT", "dataset_path"): (
-        "Invalid dataset_path: mode=toppic requires a .msalign dataset.",
-        f"Pass {_TOPPIC_NEXT}",
+        f"Invalid dataset_path: mode={_SEARCH_TOOL} requires a .msalign dataset.",
+        f"Pass {_SEARCH_NEXT}",
     ),
 }
 
@@ -381,23 +403,16 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
         return _sweep_manager_cache["instance"]
 
     async def start_autosearch(
-        fasta_path: str,
-        goal_value: ToolOptionalFloat = None,
-        dataset_path: ToolOptionalStr = None,
-        mzml_path: ToolOptionalStr = None,
-        mode: ToolOptionalStr = None,
-        objective: str = "balanced",
-        goal_op: str = ">=",
-        max_cpu_hours: float = 24.0,
-        max_wall_clock_hours: float = DEFAULT_WALL_CLOCK_HOURS,
-        budget_from_user: bool = False,
-        max_disk_gb: float = 50.0,
-        max_cycles: ToolOptionalInt = None,
-        run_id: ToolOptionalStr = None,
-        validation: ToolOptionalStr = None,
-        fixed_params: dict[str, dict[str, Any]] | None = None,
-        depth_gate: ToolOptionalInt = None,
-        proposer: ToolOptionalStr = None,
+        fasta_path: str, goal_value: ToolOptionalFloat = None,
+        dataset_path: ToolOptionalStr = None, mzml_path: ToolOptionalStr = None,
+        mode: ToolOptionalStr = None, objective: ToolOptionalStr = None, goal_op: str = ">=",
+        max_cpu_hours: float = 24.0, max_wall_clock_hours: float = DEFAULT_WALL_CLOCK_HOURS,
+        budget_from_user: bool = False, max_disk_gb: float = 50.0, max_cycles: ToolOptionalInt = None,
+        run_id: ToolOptionalStr = None, validation: ToolOptionalStr = None,
+        fixed_params: dict[str, dict[str, Any]] | None = None, depth_gate: ToolOptionalInt = None,
+        proposer: ToolOptionalStr = None, program: ToolOptionalStr = None,
+        pipeline: dict[str, Any] | None = None, template: ToolOptionalStr = None,
+        phases: list[dict[str, Any]] | None = None, variant_table_path: ToolOptionalStr = None,
         config: RunnableConfig = None,
     ) -> str:
         try:
@@ -419,8 +434,17 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
                                   _NEXT_CONFIRM_SAMPLES, needs_human=True)
             outputs_root = ctx.root / layout.PRODUCT_RUNS_DIR
             fasta_inputs = await resolve_file_params({"fasta_path": fasta_path}, ctx) if fasta_path else {}
+            variant_resolved = (
+                await asyncio.to_thread(_resolve_confined_variant_table, variant_table_path, ctx.root)
+                if variant_table_path else None
+            )
             inputs = {**paths, **sample_inputs, **fasta_inputs}
             fixed_params = await _resolve_fixed_params(fixed_params, ctx)
+            v2_args = {
+                "program_name": program, "pipeline": pipeline, "template": template,
+                "phases": phases, "objective": objective,
+            }
+            await asyncio.to_thread(_validate_v2_tool_args, v2_args, fixed_params, inputs, ctx)
             goal = None if goal_value is None else {"threshold": {
                 "metric": "proteoform_pass_count", "op": goal_op, "value": float(goal_value),
             }}
@@ -466,11 +490,14 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
                               if sm_st is not None and hasattr(sm_st, "list_runs") and thread_id else set())
                 res: Any = None
                 try:
+                    eff_obj = objective or (None if (program or phases) else "balanced")
                     res = await sm.start_run(
-                        **inputs, mode=mode or None, objective=objective, goal=goal, max_cpu_hours=max_cpu_hours,
+                        **inputs, mode=mode or None, objective=eff_obj, goal=goal, max_cpu_hours=max_cpu_hours,
                         max_wall_clock_hours=max_wall_clock_hours, max_disk_gb=max_disk_gb, max_cycles=max_cycles,
                         run_id=run_id, thread_id=thread_id, outputs_root=outputs_root, validation=validation or None,
                         fixed_params=fixed_params or None, depth_gate=depth_gate, proposer=proposer or None,
+                        program_name=program or None, pipeline=pipeline, template=template, phases=phases,
+                        variant_table_path=variant_resolved,
                         request_id=bg_ctx.request_id or None, notify=1, ui_lang=ui_lang, idempotency_key=idem_key)
                     await sm.register_end_notice(res, request_id=bg_ctx.request_id or None, notify=1,
                                                  ui_lang=ui_lang, idempotency_key=idem_key)
@@ -496,7 +523,10 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
         except _FixedInputRefused as exc:
             return tool_error("INPUT_REFUSED", own_message(exc), _NEXT_BRIDGE, field="fixed_params")
         except Exception as exc:  # isolation point: the run manager words its own refusals (ValueError) for the model
-            paths = {"fasta_path": fasta_path, "mzml_path": mzml_path, "dataset_path": dataset_path}
+            if isinstance(exc, ValueError) and "variant_table_path" in str(exc):
+                return tool_error("INPUT_REFUSED", own_message(exc), _NEXT_BRIDGE, field="variant_table_path")
+            paths = {"fasta_path": fasta_path, "mzml_path": mzml_path, "dataset_path": dataset_path,
+                     "variant_table_path": variant_table_path}
             return _start_autosearch_error(exc, paths)
 
     # ── inspect_autosearch views: each is a former tool, behaviour unchanged ──────
@@ -580,30 +610,17 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
             data={"run_id": run_id, "entries": entries, "count": len(entries)},
         ))
 
-    async def _view_trace(sm: Any, run_id: str, kind: str | None,
-                          ref: str | None, response_format: str = "concise") -> str:  # was inspect_autosearch(kind, ref)
+    async def _view_trace(
+        sm: Any, run_id: str, kind: str | None, ref: str | None, response_format: str = "concise",
+    ) -> str:
         if kind not in _TRACE_KINDS:
-            return tool_error("INVALID_ARGUMENT", f"Unknown kind {kind!r} for view='trace'.",
-                              "Set kind to one of cycles/cycle/hypothesis/log.", field="kind")
-        if kind == "cycles":
-            data = {"cycles": await sm.list_cycles(run_id)}
-        elif kind == "cycle":
-            if ref is None or not str(ref).isdigit():
-                return tool_error("INVALID_ARGUMENT", "kind='cycle' needs ref set to a cycle_id (an integer).",
-                                  "Take a cycle_id from kind='cycles' and pass it as ref.", field="ref")
-            cid = int(ref)
-            data = {"cycle_id": cid, "stages": await sm.list_cycle_stages(run_id, cid)}
-        elif kind == "hypothesis":
-            if ref is None:
-                return tool_error("INVALID_ARGUMENT", "kind='hypothesis' needs ref set to a hypothesis_id.",
-                                  "Take a hypothesis_id from view='report' and pass it as ref.", field="ref")
-            detail = await sm.get_hypothesis_detail(run_id, str(ref))
-            if detail is None:
-                return tool_error("NOT_FOUND", f"hypothesis not found: {ref}",
-                                  "Take a hypothesis_id from view='report' and pass it as ref.", field="ref")
-            data = {"hypothesis": detail}
-        else:
-            data = {"log_tail": await sm.read_log_tail(run_id, 15 if response_format == "concise" else 50)}
+            return tool_error(
+                "INVALID_ARGUMENT", f"Unknown kind {kind!r} for view='trace'.",
+                "Set kind to one of cycles/cycle/hypothesis/log/evidence/world_state.", field="kind",
+            )
+        data, err = await _fetch_trace_payload(sm, run_id, kind, ref, response_format, _NEXT_RUN_ID)
+        if err is not None or data is None:
+            return err or tool_error("NOT_FOUND", f"AutoSearch run not found: {run_id}", _NEXT_RUN_ID, field="run_id")
         if response_format == "concise":
             data = _concise_trace(kind, data)
         data = _relativize_value(data, getattr(adapter, "_workspace_root", None), strip_uuid=True)
@@ -714,7 +731,7 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
             description=(
                 "后台启动无人值守 AutoSearch 参数扫描（关对话仍跑），立即返回 run_id；"
                 "不用于固定单次流程（用 run_workflow）。"
-                "\nmode='toppic'（需 *_ms2.msalign）/ 'topfd'|'joint'（需 mzml_path）；fasta_path 必须显式提供；默认留出半区验证。"
+                f"\nmode='{_SEARCH_TOOL}'（需 *_ms2.msalign）/ '{_DECONV_TOOL}'|'joint'（需 mzml_path）；fasta_path 必须显式提供；默认留出半区验证。"
                 "\n时长按用户可接受的总时间设墙钟预算；用户没说时按 max_wall_clock_hours 的参数说明设；"
                 "已完成的运行不能 resume 或延长，需要更多探索时用更长预算另起一次运行。"
             ),
@@ -731,7 +748,7 @@ def build_sweep_tools(adapter: AgentAdapter) -> list[BaseTool]:
                 "verification.decision(tuned/default/unverified/none)与 final_full_pfm"
                 "（选参半区非结果，unverified/none 无全量须如实说明未验证），详见 autosearch 技能。"
                 "\n- list：最近运行（无需 run_id）。"
-                "\n- scratch / trace(kind='cycles'|'cycle'|'hypothesis'|'log'，带 ref)：反思与推理轨迹。"
+                "\n- scratch / trace(kind='cycles'|'cycle'|'hypothesis'|'log'|'evidence'|'world_state'，带 ref)：反思、分面证据与推理轨迹。"
             ),
             args_schema=InspectSweepSchema,
         ),

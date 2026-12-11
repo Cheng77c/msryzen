@@ -1,7 +1,7 @@
 """Decoding of a tool's console bytes.
 
-Most tools print UTF-8. .NET tools on a Chinese Windows (MSPathFinderT, PBFGen,
-ProMex ...) print their own messages in the console code page (OEM 936 = GBK), so
+Most tools print UTF-8. Some .NET tools on a Chinese Windows print their own
+messages in the console code page (OEM 936 = GBK), so
 decoding every line as UTF-8 turns the exception text into U+FFFD.
 """
 from __future__ import annotations

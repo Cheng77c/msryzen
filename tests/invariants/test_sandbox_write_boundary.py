@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import shutil
+import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,17 @@ _RO_TARGETS = (
 )
 
 
+@pytest.fixture
+def boundary_root() -> Iterator[Path]:
+    """A scratch root outside /tmp: the sandbox mounts its own scratch over /tmp, so a parent dir
+    under /tmp is writable inside the sandbox and would not exercise the read-only host boundary."""
+    root = Path(tempfile.mkdtemp(prefix="td-boundary-", dir="/var/tmp"))
+    try:
+        yield root
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def _setup_boundary_workspace(tmp_path: Path) -> tuple[Path, Path]:
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -31,10 +44,10 @@ def _setup_boundary_workspace(tmp_path: Path) -> tuple[Path, Path]:
 
 @requires_bwrap
 @pytest.mark.asyncio
-async def test_bash_sandbox_write_boundary_rejects_outside_and_ro_paths(tmp_path):
-    ws, sibling = _setup_boundary_workspace(tmp_path)
+async def test_bash_sandbox_write_boundary_rejects_outside_and_ro_paths(boundary_root):
+    ws, sibling = _setup_boundary_workspace(boundary_root)
     out = await run_sandboxed(
-        f"(echo bad > {tmp_path}/parent.txt) 2>/dev/null || echo PARENT_BLOCKED; "
+        f"(echo bad > {boundary_root}/parent.txt) 2>/dev/null || echo PARENT_BLOCKED; "
         f"(echo bad > {sibling}/seed.txt) 2>/dev/null || echo SIB_BLOCKED; "
         "(echo bad > .msryzen/state/registry/evil.json) 2>/dev/null || echo REG_BLOCKED; "
         "(echo bad > .msryzen/state/threads/sess-a/written.jsonl) 2>/dev/null || echo LEDGER_BLOCKED; "
@@ -49,7 +62,7 @@ async def test_bash_sandbox_write_boundary_rejects_outside_and_ro_paths(tmp_path
         "MEM_BLOCKED", "ART_BLOCKED", "MCP_BLOCKED",
     ):
         assert token in out, out
-    assert not (tmp_path / "parent.txt").exists()
+    assert not (boundary_root / "parent.txt").exists()
     assert (sibling / "seed.txt").read_text() == "host"
     for rel in _RO_TARGETS:
         assert not (ws / rel).exists(), rel
@@ -60,15 +73,15 @@ async def test_bash_sandbox_write_boundary_rejects_outside_and_ro_paths(tmp_path
 
 @requires_bwrap
 @pytest.mark.asyncio
-async def test_python_kernel_sandbox_write_boundary_rejects_outside_and_ro_paths(tmp_path):
-    ws, sibling = _setup_boundary_workspace(tmp_path)
+async def test_python_kernel_sandbox_write_boundary_rejects_outside_and_ro_paths(boundary_root):
+    ws, sibling = _setup_boundary_workspace(boundary_root)
     k = PythonKernel(str(ws), thread_id="sess-a")
     try:
         res = await k.execute(
             f"""
 results = {{}}
 for label, target in [
-    ("parent", {str(tmp_path / "parent.txt")!r}),
+    ("parent", {str(boundary_root / "parent.txt")!r}),
     ("sibling", {str(sibling / "seed.txt")!r}),
     ("reg", ".msryzen/state/registry/evil.json"),
     ("ledger", ".msryzen/state/threads/sess-a/written.jsonl"),
@@ -91,7 +104,7 @@ results
         assert "'WRITABLE'" not in (res.value or ""), res.value
     finally:
         await k.close()
-    assert not (tmp_path / "parent.txt").exists()
+    assert not (boundary_root / "parent.txt").exists()
     assert (sibling / "seed.txt").read_text() == "host"
     for rel in _RO_TARGETS:
         assert not (ws / rel).exists(), rel

@@ -1,0 +1,28 @@
+pack_schema: 1
+id: msconvert
+version: 3.0.26058
+pack_rev: 1
+license:
+  spdx: Apache-2.0
+  redistributable: false
+  notice: ProteoWizard core is Apache-2.0; bundles vendor reader DLLs with redistribution restrictions
+platforms:
+  linux-64:
+    source: link
+    runtime: wine
+    target: win-64
+  win-64:
+    source: link
+requires_types:
+- _formats>=1
+probe:
+  files:
+  - msconvert.exe
+  - msconvert
+  uninstall_names:
+  - proteowizard
+  version:
+    cmd:
+    - msconvert
+    - --help
+    regex: ProteoWizard release:\s*(\d+(?:\.\d+)+)

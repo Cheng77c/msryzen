@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import contextvars
 import logging
+import os
 import sqlite3
 import sys
 import threading
@@ -224,10 +225,20 @@ class Database:
     """Single-connection async SQLite wrapper owning transaction boundaries and locking."""
 
     def __init__(self, db_path: str | Path) -> None:
-        self.db_path = Path(db_path).expanduser().resolve(strict=False)
+        raw = Path(db_path).expanduser()
+        self.db_path = Path(os.path.normpath(os.fspath(raw))) if raw.is_absolute() else raw.resolve(strict=False)
+        self._known_paths: set[Path] = {self.db_path}
         self.data_dir = self.db_path.parent
         self._conn: aiosqlite.Connection | None = None
         self._lock = _GuardedLock()
+
+    def remember_path(self, path: Path) -> None:
+        """Record an equivalent normalized or resolved path alias for this database."""
+        self._known_paths.add(path)
+
+    def matches_path(self, path: Path) -> bool:
+        """Return whether *path* matches a known configured or resolved spelling."""
+        return path == self.db_path or path in self._known_paths
 
     @property
     def is_open(self) -> bool:
@@ -247,6 +258,10 @@ class Database:
         async with self._lock:
             if self._conn is not None:
                 return
+            resolved = await asyncio.to_thread(self.db_path.resolve, False)
+            self._known_paths.add(resolved)
+            self.db_path = resolved
+            self.data_dir = resolved.parent
             await asyncio.to_thread(self.data_dir.mkdir, parents=True, exist_ok=True)
             conn = await aiosqlite.connect(str(self.db_path))
             if conn.row_factory is not aiosqlite.Row:

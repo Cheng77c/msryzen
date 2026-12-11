@@ -1,0 +1,7 @@
+schema_version: 1
+platforms:
+  win-64:
+    - sage@0.14.7
+  linux-64:
+    - toppic-suite@1.8.1
+    - sage@0.14.7

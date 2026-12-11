@@ -148,16 +148,23 @@ def _check_scripts(
     tests_skills_root: Path,
     *,
     vendored: bool,
+    platform_only: bool = False,
 ) -> list[str]:
     errors: list[str] = []
-    for match in _SCRIPT_REF_RE.finditer(body):
-        pkg, name = match.group("pkg"), match.group("name")
-        target_dir = skills_root / pkg if pkg and (skills_root / pkg).is_dir() else skill_dir
-        if not (target_dir / "scripts" / name).is_file():
-            errors.append(f"referenced script missing: {match.group(0)}")
+    entries = _entry_scripts(skill_dir, vendored=vendored)
+    if platform_only:
+        for script in entries:
+            if script.name in body:
+                errors.append(f"platform-action card must not expose script invocation: {script.name}")
+    else:
+        for match in _SCRIPT_REF_RE.finditer(body):
+            pkg, name = match.group("pkg"), match.group("name")
+            target_dir = skills_root / pkg if pkg and (skills_root / pkg).is_dir() else skill_dir
+            if not (target_dir / "scripts" / name).is_file():
+                errors.append(f"referenced script missing: {match.group(0)}")
 
-    for script in _entry_scripts(skill_dir, vendored=vendored):
-        if script.name not in body:
+    for script in entries:
+        if not platform_only and script.name not in body:
             errors.append(f"entry script not mentioned in card: {script.name}")
         if script.suffix == ".py":
             proc = run_python_script(script, ["--help"], cwd=skill_dir, pythonpath="")
@@ -375,15 +382,21 @@ def validate_card(
         if s_unclosed:
             errors.append("SUBAGENT.md unclosed fenced code block")
 
+    platform_only = meta.get("script-invocation") == "platform"
     script_target = sub_body if sub_body is not None else body
-    errors.extend(_check_scripts(skill_dir, script_target, skills_root, tests_skills_root, vendored=False))
+    errors.extend(
+        _check_scripts(
+            skill_dir, script_target, skills_root, tests_skills_root, vendored=False, platform_only=platform_only,
+        )
+    )
     script_codes, ast_errors = _extract_ast_error_codes(skill_dir / "scripts")
     errors.extend(ast_errors)
-    card_codes = _extract_card_error_codes(script_target, {p.name for p in own_scripts})
-    if script_codes - card_codes:
-        errors.append(f"script error codes missing from card table: {sorted(script_codes - card_codes)}")
-    if card_codes - script_codes:
-        errors.append(f"card table error codes missing from scripts: {sorted(card_codes - script_codes)}")
+    if not platform_only:
+        card_codes = _extract_card_error_codes(script_target, {p.name for p in own_scripts})
+        if script_codes - card_codes:
+            errors.append(f"script error codes missing from card table: {sorted(script_codes - card_codes)}")
+        if card_codes - script_codes:
+            errors.append(f"card table error codes missing from scripts: {sorted(card_codes - script_codes)}")
 
     for label, pattern in _BANNED_PATTERNS:
         if pattern.search(full_text) or (sub_text is not None and pattern.search(sub_text)):
@@ -392,8 +405,16 @@ def validate_card(
 
 
 def test_opted_in_shipped_cards_pass_structure_checks() -> None:
+    from topdown_agent.runtime import skills
+
     assert (SKILLS_ROOT / "tool-integration" / "SUBAGENT.md").is_file()
-    for skill_dir in opted_in_cards(SKILLS_ROOT):
+    card_dirs = list(opted_in_cards(SKILLS_ROOT))
+    seen = set(card_dirs)
+    for manifest in skills.discover().values():
+        if manifest.dir not in seen and "card-type" in manifest.metadata:
+            card_dirs.append(manifest.dir)
+            seen.add(manifest.dir)
+    for skill_dir in card_dirs:
         errors = validate_card(skill_dir, skills_root=SKILLS_ROOT, tests_skills_root=TESTS_SKILLS_ROOT)
         assert errors == [], f"{skill_dir.name}:\n" + "\n".join(errors)
 

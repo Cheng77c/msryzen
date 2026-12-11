@@ -26,8 +26,8 @@ Two consequences that shape the design:
   out of customer hands while still letting it be tool-specific.
 
 What this deliberately does NOT cover: tools that need a rendered config file,
-multi-stage invocations, or a writable staging dance (CrystalC, MaxQuant,
-EasyPQP). Those stay platform-maintained Python. A declaration that cannot
+multi-stage invocations, or a writable staging dance. Those use wrapper scripts
+or dedicated executors. A declaration that cannot
 express a tool should fail loudly at load, not silently approximate it.
 """
 from __future__ import annotations
@@ -199,7 +199,7 @@ def _read_fasta(path: Path) -> tuple[list[str], dict[str, str]]:
     order: list[str] = []
     recs: dict[str, str] = {}
     acc, buf = None, []
-    with path.open("r", errors="ignore") as fh:
+    with path.open("r", encoding="utf-8", errors="ignore") as fh:
         for line in fh:
             if line.startswith(">"):
                 if acc is not None:
@@ -418,7 +418,7 @@ def _read_table_meta(path: Path, limit: int = TABLE_ROW_LIMIT,
     header: list[str] = []
     rows: list[list[str]] = []
     truncated = False
-    with path.open("r", errors="ignore") as fh:
+    with path.open("r", encoding="utf-8", errors="ignore") as fh:
         for i, line in enumerate(fh):
             if i < skip_lines:
                 continue
@@ -521,8 +521,8 @@ def _check_table_values_in_range(path: Path, args: dict, params: dict) -> str | 
 def _check_psm_target_decoy_both_present(path: Path, args: dict, params: dict) -> str | None:
     """Both classes must appear, or the FDR estimate has nothing to stand on.
 
-    Two conventions are in use and both are supported: a label column (Sage
-    writes 1/-1) and a decoy tag inside the protein accession (most others).
+    Two conventions are in use and both are supported: a label column (e.g.
+    1/-1) and a decoy tag inside the protein accession (most others).
     """
     header, rows, meta = _read_table_meta(path, skip_lines=int(args.get("skip_lines", 0)))
     _note_if_truncated(path, meta)
@@ -615,7 +615,7 @@ CHECKS: dict[str, Callable[[Path, dict, dict], str | None]] = {
 # ── config-file rendering ─────────────────────────────────────────────────
 #
 # Most search engines in this domain are configured by FILE, not by flags:
-# Sage takes a JSON document, MSFragger a params file, MaxQuant an XML. An
+# JSON documents, params files, or XML. An
 # adapter form that can only build argv therefore cannot express the single
 # most important class of tool here, which is why `config:` exists.
 #

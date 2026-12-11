@@ -1,6 +1,0 @@
-name: msryzen-openms
-channels:
-  - conda-forge
-  - bioconda
-dependencies:
-  - openms=3.5.0=h78fb946_0

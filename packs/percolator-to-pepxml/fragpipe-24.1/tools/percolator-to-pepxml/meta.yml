@@ -1,0 +1,187 @@
+id: percolator-to-pepxml
+label: Percolator → pepXML
+summary: Convert Percolator results back to pepXML
+family:
+- bottom-up
+- rescoring
+suggests_next:
+- philosopher-report
+- ptmprophet
+- iprophet
+- proteinprophet
+- easypqp
+binary:
+  program: java
+  java_launched: true
+requires:
+  resources:
+  - root: fragpipe
+    path: fragpipe/fragpipe.jar
+supported_input_extensions:
+- .pin
+- .pepXML
+- .tsv
+- .mzML
+inputs:
+- role: percolator_psms
+  extensions:
+  - .tsv
+  multiple: true
+  type: percolator_tsv
+- role: pin
+  extensions:
+  - .pin
+  type: pin
+- role: pepxml
+  extensions:
+  - .pepXML
+  type: pepxml
+- role: spectra
+  extensions:
+  - .mzML
+  match_extensions:
+  - .mzXML
+  type: mzml
+input_rules:
+  order: per_input
+  exists:
+    mode: path
+    message: 'input does not exist: {path}'
+  groups:
+  - roles:
+    - pin
+    label: .pin (from msfragger)
+    count:
+      min: 1
+    message: '{tool} requires {missing_labels} among inputs, got {all_names}'
+  - roles:
+    - pepxml
+    label: .pepXML (from msfragger)
+    count:
+      min: 1
+    message: '{tool} requires {missing_labels} among inputs, got {all_names}'
+  - roles:
+    - spectra
+    label: .mzML (lcmsPath, from msconvert)
+    count:
+      min: 1
+    message: '{tool} requires {missing_labels} among inputs, got {all_names}'
+  - id: target_psms
+    roles:
+    - percolator_psms
+    label: target_psms.tsv (from percolator)
+    name_contains:
+    - target_psms
+    match_extensions:
+    - .tsv
+    case_sensitive: true
+    count:
+      min: 1
+    message: '{tool} requires {missing_labels} among inputs, got {all_names}'
+  - id: decoy_psms
+    roles:
+    - percolator_psms
+    label: decoy_psms.tsv (from percolator)
+    name_contains:
+    - decoy_psms
+    match_extensions:
+    - .tsv
+    case_sensitive: true
+    count:
+      min: 1
+    message: '{tool} requires {missing_labels} among inputs, got {all_names}'
+graph_requires:
+- code: MISSING_SEARCH_ANCESTOR
+  ancestor_capability: psm_search
+  message: percolator-to-pepxml requires an upstream msfragger step
+- code: MISSING_SPECTRA_ANCESTOR
+  ancestor_capability: spectra_producer
+  message: percolator-to-pepxml requires an upstream spectra producer
+outputs:
+- pattern: interact-*.pep.xml
+  type: pepxml.interact
+  required: true
+params:
+- name: jar_path
+  type: file
+  default:
+    root: fragpipe
+    path: fragpipe/fragpipe.jar
+  description: Path to fragpipe.jar (the shadow jar that contains PercolatorOutputToPepXML)
+- name: data_type
+  type: enum
+  default: DDA
+  core: true
+  enum_values:
+  - DDA
+  - DIA
+  description: Acquisition mode — DDA reads <basename>.pepXML, DIA reads <basename>_rank<N>.pepXML
+- name: min_prob
+  type: float
+  default: 0.0
+  core: true
+  min: 0
+  max: 1
+  description: Minimum Percolator probability to emit (mirrors FragPipe's --min-prob)
+- name: updated_fasta_path
+  type: str
+  default: ''
+  description: Optional FASTA path rewritten into the output pepXML's <search_database local_path=...> field. Empty leaves
+    it as-is.
+resources:
+  progress:
+    patterns:
+    - regex: '\S'
+      max_message_len: 120
+      max_log_line: 200
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      pin:
+        suffixes:
+        - .pin
+      pepxml:
+        suffixes:
+        - .pepxml
+        strip_suffix_regex: _rank\d+$
+      lcmsPath:
+        suffixes:
+        - .mzml
+        - .mzxml
+      target:
+        suffixes:
+        - .tsv
+        name_contains:
+        - target_psms
+        match_all: true
+        case_sensitive: true
+      decoy:
+        suffixes:
+        - .tsv
+        name_contains:
+        - decoy_psms
+        match_all: true
+        case_sensitive: true
+    steps:
+    - args:
+      - binary
+      - flag: -cp
+        param: jar_path
+        fallback_root_ref:
+          root: fragpipe
+          path: fragpipe/fragpipe.jar
+      - const:org.nesvilab.fragpipe.tools.percolator.PercolatorOutputToPepXML
+      - input:pin
+      - input_stem_path:pepxml
+      - input:target
+      - input:decoy
+      - output_file:pepxml:interact-{stem}
+      - param:str:data_type
+      - param:float:min_prob
+      - input:lcmsPath
+      - param:str:updated_fasta_path
+    chain: none
+exit:
+  accept_nonzero_if_outputs: true

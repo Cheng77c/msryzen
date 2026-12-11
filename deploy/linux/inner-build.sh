@@ -157,14 +157,26 @@ tar -C "$CHATUI_STAGE" --sort=name --mtime='@0' --owner=0 --group=0 --numeric-ow
   | "$PIGZ" -n -4 > "$OUT/chatui.tar.gz"
 chmod 0644 "$OUT/chatui.tar.gz"
 
-# [8] Stage app/ from git archive HEAD + VERSION + generated licenses/ bundle.
-step "[8] Stage app + licenses -> app.tar.gz"
+# [8] Stage app/ from git archive HEAD + VERSION + generated licenses/ + preinstalled packs-offline/.
+step "[8] Stage app + licenses + packs-offline -> app.tar.gz"
 APP_STAGE="$WORK/stage/app"
 mkdir -p "$APP_STAGE"
-git_repo archive HEAD LICENSE NOTICE topdown_agent studio_entry.py langgraph.json templates tool_service.toml \
+git_repo archive HEAD LICENSE NOTICE topdown_agent studio_entry.py langgraph.json templates packs tool_service.toml \
   | tar -x -C "$APP_STAGE"
 VERSION_STRING="${BUNDLE_VERSION}+${SOURCE_COMMIT:0:12}"
 printf '%s\n' "$VERSION_STRING" > "$APP_STAGE/VERSION"
+if [ ! -d /src/packs-offline ]; then
+  printf 'ERROR: /src/packs-offline is not mounted; run deploy/linux/build-core.sh on the host\n' >&2
+  exit 1
+fi
+step "[8b] Verify mounted packs-offline against preinstall.yml"
+PYTHONPATH="$REPO" "$CORE_ENV/bin/python" -P -m deploy.packer \
+  --platform linux-64 \
+  --packs-dir "$APP_STAGE/packs" \
+  --preinstall \
+  --verify /src/packs-offline
+mkdir -p "$APP_STAGE/packs-offline"
+cp -a /src/packs-offline/. "$APP_STAGE/packs-offline/"
 "$BT_PY" -I "$DEPLOY/generate_licenses.py" \
   --repo-root "$REPO" \
   --core-env "$CORE_ENV" \

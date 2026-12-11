@@ -24,6 +24,8 @@ import { injectSteering, retryLatestDegraded } from "@/lib/sweep-api";
 import type { SteeringEntry, SweepState } from "@/lib/sweep-types";
 import { useAutosearchT, type AutosearchKey } from "@/i18n/autosearch";
 import { formatClock } from "@/lib/time";
+import { resolveTopDownDeconvTool } from "@/lib/tool-registry/roles";
+import { useToolRegistrySnapshot } from "@/lib/tool-registry/useToolRegistry";
 import { cn } from "@/lib/utils";
 import { CycleDetail } from "./cycle-detail";
 import { stopLabel } from "./format";
@@ -368,13 +370,15 @@ function RoundRow({
 
 function EventRow({ e }: { e: Exclude<StreamEvent, { kind: "cycle" }> }) {
   const as = useAutosearchT();
+  const snap = useToolRegistrySnapshot();
+  const deconvLabel = resolveTopDownDeconvTool(snap)?.label ?? as("as.role.deconv");
   let text: React.ReactNode;
   if (e.kind === "baseline") {
     text = (
       <>
         {as("as.stream.baseline")}
         <span className="ml-2 font-mono tabular-nums text-foreground">{fmtNum(e.trial.pfm)}</span>
-        {e.trial.ranTopfd && <span className="ml-2 text-fg-subtle">{as("as.stream.baselineTopfdShort")}</span>}
+        {e.trial.ranTopfd && <span className="ml-2 text-fg-subtle">{as("as.stream.baselineDeconvShort", { deconv: deconvLabel })}</span>}
       </>
     );
   } else if (e.kind === "outcome") {
@@ -426,6 +430,8 @@ function SteerBox({
   onSent: () => void;
 }) {
   const as = useAutosearchT();
+  const snap = useToolRegistrySnapshot();
+  const deconvLabel = resolveTopDownDeconvTool(snap)?.label ?? as("as.role.deconv");
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const queued = history.filter((h) => !consumed.has(`${h.ts}|${h.directive}`));
@@ -453,7 +459,7 @@ function SteerBox({
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.nativeEvent.isComposing) void send();
           }}
-          placeholder={as("as.steer.placeholderN", { n: nextCycle })}
+          placeholder={as("as.steer.placeholderN", { n: nextCycle, deconv: deconvLabel })}
           className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-card px-3 text-[13px] text-foreground outline-none placeholder:text-fg-subtle focus:border-line-strong"
         />
         <Button size="sm" variant="outline" disabled={!text.trim() || busy} onClick={() => void send()}>

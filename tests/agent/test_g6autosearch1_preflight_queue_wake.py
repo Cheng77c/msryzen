@@ -494,7 +494,7 @@ def test_policy_and_autosearch_tool_definition_contracts():
     from topdown_agent.agent.tools import build_agent_tools
     from tests.agent.test_g26_tc_tool_text import KEY_RULES
     from tests.agent.test_tool_policy import _READ_ONLY_TOOLS
-    assert (len(TOOL_POLICY), len(_READ_ONLY_TOOLS), len(OP_POLICY)) == (37, 13, 38)
+    assert (len(TOOL_POLICY), len(_READ_ONLY_TOOLS), len(OP_POLICY)) == (37, 13, 44)
     tool = next(t for t in build_agent_tools(SimpleNamespace(_workspace_root="/tmp")) if t.name == "start_autosearch")
     definition = json.dumps(convert_to_openai_tool(tool), ensure_ascii=False)
     assert len(definition) < 2960

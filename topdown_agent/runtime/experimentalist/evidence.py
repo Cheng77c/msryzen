@@ -1,4 +1,4 @@
-"""Statistical evidence computed from TopPIC result tables — never by a model.
+"""Statistical evidence computed from proteoform search result tables — never by a model.
 
 Three readings the reasoning stages used to be left to infer:
 
@@ -16,8 +16,8 @@ Three readings the reasoning stages used to be left to infer:
   are excluded: the shift absorbs the precursor error.
 - **Isotope-error shifts.** A passing identification whose unexpected shift is
   a multiple of the 13C spacing is a precursor mass off by an isotope — a
-  deconvolution error the target-decoy FDR does not see. A TopFD change that
-  raises the count while raising this fraction is suspect.
+  deconvolution error the target-decoy FDR does not see. A deconvolution change
+  that raises the count while raising this fraction is suspect.
 """
 from __future__ import annotations
 
@@ -45,7 +45,7 @@ FDR = 0.01
 _QCOL = "Proteoform-level Q-value"
 ISOTOPE_SPACING = 1.00235
 MIN_TOLERANCE_PPM = 2
-#: A TopFD change whose gain comes with this much more isotope-shift share is
+#: A deconvolution change whose gain comes with this much more isotope-shift share is
 #: suspect: precursors assigned one isotope off pass target-decoy FDR unseen.
 SUSPECT_ISOTOPE_RISE = 0.05
 
@@ -123,7 +123,7 @@ def passing_rows(tsv: str | Path, *, roots: tuple[Path, ...] = ()) -> tuple[dict
 
 
 #: Two identifications of one protein within this many daltons are the same
-#: proteoform — TopPIC's own default for clustering PrSMs into proteoforms.
+#: proteoform — the search engine's default for clustering PrSMs into proteoforms.
 MASS_MATCH_DA = 1.2
 
 
@@ -144,7 +144,7 @@ def identity(row: dict[str, str]) -> tuple[str, float | None]:
 
     Not the proteoform string — the same modified form is written with a
     different shift mass under a different tolerance. Not the span either: on
-    real data (PXD017382) a tolerance change moved TopPIC's reading of an
+    real data (PXD017382) a tolerance change moved the search engine's reading of an
     N-terminal truncation by two or three residues while the precursor mass
     stayed within a dalton, and a span key counted each such case as one lost
     and one gained identification — 7 of 13 "losses" in one comparison. The
@@ -291,7 +291,7 @@ def mass_error_evidence(
         out["suggested_tolerance_ppm"] = int(min(50, math.ceil(tolerance_ppm * 1.5)))
         out["note"] = "errors crowd the current tolerance: it is truncating the distribution"
     else:
-        # TopPIC's -e also governs fragment matching, whose errors run wider than
+        # The search engine's -e also governs fragment matching, whose errors run wider than
         # the precursor's; 2 ppm is the tightest per-sample optimum the benchmark saw.
         spread = abs(med) + 3 * sigma
         out["suggested_tolerance_ppm"] = int(max(MIN_TOLERANCE_PPM, min(50, math.ceil(spread - 1e-6))))

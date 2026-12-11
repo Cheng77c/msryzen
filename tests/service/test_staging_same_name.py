@@ -65,7 +65,7 @@ def _spec(*, mode: str = "copy", writes_beside: bool = False, indexes=()) -> Too
         name="same-name-tool",  # type: ignore[arg-type]
         default_binary="python", version="t", supported_input_extensions=(),
         param_defs={}, expected_output_patterns=(),
-        build_command=lambda *a: [], hooks={"parse_progress": lambda *a, **k: None, "validate_inputs": lambda *a: None},
+        build_command=lambda *a: [],
         copy_reason=("writes_beside_inputs" if writes_beside else ("modifies_inputs" if mode == "copy" else None)),
         staged_input_indexes=indexes,
     )

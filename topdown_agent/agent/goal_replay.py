@@ -4,7 +4,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import csv
-import fcntl
 import hashlib
 import io
 import json
@@ -22,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from topdown_agent.path_bounds import is_within
+from topdown_agent.platform_layer import fd as fd_helpers
 from topdown_agent.runtime import run_table
 from topdown_agent.service import staging, toolsandbox
 
@@ -237,7 +237,7 @@ def _collect_output_hashes(out_dir: Path) -> dict[str, str]:
 def _open_started_pipe() -> tuple[int, int]:
     r_fd, w_fd = os.pipe()
     if w_fd <= 9:  # reserve fd 9 for seccomp.SECCOMP_FD in child /bin/sh exec wrapper
-        dup_w = fcntl.fcntl(w_fd, fcntl.F_DUPFD, 10)
+        dup_w = fd_helpers.dup_fd_above(w_fd, 10)
         os.close(w_fd)
         w_fd = dup_w
     return r_fd, w_fd
@@ -298,7 +298,7 @@ def _run_sandboxed_process(
                 binary=sys.executable, allow_network=False,
             )
             proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout_s, check=False,
-                                  cwd=str(out_dir), pass_fds=(w_fd,))
+                                  encoding="utf-8", errors="replace", cwd=str(out_dir), pass_fds=(w_fd,))
             _close_fd(w_fd)
             w_fd = -1
             started = _drain_started_pipe(r_fd)

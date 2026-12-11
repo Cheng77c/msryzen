@@ -1,24 +1,16 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
-from unittest.mock import AsyncMock, Mock
 
 import pytest
-import yaml
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-from tests.agent.test_continuation_review_a2 import CFG, call, decision, setup_graph, state
 from tests.agent.tools.test_register_toolpack import PACK
 from tests.helpers.state import make_thread_store, state_env
-from tests.service._toolyaml import write_tool_yaml
-from topdown_agent.agent import goal
-from topdown_agent.agent.adapter import AgentAdapter
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent.tools import toolpack
 from topdown_agent.agent.tools.bash_ops import run_sandboxed
-from topdown_agent.agent.tools.file_ops import build_file_tools
-from topdown_agent.service import registry, sandbox, tool_settings, user_packs
+from topdown_agent.service import sandbox, tool_settings, user_packs
 from topdown_agent.service.service import ToolService
 from topdown_agent.workspace import Workspace
 
@@ -42,9 +34,7 @@ async def _demo(tmp_path, monkeypatch):
 
 
 async def _register(workspace):
-    draft = workspace / ".msryzen" / "toolpacks" / "demo-pack"
-    draft.mkdir(parents=True)
-    write_tool_yaml(draft, yaml.safe_dump(PACK, sort_keys=False))
+    write_pack_from_legacy(workspace / ".msryzen" / "toolpacks", PACK)
 
     class Adapter:
         _svc = None
@@ -69,15 +59,15 @@ async def test_demo_registry_remains_readable_and_readonly_in_sandbox(tmp_path, 
         local_root.mkdir(parents=True)
         monkeypatch.setenv("STUDIO_SANDBOX_READONLY_EXTRA", json.dumps([str(local_root)]))
         await _register(workspace)
-        manifest = local_root / "toolpacks" / "demo-pack" / "tool.yaml"
+        manifest = local_root / "toolpacks" / "demo-pack" / "0.3" / "suite.yml"
         original = manifest.read_bytes()
         resolved = ToolService()._resolve_tool("demo-pack", workspace=workspace)
         assert resolved.spec.name == "demo-pack"
         assert tool_settings.session_registry_root(workspace) == local_root
         assert (str(local_root), str(local_root)) in sandbox._readonly_extra_mounts([str(workspace)])
         output = await run_sandboxed(
-            "cat .msryzen/state/registry/toolpacks/demo-pack/tool.yaml >/tmp/pack-copy; "
-            "if printf changed > .msryzen/state/registry/toolpacks/demo-pack/tool.yaml; "
+            "cat .msryzen/state/registry/toolpacks/demo-pack/0.3/suite.yml >/tmp/pack-copy; "
+            "if printf changed > .msryzen/state/registry/toolpacks/demo-pack/0.3/suite.yml; "
             "then echo CHANGED; else echo READONLY; fi; "
             "test -s /tmp/pack-copy && echo READABLE", workspace=str(workspace), timeout_s=30)
         assert "READONLY" in output and "READABLE" in output and "CHANGED" not in output, output

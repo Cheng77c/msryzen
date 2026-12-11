@@ -52,5 +52,5 @@ def test_list_card_index_real_cards_reachable() -> None:
     """Smoke: production cards on disk are listed."""
     out = kl.list_card_index()
     tools = {t for t, _ in out}
-    assert {"toppic", "topfd", "flashdeconv", "mspathfindert"} <= tools
+    assert {"tool:toppic", "tool:topfd", "flashdeconv", "mspathfindert"} <= tools
     assert all(headline.strip() for _, headline in out)

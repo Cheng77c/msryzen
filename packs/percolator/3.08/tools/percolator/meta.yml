@@ -1,0 +1,366 @@
+id: percolator
+label: Percolator
+summary: SVM-based PSM rescoring
+family:
+- bottom-up
+- rescoring
+suggests_next:
+- percolator-to-pepxml
+binary:
+  under:
+    root: fragpipe
+    path: percolator/percolator
+supported_input_extensions:
+- .pin
+- .tsv
+inputs:
+- role: pin
+  extensions:
+  - .pin
+  required: false
+  type: pin
+  exists:
+    mode: path
+    message: 'pin file does not exist: {path}'
+  derive:
+    name: input_0
+    match:
+    - - .pin
+    missing: feature
+- role: pin_tsv
+  extensions:
+  - .tsv
+  required: false
+  type: tsv
+  exists:
+    mode: path
+    message: 'pin file does not exist: {path}'
+input_rules:
+  count:
+    exact: 1
+    message: percolator takes exactly one .pin input, got {count}
+  groups:
+  - group: pin
+    count:
+      min: 1
+  reject_unmatched:
+    message: percolator input must be .pin (or .tsv), got {name}
+positional_roles:
+- pin
+outputs:
+- pattern: target_psms.tsv
+  type: percolator_tsv
+  required: true
+- pattern: decoy_psms.tsv
+  type: percolator_tsv
+  required: true
+- pattern: psm_level_target.tsv
+  type: percolator_tsv
+- pattern: psm_level_decoy.tsv
+  type: percolator_tsv
+- pattern: target_proteins.tsv
+  type: percolator_tsv
+- pattern: decoy_proteins.tsv
+  type: percolator_tsv
+params:
+- name: test_fdr
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: 'FDR threshold used to evaluate end results (--testFDR). It does not cut the result tables: every scored row
+    is listed with its q-value. The count at this error rate is the number of rows with q-value <= it in a PSM-level table
+    (psm_level_target.tsv, or target_psms.tsv with only_psms); a score or probability column of another table is not an error
+    rate'
+- name: train_fdr
+  report: true
+  type: float
+  default: 0.01
+  core: true
+  min: 0
+  max: 1
+  description: FDR threshold for training positives (--trainFDR)
+- name: max_iter
+  type: int
+  default: 10
+  min: 1
+  description: Maximum SVM iterations (--maxiter)
+- name: threads
+  type: int
+  default: null
+  core: true
+  effect: resource
+  min: 1
+  description: Worker threads
+- name: seed
+  type: int
+  default: 1
+  core: true
+  min: 0
+  description: RNG seed for reproducible runs
+- name: subset_max_train
+  type: int
+  default: 0
+  core: true
+  min: 0
+  description: Train on a subset of N PSMs (0 = use all). Recommended >0 for >1M PSMs.
+- name: only_psms
+  type: bool
+  default: false
+  core: true
+  description: 'Skip peptide-level aggregation (--only-psms). Off (default): target_psms.tsv / decoy_psms.tsv hold one row
+    per PEPTIDE (FragPipe file names) and the PSM-level tables are psm_level_target.tsv / psm_level_decoy.tsv. On: target_psms.tsv
+    is PSM-level'
+- name: post_processing_tdc
+  type: bool
+  default: false
+  core: true
+  description: Use target-decoy competition instead of mix-max (--post-processing-tdc)
+- name: decoy_prefix
+  type: str
+  default: rev_
+  core: true
+  description: Decoy protein-id prefix; only used when picked_protein_fasta is set
+- name: picked_protein_fasta
+  type: str
+  description: If set, enable picked-protein FDR using this FASTA (--picked-protein). Leave empty for PSM/peptide-only output.
+- name: post_processing_mix_max
+  type: bool
+  default: false
+  description: Explicitly use the mix-max method (--post-processing-mix-max); mutually exclusive with post_processing_tdc
+- name: quick_validation
+  type: bool
+  default: false
+  description: Faster run with reduced internal cross-validation (--quick-validation)
+- name: nested_xval_bins
+  type: int
+  min: 1
+  description: Number of nested cross-validation bins (--nested-xval-bins)
+- name: train_fdr_initial
+  report: true
+  type: float
+  min: 0
+  max: 1
+  description: FDR threshold for the first SVM iteration (--train-fdr-initial)
+- name: train_best_positive
+  type: bool
+  default: false
+  description: At most one PSM per spectrum may be a training positive (--train-best-positive)
+- name: default_direction
+  type: str
+  default: ''
+  description: Feature used as the initial search direction (--default-direction), e.g. `hyperscore`
+- name: init_weights
+  type: str
+  default: ''
+  description: Path to a weights file used to seed the SVM (--init-weights)
+- name: static_weights
+  type: bool
+  default: false
+  description: Use init_weights as a fixed scoring vector, no training (--static). Requires init_weights
+- name: unit_norm
+  type: bool
+  default: false
+  description: Unit [0-1] feature normalization instead of standard deviation (--unitnorm)
+- name: test_each_iteration
+  type: bool
+  default: false
+  description: Report test-set performance every iteration (--test-each-iteration)
+- name: pep_algorithm
+  type: enum
+  default: default
+  enum_values:
+  - default
+  - irls
+  - pava
+  - ip
+  description: 'Posterior-error-probability estimator: default, cubic-spline (--irls-pep), isotonic PAVA (--pava-pep) or score-based
+    (--ip-pep)'
+- name: output_retention_time
+  type: bool
+  default: false
+  description: Add a retention-time column to the outputs (--output-retention-time)
+- name: pepxml_output
+  type: str
+  default: ''
+  description: Also write a rudimentary pepXML to this path (--pepxml-output)
+- name: protein_enzyme
+  type: str
+  default: ''
+  description: Enzyme used for in-silico protein digestion in picked-protein mode (--protein-enzyme)
+- name: protein_report_fragments
+  type: bool
+  default: false
+  description: Report protein fragments separately (--protein-report-fragments)
+- name: protein_report_duplicates
+  type: bool
+  default: false
+  description: Report duplicate protein groups (--protein-report-duplicates)
+- name: spectral_counting_fdr
+  report: true
+  type: float
+  min: 0
+  max: 1
+  description: Enable protein spectral counting at this FDR (--spectral-counting-fdr)
+- name: no_terminate
+  type: bool
+  default: false
+  description: Keep going on recoverable input errors (--no-terminate)
+- name: verbose
+  type: int
+  enum_values:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  description: Output verbosity (--verbose); unset = Percolator default 2
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra Percolator flags appended verbatim (e.g. `--search-input concatenated`)'
+facts:
+  psm:
+    kind: table_rows
+    output_type: percolator_tsv
+    pattern: target_psms.tsv
+    pattern_unless:
+    - only_psms
+    - psm_level_target.tsv
+    scope: all_hits
+  psm_fdr:
+    kind: psm
+    output_type: percolator_tsv
+    pattern: target_psms.tsv
+    pattern_unless:
+    - only_psms
+    - psm_level_target.tsv
+    q_column: q-value
+    protein_column: proteinIds
+    q_threshold: 0.01
+    fdr_param: test_fdr
+    decoy:
+      by: none
+    scope: fdr_filtered
+    method: percolator
+  peptide_fdr:
+    kind: psm
+    output_type: percolator_tsv
+    pattern: target_psms.tsv
+    q_column: q-value
+    only_if_param:
+    - only_psms
+    - false
+    protein_column: proteinIds
+    q_threshold: 0.01
+    fdr_param: test_fdr
+    decoy:
+      by: none
+    scope: fdr_filtered
+    method: percolator
+    basis: 肽段级表（每肽段一行，不是谱图匹配数）：target_psms.tsv；rows 为全部行，target_at_q 为 q 不超过阈值的肽段数
+compare:
+  metrics:
+  - metric: psm@fdr
+    level: psm
+    fact: psm_fdr
+    value: target_at_q
+    definition: q 值不超过阈值的 target PSM 数（percolator q-value）
+  - metric: psm@all_hits
+    level: psm
+    fact: psm
+    value: count
+    definition: PSM 级表的全部行（未做 q 值截断）
+  unsupported: percolator_tsv
+checks:
+- checks/training_fallback.yml
+resources:
+  progress:
+    patterns:
+    - regex: '^Iteration\s+(?P<current>\d+)\s*:'
+      total: 10
+      max_percent: 100.0
+      message: SVM iteration {current}
+      max_log_line: 200
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      pin:
+        suffixes:
+        - .pin
+        - .tsv
+    steps:
+    - args:
+      - binary
+      - flag:--testFDR=float:test_fdr
+      - flag:--trainFDR=float:train_fdr
+      - flag:--maxiter=int:max_iter
+      - flag:--num-threads=int:threads|8
+      - flag:--seed=int:seed
+      - flag:--subset-max-train=int:subset_max_train
+      - const:--weights
+      - output_file:weights.tsv
+      - when:
+          only_psms: true
+        args:
+        - const:--only-psms
+        - const:--results-psms
+        - output_file:target_psms.tsv
+        - const:--decoy-results-psms
+        - output_file:decoy_psms.tsv
+      - when:
+          only_psms: false
+        args:
+        - const:--results-peptides
+        - output_file:target_psms.tsv
+        - const:--decoy-results-peptides
+        - output_file:decoy_psms.tsv
+        - const:--results-psms
+        - output_file:psm_level_target.tsv
+        - const:--decoy-results-psms
+        - output_file:psm_level_decoy.tsv
+      - switch:--post-processing-tdc=post_processing_tdc
+      - switch:--post-processing-mix-max=post_processing_mix_max
+      - when:
+          picked_protein_fasta:
+            truthy: true
+        args:
+        - flag:--picked-protein=str:picked_protein_fasta
+        - flag:--protein-decoy-pattern=str:decoy_prefix
+        - const:--results-proteins
+        - output_file:target_proteins.tsv
+        - const:--decoy-results-proteins
+        - output_file:decoy_proteins.tsv
+        - opt:--protein-enzyme=str:protein_enzyme
+        - switch:--protein-report-fragments=protein_report_fragments
+        - switch:--protein-report-duplicates=protein_report_duplicates
+      - present:--nested-xval-bins=int:nested_xval_bins
+      - present:--train-fdr-initial=float:train_fdr_initial
+      - present:--spectral-counting-fdr=float:spectral_counting_fdr
+      - present:--verbose=int:verbose
+      - opt:--default-direction=str:default_direction
+      - when:
+          init_weights:
+            non_blank: true
+        args:
+        - opt:--init-weights=str:init_weights
+        - switch:--static=static_weights
+      - opt:--pepxml-output=str:pepxml_output
+      - switch:--quick-validation=quick_validation
+      - switch:--train-best-positive=train_best_positive
+      - switch:--unitnorm=unit_norm
+      - switch:--test-each-iteration=test_each_iteration
+      - switch:--output-retention-time=output_retention_time
+      - switch:--no-terminate=no_terminate
+      - value_flag:pep_algorithm=irls:--irls-pep,pava:--pava-pep,ip:--ip-pep
+      - extra:extra_cmdline
+      - input:pin
+    chain: none
+extra:
+  param: extra_cmdline
+  style: argv

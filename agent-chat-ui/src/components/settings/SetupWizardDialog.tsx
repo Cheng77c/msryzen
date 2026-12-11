@@ -5,11 +5,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useToolSetupT } from "@/i18n/tool-setup";
 import type {
-  AcademicProfile,
   AddScanDirResponse,
   ModuleInstallRequest,
   RefreshDiscoveryResponse,
-  RequestCodeResponse,
   RestrictedAcquireRequest,
   RestrictedToolCatalogSpec,
   ScanDirRequest,
@@ -18,14 +16,18 @@ import type {
   ToolTaskSnapshot,
   ToolsCatalog,
 } from "@/lib/tool-registry/setup";
-import {
-  requestNesvilabBatchCodes,
-  type AdoptDetectedResponse,
-  type AdoptRestrictedRequest,
-  type AdoptRestrictedResponse,
-  type BatchNesvilabCodesRequest,
-  type BatchNesvilabCodesResponse,
+import type {
+  AdoptDetectedResponse,
+  AdoptRestrictedRequest,
+  AdoptRestrictedResponse,
 } from "@/lib/tool-registry/setup-adopt";
+import { needsGuidedAcquire } from "@/lib/tool-registry/setup-guided";
+import {
+  cancelTaskStore,
+  resumeGuidedTaskStore,
+  startGuidedBatchStore,
+} from "@/lib/tool-registry/setup-store";
+import type { GuidedBatchActions } from "./GuidedBatchCard";
 import { RestrictedAcquireDialog } from "./RestrictedAcquireDialog";
 import { WizardStepModel, WizardStepScenarios } from "./SetupWizardSteps";
 import { WizardStepFinish } from "./WizardStepFinish";
@@ -42,26 +44,27 @@ type WizardStep = 1 | 2 | 3;
 type SetupWizardDialogProps = {
   open: boolean;
   catalog: ToolsCatalog;
-  academicProfile: AcademicProfile | null;
   modelUsable: boolean;
   tasks: readonly ToolTaskSnapshot[];
   pickerContainer?: Element | null;
   onOpenModelSettings: () => void;
   onInstallModules: (req: ModuleInstallRequest) => Promise<ToolTaskSnapshot>;
-  onAcquireRestricted: (
-    name: string,
-    req: RestrictedAcquireRequest,
-  ) => Promise<ToolTaskSnapshot | RequestCodeResponse>;
+  onAcquireRestricted: (name: string, req: RestrictedAcquireRequest) => Promise<ToolTaskSnapshot>;
   onAdoptRestricted?: (name: string, req: AdoptRestrictedRequest) => Promise<AdoptRestrictedResponse>;
   onAdoptDetectedRestricted?: (tools?: string[]) => Promise<AdoptDetectedResponse>;
-  onRequestNesvilabBatchCodes?: (req: BatchNesvilabCodesRequest) => Promise<BatchNesvilabCodesResponse>;
+  guided?: GuidedBatchActions;
   onScanDirectory: (req: ScanDirRequest) => Promise<ScanDirResponse>;
   onAddCustomScanDir?: (path: string) => Promise<AddScanDirResponse>;
   onRemoveCustomScanDir?: (path: string) => Promise<ScanDirsResponse>;
   onRefreshDiscovery?: () => Promise<RefreshDiscoveryResponse>;
-  waitForTask?: (taskId: string, signal?: AbortSignal) => Promise<ToolTaskSnapshot>;
   onCompleteWizard: () => Promise<void>;
   onClose: () => void;
+};
+
+const STORE_GUIDED_ACTIONS: GuidedBatchActions = {
+  onStartGuided: startGuidedBatchStore,
+  onResumeGuided: resumeGuidedTaskStore,
+  onCancelTask: cancelTaskStore,
 };
 
 const toggleSetValue = (prev: ReadonlySet<string>, value: string, force?: boolean): Set<string> => {
@@ -88,7 +91,6 @@ const clearScenarioExclusions = (
 function WizardActiveStep(props: {
   step: WizardStep;
   catalog: ToolsCatalog;
-  academicProfile: AcademicProfile | null;
   modelUsable: boolean;
   tasks: readonly ToolTaskSnapshot[];
   portalTarget?: Element | null;
@@ -102,14 +104,12 @@ function WizardActiveStep(props: {
   batchBusy: boolean;
   installError: string | null;
   onOpenModelSettings: () => void;
-  onAcquireRestricted: SetupWizardDialogProps["onAcquireRestricted"];
   onAdoptRestricted?: SetupWizardDialogProps["onAdoptRestricted"];
-  onRequestNesvilabBatchCodes: NonNullable<SetupWizardDialogProps["onRequestNesvilabBatchCodes"]>;
+  guided: GuidedBatchActions;
   onScanDirectory: SetupWizardDialogProps["onScanDirectory"];
   onAddCustomScanDir?: SetupWizardDialogProps["onAddCustomScanDir"];
   onRemoveCustomScanDir?: SetupWizardDialogProps["onRemoveCustomScanDir"];
   onRefreshDiscovery?: SetupWizardDialogProps["onRefreshDiscovery"];
-  waitForTask?: SetupWizardDialogProps["waitForTask"];
   onToggleScenario: (id: string) => void;
   onToggleModule: (modName: string, checked: boolean) => void;
   onToggleVendor: (id: string, checked: boolean) => void;
@@ -120,11 +120,11 @@ function WizardActiveStep(props: {
   onGoStep: (delta: 1 | -1) => void;
 }) {
   const {
-    step, catalog, academicProfile, modelUsable, tasks, portalTarget, selectedScenarios,
+    step, catalog, modelUsable, tasks, portalTarget, selectedScenarios,
     restrictedByName, plan, acceptedVendors, installing, submitted, completing, batchBusy,
-    installError, onOpenModelSettings, onAcquireRestricted, onAdoptRestricted,
-    onRequestNesvilabBatchCodes, onScanDirectory, onAddCustomScanDir, onRemoveCustomScanDir,
-    onRefreshDiscovery, waitForTask, onToggleScenario, onToggleModule, onToggleVendor,
+    installError, onOpenModelSettings, onAdoptRestricted,
+    guided, onScanDirectory, onAddCustomScanDir, onRemoveCustomScanDir,
+    onRefreshDiscovery, onToggleScenario, onToggleModule, onToggleVendor,
     onOpenRestricted, onBatchBusyChange, onStartInstall, onEnterWorkbench, onGoStep,
   } = props;
   if (step === 1) {
@@ -165,8 +165,7 @@ function WizardActiveStep(props: {
   return (
     <WizardStepFinish
       managedAvailable={catalog.managed_install_available}
-      modules={catalog.modules}
-      academicProfile={academicProfile}
+      suiteLabels={catalog.suite_labels}
       pendingModules={plan.pendingModules}
       vendorLicenses={plan.vendorLicenses}
       acceptedVendors={acceptedVendors}
@@ -181,9 +180,7 @@ function WizardActiveStep(props: {
       onToggleVendor={onToggleVendor}
       onOpenRestricted={onOpenRestricted}
       onAdoptRestricted={onAdoptRestricted}
-      onRequestNesvilabBatchCodes={onRequestNesvilabBatchCodes}
-      onAcquireRestricted={onAcquireRestricted}
-      waitForTask={waitForTask}
+      guided={guided}
       onBatchBusyChange={onBatchBusyChange}
       onStartInstall={onStartInstall}
       onEnterWorkbench={onEnterWorkbench}
@@ -194,11 +191,11 @@ function WizardActiveStep(props: {
 
 export function SetupWizardDialog(props: SetupWizardDialogProps) {
   const {
-    open, catalog, academicProfile, modelUsable, tasks, pickerContainer,
+    open, catalog, modelUsable, tasks, pickerContainer,
     onOpenModelSettings, onInstallModules, onAcquireRestricted, onAdoptRestricted,
-    onAdoptDetectedRestricted, onRequestNesvilabBatchCodes = requestNesvilabBatchCodes,
+    onAdoptDetectedRestricted, guided = STORE_GUIDED_ACTIONS,
     onScanDirectory, onAddCustomScanDir, onRemoveCustomScanDir, onRefreshDiscovery,
-    waitForTask, onCompleteWizard, onClose,
+    onCompleteWizard, onClose,
   } = props;
   const t = useToolSetupT();
   const [step, setStep] = useState<WizardStep>(1);
@@ -218,13 +215,13 @@ export function SetupWizardDialog(props: SetupWizardDialogProps) {
     () => computeWizardPlan(catalog, selectedScenarios, excludedModules),
     [catalog, selectedScenarios, excludedModules],
   );
-  const hasMissingNesvilab =
+  const hasMissingGuided =
     catalog.managed_install_available &&
-    plan.missingRestrictedTools.some((r) => r.acquire === "nesvilab_upgrader");
+    plan.missingRestrictedTools.some(needsGuidedAcquire);
 
   useEffect(() => {
-    if (step !== 3 || !hasMissingNesvilab) setBatchBusy(false);
-  }, [step, hasMissingNesvilab]);
+    if (step !== 3 || !hasMissingGuided) setBatchBusy(false);
+  }, [step, hasMissingGuided]);
 
   const goStep = (delta: 1 | -1) => setStep(Math.max(1, Math.min(3, step + delta)) as WizardStep);
 
@@ -304,15 +301,15 @@ export function SetupWizardDialog(props: SetupWizardDialogProps) {
           </div>
 
           <WizardActiveStep
-            step={step} catalog={catalog} academicProfile={academicProfile} modelUsable={modelUsable}
+            step={step} catalog={catalog} modelUsable={modelUsable}
             tasks={tasks} portalTarget={portalTarget} selectedScenarios={selectedScenarios}
             restrictedByName={restrictedByName} plan={plan} acceptedVendors={acceptedVendors}
             installing={installing} submitted={submitted} completing={completing} batchBusy={batchBusy}
             installError={installError} onOpenModelSettings={onOpenModelSettings}
-            onAcquireRestricted={onAcquireRestricted} onAdoptRestricted={onAdoptRestricted}
-            onRequestNesvilabBatchCodes={onRequestNesvilabBatchCodes} onScanDirectory={onScanDirectory}
+            onAdoptRestricted={onAdoptRestricted}
+            guided={guided} onScanDirectory={onScanDirectory}
             onAddCustomScanDir={onAddCustomScanDir} onRemoveCustomScanDir={onRemoveCustomScanDir}
-            onRefreshDiscovery={onRefreshDiscovery} waitForTask={waitForTask}
+            onRefreshDiscovery={onRefreshDiscovery}
             onToggleScenario={toggleScenario} onToggleModule={handleToggleModule}
             onToggleVendor={(id, checked) => setAcceptedVendors((prev) => toggleSetValue(prev, id, checked))}
             onOpenRestricted={setActiveRestricted} onBatchBusyChange={setBatchBusy}
@@ -326,10 +323,10 @@ export function SetupWizardDialog(props: SetupWizardDialogProps) {
         <RestrictedAcquireDialog
           tool={activeRestricted}
           modules={catalog.modules}
-          academicProfile={academicProfile}
           pickerContainer={portalTarget}
           onClose={() => setActiveRestricted(null)}
           onAcquire={onAcquireRestricted}
+          onStartGuided={guided.onStartGuided}
         />
       )}
     </>

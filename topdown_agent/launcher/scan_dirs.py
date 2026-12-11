@@ -6,6 +6,7 @@ import re
 import threading
 from pathlib import Path
 
+from topdown_agent import platform_layer
 from topdown_agent.common.atomic import write_json_atomic
 from topdown_agent.common.jsonio import StateFileCorrupt, read_json
 from topdown_agent.launcher.paths import LauncherError
@@ -19,17 +20,9 @@ _CTRL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
 _SCAN_DIRS_LOCK = threading.Lock()
 
 
-def default_linux_scan_dirs(home: Path | None = None) -> list[str]:
-    """Return existing default Linux discovery roots, deduplicated while preserving order."""
-    user_home = Path.home() if home is None else home
-    candidates = (
-        Path("/opt"),
-        Path("/usr/local"),
-        user_home / "tools",
-        user_home / "opt",
-        user_home / "Downloads",
-        user_home / ".local" / "share",
-    )
+def default_linux_scan_dirs(home: Path | None = None, *, is_windows: bool | None = None) -> list[str]:
+    """Return existing default OS discovery roots, deduplicated while preserving order."""
+    candidates = platform_layer.default_scan_roots(home=home, is_windows=is_windows)
     out: list[str] = []
     seen_real: set[str] = set()
     for candidate in candidates:

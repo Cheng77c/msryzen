@@ -129,12 +129,15 @@ def _skill_root_pairs() -> list[tuple[str, str]]:
     hook_real = os.path.realpath(sandbox.PYTHON_HOOK_DIR)
     hook_abs = os.path.abspath(sandbox.PYTHON_HOOK_DIR)
     roots: list[tuple[str, str]] = []
-    for raw in sandbox.READ_BACK_UNDER_MASKS:
+    seen: set[str] = set()
+    for raw in sandbox.read_back_under_masks():
         raw_abs, raw_real = os.path.abspath(raw), os.path.realpath(raw)
         if (raw_real == hook_real or path_bounds.str_within(hook_real, raw_real)
                 or raw_abs == hook_abs or path_bounds.str_within(hook_abs, raw_abs)):
             continue
-        roots.append((raw_abs, raw_real))
+        if raw_real not in seen:
+            seen.add(raw_real)
+            roots.append((raw_abs, raw_real))
     return roots
 
 

@@ -340,7 +340,10 @@ async def test_a7_pty_output_is_complete_and_eof_is_prompt(tmp_path):
 
 
 @needs_sup
-@pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
+@pytest.mark.parametrize(
+    "sig",
+    [s for s in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)) if s is not None],
+)
 async def test_d12d1_a_signal_to_the_supervisor_is_a_cancel_and_it_outlives_nothing(tmp_path, reaper, sig):
     h, g = await _tree(tmp_path, "ignore", reaper, kill_grace_seconds=1.5)
     sup = h.identity["supervisor_pid"]

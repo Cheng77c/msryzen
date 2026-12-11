@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import inspect
 import math
 import os
 import stat
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -58,7 +60,8 @@ def resolve_confined_output(
     anchor: str | Path | None = None,
 ) -> tuple[Path, str]:
     """Validate that *raw_file* stays strictly beneath *step_work_dir* without symlink escapes."""
-    if not isinstance(raw_file, str) or not raw_file or "\x00" in raw_file or "\\" in raw_file:
+    bad_bs = isinstance(raw_file, str) and "\\" in raw_file and not beneath_io._accept_backslash()
+    if not isinstance(raw_file, str) or not raw_file or "\x00" in raw_file or bad_bs:
         raise beneath_io.BeneathPathError(f"invalid output path: {raw_file!r}")
     if os.path.isabs(raw_file) or raw_file.startswith("/"):
         if not is_within_nofollow(step_work_dir, raw_file) or is_link_or_junction(raw_file):
@@ -125,14 +128,28 @@ class ArtifactCache:
             self._entries[key] = CacheEntry(outcome=outcome, work_dir=work_dir, cache_key=key)
 
 
+_HARNESS_CONTEXT_KEYS = frozenset({"baseline_tsv_path", "root", "anchor", "source_trial_id", "artifact_rel"})
+
+
 class _BuiltinAnalyzerAdapter:
     """Adapts a generic topdown_agent.analysis.registry analyzer into ResultParser."""
 
     def __init__(self, fn: Any) -> None:
         self._fn = fn
+        sig = inspect.signature(fn)
+        self._accepts_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+        self._accepted_kw = frozenset(
+            name
+            for name, p in sig.parameters.items()
+            if p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY)
+        )
 
     def parse(self, artifact_path: Path, *, context: Mapping[str, Any] | None = None) -> ParsedResult:
-        kwargs = dict(context or {})
+        raw_ctx = context or {}
+        if self._accepts_var_kw:
+            kwargs = {k: v for k, v in raw_ctx.items() if k not in _HARNESS_CONTEXT_KEYS}
+        else:
+            kwargs = {k: v for k, v in raw_ctx.items() if k in self._accepted_kw}
         result = self._fn(str(artifact_path), **kwargs)
         err = getattr(result, "error", None)
         if err:
@@ -146,10 +163,12 @@ class _BuiltinAnalyzerAdapter:
 
 
 class ResultParserRegistry:
-    """Maps analyzer IDs declared on ToolSpec.analyzers to ResultParser implementations."""
+    """Maps analyzer IDs declared on ToolSpec.analyzers to one or more ResultParsers."""
 
     def __init__(self, *, load_builtins: bool = False) -> None:
-        self._parsers: dict[str, ResultParser] = {}
+        self._parsers: dict[str, list[ResultParser]] = {}
+        self._builtins: dict[str, ResultParser] = {}
+        self._replaced_builtins: set[str] = set()
         self._load_builtins = load_builtins
         self._builtins_loaded = False
 
@@ -159,21 +178,67 @@ class ResultParserRegistry:
         from topdown_agent.analysis.registry import ANALYZERS
 
         for analyzer_id, fn in ANALYZERS.items():
-            self._parsers.setdefault(analyzer_id, _BuiltinAnalyzerAdapter(fn))
+            self._builtins[analyzer_id] = _BuiltinAnalyzerAdapter(fn)
         self._builtins_loaded = True
 
-    def register(self, analyzer_id: str, parser: ResultParser) -> None:
-        """Register or override a parser for *analyzer_id*."""
-        self._parsers[analyzer_id] = parser
+    def register(self, analyzer_id: str, parser: ResultParser, *, replace: bool = False) -> None:
+        """Attach *parser* to *analyzer_id* (or replace existing parsers when *replace* is True)."""
+        if replace:
+            self._parsers[analyzer_id] = [parser]
+            self._replaced_builtins.add(analyzer_id)
+            return
+        bucket = self._parsers.setdefault(analyzer_id, [])
+        if all(existing is not parser for existing in bucket):
+            bucket.append(parser)
 
-    def get(self, analyzer_id: str) -> ResultParser | None:
-        """Retrieve a parser by analyzer ID, loading built-ins lazily when enabled."""
-        if analyzer_id in self._parsers:
-            return self._parsers[analyzer_id]
+    def register_extra(self, analyzer_id: str, parser: ResultParser) -> None:
+        """Attach or replace an extra domain parser by concrete type for *analyzer_id*."""
+        bucket = self._parsers.setdefault(analyzer_id, [])
+        target_type = type(parser)
+        first_idx = next((i for i, existing in enumerate(bucket) if type(existing) is target_type), None)
+        if first_idx is None:
+            bucket.append(parser)
+            return
+        bucket[first_idx] = parser
+        self._parsers[analyzer_id] = [
+            item for i, item in enumerate(bucket) if i == first_idx or type(item) is not target_type
+        ]
+
+    @contextmanager
+    def scoped_extras(
+        self,
+        extras: Mapping[str, ResultParser | Sequence[ResultParser]],
+    ) -> Iterator[None]:
+        """Temporarily mount *extras* via register_extra and restore the prior registry state on exit."""
+        saved = {aid: list(bucket) for aid, bucket in self._parsers.items()}
+        pairs = [
+            (str(analyzer_id), parser)
+            for analyzer_id, parser_or_seq in extras.items()
+            for parser in (parser_or_seq if isinstance(parser_or_seq, (list, tuple)) else (parser_or_seq,))
+        ]
+        try:
+            for analyzer_id, parser in pairs:
+                self.register_extra(analyzer_id, parser)
+            yield
+        finally:
+            self._parsers = saved
+
+    def get_all(self, analyzer_id: str) -> tuple[ResultParser, ...]:
+        """Return all parsers (builtin first when enabled, then custom parsers) for *analyzer_id*."""
         if self._load_builtins:
             self._ensure_builtins()
-            return self._parsers.get(analyzer_id)
-        return None
+        out: list[ResultParser] = []
+        if self._load_builtins and analyzer_id not in self._replaced_builtins:
+            builtin = self._builtins.get(analyzer_id)
+            if builtin is not None:
+                out.append(builtin)
+        out.extend(self._parsers.get(analyzer_id, ()))
+        return tuple(out)
+
+    def get(self, analyzer_id: str) -> ResultParser | None:
+        """Retrieve the primary parser for *analyzer_id*, loading built-ins lazily when enabled."""
+        all_parsers = self.get_all(analyzer_id)
+        return all_parsers[-1] if all_parsers else None
 
     def parse_step_outputs(
         self,
@@ -183,43 +248,84 @@ class ResultParserRegistry:
         *,
         explicit_ids: tuple[str, ...] = (),
         anchor: str | Path | None = None,
+        context: Mapping[str, Any] | None = None,
     ) -> ParsedResult:
-        """Run declared analyzers on confined *output_files* beneath *work_dir*."""
+        """Run all registered parsers for declared analyzers on confined *output_files*."""
         metrics: dict[str, float] = {}
         paired_keys: dict[str, tuple[str, ...]] = {}
         evidence: list[EvidenceRecord] = []
         raw: dict[str, Any] = {}
+        call_ctx = _build_parser_context(context, anchor)
         for analyzer_decl in getattr(spec, "analyzers", ()):
             if explicit_ids and analyzer_decl.analyzer not in explicit_ids:
                 continue
-            parser = self.get(analyzer_decl.analyzer)
-            if parser is None:
+            parsers = self.get_all(analyzer_decl.analyzer)
+            if not parsers:
                 continue
             picked = analyzer_decl.pick(output_files)
             if picked is None:
                 continue
             safe_path, _rel = resolve_confined_output(work_dir, picked, anchor=anchor)
-            parsed = parser.parse(safe_path)
-            metrics.update(parsed.metrics)
-            paired_keys.update(parsed.paired_keys)
-            evidence.extend(parsed.evidence)
-            raw[analyzer_decl.analyzer] = parsed.raw
+            for parser in parsers:
+                parsed = (
+                    beneath_io.call_with_anchor(anchor, parser.parse, safe_path, context=call_ctx)
+                    if call_ctx is not None
+                    else beneath_io.call_with_anchor(anchor, parser.parse, safe_path)
+                )
+                metrics.update(parsed.metrics)
+                paired_keys.update(parsed.paired_keys)
+                evidence.extend(parsed.evidence)
+                raw[analyzer_decl.analyzer] = parsed.raw
         return ParsedResult(metrics=metrics, paired_keys=paired_keys, evidence=tuple(evidence), raw=raw)
 
 
+def _build_parser_context(
+    context: Mapping[str, Any] | None,
+    anchor: str | Path | None,
+) -> Mapping[str, Any] | None:
+    base: dict[str, Any] = {k: v for k, v in (context or {}).items() if not (k in ("root", "anchor") and not v)}
+    if anchor and not base.get("anchor"):
+        base["anchor"] = anchor
+    return base or None
+
+
 _HASH_CHUNK_BYTES = 65536
+_O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
 
 
-def _sha256_file_prefix(path: Path) -> str | None:
+def _sha256_file_prefix(path: Path, *, anchor: str | Path | None = None) -> str | None:
+    """Hash a regular file strictly via confined O_NOFOLLOW I/O, refusing symlinks or escapes."""
+    raw = os.fspath(path)
+    if not raw or "\x00" in raw or ".." in Path(raw).parts:
+        return None
+
+    def _open_and_hash() -> str | None:
+        if anchor is not None:
+            anc = Path(anchor)
+            rel = beneath_io.rel_from_path(anc, path) if path.is_absolute() else "/".join(beneath_io.split_rel(path))
+            with beneath_io.open_root(anc, anchor=anc) as rfd:
+                fd = beneath_io.open_file(rfd, rel, os.O_RDONLY | _O_NONBLOCK)
+        else:
+            fd = beneath_io.open_file(path.parent, path.name, os.O_RDONLY | _O_NONBLOCK)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                os.close(fd)
+                return None
+            digest = hashlib.sha256()
+            with os.fdopen(fd, "rb") as fh:
+                while chunk := fh.read(_HASH_CHUNK_BYTES):
+                    digest.update(chunk)
+            return digest.hexdigest()[:16]
+        except BaseException:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            raise
+
     try:
-        if not path.is_file():
-            return None
-        digest = hashlib.sha256()
-        with path.open("rb") as fh:
-            while chunk := fh.read(_HASH_CHUNK_BYTES):
-                digest.update(chunk)
-        return digest.hexdigest()[:16]
-    except OSError:
+        return beneath_io.call_with_anchor(anchor, _open_and_hash)
+    except (beneath_io.BeneathPathError, OSError, ValueError):
         return None
 
 
@@ -227,6 +333,8 @@ def _hash_reuse_blocked_files(
     spec: Any,
     params: Mapping[str, Any],
     authorized_file_params: tuple[str, ...] = (),
+    *,
+    anchor: str | Path | None = None,
 ) -> dict[str, str] | None:
     file_param_map = {fp.param: fp for fp in getattr(spec, "file_params", ())}
     param_names = sorted(
@@ -242,7 +350,7 @@ def _hash_reuse_blocked_files(
         fp_decl = file_param_map.get(pname)
         if fp_decl is not None and not fp_decl.names_a_file(val):
             continue
-        digest = _sha256_file_prefix(Path(val))
+        digest = _sha256_file_prefix(Path(val), anchor=anchor)
         if digest is None:
             return None
         hashes[pname] = digest
@@ -262,11 +370,12 @@ class _StepAccumulator:
 
 @dataclass(frozen=True, slots=True)
 class ExecuteOptions:
-    """Optional lock, authorization, and anchor settings for pipeline execution."""
+    """Optional lock, authorization, anchor, and parser-context settings for pipeline execution."""
 
     locked_params: Mapping[str, tuple[str, ...]] = ()  # type: ignore[assignment]  # empty fallback checked via dict()
     authorized_file_params: Mapping[str, tuple[str, ...]] = ()  # type: ignore[assignment]  # empty fallback
     anchor: str | Path | None = None
+    parser_context: Mapping[str, Any] | None = None
 
 
 class DeclarativePipelineExecutor:
@@ -284,6 +393,11 @@ class DeclarativePipelineExecutor:
         self._executor = step_executor
         self._cache = cache if cache is not None else ArtifactCache()
         self._parsers = parsers if parsers is not None else ResultParserRegistry(load_builtins=True)
+
+    @property
+    def parsers(self) -> ResultParserRegistry:
+        """Return the active ResultParserRegistry for mounting domain extra parsers."""
+        return self._parsers
 
     async def execute(
         self,
@@ -321,8 +435,8 @@ class DeclarativePipelineExecutor:
                 step_cache_keys[step.step_id] = ckey
             if outcome.output_files:
                 step_outputs[step.step_id] = (source_dir, outcome.output_files)
-                acc.artifacts[step.step_id] = outcome.output_files[0]
-            await asyncio.to_thread(self._merge_step_data, step, outcome, source_dir, acc, opts.anchor)
+                await asyncio.to_thread(self._record_step_artifacts, step, outcome, source_dir, work_dir, acc)
+            await asyncio.to_thread(self._merge_step_data, step, outcome, source_dir, acc, opts)
             if outcome.status != "ok":
                 status = TrialStatus.INCOMPARABLE if outcome.status == "incomparable" else TrialStatus.FAILED
                 return _failed_pipeline(
@@ -375,7 +489,7 @@ class DeclarativePipelineExecutor:
             ),
         )
         spec = self._adapter.get_spec(tool_name)
-        file_hashes = _hash_reuse_blocked_files(spec, merged, auth_params)
+        file_hashes = _hash_reuse_blocked_files(spec, merged, auth_params, anchor=opts.anchor)
         if file_hashes is None:
             return tool_name, merged, None
         extra = {
@@ -414,13 +528,38 @@ class DeclarativePipelineExecutor:
             self._cache.put(ckey, outcome, step_dir)
         return outcome, False, step_dir, ckey
 
+    def _record_step_artifacts(
+        self,
+        step: PipelineStepSpec,
+        outcome: StepExecutionOutcome,
+        source_dir: Path,
+        work_dir: Path,
+        acc: _StepAccumulator,
+    ) -> None:
+        spec = self._adapter.get_spec(outcome.tool_name)
+        in_trials = work_dir.parent.name == "trials" and source_dir.parent.parent.name == "trials"
+        prefix = f"trials/{source_dir.parent.name}/{source_dir.name}/" if in_trials else ""
+        picked_primary: str | None = None
+        for decl in getattr(spec, "analyzers", ()):
+            picked = decl.pick(outcome.output_files)
+            if picked is None:
+                continue
+            acc.artifacts[f"{step.step_id}:{decl.analyzer}"] = f"{prefix}{picked}"
+            if picked_primary is None or decl.analyzer == "proteoform_table":
+                picked_primary = picked
+        if picked_primary is None:
+            picked_primary = next(
+                (f for f in outcome.output_files if f.lower().endswith(".tsv")), outcome.output_files[0],
+            )
+        acc.artifacts[step.step_id] = f"{prefix}{picked_primary}"
+
     def _merge_step_data(
         self,
         step: PipelineStepSpec,
         outcome: StepExecutionOutcome,
         source_dir: Path,
         acc: _StepAccumulator,
-        anchor: str | Path | None = None,
+        opts: ExecuteOptions,
     ) -> None:
         acc.metrics.update(outcome.metrics)
         acc.paired_keys.update(outcome.paired_keys)
@@ -429,7 +568,12 @@ class DeclarativePipelineExecutor:
             return
         spec = self._adapter.get_spec(outcome.tool_name)
         parsed = self._parsers.parse_step_outputs(
-            spec, outcome.output_files, source_dir, explicit_ids=step.analyzer_ids, anchor=anchor,
+            spec,
+            outcome.output_files,
+            source_dir,
+            explicit_ids=step.analyzer_ids,
+            anchor=opts.anchor,
+            context=opts.parser_context,
         )
         acc.metrics.update(parsed.metrics)
         acc.paired_keys.update(parsed.paired_keys)

@@ -118,17 +118,21 @@ _KEY_PARAMETER_BYTES = 16384
 _PARAMETER_OVERRIDE_NOTE = "已由扩展参数覆盖，见运行参数"
 
 
-def _recorded_key_parameters(spec: Any, values: dict) -> dict:
+def _recorded_key_parameters(spec: Any, values: dict, *, facts: Any = None) -> dict:
     """Keep units with overridden windows; opaque command/config additions stay explicit."""
-    # An opaque addition (a native command line, a config fragment, a whole parameter file)
-    # may change any setting; a key_value hatch is projected into the values already.
+    from topdown_agent.service.result_checks.l4 import apply_l4_key_parameters
     opaque = [h.param for h in getattr(spec, "escape_hatches", ()) if h.style != "key_value"]
     if any(values.get(k) for k in (*opaque, "param_file")):
         return {"override_note": _PARAMETER_OVERRIDE_NOTE}
     keys = getattr(spec, "report_params", ())
     parameters = {k: values[k] for k in keys if k in values and values[k] is not None}
-    hook = getattr(spec, "key_parameters", None)
-    return hook(values, parameters) if hook is not None else parameters
+    return apply_l4_key_parameters(spec, parameters, facts)
+
+
+def _has_reported_settings(spec: Any, execution: dict) -> bool:
+    from topdown_agent.service.result_checks.l4 import has_l4_key_parameters
+    return bool(getattr(spec, "report_params", ()) or has_l4_key_parameters(spec)
+                or isinstance(execution.get("modifications"), dict))
 
 
 def _parameter_reuse(nodes: list, output_root: str, job_group_id: str) -> dict[str, str]:
@@ -212,7 +216,7 @@ async def key_run_parameters(
                     units[label] = (prior, True)
     groups: dict[str, dict] = {}
     for label, (node, reused) in units.items():
-        keys = getattr(known.get(getattr(node, "tool", None)), "report_params", ())
+        spec = known.get(getattr(node, "tool", None))
         if getattr(node, "status", None) != "COMPLETED":
             continue
         source = (await resolve_origin_safe(store, node)).node
@@ -221,14 +225,14 @@ async def key_run_parameters(
         meta = getattr(source, "metadata", None) or {}
         record = meta.get("param_record") if isinstance(meta.get("param_record"), dict) else {}
         execution = meta.get("execution") if isinstance(meta.get("execution"), dict) else {}
-        if not keys and not isinstance(execution.get("modifications"), dict):
+        if not _has_reported_settings(spec, execution):
             continue
         values = dict(record.get("effective") or {})
         adjusted = param_record.tool_adjustments(
             values, execution.get("params_effective"),
             getattr(known.get(source.tool), "param_defs", None) or (), record.get("overrides"))
         values.update({a["k"]: a["to"] for a in adjusted})
-        parameters = _recorded_key_parameters(known.get(node.tool), values)
+        parameters = _recorded_key_parameters(spec, values, facts=execution.get("facts"))
         modifications = execution.get("modifications")
         if parameters or isinstance(modifications, dict):
             row = {"step_id": str(label).split("[", 1)[0], "tool": node.tool, "parameters": parameters}
@@ -286,11 +290,11 @@ _LIBRARY_CHECK = (
 
 #: Result counts that say a cut was applied by their scope (the fact layer stamps it).
 _CUT_SCOPES = frozenset({"fdr_filtered", "evalue_cutoff"})
-#: Result keys whose count is already cut by the tool that writes it (DIA-NN's report and
-#: protein-group matrix, MaxQuant's proteinGroups) and so carries no scope.
+#: Result keys whose count is already cut by the tool that writes it (e.g. DIA report and
+#: protein-group matrices) and so carries no scope.
 _CUT_BY_THE_TOOL = frozenset({"precursors", "protein_groups"})
 #: The result counts that can show a cut. Everything else in a step's facts (spectra and
-#: feature counts, the FASTA, MSBooster's pin rows, quant tables ...) says nothing about
+#: feature counts, the FASTA, rescoring pin rows, quant tables ...) says nothing about
 #: whether the run was cut, so it is neither evidence of a cut nor of its absence.
 _RESULT_COUNTS = frozenset({"psm", "psm_fdr", "identifications", "proteoforms", "peptides",
                             "proteins"}) | _CUT_BY_THE_TOOL
@@ -298,8 +302,8 @@ _RESULT_COUNTS = frozenset({"psm", "psm_fdr", "identifications", "proteoforms", 
 
 def _has_a_cut(f: dict) -> bool:
     """Whether one step's facts hold a result count that was cut at an FDR or an E-value:
-    a scope naming the cut, a q-value count (``target_at_q``, Percolator's psm_fdr), or a
-    report the tool itself cuts (DIA-NN). A count with scope ``all_hits`` or none is not."""
+    a scope naming the cut, a q-value count (``target_at_q``, rescorer psm_fdr), or a
+    report the tool itself cuts. A count with scope ``all_hits`` or none is not."""
     for key in _RESULT_COUNTS:
         v = f.get(key)
         if not isinstance(v, dict):
@@ -375,8 +379,9 @@ async def input_changes_note(nodes: list, store: Any = None) -> str:
             # Whichever rescoring step reports that it fell back to default weights.
             pf = next((v for v in f.values() if isinstance(v, dict) and v.get("training_fallback")), {})
             if pf.get("training_fallback"):
+                from topdown_agent.service.role_labels import rescorer_label
                 out.append(
-                    "Percolator found no test-set PSM passing trainFDR after training" + (
+                    f"{rescorer_label()} found no test-set PSM passing trainFDR after training" + (
                         f" (training input {pf['positives']} positive, {pf['negatives']} negative PSMs)"
                         if "positives" in pf else "") +
                     " and reset to its default weights, so its results were not rescored by a trained "
@@ -520,9 +525,9 @@ async def unregistered_draft_registration_hint(
         tool = str(getattr(n, "tool", None) or "")
         if not tool or tool in TOOL_SPECS or tool in candidates or tool in replace_candidates:
             continue
-        if not (ws / toolpacks.WORKSPACE_SUBDIR / tool / "tool.yaml").is_file():
+        if toolpacks.find_user_pack_dir(ws / toolpacks.WORKSPACE_SUBDIR, tool) is None:
             continue
-        if any((rdir / tool / "tool.yaml").is_file() for rdir in reg_dirs):
+        if any(toolpacks.find_user_pack_dir(rdir, tool) is not None for rdir in reg_dirs):
             execution = (getattr(n, "metadata", None) or {}).get("execution")
             if isinstance(execution, dict) and execution.get("tool_origin") == "workspace":
                 replace_candidates.append(tool)

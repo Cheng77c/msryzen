@@ -14,7 +14,7 @@ import yaml
 
 from tests import _trust_doubles
 from tests.helpers.state import make_job_store, seed_thread
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent import run_wake
 from topdown_agent.agent.adapter import AgentAdapter
 from topdown_agent.agent.tools import build_agent_tools
@@ -42,8 +42,6 @@ class _FakeService:
 
 
 def _write_pack(root: Path, name: str) -> Path:
-    d = root / name
-    d.mkdir(parents=True, exist_ok=True)
     manifest = {
         "schema_version": 1,
         "name": name,
@@ -62,8 +60,7 @@ def _write_pack(root: Path, name: str) -> Path:
             "output": {"name": "{stem}.out", "flag": "-o"},
         },
     }
-    write_tool_yaml(d, yaml.safe_dump(manifest, sort_keys=False))
-    return d
+    return write_pack_from_legacy(root, manifest)
 
 
 @pytest_asyncio.fixture

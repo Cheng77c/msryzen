@@ -134,13 +134,14 @@ _READ_ONLY_OPS: set[str] = {
     "ptm_lookup.protocol",
     "convert_library.status",
     "visualize.status", "visualize.list", "visualize.open",
+    "register_toolpack.catalog", "register_toolpack.help", "register_toolpack.plan", "register_toolpack.detect",
 }
 
 
 def test_every_op_is_annotated_read_only_or_not():
     from topdown_agent.agent.tool_registry import OP_POLICY
     assert OP_POLICY["run_workflow.accept_and_continue"].risk == "low"
-    assert len(OP_POLICY) == 38
+    assert len(OP_POLICY) == 44
     assert OP_POLICY["run_workflow.resume"].risk == "low"
     assert _READ_ONLY_OPS <= set(OP_POLICY)
     for key, pol in OP_POLICY.items():

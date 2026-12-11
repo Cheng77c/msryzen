@@ -9,8 +9,9 @@
 import { getCycleStages } from "@/lib/sweep-api";
 import type { CycleStageOutput } from "@/lib/sweep-types";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useAutosearchT, type AutosearchKey } from "@/i18n/autosearch";
+import type { AutosearchKey, AutosearchT } from "@/i18n/autosearch";
 import { usePollingFetch } from "../hooks/use-polling-fetch";
+import { useAutosearchDeconv } from "./format";
 import { fmtNum, fmtValue, type TrialRow } from "./run-view";
 import { PairedText, ParamDiff, ToolTag, VerdictText } from "./trial-line";
 
@@ -39,7 +40,7 @@ export function CycleDetail({
   trials: TrialRow[];
   inProgress: boolean;
 }) {
-  const as = useAutosearchT();
+  const { as, deconvLabel } = useAutosearchDeconv();
   const { data: stages, settled } = usePollingFetch<CycleStageOutput[]>(
     () => getCycleStages(runId, cycleId),
     inProgress ? 5_000 : 600_000,
@@ -187,11 +188,11 @@ export function CycleDetail({
                 {t.pfmStd > 0 && <span>{as("as.detail.band", { v: fmtNum(Math.round(t.pfmStd * 10) / 10) })}</span>}
                 {t.costSeconds > 0 && <span>{as("as.dur.min", { m: Math.max(1, Math.round(t.costSeconds / 60)) })}</span>}
                 {t.reusedTopfd && <span>{as("as.trial.reused")}</span>}
-                {t.ranTopfd && <span>{as("as.trial.ranTopfd")}</span>}
+                {t.ranTopfd && <span>{as("as.trial.ranDeconv", { deconv: deconvLabel })}</span>}
                 {t.isIncumbent && <span className="text-foreground">{as("as.trial.incumbent")}</span>}
               </div>
               {t.verdict === "suspect_gain" && <span className="text-[12px] text-warning">{as("as.trial.suspectWhy")}</span>}
-              {t.verdict === "inert" && <span className="text-[12px] text-fg-subtle">{as("as.trial.inertWhy")}</span>}
+              {t.verdict === "inert" && <span className="text-[12px] text-fg-subtle">{as("as.trial.inertWhy", { deconv: deconvLabel })}</span>}
               {t.verdict === "failed" && t.note && <span className="text-[12px] text-danger">{t.note}</span>}
             </div>
           ))}
@@ -243,7 +244,7 @@ export function CycleDetail({
   );
 }
 
-function poolStatus(as: ReturnType<typeof useAutosearchT>, s: string): string {
+function poolStatus(as: AutosearchT, s: string): string {
   const known = ["selected", "pending", "duplicate", "noop", "invalid", "inactive", "spent"];
   return known.includes(s) ? as(`as.pool.${s}` as AutosearchKey) : s;
 }

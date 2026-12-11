@@ -30,14 +30,16 @@ class _StagedPaths(list):
         self.output_root = Path(output_root)
         self.manifest: dict[str, dict[str, Any]] = {}
         self.sources: list[Path] = []
+        self.param_overrides: dict[str, Any] = {}
 
-    def add(self, src: Path, target: Path) -> None:
+    def add(self, src: Path, target: Path, *, kind: str | None = None) -> None:
         if staging.is_source_itself(src, target):
             return
+        eff_kind = kind or _staged_kind(src, target)
         self.append(target)
         self.sources.append(src)
-        self.manifest.update(staging.manifest_of(self.output_root, target, kind=_staged_kind(src, target)))
-        staging.register_created(src, target, _staged_kind(src, target))
+        self.manifest.update(staging.manifest_of(self.output_root, target, kind=eff_kind))
+        staging.register_created(src, target, eff_kind)
 
     def delete(self, path: Path) -> None:
         staging.remove_staged(path, output_root=self.output_root, sources=self.sources, manifest=self.manifest)
@@ -242,6 +244,8 @@ def _match_input_slot(spec: ToolSpec, ispec: InputSpec) -> InputRole | None:
     name = Path(ispec.path).name.lower()
     best: tuple[int, bool, InputRole] | None = None
     for slot in slots:
+        if (slot.as_ or "").startswith("param:"):
+            continue
         matched = [len(ext) for ext in slot.extensions if name.endswith(ext.lower())]
         if not matched:
             continue
@@ -255,7 +259,7 @@ def _match_input_slot(spec: ToolSpec, ispec: InputSpec) -> InputRole | None:
 
 
 def _input_placement(spec: ToolSpec, ispec: InputSpec) -> tuple[str, str | None]:
-    """Return ``(placement, effective_copy_reason)`` with ``placement`` in ``link | copy | path``."""
+    """Return ``(placement, effective_copy_reason)`` with ``placement`` in ``link | copy | real | path``."""
     slot = _match_input_slot(spec, ispec)
     slot_reason = slot.copy_reason if slot is not None else None
     slot_place = slot.place if slot is not None else "link"
@@ -266,6 +270,8 @@ def _input_placement(spec: ToolSpec, ispec: InputSpec) -> tuple[str, str | None]
         or getattr(spec, "copy_reason", None) in ("modifies_inputs", "resolves_links")
     ):
         return "copy", reason
+    if slot is not None and slot_place == "real":
+        return "real", reason
     if getattr(spec, "keeps_input_directories", False) or slot_place == "path":
         return "path", reason
     return "link", reason
@@ -311,7 +317,7 @@ def _same_name_subdirs(spec: ToolSpec, input_specs: tuple[InputSpec, ...], stage
     have staged (``staged_input_indexes``, ``writes_beside_inputs``) is staged directly into the
     node directory so products named after it land there, so two of those with one name are
     still refused; so are the inputs of a tool that reads what lies beside them
-    (``keeps_input_directories``: abacus, a report's ``.meta``).
+    (``keeps_input_directories``: e.g. tools reading sibling ``.meta``).
     Returns ``{input index: "<key>/<own name>"}`` (relative to ``.staging-inputs``) for each
     undeclared input from a source directory that takes part in such a clash. The key is that
     directory's own name (TMT-Integrator names an experiment after it); every distinct name is
@@ -584,34 +590,26 @@ def _prepare_inputs(
     run_id: str | None = None,
     **opts: Any,
 ) -> tuple[tuple[Path, ...], list[Path]]:
-    """Stage inputs into output_root and return (prepared_paths, staged_paths).
-
-    Two staging mechanisms, applied in order:
-    1. staged_input_indexes — PRIMARY convention: stage by position.
-    2. staged_as on InputSpec — explicit rename: stage with the declared target name.
-
-    Both use one naming rule (``_staging_name``): the declared ``staged_as``,
-    else the source file name. Two different files that share a portable key
-    (``name_key``) in ``output_root`` raise ``StagedNameClash`` before linking.
-
-    ``cancel`` is the run's cancel flag: checked before each input and between
-    the chunks of a large copy. On a cancel everything staged so far is removed
-    and :class:`StagingCancelled` is raised — the caller has not opened a log
-    file or spawned anything yet.
-    """
+    """Stage positional and ``as: param:*`` ``place: real`` inputs into ``output_root``."""
     src_before: dict[str, Any] | None = opts.pop("src_before", None)
     workspace_root: str | Path | None = opts.pop("workspace_root", None)
+    runtime_params: dict[str, Any] | None = opts.pop("runtime_params", None)
     if opts:
         raise TypeError(f"_prepare_inputs() got unexpected keyword argument(s): {', '.join(sorted(opts))}")
     if workspace_root is not None and workspace_root not in beneath_io._ACTIVE_ANCHOR.get():
         return beneath_io.call_with_anchor(
             workspace_root, _prepare_inputs, spec, input_specs, output_root, cancel, run_id,
-            src_before=src_before, workspace_root=workspace_root,
+            src_before=src_before, workspace_root=workspace_root, runtime_params=runtime_params,
         )
+    from . import stage as _stage
+
+    param_items, param_sources = _stage.collect_real_param_slots(spec, runtime_params, workspace_root)
     staged = _StagedPaths(output_root)
     entries: list[dict[str, Any]] = []
-    staged.sources = [Path(i.path) for i in input_specs]
-    _validate_staging_sources(staged.sources, output_root, workspace_root)
+    pos_sources = [Path(i.path) for i in input_specs]
+    staged.sources = pos_sources + param_sources
+    _validate_staging_sources(pos_sources, output_root, workspace_root)
+    _stage.validate_param_sources(param_sources, output_root, workspace_root)
     skipped = _reap_stale_staging(output_root, run_id, staged.sources, workspace_root) if run_id else {}
     staging.take_method()
 
@@ -669,14 +667,19 @@ def _prepare_inputs(
     }
     pending = [prepared[i] for i in sorted(copy_indexes) if i < len(prepared)]
 
+    staged_by_key: dict[str, Path] = {}
+    param_updates: dict[str, Any] = {}
     try:
+        _stage.claim_in_output_inputs(prepared, staged_indexes, output_root, claim, staged_by_key)
         for index in sorted(staged_indexes):
             if index >= len(prepared):
                 continue
             src = prepared[index]
             item_mode = placements[index]
             is_copy = item_mode == "copy"
-            if src.parent == output_root and not is_copy:
+            if src.parent == output_root and not is_copy and not (item_mode == "real" and staging._link(src)):
+                claim(src.name, src)
+                staged_by_key[name_key(src.name)] = src
                 continue
             has_declared_name = bool(input_specs[index].staged_as) and index not in own_dirs
             if has_declared_name and index not in explicit_indexes and not src.exists():
@@ -684,32 +687,36 @@ def _prepare_inputs(
             if _cancelled(cancel):
                 raise StagingCancelled(f"cancelled before staging {src.name}")
             if index in own_dirs:
-                name = private_name(own_dirs[index])       # Its own subdirectory
+                name = private_name(own_dirs[index])
                 claim(name, src)
             else:
                 name = _staging_name(src, input_specs[index].staged_as)
                 claim(name, src)
                 name = isolated_name(src, name, is_copy=is_copy)
-                claim(name, src)            # the isolated place must not be a same-named input's
+                claim(name, src)
             if is_copy:
                 staging.check_space(pending, output_root)
                 pending.remove(src) if src in pending else None
-            if has_declared_name and name == input_specs[index].staged_as:
-                staged_path = _stage_with_name(
-                    src, output_root, name,
-                    staging_mode=item_mode, cancel=cancel, ledger=staged,
+            is_declared = has_declared_name and name == input_specs[index].staged_as
+            real_kind: str | None = None
+            if item_mode == "real":
+                kind_tag = "private" if index in own_dirs else ("staged_as" if is_declared else "default")
+                staged_path, real_kind = _stage.stage_real_input(
+                    src, output_root, name=name, name_kind=kind_tag, cancel=cancel, ledger=staged,
                 )
+            elif is_declared:
+                staged_path = _stage_with_name(src, output_root, name, staging_mode=item_mode, cancel=cancel, ledger=staged)
             else:
-                staged_path = _stage_input_path(
-                    src, output_root,
-                    staging_mode=item_mode,
-                    cancel=cancel, name=name, ledger=staged,
-                )
+                staged_path = _stage_input_path(src, output_root, staging_mode=item_mode, cancel=cancel, name=name, ledger=staged)
             prepared[index] = staged_path
-            if staging.is_source_itself(src, staged_path):
-                continue            # in place: nothing was staged, nothing to record or clean up
-            staged.add(src, staged_path)
+            staged_by_key[name_key(name)] = staged_path
+            if real_kind == "in_place" or staging.is_source_itself(src, staged_path):
+                continue
+            staged.add(src, staged_path, kind=real_kind)
             record(src, staged_path, item_mode)
+        if param_items:
+            hooks = _stage._ParamStageHooks(claim, record, staged_by_key, cancel, staged)
+            param_updates = _stage.stage_real_param_slots(param_items, output_root, hooks)
     except StagedNameClash as exc:
         failures = []
         _clean_staged(staged, failures)
@@ -719,22 +726,16 @@ def _prepare_inputs(
         if why:
             raise StagedNameClash(f"{exc} ({why})") from None
         raise
-    except (StagingCancelled, staging.StagingNoSpace) as exc:
+    except (StagingCancelled, staging.StagingNoSpace, OSError, shutil.Error) as exc:
         failures = []
         _clean_staged(staged, failures)
         for failure in failures:
             exc.add_note(failure)
-        raise
-    except (OSError, shutil.Error) as exc:
-        # Any failure while staging: what this call already staged goes too, so no half-set stays.
-        failures = []
-        _clean_staged(staged, failures)
-        for failure in failures:
-            exc.add_note(failure)
-        if staging.is_out_of_space(exc):
+        if not isinstance(exc, (StagingCancelled, staging.StagingNoSpace)) and staging.is_out_of_space(exc):
             raise staging.StagingNoSpace(f"暂存输入时磁盘空间用尽，已清掉已复制的部分：{exc}") from exc
         raise
 
+    staged.param_overrides = param_updates
     return tuple(prepared), staged
 
 

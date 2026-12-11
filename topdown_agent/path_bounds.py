@@ -17,6 +17,7 @@ import logging
 import ntpath
 import os
 import re
+import sys
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -123,11 +124,17 @@ def str_within(root: str, candidate: str, *, windows: bool | None = None) -> boo
     return ck == rk or ck.startswith(rk + sep)
 
 
+def _resolve_bound(path: str | os.PathLike[str]) -> Path:
+    if sys.platform == "win32" and os.name == "nt":
+        return resolve_windows_path(path)
+    return Path(path).resolve()
+
+
 def is_within(root: str | os.PathLike, candidate: str | os.PathLike) -> bool:
     """True when ``candidate`` resolves to ``root`` itself or something under it."""
     try:
-        r = Path(root).resolve()
-        c = Path(candidate).resolve()
+        r = _resolve_bound(root)
+        c = _resolve_bound(candidate)
     except (OSError, RuntimeError, ValueError):
         return False
     if _is_unc(c) and not _is_unc(r):
@@ -141,7 +148,7 @@ def contains_resolved(root: str | os.PathLike, real: str | os.PathLike) -> bool:
     swapped in after the open and judge a different file than the one held, so only
     ``root`` is resolved."""
     try:
-        r = Path(root).resolve()
+        r = _resolve_bound(root)
     except (OSError, RuntimeError, ValueError):
         return False
     c = Path(real)
@@ -158,7 +165,7 @@ def resolve_within(root: str | os.PathLike, candidate: str | os.PathLike,
     if not is_within(root, candidate):
         logger.info("%s %s is outside %s", what, candidate, root)
         raise PathBoundsError(f"{what} is outside the allowed directory", what)
-    return Path(candidate).resolve()
+    return _resolve_bound(candidate)
 
 
 # ── P0-11 (session deletion) additions ───────────────────────────────────────
@@ -176,7 +183,7 @@ def resolve_within(root: str | os.PathLike, candidate: str | os.PathLike,
 import stat
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 
 def is_link_or_junction(path: str | os.PathLike) -> bool:
@@ -191,6 +198,88 @@ def is_link_or_junction(path: str | os.PathLike) -> bool:
         return False
 
 
+def strip_win_prefix(resolved: str, *, had_prefix: bool = False) -> str:
+    if had_prefix or not resolved.startswith("\\\\?\\"):
+        return resolved
+    if resolved[:8].upper() == "\\\\?\\UNC\\":
+        return "\\\\" + resolved[8:]
+    return resolved[4:]
+
+
+def _follow_win_link(
+    cur: str, tail: str, is_link_fn: Callable[[str], bool],
+    readlink_fn: Callable[[str], str], seen: set[str],
+) -> str | None:
+    if not is_link_fn(cur):
+        return None
+    key = ntpath.normcase(cur)
+    if key in seen or len(seen) >= 40:
+        raise RuntimeError("Symlink loop")
+    seen.add(key)
+    try:
+        target = strip_win_prefix(readlink_fn(cur))
+    except OSError:
+        return None
+    if ntpath.isabs(target):
+        joined = ntpath.join(target, tail) if tail else target
+    else:
+        parent = ntpath.split(cur)[0]
+        joined = ntpath.join(parent, target, tail) if tail else ntpath.join(parent, target)
+    return ntpath.normpath(joined)
+
+
+def _resolve_windows_abs(
+    text: str,
+    *,
+    finalpath_fn: Callable[[str], str] | None = None,
+    is_link_fn: Callable[[str], bool] | None = None,
+    readlink_fn: Callable[[str], str] | None = None,
+) -> Path:
+    """Resolve an already-absolute Windows path without calling os.getcwd()."""
+    if finalpath_fn is None:
+        import nt
+        nt_api: Any = nt
+        finalpath_fn = nt_api._getfinalpathname
+    link_check = is_link_or_junction if is_link_fn is None else is_link_fn
+    read_link = os.readlink if readlink_fn is None else readlink_fn
+    norm = ntpath.normpath(text)
+    had_prefix = norm.startswith("\\\\?\\")
+    cur, tail = norm, ""
+    seen: set[str] = set()
+    while cur:
+        try:
+            resolved = finalpath_fn(cur)
+            full = ntpath.join(resolved, tail) if tail else resolved
+            return Path(strip_win_prefix(full, had_prefix=had_prefix))
+        except OSError:
+            next_cur = _follow_win_link(cur, tail, link_check, read_link, seen)
+            if next_cur is not None:
+                cur, tail = next_cur, ""
+                continue
+            parent, name = ntpath.split(cur)
+            if not name or parent == cur:
+                fallback = ntpath.join(cur, tail) if tail else cur
+                return Path(strip_win_prefix(fallback, had_prefix=had_prefix))
+            tail = ntpath.join(name, tail) if tail else name
+            cur = parent
+    fallback = ntpath.join(cur, tail) if tail else (cur or norm)
+    return Path(strip_win_prefix(fallback, had_prefix=had_prefix))
+
+
+def resolve_windows_path(path: str | os.PathLike[str]) -> Path:
+    """Resolve a Windows path (absolute or relative) while detecting symlink loops."""
+    raw = os.fspath(path)
+    text = raw if ntpath.isabs(raw) else os.path.abspath(raw)
+    return _resolve_windows_abs(text)
+
+
+def _resolve_no_cwd(path: str | os.PathLike[str]) -> Path:
+    p = Path(path)
+    if os.name == "nt" and p.is_absolute():
+        return _resolve_windows_abs(os.fspath(p))
+    return p.resolve()
+
+
 def is_within_nofollow(root: str | os.PathLike, path: str | os.PathLike, *,
                        allow_root: bool = False) -> bool:
     """True when ``path`` lies under ``root`` judging by its *parent* directory.
@@ -200,11 +289,16 @@ def is_within_nofollow(root: str | os.PathLike, path: str | os.PathLike, *,
     is judged by where the link sits, not by where it points. ``path`` equal to
     ``root`` is refused unless ``allow_root``."""
     try:
-        r = Path(root).resolve()
-        lexical = Path(os.path.abspath(os.fspath(path)))   # collapses '..', no resolve
+        r = _resolve_no_cwd(root)
+        p_obj = Path(path)
+        lexical = (
+            Path(ntpath.normpath(os.fspath(p_obj)))
+            if os.name == "nt" and p_obj.is_absolute()
+            else Path(os.path.abspath(os.fspath(path)))
+        )
         if lexical.name in ("", ".", ".."):
             return False
-        candidate = lexical.parent.resolve() / lexical.name
+        candidate = _resolve_no_cwd(lexical.parent) / lexical.name
     except (OSError, RuntimeError, ValueError):
         return False
     if _is_unc(candidate) and not _is_unc(r):
@@ -242,33 +336,55 @@ def _remove_link(p: str) -> None:
         os.rmdir(p)          # a Windows directory symlink / junction goes through rmdir
 
 
-def _unlink_ignoring_readonly(p: str) -> bool:
+def _win_unlink_kernel32(*, windll: Any = None) -> Any:
+    """Return ``kernel32`` with explicit 64-bit HANDLE ctypes signatures configured."""
+    import ctypes
+
+    loader = ctypes.WinDLL if windll is None else windll
+    k32 = loader("kernel32", use_last_error=True)
+    k32.CreateFileW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+        ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+    ]
+    k32.CreateFileW.restype = ctypes.c_void_p
+    k32.SetFileInformationByHandle.argtypes = [
+        ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32,
+    ]
+    k32.SetFileInformationByHandle.restype = ctypes.c_int
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    k32.CloseHandle.restype = ctypes.c_int
+    return k32
+
+
+def _unlink_ignoring_readonly(p: str, *, kernel: Any = None) -> bool:
     """Windows only: delete ``p`` although it has the read-only attribute, WITHOUT touching
     the attribute (FILE_DISPOSITION_FLAG_IGNORE_READONLY_ATTRIBUTE, Windows 10 1809+).
     Needed for a hard-linked staged input: the attribute is shared with the user's raw
     file. False elsewhere, or when the flag is not supported (the caller then leaves the
     file queued rather than change the shared attribute)."""
-    if os.name != "nt":
+    if os.name != "nt" and kernel is None:
         return False
-    try:                                                   # pragma: no cover - Windows only
-        import ctypes
-        from ctypes import wintypes
+    import ctypes
 
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        DELETE, SHARE_ALL, OPEN_EXISTING = 0x10000, 0x7, 3
-        FLAGS = 0x00200000 | 0x02000000                    # OPEN_REPARSE_POINT | BACKUP_SEMANTICS
-        k32.CreateFileW.restype = wintypes.HANDLE
-        h = k32.CreateFileW(p, DELETE, SHARE_ALL, None, OPEN_EXISTING, FLAGS, None)
-        if h in (None, wintypes.HANDLE(-1).value):
+    try:
+        from topdown_agent.platform_layer.fs import win_extended_path
+
+        k32 = _win_unlink_kernel32() if kernel is None else kernel
+        raw = win_extended_path(p if ntpath.isabs(p) else os.path.abspath(p))
+        delete_access, share_all, open_existing = 0x10000, 0x7, 3
+        flags = 0x00200000 | 0x02000000                    # OPEN_REPARSE_POINT | BACKUP_SEMANTICS
+        invalid_handle = ctypes.c_void_p(-1).value
+        h = k32.CreateFileW(raw, delete_access, share_all, None, open_existing, flags, None)
+        if h in (None, invalid_handle):
             return False
         try:
-            # FILE_DISPOSITION_INFO_EX { DWORD Flags }: DELETE | POSIX_SEMANTICS | IGNORE_READONLY_ATTRIBUTE
-            info = wintypes.DWORD(0x1 | 0x2 | 0x10)
-            ok = k32.SetFileInformationByHandle(h, 21, ctypes.byref(info), ctypes.sizeof(info))  # FileDispositionInfoEx
+            # FILE_DISPOSITION_INFO_EX { ULONG Flags }: DELETE | POSIX_SEMANTICS | IGNORE_READONLY_ATTRIBUTE
+            info = ctypes.c_uint32(0x1 | 0x2 | 0x10)
+            ok = k32.SetFileInformationByHandle(h, 21, ctypes.byref(info), ctypes.sizeof(info))
             return bool(ok)
         finally:
             k32.CloseHandle(h)
-    except Exception:  # noqa: BLE001
+    except (OSError, AttributeError, ValueError, ctypes.ArgumentError):
         return False
 
 

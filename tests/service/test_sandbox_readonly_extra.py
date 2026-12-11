@@ -245,8 +245,7 @@ async def test_tool_runner_forwards_workspace_for_selected_paths(tmp_path, monke
                "printf created > ordinary.txt"]
     spec = ToolSpec(name="msconvert", default_binary="/bin/sh", version="0",
                     supported_input_extensions=(), param_defs={}, expected_output_patterns=(),
-                    build_command=lambda _p, _i, _out: command,
-                    hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda _i, _p: None})
+                    build_command=lambda _p, _i, _out: command)
     result = await run_tool_process(spec, (), out,
                                     {"binary_path": "/bin/sh", "_workspace_root": str(ws)},
                                     ToolServiceConfig())
@@ -282,8 +281,7 @@ async def test_readonly_extra_rejects_comma_separated_values(tmp_path, monkeypat
     monkeypatch.setattr(toolsandbox, "should_sandbox", lambda _spec: (True, "invalid-env"))
     spec = ToolSpec(name="msconvert", default_binary="/bin/sh", version="0",
                     supported_input_extensions=(), param_defs={}, expected_output_patterns=(),
-                    build_command=lambda _p, _i, _out: ["/bin/true"],
-                    hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda _i, _p: None})
+                    build_command=lambda _p, _i, _out: ["/bin/true"])
     result = await run_tool_process(spec, (), ws / "jobs" / "run",
                                     {"binary_path": "/bin/sh", "_workspace_root": str(ws)},
                                     ToolServiceConfig())
@@ -347,8 +345,7 @@ mkdir -p results && printf ok > results/out.txt && echo EXECUTED
                    "printf created > ordinary.txt"]
         spec = ToolSpec(name="msconvert", default_binary="/bin/sh", version="0",
                         supported_input_extensions=(), param_defs={}, expected_output_patterns=(),
-                        build_command=lambda _p, _i, _out: command,
-                        hooks={"parse_progress": lambda *_a: None, "validate_inputs": lambda _i, _p: None})
+                        build_command=lambda _p, _i, _out: command)
         result = await run_tool_process(spec, (), ws,
                                         {"binary_path": "/bin/sh", "_workspace_root": str(ws)},
                                         ToolServiceConfig())

@@ -1,0 +1,130 @@
+id: pbfgen
+label: PbfGen
+summary: Convert raw data to the InformedProteomics .pbf format
+family:
+- top-down
+- convert
+binary:
+  under:
+    root: informed_proteomics
+    path: PbfGen.exe
+  launcher: wine
+supported_input_extensions:
+- .raw
+- .mzML
+inputs:
+- role: spectra
+  extensions:
+  - .raw
+  required: false
+  type: raw
+  derive:
+    name: input_0
+    match:
+    - - .raw
+    - - .mzml
+      - .mzxml
+    missing: feature
+- role: spectra_mzml
+  extensions:
+  - .mzML
+  required: false
+  type: mzml
+positional_roles:
+- spectra
+input_rules:
+  count:
+    exact: 1
+    message: pbfgen requires exactly one input file
+  collect: true
+  reject_unmatched:
+    message: 'unsupported extension: {suffix_lower}'
+  groups:
+  - group: spectra
+    count:
+      min: 1
+outputs:
+- pattern: '*.pbf'
+  type: pbf
+  required: true
+  reuse_ok: true
+params:
+- name: start_scan
+  type: int
+  core: true
+  min: -1
+  description: Start scan number (negative or omitted = no limit)
+- name: end_scan
+  type: int
+  core: true
+  min: -1
+  description: End scan number (negative or omitted = no limit)
+- name: param_file
+  type: str
+  description: Optional PRISM-style INI parameter file
+- name: extra_cmdline
+  type: str
+  default: ''
+  description: 'Escape hatch: extra PbfGen arguments appended verbatim (shell-quoted). Use the ''key=value'' form for any
+    absolute path — PRISM parses a leading ''/'' as a flag.'
+viewer:
+  adaptable: false
+facts:
+  source_spectra:
+    kind: input_spectra
+analysis:
+  analyzers:
+  - analyzer: pbf_file
+    file: .pbf
+run:
+  form: steps
+  kind: steps
+  steps:
+    inputs:
+      spectra:
+        suffixes:
+        - .raw
+        - .mzML
+        required: true
+    steps:
+    - args:
+      - launcher
+      - binary
+      - attach:-i=:input:spectra
+      - attach:-o=:output_dir
+      - present:-start=int:start_scan
+      - present:-end=int:end_scan
+      - attach:-ParamFile=:nonempty:str:param_file
+      - extra:extra_cmdline
+platform_overrides:
+  win-64:
+    binary:
+      launcher: null
+    resources:
+      wine: null
+extra:
+  param: extra_cmdline
+  style: argv
+resources:
+  progress:
+    tty: true
+    patterns:
+    - regex: Writing\s+[^,]+,\s*(?P<percent>\d+(?:\.\d+)?)\s*%\s*complete
+  wine:
+    path_limit: 259
+exit:
+  known_failures:
+  - pattern: mono-mmap-windows\.c:\d+, condition `aligned' not met
+    note: 'Wine''s Mono runtime cannot map memory this large (reproduced outside the service: a 99 MB .pbf runs, a 4.9 GB
+      .pbf from a 1.6 GB mzML asserts while caching MS1 peaks). This is a runtime limit, not a data or parameter problem;
+      FLASHDeconv deconvolutes the same MS1 data natively.'
+  exit_code_is_hash: true
+dag:
+  fanout:
+    auto_inputs: true
+    with_upstream: true
+  reuse:
+    completed_runs: true
+    blocked_by_params:
+    - param_file
+    - extra_cmdline

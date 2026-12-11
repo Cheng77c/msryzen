@@ -6,7 +6,7 @@ Match MS/MS spectra to peptide sequences by database search (or spectral-library
 ## Prerequisites
 ```bash
 pip install pyopenms pandas numpy
-# CLI engines: comet, msfragger, sage, MSGFPlus; rescoring: percolator, mokapot
+# CLI engines: comet, msfragger, tool:sage, MSGFPlus; rescoring: tool:percolator, mokapot
 # R alternative: BiocManager::install(c("mzID", "mzR", "PSMatch"))
 ```
 
@@ -15,7 +15,7 @@ Tell your AI agent what you want to do:
 - "Run a concatenated target-decoy database search on my mzML against UniProt human"
 - "Configure trypsin with 2 missed cleavages, 10 ppm precursor and 0.02 Da fragment tolerance"
 - "Annotate decoys and filter PSMs to 1% FDR with a proper q-value"
-- "Rescore my Sage results with mokapot to gain IDs at the same FDR"
+- "Rescore my tool:sage results with mokapot to gain IDs at the same FDR"
 - "Explain why my PEP <= 0.01 cutoff kept so many fewer peptides than q <= 0.01"
 
 ## Example Prompts
@@ -35,7 +35,7 @@ Tell your AI agent what you want to do:
 
 > "Compute q-values from this PSM table assuming a concatenated competition search"
 
-> "Rescore the search with Percolator and report the ID gain at q <= 0.01"
+> "Rescore the search with tool:percolator and report the ID gain at q <= 0.01"
 
 ### Results Processing
 > "Read the mzIdentML output in R and filter to 1% FDR"
@@ -47,7 +47,7 @@ Tell your AI agent what you want to do:
 2. Configure search parameters (enzyme, missed cleavages, precursor/fragment tolerances, fixed/variable mods).
 3. Run the database or spectral-library search and produce scored PSMs.
 4. Annotate targets vs decoys, then estimate q-values by target-decoy competition.
-5. Optionally rescore with Percolator/mokapot to boost IDs at the same FDR.
+5. Optionally rescore with tool:percolator/mokapot to boost IDs at the same FDR.
 6. Filter to 1% peptide FDR on q-value, remove decoys, and report identification statistics.
 7. Hand protein grouping and protein-level FDR to protein-inference.
 

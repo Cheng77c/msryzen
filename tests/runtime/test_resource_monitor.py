@@ -108,6 +108,61 @@ def test_list_agent_processes_runs_without_error():
     assert isinstance(rows, list)
 
 
+def test_list_agent_processes_reads_from_registry_specs(monkeypatch):
+    """Registered executable stems match case-insensitively; generic launchers and jars are ignored."""
+    from types import SimpleNamespace
+
+    fake_specs = {
+        "custom-conv": SimpleNamespace(
+            name="custom-conv",
+            binary_program=None,
+            binary_under=("suite", "CustomConv.exe"),
+            default_binary="/opt/suite/CustomConv.exe",
+        ),
+        "native-search": SimpleNamespace(
+            name="native-search",
+            binary_program="NativeSearch",
+            binary_under=None,
+            default_binary="NativeSearch",
+        ),
+        "jar-tool": SimpleNamespace(
+            name="jar-tool",
+            binary_program=None,
+            binary_under=("suite", "Tool-1.0.jar"),
+            default_binary="/opt/suite/Tool-1.0.jar",
+        ),
+        "java-wrapper": SimpleNamespace(
+            name="java-wrapper",
+            binary_program="java",
+            binary_under=None,
+            default_binary="java",
+        ),
+    }
+
+    def _fake_proc(pid: int, name: str):
+        info = {
+            "pid": pid,
+            "name": name,
+            "cpu_percent": 12.5,
+            "memory_info": SimpleNamespace(rss=10 * 1024**2),
+        }
+        return SimpleNamespace(info=info)
+
+    monkeypatch.setattr(
+        rm.psutil,
+        "process_iter",
+        lambda attrs=None: [
+            _fake_proc(101, "CustomConv.exe"),
+            _fake_proc(102, "nativesearch"),
+            _fake_proc(103, "java"),
+            _fake_proc(104, "Tool-1.0.jar"),
+            _fake_proc(105, "unrelated-daemon"),
+        ],
+    )
+    rows = rm.list_agent_processes(specs=fake_specs)
+    assert [(r["pid"], r["tool"]) for r in rows] == [(101, "customconv"), (102, "nativesearch")]
+
+
 def test_configure_is_idempotent(tmp_path: Path):
     a = rm.configure(output_dir=tmp_path)
     b = rm.configure(output_dir=tmp_path / "other")

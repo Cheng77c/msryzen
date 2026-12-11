@@ -81,6 +81,8 @@ def run_conda_unpack(env_dir: Path, *, home: Path | None = None, python_bin: Pat
             env=clean_env,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=_CONDA_UNPACK_TIMEOUT_S,
             check=False,
         )

@@ -7,19 +7,13 @@ import {
 } from "@/lib/tool-registry/registry";
 import { getDefaultParams, getToolSchema } from "./schema-loader";
 
-const BUNDLED = [
-  "msconvert", "topfd", "toppic", "flashdeconv", "pbfgen", "promex",
-  "mspathfindert", "msfragger-closed", "percolator", "philosopher-database",
-  "philosopher-report", "ionquant",
-] as const;
-
-const WS_DEMO: ToolDetail = {
+const USER_PACK_DEMO: ToolDetail = {
   name: "ws-demo",
   label: "WS Demo",
   summary: "",
   family: ["bottom-up", "database"],
   version: "1.0",
-  origin: "workspace",
+  origin: "user",
   available: true,
   unavailable_reason: null,
   multi_parent: "single",
@@ -29,46 +23,75 @@ const WS_DEMO: ToolDetail = {
     type: "object",
     properties: {
       mode: { type: "string", enum: ["a", "b"], default: "a", description: "mode" },
-      threads: { type: "integer", default: 1, primary: true, description: "threads" },
+      threads: {
+        type: "integer",
+        default: 1,
+        minimum: 1,
+        maximum: 16,
+        primary: true,
+        description: "threads",
+      },
+      fdr: {
+        type: "number",
+        default: 0.01,
+        exclusiveMinimum: 0,
+        maximum: 1,
+        description: "fdr cutoff",
+      },
+      extra_cmdline: {
+        type: "string",
+        default: "",
+        description: "extra native flags",
+      },
     },
     additionalProperties: false,
   },
   core_params: ["threads"],
+  escape_hatches: [{ param: "extra_cmdline", style: "argv" }],
 };
 
 describe("schema-loader", () => {
   afterEach(() => resetToolRegistry());
 
-  it("with an empty registry cache the 12 bundled tools read exactly as before", () => {
-    const out = Object.fromEntries(
-      BUNDLED.map((t) => {
-        const s = getToolSchema(t);
-        return [t, { title: s.title, fields: s.fields, defaults: getDefaultParams(t) }];
-      }),
-    );
-    expect(out).toMatchSnapshot();
+  it("returns null when the tool is absent from the registry cache (no bundled fallback)", () => {
+    expect(getToolSchema("topfd")).toBeNull();
+    expect(getToolSchema("msconvert")).toBeNull();
+    expect(getToolSchema("unknown-tool")).toBeNull();
+    expect(getDefaultParams("topfd")).toEqual({});
   });
 
-  it("a workspace pack's schema comes from the registry cache, core params first", () => {
-    schemaCache.set("ws-demo", WS_DEMO);
+  it("reads a user pack schema from the registry cache with core params first, ranges, and hatches", () => {
+    schemaCache.set("ws-demo", USER_PACK_DEMO);
     const s = getToolSchema("ws-demo");
-    expect(s.fields.map((f) => [f.name, f.primary])).toEqual([
+    expect(s).not.toBeNull();
+    expect(s!.fields.map((f) => [f.name, f.primary])).toEqual([
       ["threads", true],
       ["mode", false],
+      ["fdr", false],
+      ["extra_cmdline", false],
     ]);
-    expect(s.fields[1]).toMatchObject({ kind: "string_enum", enum: ["a", "b"] });
-    expect(getDefaultParams("ws-demo")).toEqual({ threads: 1, mode: "a" });
+    expect(s!.fields[0]).toMatchObject({ kind: "integer", minimum: 1, maximum: 16 });
+    expect(s!.fields[1]).toMatchObject({ kind: "string_enum", enum: ["a", "b"] });
+    expect(s!.fields[2]).toMatchObject({ kind: "number", exclusiveMinimum: 0, maximum: 1 });
+    expect(s!.escapeHatches).toEqual([{ param: "extra_cmdline", style: "argv" }]);
+    expect(getDefaultParams("ws-demo")).toEqual({
+      threads: 1,
+      mode: "a",
+      fdr: 0.01,
+      extra_cmdline: "",
+    });
   });
 
-  it("a cached registry schema wins over the bundled one; clearing it falls back", () => {
+  it("clearing the registry cache removes the schema rather than falling back to bundled copies", () => {
     schemaCache.set("topfd", {
-      ...WS_DEMO,
+      ...USER_PACK_DEMO,
       name: "topfd",
       params_schema: { properties: { only_this: { type: "boolean", default: true } } },
       core_params: [],
+      escape_hatches: [],
     });
-    expect(getToolSchema("topfd").fields.map((f) => f.name)).toEqual(["only_this"]);
+    expect(getToolSchema("topfd")?.fields.map((f) => f.name)).toEqual(["only_this"]);
     resetToolRegistry();
-    expect(getToolSchema("topfd").fields.length).toBeGreaterThan(1);
+    expect(getToolSchema("topfd")).toBeNull();
   });
 });

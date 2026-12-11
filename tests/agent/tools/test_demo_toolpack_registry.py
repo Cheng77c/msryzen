@@ -2,11 +2,10 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-import yaml
 
 from tests.agent.tools.test_register_toolpack import PACK
 from tests.helpers.state import make_thread_store, state_env
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.agent import approval, goal, permissions
 from topdown_agent.agent.tools import toolpack
 from topdown_agent.service import registry, tool_catalog, tool_settings, trust, user_packs
@@ -37,9 +36,7 @@ async def sessions(tmp_path, monkeypatch):
 
 
 def draft(workspace: Path, name: str, label: str) -> None:
-    path = workspace / ".msryzen" / "toolpacks" / name
-    path.mkdir(parents=True)
-    write_tool_yaml(path, yaml.safe_dump({**PACK, "name": name, "label": label}, sort_keys=False))
+    write_pack_from_legacy(workspace / ".msryzen" / "toolpacks", {**PACK, "name": name, "label": label}, suite=name)
 
 
 def snapshot(root: Path) -> dict[str, bytes]:

@@ -19,6 +19,7 @@ from fastapi.responses import JSONResponse
 from topdown_agent.api.deps import allowed_read_roots, get_job_store, get_sweep_manager, get_thread_store
 from topdown_agent.api.workspace_file import _handle_path
 from topdown_agent.path_bounds import PathBoundsError, check_ident, check_path_text, contains_resolved, str_within
+from topdown_agent.platform_layer import fd as fd_helpers
 from topdown_agent.runtime import run_table
 from topdown_agent.runtime.models import TERMINAL_STATES
 from topdown_agent.runtime.run_naming import group_dirname
@@ -154,9 +155,7 @@ def _read_log_sync(
         real = classify(str(path), ctx, purpose="read") if ctx else resolve_host(path)
         if not str_within(str(base), str(real)):
             return JSONResponse({"error": "log is outside the run directory"}, status_code=403)
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-        fd = os.open(real, flags)
-        with os.fdopen(fd, "rb", buffering=0) as fh:
+        with fd_helpers.open_shared_read(real, buffering=0) as fh:
             info = os.fstat(fh.fileno())
             named = os.stat(real)
             if ((info.st_dev, info.st_ino) != (named.st_dev, named.st_ino)
@@ -479,9 +478,7 @@ def _authorized_open(
     base = next((r for r in roots if contains_resolved(r, real)), None)
     if base is None:
         raise WorkspaceError("log is outside allowed workspace")
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    fd = os.open(real, flags)
-    fh = os.fdopen(fd, "rb", buffering=0)
+    fh = fd_helpers.open_shared_read(real, buffering=0)
     try:
         info = os.fstat(fh.fileno())
         named = os.stat(real)

@@ -14,10 +14,11 @@ import logging
 import os
 import shutil
 from collections import deque
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable, Literal, Optional
+from typing import Any, Iterable, Literal, Optional
 
 import psutil
 
@@ -30,16 +31,41 @@ _CPU_YELLOW, _CPU_RED = 70.0, 90.0
 _MEM_YELLOW, _MEM_RED = 70.0, 90.0
 _DISK_YELLOW, _DISK_RED = 80.0, 95.0
 
-# Tool binary basenames used to identify agent-spawned subprocesses.
-_AGENT_TOOL_NAMES: tuple[str, ...] = (
-    "msconvert", "msconvert.exe",
-    "topfd",
-    "toppic",
-    "FLASHDeconv", "flashdeconv",
-    "PbfGen", "PbfGen.exe", "pbfgen",
-    "ProMex", "ProMex.exe", "promex",
-    "MSPathFinderT", "MSPathFinderT.exe", "mspathfindert",
-)
+# Generic runtimes/launchers and non-executable payloads are never matched as tool processes.
+_GENERIC_LAUNCHERS = frozenset({
+    "java", "python", "python3", "dotnet", "mono", "wine", "wine64", "bash", "sh", "cmd",
+})
+_NON_PROCESS_SUFFIXES = (".jar", ".dll", ".py", ".sh", ".bat", ".cmd", ".ps1")
+
+
+def _spec_process_stems(spec: Any) -> Iterator[str]:
+    """Yield lowercased, `.exe`-stripped executable basenames declared by a tool spec."""
+    candidates: list[str] = []
+    prog = getattr(spec, "binary_program", None)
+    if isinstance(prog, str) and prog:
+        candidates.append(prog)
+    under = getattr(spec, "binary_under", None)
+    if isinstance(under, (tuple, list)) and len(under) >= 2 and isinstance(under[1], str):
+        candidates.append(under[1])
+    default_bin = getattr(spec, "default_binary", None)
+    if isinstance(default_bin, str) and default_bin:
+        candidates.append(default_bin)
+    for raw in candidates:
+        leaf = raw.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        if not leaf or leaf.endswith(_NON_PROCESS_SUFFIXES):
+            continue
+        stem = _normalize_tool_name(leaf)
+        if stem and stem not in _GENERIC_LAUNCHERS:
+            yield stem
+
+
+def _agent_tool_process_names(specs: Mapping[str, Any] | None = None) -> frozenset[str]:
+    """Lowercased executable stems of registered tools for OS process matching."""
+    if specs is None:
+        from topdown_agent.service.specs import TOOL_SPECS
+
+        specs = TOOL_SPECS
+    return frozenset(stem for spec in specs.values() for stem in _spec_process_stems(spec))
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,22 +220,24 @@ async def shutdown() -> None:
 # ── Process enumeration (used by API layer) ───────────────────────────────
 
 
-def list_agent_processes() -> list[dict]:
-    """Whole-machine scan for processes matching known tool binary names.
+def list_agent_processes(*, specs: Mapping[str, Any] | None = None) -> list[dict]:
+    """Whole-machine scan for processes matching registered tool binary names.
 
     v1 doesn't plumb node_id through; the field is included for forward
     compatibility but always null. tool name comes from the matched binary.
     """
+    tool_names = _agent_tool_process_names(specs)
     found: list[dict] = []
     for proc in psutil.process_iter(attrs=["pid", "name", "cpu_percent", "memory_info"]):
         try:
             name = proc.info.get("name") or ""
-            if name not in _AGENT_TOOL_NAMES:
+            normalized = _normalize_tool_name(name)
+            if normalized not in tool_names:
                 continue
             mi = proc.info.get("memory_info")
             mem_mb = (mi.rss / 1024**2) if mi else 0.0
             found.append({
-                "tool": _normalize_tool_name(name),
+                "tool": normalized,
                 "node_id": None,
                 "pid": int(proc.info["pid"]),
                 "cpu_percent": float(proc.info.get("cpu_percent") or 0.0),

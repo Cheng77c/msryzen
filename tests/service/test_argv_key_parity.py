@@ -17,11 +17,13 @@ from pathlib import Path
 
 import pytest
 
-from topdown_agent.service import executors
+from tests.helpers.tool_dirs import tool_decl, tool_dir
+from topdown_agent.service import checks, executors
 from topdown_agent.service.declarative import DeclarationError
 from topdown_agent.service.executors import argv, steps
-from topdown_agent.service.tooldefs import BUILTIN_DIR as TOOLPACKS_DIR
-from topdown_agent.service.tooldefs import executor_view
+from topdown_agent.service.models import InputError
+from topdown_agent.service.packs import executor_view
+from topdown_agent.service.specs import ToolSpec
 
 MANIFEST_DIR = Path("/packs/demo")
 
@@ -105,10 +107,32 @@ def test_the_refusal_names_every_available_key(level: str, available) -> None:
         "facts": {"psm": {"output_type": "psm_tsv.sage", "q_column": "spectrum_q"}},
     }}, id="contract-both-halves"),
 ])
-def test_every_key_the_carrier_reads_is_still_accepted(cmd: dict) -> None:
+def test_every_key_the_carrier_reads_is_still_accepted(cmd: dict, tmp_path: Path) -> None:
     # The whitelist and the reads must not drift apart: a key the executor
     # honours but the guard rejects would be worse than the silence it replaces.
-    assert set(_build(cmd)) == {"build_command", "parse_progress", "validate_inputs"}
+    built = _build(cmd)
+    assert set(built) == {"build_command"}
+    assert callable(built["build_command"])
+    spec = ToolSpec(
+        name="demo",  # type: ignore[arg-type]  # reason: synthetic test tool id
+        default_binary="/opt/demo",
+        version="1.0",
+        supported_input_extensions=(".mgf",),
+        param_defs={},
+        expected_output_patterns=("*.pep.xml",),
+        build_command=built["build_command"],
+        input_roles=argv.input_roles(cmd),
+    )
+    good = tmp_path / "run.mgf"
+    good.write_text("BEGIN IONS\nEND IONS\n", encoding="utf-8")
+    wrong = tmp_path / "other.txt"
+    wrong.write_text("x\n", encoding="utf-8")
+    checks.validate_inputs(spec, (good,), {})
+    with pytest.raises(InputError, match="spectra"):
+        checks.validate_inputs(spec, (wrong,), {})
+    snap = checks.parse_progress(spec, "  running step  ", {}, "", 1.0)
+    assert snap is not None and snap.tool == "demo" and snap.message == "running step"
+    assert checks.parse_progress(spec, "   ", {}, "", 1.0) is None
 
 
 def test_a_field_written_source_is_told_about_the_key_not_the_empty_from() -> None:
@@ -148,9 +172,9 @@ def test_an_adapter_may_still_name_its_kind() -> None:
 @pytest.mark.parametrize("pack,kind", [("decoy-database", "argv"), ("sage", "config_file")])
 def test_the_shipped_packs_still_load(pack: str, kind: str) -> None:
     # The guard is only safe if it accepts what already ships.
-    import yaml
-    data = yaml.safe_load((TOOLPACKS_DIR / pack / "tool.yaml").read_text(encoding="utf-8"))
-    executors.build_callbacks(kind, TOOLPACKS_DIR / pack, pack, executor_view(data)["command"])
+    data = tool_decl(pack)
+    assert data is not None
+    executors.build_callbacks(kind, tool_dir(pack), pack, executor_view(data)["command"])
 
 
 def _as_command(cmd: dict) -> dict:

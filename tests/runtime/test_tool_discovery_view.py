@@ -621,4 +621,29 @@ def test_find_managed_runtimes_uses_dict_key_for_installed_module(
     assert "dotnet8" in bundle.all_ready_ids
 
 
+def test_load_setup_scenarios_reads_detect_declaration_and_rejects_invalid(tmp_path: Path) -> None:
+    """Setup scenarios load from packs/_setup/scenarios.yml and fail closed on invalid schema."""
+    from topdown_agent.runtime.tool_catalog_rows import load_setup_scenarios
+
+    loaded = load_setup_scenarios()
+    by_id = {s.id: s for s in loaded}
+    assert "bottomup-fragpipe" in by_id
+    assert "fragpipe-open" in by_id["bottomup-fragpipe"].candidate_modules
+    assert "msfragger" in by_id["bottomup-fragpipe"].restricted
+
+    bad_dir = tmp_path / "packs" / "_setup"
+    bad_dir.mkdir(parents=True)
+    (bad_dir / "scenarios.yml").write_text(
+        "pack_schema: 1\nscenarios:\n  - id: dup\n    required_tools: [a]\n    candidate_modules: []\n"
+        "  - id: dup\n    required_tools: [b]\n    candidate_modules: []\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="duplicate scenario id"):
+        load_setup_scenarios(tmp_path / "packs")
+
+    with pytest.raises(ValueError, match="missing setup scenarios"):
+        load_setup_scenarios(tmp_path / "absent")
+
+
+
 

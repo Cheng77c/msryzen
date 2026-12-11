@@ -1,16 +1,14 @@
 """A pack in a thread's workspace runs through the DAG path (design §9.4)."""
 from __future__ import annotations
 
-import asyncio
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
-import yaml
 
 from tests import _trust_doubles
 from tests.helpers.state import make_job_store, seed_thread
-from tests.service._toolyaml import write_tool_yaml
+from tests.helpers.user_pack import write_pack_from_legacy
 from topdown_agent.runtime.dag_runner import submit_workflow
 from topdown_agent.runtime.job_manager import JobManager
 from topdown_agent.runtime.lineage import LineageStore
@@ -56,9 +54,7 @@ DAG = {
 
 def _workspace(tmp_path: Path) -> Path:
     ws = tmp_path / "ws"
-    d = ws / ".msryzen" / "toolpacks" / "ws-demo"
-    d.mkdir(parents=True)
-    write_tool_yaml(d, yaml.safe_dump(PACK, sort_keys=False))
+    write_pack_from_legacy(ws / ".msryzen" / "toolpacks", PACK)
     return ws
 
 

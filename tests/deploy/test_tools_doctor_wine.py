@@ -170,13 +170,10 @@ def test_wine_probe_sanitizes_dead_display_and_unset_home(
     wine_bin = wine_root / "bin" / "wine"
     prefix = tmp_path / "state \u72b6\u6001" / "wine-prefix"
     _make_ready_prefix(prefix)
-    pwiz = tmp_path / "pwiz"
-    ip_dir = tmp_path / "ip"
-    pwiz.mkdir()
-    ip_dir.mkdir()
-    (pwiz / "msconvert.exe").write_text("exe", encoding="utf-8")
-    for exe in ("PbfGen.exe", "ProMex.exe", "MSPathFinderT.exe"):
-        (ip_dir / exe).write_text("exe", encoding="utf-8")
+    sample_dir = tmp_path / "win-bin"
+    sample_dir.mkdir()
+    sample_exe = sample_dir / "sample.exe"
+    sample_exe.write_text("exe", encoding="utf-8")
 
     monkeypatch.setenv("WINEPREFIX", str(prefix))
     monkeypatch.setenv("DISPLAY", ":99")
@@ -190,23 +187,18 @@ def test_wine_probe_sanitizes_dead_display_and_unset_home(
         observed_envs.append(dict(kwargs["env"]))
         if "--version" in argv:
             return subprocess.CompletedProcess(argv, 0, stdout="wine-11.23\n", stderr="")
-        if "msconvert.exe" in argv[1]:
-            return subprocess.CompletedProcess(
-                argv, 0, stdout="Usage: msconvert\nProteoWizard release: 3.0.26058\n", stderr=""
-            )
-        return subprocess.CompletedProcess(argv, 0, stdout=f"Usage: {Path(argv[1]).name}\n", stderr="")
+        return subprocess.CompletedProcess(argv, 0, stdout="Usage: sample.exe\n", stderr="")
 
     _via_launcher(monkeypatch, fake_run)
-    probes = build_wine_probes(
-        wine_bin=wine_bin,
-        proteowizard_dir=pwiz,
-        informed_proteomics_dir=ip_dir,
+    probes = (
+        *build_wine_probes(wine_bin=wine_bin),
+        Probe("sample", str(sample_exe), (str(wine_bin), "{artifact}", "--help"), r"Usage: sample\.exe"),
     )
     report = run_doctor(probes=probes, root=Path("/"), execute=True)
 
     assert report["ok"] is True
-    assert report["summary"] == {"passed": 6, "failed": 0, "total": 6}
-    assert len(observed_envs) == 5
+    assert report["summary"] == {"passed": 3, "failed": 0, "total": 3}
+    assert len(observed_envs) == 2
     for env in observed_envs:
         assert "DISPLAY" not in env
         assert env["WINEDLLOVERRIDES"] == "mshtml=d"

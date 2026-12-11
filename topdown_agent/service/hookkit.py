@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import os
 import re
 import shlex
 from dataclasses import dataclass
@@ -33,7 +34,7 @@ from topdown_agent.platform_layer import proc
 # constant. limits imports stdlib + psutil only, so this keeps hookkit a leaf.
 from .limits import default_ram_gb as default_ram_gb
 
-from . import stepplan, tool_text
+from . import beneath_read, stepplan, tool_text
 from .models import (
     FieldError,
     InputError,
@@ -56,6 +57,11 @@ def workspace_scope(workspace_root: str | Path | None) -> Iterator[None]:
         yield
     finally:
         _WORKSPACE_ROOT.reset(token)
+
+
+def active_workspace_root() -> str | None:
+    """Return the active workspace root bound by :func:`workspace_scope`, if any."""
+    return _WORKSPACE_ROOT.get()
 
 
 @contextlib.contextmanager
@@ -133,13 +139,6 @@ def build_progress_snapshot(
     )
 
 
-def launcher_prefix(params: dict[str, Any]) -> list[str]:
-    """Build [launcher, binary] prefix; mirrors the msconvert/wine pattern."""
-    binary = str(params["binary_path"])
-    launcher = params.get("launcher_path")
-    return [str(launcher), binary] if launcher else [binary]
-
-
 def java_bin(params: dict[str, Any]) -> str:
     """The `java` program for a jar-based tool: an explicit `java_bin` param
     when the spec declares one, else the bundle's launcher_path when the
@@ -147,28 +146,29 @@ def java_bin(params: dict[str, Any]) -> str:
     else the bare name resolved from the system PATH.
 
     `java_bin` (not `launcher_path`) is for a tool whose own launcher is a
-    *different* program — opair's `launcher_path` is dotnet (CMD.dll's
-    launcher), so its side java call (PairScans) would otherwise run dotnet
+    *different* program — e.g. a tool whose `launcher_path` is dotnet
+    so its side java call would otherwise run dotnet
     as if it were java."""
     return str(params.get("java_bin") or params.get("launcher_path") or "java")
 
 
 # ── Shared helpers extracted from specs.py (used by >=2 tool hooks) ──
 
-def read_head(path: Path, size: int = 65536) -> str:
-    with path.open("rb") as fh:
+def read_head(path: Path, size: int = 65536, *, workspace_root: str | Path | None = None) -> str:
+    ws = _WORKSPACE_ROOT.get() if workspace_root is None else workspace_root
+    with beneath_read.open_regular_stream(path, workspace_root=ws) as fh:
         return fh.read(size).decode("utf-8", errors="replace")
 
 def count_data_rows(path: Path) -> int | None:
     """Data rows (excluding the header) in a TSV, or None if unreadable."""
     try:
-        with path.open("r", errors="ignore") as fh:
+        with path.open("r", encoding="utf-8", errors="ignore") as fh:
             return max(0, sum(1 for _ in fh) - 1)
     except OSError:
         return None
 
 def toppic_tsv_read(path: Path) -> tuple[int, set[str]]:
-    """(rows, the set of protein accessions) in a TopPIC PrSM / proteoform TSV."""
+    """(rows, the set of protein accessions) in a top-down PrSM / proteoform TSV."""
     header_cols: list[str] = []
     protein_accession_idx: int | None = None
     row_count = 0
@@ -194,16 +194,33 @@ def toppic_tsv_read(path: Path) -> tuple[int, set[str]]:
                     if acc:
                         unique_proteins.add(acc)
     if not header_cols:
-        raise ValueError(f"TopPIC TSV missing column header: {path}")
+        raise ValueError(f"PrSM/proteoform TSV missing column header: {path}")
     return row_count, unique_proteins
 
 
 def toppic_tsv_counts(path: Path) -> tuple[int, int]:
-    """(rows, unique protein accessions) in a TopPIC PrSM / proteoform TSV."""
+    """(rows, unique protein accessions) in a top-down PrSM / proteoform TSV."""
     rows, proteins = toppic_tsv_read(path)
     return rows, len(proteins)
 
-def fasta_has_decoys(path: Path, decoy_prefix: str = "rev_") -> bool:
+def fasta_has_decoys_stream(fh: Any, decoy_prefix: str = "rev_") -> bool:
+    """Scan both ends of an already-opened FASTA binary stream for decoy headers."""
+    tag = ">" + (decoy_prefix or "rev_")
+    probe = 1 << 20  # 1 MiB per end
+    size = os.fstat(fh.fileno()).st_size
+    head = fh.read(probe)
+    if size > probe:
+        fh.seek(max(0, size - probe))
+        tail = fh.read(probe)
+    else:
+        tail = b""
+    blob = (head + b"\n" + tail).decode("utf-8", errors="replace")
+    return any(line.startswith(tag) for line in blob.splitlines())
+
+
+def fasta_has_decoys(
+    path: Path, decoy_prefix: str = "rev_", *, workspace_root: str | Path | None = None,
+) -> bool:
     """True if the FASTA carries at least one decoy header (``>{prefix}…``).
 
     A target-only database makes MSFragger emit 0 decoys, which silently
@@ -213,24 +230,17 @@ def fasta_has_decoys(path: Path, decoy_prefix: str = "rev_") -> bool:
 
     Philosopher appends decoys AFTER all targets, so a head-only scan misses
     them on a large DB; probe BOTH ends with a bounded read (cheap and
-    event-loop-safe, same pattern as read_head). On an I/O hiccup we return
-    True rather than block a submit on a transient read error.
+    event-loop-safe, same pattern as read_head). Unsafe/non-regular paths fail
+    closed; transient I/O errors on regular files return True.
     """
-    tag = ">" + (decoy_prefix or "rev_")
-    probe = 1 << 20  # 1 MiB per end
+    ws = _WORKSPACE_ROOT.get() if workspace_root is None else workspace_root
     try:
-        size = path.stat().st_size
-        with path.open("rb") as fh:
-            head = fh.read(probe)
-            if size > probe:
-                fh.seek(max(0, size - probe))
-                tail = fh.read(probe)
-            else:
-                tail = b""
+        with beneath_read.open_regular_stream(path, workspace_root=ws) as fh:
+            return fasta_has_decoys_stream(fh, decoy_prefix)
+    except beneath_read.UnsafeInputReadError as exc:
+        raise InputError(f"cannot inspect '{path.name}': {exc}") from exc
     except OSError:
         return True
-    blob = (head + b"\n" + tail).decode("utf-8", errors="replace")
-    return any(line.startswith(tag) for line in blob.splitlines())
 
 def parse_extra_params(extra: Any) -> dict[str, str]:
     """Parse an `extra_params` block into an ordered key→value mapping.
@@ -281,15 +291,16 @@ SPECTRUM_COUNT_RE = re.compile(r'spectrumList\s+count=["\'](?P<count>\d+)["\']')
 # ── mzML / mzXML integrity ──────────────────────────────────────────────────
 # The header's `spectrumList count=` is written before the first spectrum, so a
 # writer that dies halfway leaves a file that still claims every spectrum
-# (msconvert: 57,041 declared, 1,816 written). Only the end of the file says
+# (e.g. 57,041 declared, 1,816 written). Only the end of the file says
 # whether it was finished.
-_MZ_CLOSERS = (b"</indexedmzML>", b"</mzML>", b"</mzXML>")
+MZ_CLOSERS = (b"</indexedmzML>", b"</mzML>", b"</mzXML>")
 _INDEX_LIST_OFFSET_RE = re.compile(rb"<indexListOffset>\s*(\d+)\s*</indexListOffset>")
 _SPECTRUM_INDEX_RE = re.compile(rb'<index\s+name="spectrum"\s*>(.*?)</index>', re.S)
 _MAX_INDEX_BYTES = 256 << 20
 
 
-def _read_tail(path: Path, size: int) -> bytes:
+def read_tail(path: Path, size: int = 4096) -> bytes:
+    """Read up to the last ``size`` bytes of ``path``."""
     with path.open("rb") as fh:
         fh.seek(0, 2)
         fh.seek(max(0, fh.tell() - size))
@@ -298,7 +309,7 @@ def _read_tail(path: Path, size: int) -> bytes:
 
 def mz_file_closed(path: Path) -> bool:
     """Whether an mzML / mzXML ends in its closing root tag."""
-    return _read_tail(path, 4096).rstrip().endswith(_MZ_CLOSERS)
+    return read_tail(path, 4096).rstrip().endswith(MZ_CLOSERS)
 
 
 def _count_tag(path: Path, tag: bytes, chunk: int = 8 << 20) -> int:
@@ -340,8 +351,8 @@ def count_mz_spectra(path: Path) -> tuple[int, bool]:
     file, a non-indexed mzML, an mzXML — by streaming its closing tags, so a
     spectrum cut off halfway is not counted.
     """
-    tail = _read_tail(path, 65536)
-    closed = tail.rstrip().endswith(_MZ_CLOSERS)
+    tail = read_tail(path, 65536)
+    closed = tail.rstrip().endswith(MZ_CLOSERS)
     if closed and tail.rstrip().endswith(b"</indexedmzML>"):
         n = _indexed_spectrum_count(path, tail)
         if n is not None:
@@ -353,7 +364,18 @@ def count_mz_spectra(path: Path) -> tuple[int, bool]:
 _ION_MOBILITY_NAME_RE = re.compile(rb'name="[^"]*mobility[^"]*"', re.I)
 
 
-def mzml_ion_mobility(path: Path, window: int = 8 << 20) -> bool | None:
+def mzml_ion_mobility_stream(fh: Any, window: int = 8 << 20) -> bool | None:
+    """Inspect an already-opened mzML binary stream for ion mobility cvParams."""
+    head = fh.read(window)
+    start = head.find(b"<spectrum ")
+    if start < 0:
+        return None
+    return _ION_MOBILITY_NAME_RE.search(head, start) is not None
+
+
+def mzml_ion_mobility(
+    path: Path, window: int = 8 << 20, *, workspace_root: str | Path | None = None,
+) -> bool | None:
     """Whether the first spectra of an mzML carry ion mobility.
 
     Any cvParam naming mobility counts — a per-peak array (`mean inverse reduced
@@ -361,20 +383,13 @@ def mzml_ion_mobility(path: Path, window: int = 8 << 20) -> bool | None:
     (`inverse reduced ion mobility`, `ion mobility drift time`). None when the
     window holds no spectrum at all, so no verdict is drawn.
     """
-    with path.open("rb") as fh:
-        head = fh.read(window)
-    start = head.find(b"<spectrum ")
-    if start < 0:
-        return None
-    return _ION_MOBILITY_NAME_RE.search(head, start) is not None
+    ws = _WORKSPACE_ROOT.get() if workspace_root is None else workspace_root
+    with beneath_read.open_regular_stream(path, workspace_root=ws) as fh:
+        return mzml_ion_mobility_stream(fh, window)
 
 DIANN_LIB_FRAGMENT_MZ_COLS = frozenset({
     "productmz", "fragmentmz", "transitionmz", "ffrgmz",
 })
-
-# Spectra containers philosopher's --dir scans (mzML/mzXML by default, raw with
-# --raw, .d is a Bruker directory).
-PHILOSOPHER_SPECTRA_EXTS = (".mzml", ".mzxml", ".raw", ".d", ".mgf")
 
 QUANT_REPORT_FILES = ("psm.tsv", "peptide.tsv", "ion.tsv")
 
@@ -394,25 +409,6 @@ def stage_step(src: Path, output_dir: Path, name: str | None = None,
                *, scan_index: bool = False) -> "stepplan.Link":
     """The plan step that stages `src` into output_dir (see `stage_into_output`)."""
     return stepplan.Link(str(src), str(output_dir / (name or src.name)), scan_index)
-
-def philosopher_milestone(
-    tool: str, milestones: tuple[str, ...], line: str, elapsed: float
-) -> ToolProgress | None:
-    """Shared `level=info msg="…"` milestone parser for philosopher nodes."""
-    m = re.search(r'level=info msg="([^"]+)"', line)
-    if not m:
-        return None
-    msg = m.group(1)
-    if not any(needle in msg for needle in milestones):
-        return None
-    return ToolProgress(
-        tool=tool,
-        status="completed" if "Done" in msg else "running",
-        message=msg,
-        timestamp="",
-        elapsed_seconds=elapsed,
-        last_log_line=line.strip()[:200],
-    )
 
 def philosopher_init_step(binary: str, output_dir: Path) -> "stepplan.Run":
     """`philosopher workspace --init --nocheck` in output_dir, as a plan's
@@ -463,64 +459,12 @@ def validate_fasta(path: Path) -> None:
         raise ValueError(f"FASTA input must be .fasta/.fa/.fas, got {path.name}")
     try:
         head = read_head(path, 4096)
+    except beneath_read.UnsafeInputReadError as exc:
+        raise InputError(f"cannot inspect '{path.name}': {exc}") from exc
     except OSError:
         return
     if ">" not in head:
         raise ValueError(f"FASTA input does not look like FASTA: {path.name}")
-
-def ip_validate_spec_input(path: Path, field: str, errors: list[FieldError]) -> None:
-    """ProMex and MSPathFinderT accept .pbf, .mzML, or .raw (under wine)."""
-    suffix = path.suffix.lower()
-    if suffix not in {".pbf", ".mzml", ".raw"}:
-        errors.append(FieldError(field=field, code="UNSUPPORTED_EXTENSION",
-                                 message=f"unsupported extension: {suffix}"))
-        return
-    require_file(path, field, errors)
-
-def split_quant_inputs(
-    tool: str, inputs: tuple[Path, ...]
-) -> tuple[list[Path], list[Path]]:
-    """Split a freequant/labelquant input bundle into (report TSVs, spectra)."""
-    tsvs = [p for p in inputs if p.name.lower().endswith(".tsv")]
-    spectra = [p for p in inputs
-               if p.name.lower().endswith(PHILOSOPHER_SPECTRA_EXTS)]
-    if not tsvs:
-        raise InputError(
-            f"{tool} requires the philosopher-report output (psm.tsv) so it can "
-            f"find that step's workspace; got {[p.name for p in inputs]}"
-        )
-    if not spectra:
-        raise InputError(
-            f"{tool} requires at least one spectra file (mzML/mzXML/raw); "
-            f"got {[p.name for p in inputs]}"
-        )
-    return tsvs, spectra
-
-def validate_quant_inputs(tool: str, inputs: tuple[Path, ...]) -> None:
-    """Shared input validation: report TSVs + spectra + an upstream workspace."""
-    tsvs, spectra = split_quant_inputs(tool, inputs)
-    for p in list(tsvs) + list(spectra):
-        if not p.exists():
-            raise InputError(f"{tool} input does not exist: {p}")
-    # One node = one experiment: philosopher quantifies inside a single
-    # workspace. Two philosopher-report parents would silently quantify only
-    # whichever one happened to come first — reject instead (use one quant
-    # node per experiment, then combine them with abacus).
-    dirs = {p.parent for p in tsvs}
-    if len(dirs) > 1:
-        raise InputError(
-            f"{tool} works on one experiment at a time, but its inputs come "
-            f"from {len(dirs)} different report directories. Give each "
-            f"philosopher-report step its own {tool} node."
-        )
-    workspace = tsvs[0].parent / ".meta"
-    if not workspace.is_dir():
-        raise InputError(
-            f"{tool} needs the philosopher workspace of the upstream "
-            f"philosopher-report step ({workspace} not found). Wire it to a "
-            "philosopher-report node — a psm.tsv copied out of its directory "
-            "carries no filter state, and philosopher would report nothing."
-        )
 
 def report_tsv_outputs(
     tool: str, output_dir: Path
@@ -677,17 +621,30 @@ def _sample_large_fasta_decoys(
     return FastaDecoySummary(total=total, decoys=decoys, prefixes=counts, sampled=True) if total > 0 else None
 
 
+def inspect_fasta_decoys_stream(
+    fh: Any, size: int, prefixes: tuple[str, ...] = DECOY_PREFIXES,
+) -> FastaDecoySummary | None:
+    """Count total and decoy FASTA headers from an already-opened binary stream."""
+    if size <= 0:
+        return None
+    if size <= FASTA_DECOY_SCAN_BYTES:
+        return _scan_full_fasta_decoys(fh, prefixes)
+    return _sample_large_fasta_decoys(fh, size, prefixes)
+
+
 def inspect_fasta_decoys(
-    path: Path, prefixes: tuple[str, ...] = DECOY_PREFIXES
+    path: Path,
+    prefixes: tuple[str, ...] = DECOY_PREFIXES,
+    *,
+    workspace_root: str | Path | None = None,
 ) -> FastaDecoySummary | None:
     """Count total and decoy FASTA headers across recognized prefixes; None if unreadable."""
+    ws = _WORKSPACE_ROOT.get() if workspace_root is None else workspace_root
     try:
-        size = path.stat().st_size
-        if size <= 0:
-            return None
-        with path.open("rb") as fh:
-            if size <= FASTA_DECOY_SCAN_BYTES:
-                return _scan_full_fasta_decoys(fh, prefixes)
-            return _sample_large_fasta_decoys(fh, size, prefixes)
+        with beneath_read.open_regular_stream(path, workspace_root=ws) as fh:
+            size = os.fstat(fh.fileno()).st_size
+            return inspect_fasta_decoys_stream(fh, size, prefixes)
+    except beneath_read.UnsafeInputReadError:
+        raise
     except OSError:
         return None

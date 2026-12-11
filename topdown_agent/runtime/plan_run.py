@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from topdown_agent.runtime import extra_keys, param_record, plan_run_inputs, resource_gate
 from topdown_agent.service import resource_check, submit_guard
 from topdown_agent.workspace import layout
-from topdown_agent.workspace.paths import PathContext, classify_user_path, resolve_user_path
+from topdown_agent.workspace.paths import PathContext, classify_user_path, is_within_root, resolve_user_path
 
 logger = logging.getLogger(__name__)
 
@@ -354,11 +354,24 @@ async def plan_run(
                 fail(ValueError(f"draft_tools entry {dname!r} is not a valid tool name"),
                      "INVALID_ARGUMENT", field_="draft_tools")
                 return plan
-            if not (Path(ws_root) / toolpacks.WORKSPACE_SUBDIR / dname).is_dir():
-                fail(ValueError(f"draft_tools: no draft folder {toolpacks.workspace_pack_dir(ws_root, dname)}"),
+    view = await asyncio.to_thread(registry.draft_view, ws_root, **draft_kw)
+    if draft_tools:
+        from topdown_agent.service import toolpacks
+
+        ws_packs_root = Path(ws_root) / toolpacks.WORKSPACE_SUBDIR
+        for dname in draft_tools:
+            spec = view.tools.get(dname)
+            has_valid = (
+                spec is not None
+                and getattr(spec, "origin", None) == "workspace"
+                and toolpacks.pack_suite_dir(spec) is not None
+            )
+            inv_root = view.invalid_roots.get(dname)
+            has_invalid = bool(inv_root and await asyncio.to_thread(is_within_root, ws_packs_root, inv_root))
+            if not has_valid and not has_invalid:
+                fail(ValueError(f"draft_tools: no draft pack for {dname!r} under {ws_packs_root}"),
                      "INVALID_ARGUMENT", field_="draft_tools")
                 return plan
-    view = await asyncio.to_thread(registry.draft_view, ws_root, **draft_kw)
     reuse_warnings: list[str] = []
     reuse_drift: list[dict] = []
     manifest_set = None          # the manifest's rows, to judge a reused run's derived parameters against

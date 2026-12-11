@@ -46,7 +46,7 @@ async def test_delete_thread_state_keeps_shared_files(store, tmp_path):
     write(state / A / "tool-results/one.txt", b"archive")
     write(state / A / "written.jsonl", b"ledger")
     kept = [state / B / "tool-results/one.txt", ws / ".msryzen/state/registry/mcp.json",
-            ws / ".msryzen/memory/project.md", ws / ".msryzen/toolpacks/pack/tool.yaml", ws / "customer.tsv"]
+            ws / ".msryzen/memory/project.md", ws / ".msryzen/toolpacks/pack/1.0/suite.yml", ws / "customer.tsv"]
     for path in kept:
         write(path, b"keep")
     before = snapshot_tree(ws)
@@ -105,7 +105,7 @@ async def test_delete_thread_scratch_keeps_shared_files(store, tmp_path):
         scratch / B / "keep.txt",
         ws / ".msryzen/state/registry/mcp.json",
         ws / ".msryzen/memory/project.md",
-        ws / ".msryzen/toolpacks/pack/tool.yaml",
+        ws / ".msryzen/toolpacks/pack/1.0/suite.yml",
         ws / "customer.tsv",
     ]
     for path in kept:

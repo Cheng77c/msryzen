@@ -52,8 +52,8 @@ from topdown_agent.runtime.search_harness.world_state import Archive, WorldState
 from topdown_agent.service.beneath_io import BeneathPathError
 from topdown_agent.service.checks import ParamRule
 from topdown_agent.service.models import ParamDef, ToolResult
+from topdown_agent.service.packs.fields import EscapeHatch
 from topdown_agent.service.specs import InputRole, ToolSpec
-from topdown_agent.service.tooldefs.fields import EscapeHatch
 
 
 def _noop_cmd(_p: dict[str, Any], _i: tuple[Path, ...], _o: Path) -> list[str]:

@@ -12,10 +12,10 @@ export type SkillEntry = {
 
 export type Mention = { start: number; end: number; query: string };
 
-const NAME_CHAR = /[a-z0-9-]/;
+const NAME_CHAR = /[a-z0-9:-]/;
 
 /** The `/name` token being typed at `caret`, or null if the caret is not in one.
- *  A slash inside a path (`/data/toppic`) is not a mention. */
+ *  A slash inside a path (`/data/sample`) is not a mention. */
 export function findMentionAtCaret(value: string, caret: number): Mention | null {
   if (caret < 1 || caret > value.length) return null;
   let i = caret;

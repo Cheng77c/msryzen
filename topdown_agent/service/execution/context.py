@@ -113,6 +113,7 @@ class RunContext:
     log_file: Path
     prepared_inputs: tuple[Path, ...] = ()
     staged_inputs: Any = None
+    staged_param_overrides: dict[str, Any] = field(default_factory=dict)
     claimed_outputs: set[Path] = field(default_factory=set)
     before: claiming.Snapshot = field(default_factory=dict)
     snapped: bool = False
@@ -124,6 +125,7 @@ class RunContext:
     jvm_decision: Any = None
     jvm_steps: set[int] = field(default_factory=set)
     jvm_leases: list[Any] = field(default_factory=list)
+    deferred_heap_configs: tuple[tuple[str, str], ...] = ()
     limits: Any = None
     want_sandbox: bool = False
     bridged: bool = False
@@ -138,6 +140,8 @@ class RunContext:
     output_cut: bool = False
     handle: proc.ProcessHandle | None = None
     reader: Any = None
+    stderr_tail: bytes = b""
+    stream_tasks: tuple[asyncio.Task[Any], ...] = ()
     pty_cleanup: Callable[[], None] = _noop_cleanup
     last_program: str | None = None
     return_code: int | None = 0

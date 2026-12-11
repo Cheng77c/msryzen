@@ -12,8 +12,8 @@ const zh = {
   trial: "搜索次数",
   result: "鉴定数量",
   best: "当前最佳",
-  topfd: "反卷积参数调整",
-  toppic: "搜索参数调整",
+  deconvParams: "反卷积参数调整",
+  searchParams: "搜索参数调整",
   pending: "等待本次搜索完成后显示结果。",
 };
 const en: Record<keyof typeof zh, string> = {
@@ -26,8 +26,8 @@ const en: Record<keyof typeof zh, string> = {
   trial: "Search trial",
   result: "Identifications",
   best: "Best so far",
-  topfd: "Deconvolution parameters",
-  toppic: "Search parameters",
+  deconvParams: "Deconvolution parameters",
+  searchParams: "Search parameters",
   pending: "Results will appear when this search completes.",
 };
 export function useChartsT() {

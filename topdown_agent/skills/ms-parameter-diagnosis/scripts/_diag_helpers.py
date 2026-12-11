@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ if _SKILLS_ROOT not in sys.path:
 
 from _scriptkit.envelope import OutPathError, resolve_out_dir
 
-DEFAULT_OUT_DIR = "/tmp/ms-parameter-diagnosis"
+DEFAULT_OUT_DIR = str(Path(tempfile.gettempdir()) / "ms-parameter-diagnosis")
 
 _NUMERIC_METHOD_KEYS = frozenset({
     "ms1_resolution",

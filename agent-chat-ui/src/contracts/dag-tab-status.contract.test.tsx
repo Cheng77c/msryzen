@@ -43,6 +43,7 @@ describe("GET /dag-tab-status", () => {
         // P5-N2: the back end's own step state and shard counts arrive as sent; an older back end sends neither
         expect(got.state).toBe(s.state);
         expect(got.shard_counts).toEqual(s.shards);
+        expect(got.verification).toEqual(s.verification);
       }
       if (f.legacy) expect(tab).toBeNull();
       else expect(tab).toEqual({
@@ -71,6 +72,7 @@ describe("GET /dag-tab-status", () => {
     "dag-tab-status/failed-shards": "failed",           // A10 / C3
     "dag-tab-status/partial-shards": "recorded",        // A6 + C5: between shards
     "dag-tab-status/run-interrupted": null,             // interrupted run ends cleanly with no live dot
+    "dag-tab-status/verified-steps": null,              // completed steps carrying verification status
   };
   it.each(only("dag-tab-status").map((f) => [f.id, f] as const))("%s: the dot follows the back end's tab state", async (id, f) => {
     expect(Object.keys(DOT)).toContain(id);   // a fixture without a row here is a state the table does not cover

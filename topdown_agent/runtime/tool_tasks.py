@@ -3,15 +3,18 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import secrets
 import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from topdown_agent.common.timeutil import utcnow
 from topdown_agent.config import settings
+from topdown_agent.db.bootstrap import ensure_open
+from topdown_agent.db.connection import Database
 from topdown_agent.launcher import config_gen, installer
 from topdown_agent.launcher.generations import (
     INSTALL_LOCK_FILENAME,
@@ -39,30 +42,29 @@ from topdown_agent.launcher.restricted_acquire import (
     AcquireError,
     acquire_direct_license,
     acquire_from_url,
-    acquire_nesvilab_download,
 )
 from topdown_agent.launcher.tool_import import ImportResult, ToolsImportOptions, import_restricted_tool
 from topdown_agent.platform_layer import file_lock
-from topdown_agent.runtime import task_lifecycle
+from topdown_agent.repos import tool_tasks as tool_tasks_repo
+from topdown_agent.repos.tool_tasks import (
+    IN_FLIGHT_STATUSES,
+    TERMINAL_STATUSES,
+    AwaitingUserSpec,
+    ProgressPatch,
+    ReconciledTask,
+    TaskAwaitingUser,
+    TaskKind,
+    TaskStage,
+    TerminalOutcome,
+    ToolTaskSnapshot,
+)
+from topdown_agent.repos.tool_tasks import TaskStatus as TaskStatus
+from topdown_agent.runtime import run_table, state_db, task_lifecycle
 from topdown_agent.service import config_reload, tool_supply
 
 logger = logging.getLogger(__name__)
 
-TaskKind = Literal["module_install", "restricted_acquire"]
-TaskStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
-TaskStage = Literal[
-    "queued",
-    "downloading",
-    "verifying",
-    "extracting",
-    "installing_runtime",
-    "reloading",
-    "done",
-    "error",
-    "cancelled",
-]
-
-_TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
+_TERMINAL_STATUSES = TERMINAL_STATUSES
 DEFAULT_MAX_HISTORY = 50
 
 
@@ -70,54 +72,13 @@ class TaskCancelledError(Exception):
     """Raised cooperatively inside a background worker when cancellation is requested."""
 
 
-@dataclass(frozen=True)
-class ToolTaskSnapshot:
-    """Immutable view of a tool install or restricted acquisition task."""
-
-    task_id: str
-    kind: TaskKind
-    targets: tuple[str, ...]
-    status: TaskStatus
-    stage: TaskStage
-    downloaded_bytes: int = 0
-    total_bytes: int | None = None
-    message: str = ""
-    error_code: str | None = None
-    next_step: str | None = None
-    official_url: str | None = None
-    license_url: str | None = None
-    result: dict[str, Any] | None = None
-    created_at: str = ""
-    updated_at: str = ""
-    finished_at: str | None = None
-
-    def to_dict(self) -> dict[str, Any]:
-        """Serialize into the HTTP response shape."""
-        return {
-            "task_id": self.task_id,
-            "kind": self.kind,
-            "targets": list(self.targets),
-            "status": self.status,
-            "stage": self.stage,
-            "downloaded_bytes": self.downloaded_bytes,
-            "total_bytes": self.total_bytes,
-            "message": self.message,
-            "error_code": self.error_code,
-            "next_step": self.next_step,
-            "official_url": self.official_url,
-            "license_url": self.license_url,
-            "result": self.result,
-            "created_at": self.created_at,
-            "updated_at": self.updated_at,
-            "finished_at": self.finished_at,
-        }
-
-
 @dataclass
 class _TaskRecord:
     snapshot: ToolTaskSnapshot
     cancel_event: threading.Event
     async_task: asyncio.Task[None] | None = None
+    loop: asyncio.AbstractEventLoop | None = None
+    persisted: bool = False
 
 
 class ToolTaskContext:
@@ -134,146 +95,255 @@ class ToolTaskContext:
             raise TaskCancelledError("Task cancelled by user")
 
     def set_stage(
-        self,
-        stage: TaskStage,
-        message: str = "",
-        *,
-        downloaded_bytes: int | None = None,
-        total_bytes: int | None = None,
+        self, stage: TaskStage, message: str = "", *,
+        downloaded_bytes: int | None = None, total_bytes: int | None = None,
     ) -> None:
-        """Update the current stage, status message, and optional byte counters."""
+        """Update and durably persist the current stage, status message, and optional byte counters."""
         self.check_cancelled()
         self._manager._update_running(
-            self.task_id,
-            stage=stage,
-            message=message,
-            downloaded_bytes=downloaded_bytes,
-            total_bytes=total_bytes,
+            self.task_id, stage=stage, message=message,
+            downloaded_bytes=downloaded_bytes, total_bytes=total_bytes, sync_db=True,
         )
 
     def report_progress(self, downloaded_bytes: int, total_bytes: int | None = None) -> None:
         """Record downloaded byte progress and abort cooperatively if cancelled."""
         self.check_cancelled()
-        self._manager._update_running(
-            self.task_id,
-            downloaded_bytes=downloaded_bytes,
-            total_bytes=total_bytes,
-        )
+        self._manager._update_running(self.task_id, downloaded_bytes=downloaded_bytes, total_bytes=total_bytes)
 
+    def request_user_action(
+        self, *, reason: str | None = None, message: str | None = None, payload: dict[str, Any] | None = None,
+        next_step: str | None = None, official_url: str | None = None, license_url: str | None = None,
+    ) -> None:
+        """Pause the worker in ``awaiting_user`` state and trigger a user-action wake."""
+        self.check_cancelled()
+        raise TaskAwaitingUser(
+            reason=reason, message=message, payload=payload,
+            next_step=next_step, official_url=official_url, license_url=license_url,
+        )
 
 WorkerFn = Callable[[ToolTaskContext], dict[str, Any]]
 
-
 def _is_lock_busy_error(exc: BaseException) -> bool:
-    if isinstance(exc, (InstallLockError, file_lock.LockTimeout)):
-        return True
-    return isinstance(exc, LauncherError) and isinstance(exc.__cause__, file_lock.LockTimeout)
+    return isinstance(exc, (InstallLockError, file_lock.LockTimeout)) or (
+        isinstance(exc, LauncherError) and isinstance(exc.__cause__, file_lock.LockTimeout)
+    )
 
 
-def _failure_fields(exc: BaseException) -> dict[str, str | None]:
+def _failure_outcome(exc: BaseException) -> TerminalOutcome:
     if isinstance(exc, AcquireError):
-        return {
-            "error_code": exc.error_code,
-            "message": exc.message,
-            "next_step": exc.next_step,
-            "official_url": exc.official_url,
-            "license_url": exc.license_url,
-        }
+        return TerminalOutcome(
+            status="failed", stage="error", message=exc.message or str(exc), error_code=exc.error_code,
+            next_step=exc.next_step, official_url=exc.official_url, license_url=exc.license_url,
+        )
     if _is_lock_busy_error(exc):
-        return {
-            "error_code": "INSTALL_LOCK_BUSY",
-            "message": str(exc),
-            "next_step": "Wait for the running install or import operation to finish, then retry.",
-            "official_url": None,
-            "license_url": None,
-        }
+        return TerminalOutcome(
+            status="failed", stage="error", message=str(exc), error_code="INSTALL_LOCK_BUSY",
+            next_step="Wait for the running install or import operation to finish, then retry.",
+        )
     if isinstance(exc, LauncherError):
-        return {
-            "error_code": "LAUNCHER_ERROR",
-            "message": str(exc),
-            "next_step": "Check the error details and retry.",
-            "official_url": None,
-            "license_url": None,
-        }
-    return {
-        "error_code": "INTERNAL_ERROR",
-        "message": str(exc),
-        "next_step": "Check backend logs for details and retry.",
-        "official_url": None,
-        "license_url": None,
-    }
+        return TerminalOutcome(
+            status="failed", stage="error", message=str(exc), error_code="LAUNCHER_ERROR",
+            next_step="Check the error details and retry.",
+        )
+    return TerminalOutcome(
+        status="failed", stage="error", message=str(exc), error_code="INTERNAL_ERROR",
+        next_step="Check backend logs for details and retry.",
+    )
+
+
+def _open_shared_database() -> Database | None:
+    db = state_db._database
+    return db if db is not None and db.is_open else None
 
 
 class ToolTaskManager:
-    """In-memory tracker for active and recently finished tool setup background tasks."""
+    """Persistent + in-memory tracker for tool acquisition and setup background tasks."""
 
-    def __init__(self, *, max_history: int = DEFAULT_MAX_HISTORY) -> None:
+    def __init__(
+        self, *, max_history: int = DEFAULT_MAX_HISTORY,
+        db: Database | None = None, db_provider: Callable[[], Database | None] | None = None,
+    ) -> None:
         self._max_history = max(1, max_history)
+        self._db, self._db_provider = db, db_provider
         self._lock = threading.Lock()
         self._records: dict[str, _TaskRecord] = {}
         self._order: list[str] = []
 
-    def submit(
-        self,
-        kind: TaskKind,
-        targets: Sequence[str],
-        worker_fn: WorkerFn,
-        *,
-        message: str = "",
+    def _resolve_db(self) -> Database | None:
+        return self._db if self._db is not None else (self._db_provider() if self._db_provider else None)
+
+    def _new_snapshot(
+        self, kind: TaskKind, targets: Sequence[str], *,
+        message: str = "", thread_id: str | None = None, request_id: str | None = None,
     ) -> ToolTaskSnapshot:
-        """Register and launch a background task tracked via ``task_lifecycle.track``."""
-        task_id = f"tool-{secrets.token_hex(8)}"
         now = utcnow()
-        snap = ToolTaskSnapshot(
-            task_id=task_id,
-            kind=kind,
-            targets=tuple(targets),
-            status="queued",
-            stage="queued",
-            message=message or "Queued",
-            created_at=now,
-            updated_at=now,
+        return ToolTaskSnapshot(
+            task_id=f"tool-{secrets.token_hex(8)}", kind=kind, targets=tuple(targets), status="queued",
+            stage="queued", message=message or "Queued", created_at=now, updated_at=now,
+            thread_id=thread_id, request_id=request_id,
         )
-        record = _TaskRecord(snapshot=snap, cancel_event=threading.Event())
+
+    def _register_and_launch(self, snap: ToolTaskSnapshot, worker_fn: WorkerFn, *, persisted: bool) -> ToolTaskSnapshot:
+        record = _TaskRecord(
+            snapshot=snap, cancel_event=threading.Event(), loop=asyncio.get_running_loop(), persisted=persisted,
+        )
         with self._lock:
-            self._records[task_id] = record
-            self._order.append(task_id)
-        async_task = asyncio.create_task(self._run_task(task_id, worker_fn), name=f"tool-task-{task_id}")
-        record.async_task = async_task
-        task_lifecycle.track(async_task)
+            self._records[snap.task_id] = record
+            if snap.task_id not in self._order:
+                self._order.append(snap.task_id)
+        task = asyncio.create_task(self._run_task(snap.task_id, worker_fn), name=f"tool-task-{snap.task_id}")
+        record.async_task = task
+        task_lifecycle.track(task)
         return snap
 
-    def list_tasks(self) -> list[ToolTaskSnapshot]:
-        """Return snapshots ordered from newest to oldest."""
+    def submit(
+        self, kind: TaskKind, targets: Sequence[str], worker_fn: WorkerFn, *,
+        message: str = "", thread_id: str | None = None, request_id: str | None = None,
+    ) -> ToolTaskSnapshot:
+        """Register and launch a background task tracked via ``task_lifecycle.track``."""
+        snap = self._new_snapshot(kind, targets, message=message, thread_id=thread_id, request_id=request_id)
+        return self._register_and_launch(snap, worker_fn, persisted=False)
+
+    async def submit_async(
+        self, kind: TaskKind, targets: Sequence[str], worker_fn: WorkerFn, *,
+        message: str = "", thread_id: str | None = None, request_id: str | None = None,
+    ) -> ToolTaskSnapshot:
+        """Durably insert a queued task into SQLite (when configured) and launch its worker."""
+        snap = self._new_snapshot(kind, targets, message=message, thread_id=thread_id, request_id=request_id)
+        db, persisted = self._resolve_db(), False
+        if db is not None:
+            await ensure_open(db)
+            async with db.write() as tx:
+                row = await tool_tasks_repo.insert(tx, snap.to_new_task(owner_pid=os.getpid()))
+            snap, persisted = ToolTaskSnapshot.from_row(row), True
+        return self._register_and_launch(snap, worker_fn, persisted=persisted)
+
+    async def resume_async(
+        self, task_id: str, worker_fn: WorkerFn, *, message: str = "Resumed",
+    ) -> ToolTaskSnapshot | None:
+        """Resume an ``awaiting_user`` task with an incremented attempt and launch ``worker_fn``."""
+        if (db := self._resolve_db()) is not None:
+            await ensure_open(db)
+            async with db.write() as tx:
+                row = await tool_tasks_repo.resume_awaiting_user(tx, task_id, message=message, owner_pid=os.getpid())
+            return self._register_and_launch(ToolTaskSnapshot.from_row(row), worker_fn, persisted=True) if row else None
         with self._lock:
-            return [
-                self._records[tid].snapshot
-                for tid in reversed(self._order)
-                if tid in self._records
-            ]
+            rec = self._records.get(task_id)
+            if rec is None or rec.snapshot.status != "awaiting_user":
+                return None
+            snap = rec.snapshot.with_resumed_attempt(message=message, now=utcnow())
+        return self._register_and_launch(snap, worker_fn, persisted=False)
+
+    def list_tasks(self) -> list[ToolTaskSnapshot]:
+        """Return in-memory snapshots ordered from newest to oldest."""
+        with self._lock:
+            return [self._records[tid].snapshot for tid in reversed(self._order) if tid in self._records]
+
+    async def list_tasks_async(
+        self, *, thread_id: str | None = None, limit: int | None = None,
+    ) -> list[ToolTaskSnapshot]:
+        """Return snapshots from SQLite when configured, falling back to in-memory history."""
+        if (db := self._resolve_db()) is None:
+            tasks = [t for t in self.list_tasks() if thread_id is None or t.thread_id == thread_id]
+            return tasks[:limit] if limit is not None else tasks
+        await ensure_open(db)
+        async with db.read() as conn:
+            rows = await tool_tasks_repo.list_recent(conn, limit=limit or self._max_history, thread_id=thread_id)
+        return [ToolTaskSnapshot.from_row(r) for r in rows]
 
     def get(self, task_id: str) -> ToolTaskSnapshot | None:
-        """Return the latest snapshot for ``task_id``, or ``None`` if unknown."""
+        """Return the latest in-memory snapshot for ``task_id``, or ``None`` if unknown."""
         with self._lock:
             rec = self._records.get(task_id)
             return rec.snapshot if rec is not None else None
 
+    async def get_async(self, task_id: str) -> ToolTaskSnapshot | None:
+        """Return the latest snapshot from SQLite when configured, else from memory."""
+        if (db := self._resolve_db()) is not None:
+            await ensure_open(db)
+            async with db.read() as conn:
+                row = await tool_tasks_repo.get(conn, task_id)
+            if row is not None:
+                return ToolTaskSnapshot.from_row(row)
+        return self.get(task_id)
+
     def cancel(self, task_id: str) -> ToolTaskSnapshot | None:
         """Signal cooperative cancellation for ``task_id`` and return its current snapshot."""
+        now, persist_awaiting = utcnow(), False
         with self._lock:
             rec = self._records.get(task_id)
-            if rec is None:
-                return None
-            if rec.snapshot.status in _TERMINAL_STATUSES:
-                return rec.snapshot
+            if rec is None or rec.snapshot.status in _TERMINAL_STATUSES:
+                return rec.snapshot if rec is not None else None
             rec.cancel_event.set()
-            updated = replace(
-                rec.snapshot,
-                message="Cancellation requested",
-                updated_at=utcnow(),
-            )
+            if rec.snapshot.status == "awaiting_user":
+                outcome = TerminalOutcome(status="cancelled", stage="cancelled", message="Cancelled by user")
+                updated = rec.snapshot.with_terminal_outcome(outcome, now=now)
+                persist_awaiting = True
+            else:
+                updated = replace(rec.snapshot, message="Cancellation requested", updated_at=now)
             rec.snapshot = updated
-            return updated
+            if persist_awaiting:
+                self._prune_finished_locked()
+        if persist_awaiting and self._resolve_db() is not None:
+            try:
+                t = asyncio.create_task(self._cancel_in_db(task_id), name=f"tool-task-cancel-{task_id}")
+                task_lifecycle.track(t)
+            except RuntimeError:
+                pass
+        return updated
+
+    async def cancel_async(self, task_id: str) -> ToolTaskSnapshot | None:
+        """Cancel a queued, running, or ``awaiting_user`` task and synchronize with SQLite."""
+        if (db := self._resolve_db()) is None:
+            return self.cancel(task_id)
+        await ensure_open(db)
+        with self._lock:
+            rec = self._records.get(task_id)
+            if rec is not None and rec.snapshot.status in _TERMINAL_STATUSES:
+                return rec.snapshot
+            if rec is not None:
+                rec.cancel_event.set()
+                if rec.snapshot.status == "running" and rec.async_task is not None and not rec.async_task.done():
+                    rec.snapshot = replace(rec.snapshot, message="Cancellation requested", updated_at=utcnow())
+                    return rec.snapshot
+        return await self._cancel_in_db(task_id)
+
+    async def _cancel_in_db(self, task_id: str) -> ToolTaskSnapshot | None:
+        if (db := self._resolve_db()) is None:
+            return self.get(task_id)
+        await ensure_open(db)
+        outcome = TerminalOutcome(status="cancelled", stage="cancelled", message="Cancelled by user")
+        async with db.write() as tx:
+            row, _ = await tool_tasks_repo.finish(tx, task_id, outcome, enqueue_wake=False)
+            row = row or await tool_tasks_repo.get(tx, task_id)
+        if row is None:
+            return None
+        snap = ToolTaskSnapshot.from_row(row)
+        self._sync_memory_snapshot(snap)
+        return snap
+
+    async def _refresh_reconciled_memory(self, db: Database, reconciled: Sequence[ReconciledTask]) -> None:
+        async with db.read() as conn:
+            for item in reconciled:
+                if (row := await tool_tasks_repo.get(conn, item.task_id)) is not None:
+                    self._sync_memory_snapshot(ToolTaskSnapshot.from_row(row))
+
+    async def reconcile_on_startup(self, db: Database) -> list[ReconciledTask]:
+        """Reconcile orphaned in-flight rows in ``db`` after a crash and kick wake delivery."""
+        await ensure_open(db)
+        with self._lock:
+            active_ids = {
+                tid for tid, rec in self._records.items()
+                if rec.snapshot.status in IN_FLIGHT_STATUSES and rec.async_task and not rec.async_task.done()
+            }
+        async with db.write() as tx:
+            reconciled = await tool_tasks_repo.reconcile_on_startup(tx, active_task_ids=active_ids)
+        for item in reconciled:
+            if item.wake_enqueued and item.thread_id:
+                run_table.kick_outbox(item.thread_id)
+        if reconciled:
+            await self._refresh_reconciled_memory(db, reconciled)
+        return reconciled
 
     def reset(self) -> None:
         """Signal cancellation on any active workers and clear tracked history (tests)."""
@@ -283,68 +353,112 @@ class ToolTaskManager:
             self._records.clear()
             self._order.clear()
 
+    def _sync_memory_snapshot(self, snap: ToolTaskSnapshot, *, cancel_worker: bool = False) -> None:
+        with self._lock:
+            if (rec := self._records.get(snap.task_id)) is None:
+                return
+            if cancel_worker:
+                rec.cancel_event.set()
+            rec.snapshot = snap
+            if snap.status in _TERMINAL_STATUSES:
+                self._prune_finished_locked()
+
+    async def _persist_running(self, task_id: str, patch: ProgressPatch) -> None:
+        if (db := self._resolve_db()) is None or not db.is_open:
+            return
+        async with db.write() as tx:
+            row = await tool_tasks_repo.update_running(tx, task_id, patch)
+            existing = await tool_tasks_repo.get(tx, task_id) if row is None else None
+        if existing is not None and existing["status"] in _TERMINAL_STATUSES:
+            self._sync_memory_snapshot(ToolTaskSnapshot.from_row(existing), cancel_worker=True)
+
     def _update_running(
-        self,
-        task_id: str,
-        *,
-        stage: TaskStage | None = None,
-        message: str | None = None,
-        downloaded_bytes: int | None = None,
-        total_bytes: int | None = None,
+        self, task_id: str, *, stage: TaskStage | None = None, message: str | None = None,
+        downloaded_bytes: int | None = None, total_bytes: int | None = None, sync_db: bool = False,
     ) -> None:
         with self._lock:
             rec = self._records.get(task_id)
             if rec is None or rec.snapshot.status in _TERMINAL_STATUSES:
                 return
             snap = rec.snapshot
-            rec.snapshot = replace(
-                snap,
-                status="running",
+            updated = replace(
+                snap, status="running",
                 stage=stage if stage is not None else snap.stage,
                 message=message if message is not None else snap.message,
                 downloaded_bytes=downloaded_bytes if downloaded_bytes is not None else snap.downloaded_bytes,
                 total_bytes=total_bytes if total_bytes is not None else snap.total_bytes,
                 updated_at=utcnow(),
             )
+            rec.snapshot = updated
+            loop = rec.loop
+        if not sync_db or loop is None or self._resolve_db() is None:
+            return
+        patch = ProgressPatch(
+            stage=stage, message=message,
+            downloaded_bytes=updated.downloaded_bytes, total_bytes=updated.total_bytes,
+        )
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is not loop and not loop.is_closed():
+            asyncio.run_coroutine_threadsafe(self._persist_running(task_id, patch), loop).result()
 
-    def _finish(
-        self,
-        task_id: str,
-        *,
-        status: TaskStatus,
-        stage: TaskStage,
-        message: str,
-        result: dict[str, Any] | None = None,
-        error: dict[str, str | None] | None = None,
-    ) -> None:
-        now = utcnow()
+    async def _ensure_persisted(self, task_id: str) -> None:
+        if (db := self._resolve_db()) is None:
+            return
         with self._lock:
             rec = self._records.get(task_id)
-            if rec is None:
+            if rec is None or rec.persisted:
                 return
-            err = error or {}
-            rec.snapshot = replace(
-                rec.snapshot,
-                status=status,
-                stage=stage,
-                message=message,
-                result=result,
-                error_code=err.get("error_code"),
-                next_step=err.get("next_step"),
-                official_url=err.get("official_url"),
-                license_url=err.get("license_url"),
-                updated_at=now,
-                finished_at=now,
-            )
-            self._prune_finished_locked()
+            snap = rec.snapshot
+        await ensure_open(db)
+        async with db.write() as tx:
+            if await tool_tasks_repo.get(tx, task_id) is None:
+                await tool_tasks_repo.insert(tx, snap.to_new_task(owner_pid=os.getpid()))
+        with self._lock:
+            if (cur := self._records.get(task_id)) is not None:
+                cur.persisted = True
+
+    def _apply_db_transition(self, row: Any, woke: bool) -> None:
+        if row is not None:
+            self._sync_memory_snapshot(ToolTaskSnapshot.from_row(row))
+            if woke and row["thread_id"]:
+                run_table.kick_outbox(str(row["thread_id"]))
+
+    async def _mark_awaiting_user_async(self, task_id: str, spec: AwaitingUserSpec) -> None:
+        if (db := self._resolve_db()) is not None:
+            await ensure_open(db)
+            async with db.write() as tx:
+                row, woke = await tool_tasks_repo.transition_awaiting_user(tx, task_id, spec, enqueue_wake=True)
+                row = row or await tool_tasks_repo.get(tx, task_id)
+            self._apply_db_transition(row, woke)
+            return
+        with self._lock:
+            if (rec := self._records.get(task_id)) is not None and rec.snapshot.status not in _TERMINAL_STATUSES:
+                rec.snapshot = rec.snapshot.with_awaiting_user(spec, now=utcnow())
+
+    async def _finish_async(self, task_id: str, outcome: TerminalOutcome) -> None:
+        if (db := self._resolve_db()) is not None:
+            with self._lock:
+                snap = self._records[task_id].snapshot if task_id in self._records else None
+            if snap is not None and outcome.downloaded_bytes is None:
+                outcome = replace(outcome, downloaded_bytes=snap.downloaded_bytes, total_bytes=snap.total_bytes)
+            await ensure_open(db)
+            async with db.write() as tx:
+                row, woke = await tool_tasks_repo.finish(tx, task_id, outcome, enqueue_wake=True)
+                row = row or await tool_tasks_repo.get(tx, task_id)
+            return self._apply_db_transition(row, woke)
+        with self._lock:
+            if (rec := self._records.get(task_id)) is not None and rec.snapshot.status not in _TERMINAL_STATUSES:
+                rec.snapshot = rec.snapshot.with_terminal_outcome(outcome, now=utcnow())
+                self._prune_finished_locked()
 
     def _prune_finished_locked(self) -> None:
         finished = [
-            tid for tid in self._order
-            if tid in self._records and self._records[tid].snapshot.status in _TERMINAL_STATUSES
+            t for t in self._order if t in self._records and self._records[t].snapshot.status in _TERMINAL_STATUSES
         ]
-        excess = len(finished) - self._max_history
-        if excess <= 0:
+        if (excess := len(finished) - self._max_history) <= 0:
             return
         to_drop = set(finished[:excess])
         for tid in to_drop:
@@ -357,29 +471,39 @@ class ToolTaskManager:
             if rec is None:
                 return
             cancel_event = rec.cancel_event
+        await self._ensure_persisted(task_id)
         if cancel_event.is_set():
-            self._finish(task_id, status="cancelled", stage="cancelled", message="Cancelled before start")
-            return
+            return await self._finish_async(
+                task_id, TerminalOutcome(status="cancelled", stage="cancelled", message="Cancelled before start"),
+            )
         self._update_running(task_id, stage="queued", message="Starting")
+        await self._persist_running(task_id, ProgressPatch(stage="queued", message="Starting"))
         ctx = ToolTaskContext(self, task_id, cancel_event)
         try:
             result = await asyncio.to_thread(worker_fn, ctx)
+        except TaskAwaitingUser as exc:
+            await self._mark_awaiting_user_async(task_id, exc.spec)
         except TaskCancelledError as exc:
-            self._finish(task_id, status="cancelled", stage="cancelled", message=str(exc) or "Cancelled")
+            await self._finish_async(
+                task_id, TerminalOutcome(status="cancelled", stage="cancelled", message=str(exc) or "Cancelled"),
+            )
         except asyncio.CancelledError:
             cancel_event.set()
-            self._finish(task_id, status="cancelled", stage="cancelled", message="Cancelled")
+            await self._finish_async(
+                task_id, TerminalOutcome(status="cancelled", stage="cancelled", message="Cancelled"),
+            )
             raise
         except Exception as exc:  # isolation point: background tool task records failure instead of crashing loop
             if not isinstance(exc, (AcquireError, LauncherError, file_lock.LockTimeout)):
                 logger.exception("tool setup task %s failed unexpectedly", task_id)
-            err = _failure_fields(exc)
-            self._finish(task_id, status="failed", stage="error", message=err["message"] or str(exc), error=err)
+            await self._finish_async(task_id, _failure_outcome(exc))
         else:
-            self._finish(task_id, status="completed", stage="done", message="Completed", result=result)
+            await self._finish_async(
+                task_id, TerminalOutcome(status="completed", stage="done", message="Completed", result=result),
+            )
 
 
-_DEFAULT_MANAGER = ToolTaskManager()
+_DEFAULT_MANAGER = ToolTaskManager(db_provider=_open_shared_database)
 
 
 def get_tool_task_manager() -> ToolTaskManager:
@@ -390,6 +514,15 @@ def get_tool_task_manager() -> ToolTaskManager:
 def reset_tool_task_manager() -> None:
     """Clear tracked tasks on the process-wide manager (for test isolation)."""
     _DEFAULT_MANAGER.reset()
+
+
+async def reconcile_startup_safe(db: Database) -> list[ReconciledTask]:
+    """Reconcile orphaned in-flight tool tasks on startup without failing backend resume."""
+    try:
+        return await _DEFAULT_MANAGER.reconcile_on_startup(db)
+    except Exception:  # isolation point: tool-task reconciliation failure must not block wake delivery resume
+        logger.exception("failed reconciling interrupted tool tasks on startup")
+        return []
 
 
 # ── Worker helpers for managed module installation & restricted acquisition ──
@@ -576,8 +709,6 @@ class RestrictedAcquireWork:
     paths: LauncherPaths
     spec: RestrictedToolSpec
     mode: str
-    accepted_agreements: tuple[str, ...] = ()
-    verification_code: str | None = None
     url: str | None = None
     path: str | None = None
     link: bool = False
@@ -640,11 +771,6 @@ def run_restricted_acquire_worker(
     elif work.mode == "direct_license":
         ctx.set_stage("downloading", f"Downloading {work.spec.name}")
         res = acquire_direct_license(work.paths, work.spec.name, accept_license=True, deps=deps)
-    elif work.mode == "nesvilab_upgrader":
-        ctx.set_stage("downloading", f"Downloading {work.spec.name}")
-        res = acquire_nesvilab_download(
-            work.paths, work.spec.name, (work.verification_code or "").strip(), work.accepted_agreements, deps=deps,
-        )
     else:
         ctx.set_stage("downloading", f"Downloading {work.spec.name}")
         res = acquire_from_url(

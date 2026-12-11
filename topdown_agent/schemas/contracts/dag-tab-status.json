@@ -173,6 +173,55 @@
           "reason": {
             "type": "string"
           },
+          "verification": {
+            "type": "object",
+            "required": [
+              "status",
+              "reasons"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "domain_verified",
+                  "format_valid",
+                  "unverified"
+                ]
+              },
+              "reasons": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "properties": {
+                    "code": {
+                      "enum": [
+                        "exit_failed",
+                        "output_missing",
+                        "table_empty",
+                        "log_error",
+                        "format_invalid",
+                        "unchecked_type",
+                        "checker_error",
+                        "not_checked"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "file": {
+                      "type": "string"
+                    },
+                    "step": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "shards": {
             "type": "object",
             "required": [

@@ -13,15 +13,32 @@ import { FileText, Folder } from "lucide-react";
 
 import { useT } from "@/i18n";
 import { useNodeDetailT } from "@/i18n/node-detail";
-import type { RegistryTool } from "@/lib/tool-registry/registry";
+import { registryCache, type RegistryTool } from "@/lib/tool-registry/registry";
 import { fetchNodeArtifacts, type NodeArtifacts } from "@/lib/node-output";
 import { browseThreadId } from "../../../shell/tabs/lib/list-dir";
 import { AdaptInViewer, OpenInViewer } from "../viewers/OpenInViewer";
 import { pickViewer, viewerFor } from "../viewers/registry";
 
 /** Fallback only: used while `/node-artifacts` is unavailable (an older backend,
- *  an error). Normally the button follows the `viewers` each product declares. */
-const VISUALIZABLE = new Set(["msconvert", "toppic"]);
+ *  an error). Normally the button follows the `viewers` each product declares;
+ *  these types mirror `viewer-td` declarations in `packs/_formats/types.yaml`. */
+const VIEWER_TD_ARTIFACT_TYPES = new Set(["mzml", "prsm_tsv", "proteoform_tsv"]);
+const VIEWER_TD_FILE_RE = /(?:\.mzml|(?:^|[_\-.])(?:prsm|proteoform)[^/]*\.tsv)$/i;
+
+function hasViewerTdFallbackOutput(
+  outputFiles: readonly string[],
+  tool: RegistryTool | undefined,
+  toolName: string | null,
+): boolean {
+  const resolved = tool ?? (toolName ? registryCache.byName[toolName] : undefined);
+  if (resolved?.declared_outputs?.length) {
+    return resolved.declared_outputs.some((out) => VIEWER_TD_ARTIFACT_TYPES.has(out.type));
+  }
+  return outputFiles.some((file) => {
+    const base = file.split("/").pop() ?? file;
+    return VIEWER_TD_FILE_RE.test(base);
+  });
+}
 
 type DirEntry = { name: string; is_dir: boolean; size?: number };
 /** null = not asked yet; the probe decides which of the two bodies renders. */
@@ -166,7 +183,7 @@ export function OutputsSection({
   const canOpen = arts
     ? arts.artifacts.some((a) => a.viewers.some((v) => v.id === "viewer-td" && v.available)) ||
       (!running && Boolean(arts.recipe_available))
-    : arts === null && !!toolName && VISUALIZABLE.has(toolName);
+    : arts === null && hasViewerTdFallbackOutput(outputFiles, tool, toolName);
   const recipes = !running && !canOpen ? (arts?.recipe_candidates ?? []) : [];
   const selectedRecipe = recipes.some((recipe) => recipe.recipe_id === recipeId) ? recipeId : "";
   const canAdapt = !canOpen && recipes.length === 0 && Boolean(arts?.adapt_available);

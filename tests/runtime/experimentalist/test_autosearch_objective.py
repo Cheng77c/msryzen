@@ -375,13 +375,14 @@ def test_start_autosearch_schema_accepts_three_objectives_and_rejects_others() -
     tool = tools["start_autosearch"]
     props = convert_to_openai_tool(tool)["function"]["parameters"]["properties"]
     assert "objective" in props
-    assert props["objective"].get("enum") == ["balanced", "depth", "annotation"]
-    assert props["objective"].get("default") == "balanced"
-    assert tool.args_schema.model_validate({"fasta_path": "/tmp/a.fasta"}).objective == "balanced"
-    for val in ("balanced", "depth", "annotation"):
+    assert props["objective"].get("enum") == ["balanced", "depth", "annotation", "sav_disambiguation"]
+    assert "default" not in props["objective"]
+    assert tool.args_schema.model_validate({"fasta_path": "/tmp/a.fasta"}).objective is None
+    assert tool.args_schema.model_validate({"fasta_path": "/tmp/a.fasta", "objective": ""}).objective is None
+    for val in ("balanced", "depth", "annotation", "sav_disambiguation"):
         parsed = tool.args_schema.model_validate({"fasta_path": "/tmp/a.fasta", "objective": val})
         assert parsed.objective == val
-    for bad in ("speed", "pfm", "", "ptm_masses_recovered"):
+    for bad in ("speed", "pfm", "ptm_masses_recovered"):
         with pytest.raises(ValidationError):
             tool.args_schema.model_validate({"fasta_path": "/tmp/a.fasta", "objective": bad})
 

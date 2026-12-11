@@ -72,6 +72,26 @@ async def _seed_status_basic() -> None:
                                   step="peptideprophet", tab="tab-c", files=["/out/pp.pep.xml"]))
 
 
+async def _seed_verified_steps() -> None:
+    store = get_job_store()
+    await store.ensure_lineage_root("r-c", "/data/c.raw", thread_id="t-c")
+    await store.insert_node(_node(
+        "n-fv", "COMPLETED", "2026-05-22T00:00:01+00:00", step="convert", tab="tab-c",
+        tool="demo-a", files=["/out/sample.mzML"],
+        meta={"execution": {"verification": {"status": "format_valid", "reasons": []}}}))
+    await store.insert_node(_node(
+        "n-uv", "COMPLETED", "2026-05-22T00:00:02+00:00", step="search", tab="tab-c",
+        tool="demo-b", files=["/out/broken.tsv"],
+        meta={"execution": {"verification": {
+            "status": "unverified",
+            "reasons": [{
+                "code": "format_invalid",
+                "file": "broken.tsv",
+                "message": "TSV has header only and no data rows",
+            }],
+        }}}))
+
+
 async def _seed_status_flags() -> None:
     store = get_job_store()
     await store.ensure_lineage_root("r-c", "/data/c.raw", thread_id="t-c")
@@ -275,6 +295,7 @@ CASES: list[Case] = [
     Case("dag-tab-status", "run-interrupted", "dag-tab-status.json", _stat(), seed=_seed_run_interrupted),
     Case("dag-tab-status", "failed-shards", "dag-tab-status.json", _stat(), seed=_seed_failed_shards),
     Case("dag-tab-status", "partial-shards", "dag-tab-status.json", _stat(), seed=_seed_partial_shards),
+    Case("dag-tab-status", "verified-steps", "dag-tab-status.json", _stat(), seed=_seed_verified_steps),
     Case("graph-docs", "get-missing", "graph-docs-get.json",
          {"method": "GET", "path": "/graph-docs", "query": {"thread_id": "t-g"}}),
     Case("graph-docs", "get-v3", "graph-docs-get.json",

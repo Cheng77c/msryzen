@@ -6,7 +6,6 @@ import errno
 import ntpath
 import os
 import stat
-import sys
 from collections.abc import Collection
 from pathlib import Path
 
@@ -23,6 +22,7 @@ from topdown_agent.path_bounds import (
     path_key,
     str_within,
 )
+from topdown_agent.platform_layer import fd as fd_helpers
 from topdown_agent.workspace import WorkspaceError, WorkspaceNotSelectedError, WorkspacePathNotFoundError
 from topdown_agent.workspace.paths import PathContext, PathResolutionError, classify_registered_read, path_context
 
@@ -48,33 +48,7 @@ def _handle_path(fd: int) -> Path:
     (Windows and macOS are only exercised on those systems). Raises OSError when it cannot
     be had; the caller then refuses the read.
     """
-    if sys.platform.startswith("linux"):
-        text = os.readlink(f"/proc/self/fd/{fd}")
-        if text.endswith(" (deleted)"):
-            raise OSError(errno.ENOENT, "file was deleted while opening")
-        return Path(text)
-    if sys.platform == "darwin":                               # pragma: no cover - macOS only
-        import fcntl
-        raw = fcntl.fcntl(fd, 50, b"\0" * 1024)               # F_GETPATH
-        return Path(raw.split(b"\0", 1)[0].decode())
-    if os.name == "nt":                                        # pragma: no cover - Windows only
-        import ctypes
-        import msvcrt
-        from ctypes import wintypes
-        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        k32.GetFinalPathNameByHandleW.argtypes = [wintypes.HANDLE, wintypes.LPWSTR, wintypes.DWORD, wintypes.DWORD]
-        k32.GetFinalPathNameByHandleW.restype = wintypes.DWORD
-        buf = ctypes.create_unicode_buffer(32768)
-        n = k32.GetFinalPathNameByHandleW(msvcrt.get_osfhandle(fd), buf, len(buf), 0)
-        if n == 0 or n >= len(buf):
-            raise ctypes.WinError(ctypes.get_last_error())
-        text = buf.value
-        if text.startswith("\\\\?\\UNC\\"):
-            text = "\\\\" + text[8:]
-        elif text.startswith("\\\\?\\"):
-            text = text[4:]
-        return Path(text)
-    raise OSError(errno.ENOSYS, "no way to get the path of an open handle here")
+    return fd_helpers.fd_real_path(fd)
 
 
 def _preview_identity(path: Path) -> Path:
@@ -168,6 +142,8 @@ def _open_preview_fd(target: Path) -> int:
     try:
         return os.open(_preview_io_path(target), flags)
     except FileNotFoundError as exc:
+        if getattr(exc, "winerror", None) == 206:
+            raise _Refused(400, f"path is not usable: {exc.strerror or type(exc).__name__}") from exc
         raise _Refused(404, "file does not exist on disk") from exc
     except OSError as exc:
         if os.name == "nt" and exc.errno == errno.EACCES:
@@ -279,6 +255,11 @@ async def workspace_file(
         return JSONResponse({"ok": False, "code": "WORKSPACE_NOT_SELECTED",
                              "error": "this conversation has no workspace"}, status_code=403)
     except WorkspacePathNotFoundError:
+        if os.name == "nt" and any(len(part) > 255 for part in Path(path).parts):
+            return JSONResponse(
+                {"ok": False, "code": "BAD_IDENTIFIER", "error": "path component exceeds filesystem limit"},
+                status_code=400,
+            )
         return JSONResponse({"ok": False, "error": "file does not exist on disk"}, status_code=404)
     except PathResolutionError as exc:
         return JSONResponse({"ok": False, "code": "BAD_IDENTIFIER", "error": str(exc)}, status_code=400)
