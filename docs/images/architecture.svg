@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&amp;family=ZCOOL+KuaiLe&amp;display=swap');
+      text { font-family: 'Ma Shan Zheng', 'ZCOOL KuaiLe', 'STKaiti', 'KaiTi', cursive; }
+      .label-en { font-family: 'Comic Sans MS', 'Segoe Print', 'Bradley Hand', cursive, sans-serif; }
+    </style>
+    <filter id="sketchy" x="-3%" y="-3%" width="106%" height="106%">
+      <feTurbulence type="turbulence" baseFrequency="0.03" numOctaves="4" seed="2" result="turbulence"/>
+      <feDisplacementMap in="SourceGraphic" in2="turbulence" scale="2.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <pattern id="hatch-blue" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#a0c4f0" stroke-width="1.5" opacity="0.5"/>
+    </pattern>
+    <pattern id="hatch-orange" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#f0d080" stroke-width="1.5" opacity="0.5"/>
+    </pattern>
+    <pattern id="hatch-green" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#5a9e6f" stroke-width="1.5" opacity="0.4"/>
+    </pattern>
+    <pattern id="hatch-purple" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#b4a0e8" stroke-width="1.5" opacity="0.5"/>
+    </pattern>
+    <marker id="arrow-blue" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#3b82d0"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#d4920a"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#2d8a4e"/>
+    </marker>
+    <marker id="arrow-gray" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#777"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="900" fill="#fffdf8"/>
+  <text x="40" y="52" font-size="34" fill="#333">MSRyzen 总体架构</text>
+
+  <!-- Clients container -->
+  <rect x="340" y="70" width="980" height="135" rx="20" fill="url(#hatch-blue)" stroke="#3b82d0" stroke-width="3.5" filter="url(#sketchy)"/>
+  <rect x="340" y="70" width="980" height="135" rx="20" fill="#dbeafe" opacity="0.25"/>
+  <text x="360" y="98" font-size="22" fill="#1e40af">客户端</text>
+  <rect x="360" y="108" width="280" height="80" rx="6" fill="#ffffff" stroke="#3b82d0" stroke-width="3" filter="url(#sketchy)"/>
+  <text x="500" y="145" font-size="26" fill="#1e40af" text-anchor="middle">Windows 桌面版</text>
+  <text x="500" y="175" font-size="18" fill="#1e40af" text-anchor="middle" class="label-en">desktop/ (Electron)</text>
+  <rect x="690" y="108" width="280" height="80" rx="6" fill="#ffffff" stroke="#3b82d0" stroke-width="3" filter="url(#sketchy)"/>
+  <text x="830" y="145" font-size="26" fill="#1e40af" text-anchor="middle">Linux 命令行</text>
+  <text x="830" y="175" font-size="18" fill="#1e40af" text-anchor="middle" class="label-en">msryzen start / doctor</text>
+  <rect x="1020" y="108" width="280" height="80" rx="6" fill="#ffffff" stroke="#3b82d0" stroke-width="3" filter="url(#sketchy)"/>
+  <text x="1160" y="145" font-size="26" fill="#1e40af" text-anchor="middle">浏览器 Web 界面</text>
+  <text x="1160" y="175" font-size="18" fill="#1e40af" text-anchor="middle" class="label-en">agent-chat-ui (Next.js)</text>
+
+  <!-- Backend container -->
+  <rect x="380" y="265" width="900" height="165" rx="20" fill="url(#hatch-orange)" stroke="#d4920a" stroke-width="3.5" filter="url(#sketchy)"/>
+  <rect x="380" y="265" width="900" height="165" rx="20" fill="#fef3c7" opacity="0.25"/>
+  <text x="400" y="294" font-size="22" fill="#92400e">后端服务 · <tspan class="label-en">LangGraph Server</tspan></text>
+  <rect x="430" y="310" width="350" height="95" rx="6" fill="#ffffff" stroke="#d4920a" stroke-width="3" filter="url(#sketchy)"/>
+  <text x="605" y="350" font-size="28" fill="#92400e" text-anchor="middle">Agent 图</text>
+  <text x="605" y="385" font-size="18" fill="#92400e" text-anchor="middle" class="label-en">topdown_agent/agent</text>
+  <rect x="880" y="310" width="350" height="95" rx="6" fill="#ffffff" stroke="#d4920a" stroke-width="3" filter="url(#sketchy)"/>
+  <text x="1055" y="350" font-size="28" fill="#92400e" text-anchor="middle">HTTP API</text>
+  <text x="1055" y="385" font-size="18" fill="#92400e" text-anchor="middle" class="label-en">topdown_agent/api</text>
+
+  <!-- Model service (left) -->
+  <rect x="40" y="305" width="280" height="105" rx="6" fill="url(#hatch-purple)" stroke="#7c3aed" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="40" y="305" width="280" height="105" rx="6" fill="#ede9fe" opacity="0.4"/>
+  <text x="180" y="345" font-size="28" fill="#5b21b6" text-anchor="middle">模型服务</text>
+  <text x="180" y="382" font-size="16" fill="#5b21b6" text-anchor="middle" class="label-en">models.yaml: main / aux / vision</text>
+
+  <!-- Viewer (right) -->
+  <rect x="1340" y="305" width="220" height="105" rx="6" fill="url(#hatch-blue)" stroke="#3b82d0" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="1340" y="305" width="220" height="105" rx="6" fill="#dbeafe" opacity="0.4"/>
+  <text x="1450" y="350" font-size="28" fill="#1e40af" text-anchor="middle">结果查看器</text>
+  <text x="1450" y="383" font-size="18" fill="#1e40af" text-anchor="middle">谱图与鉴定结果</text>
+
+  <!-- Runtime -->
+  <rect x="480" y="490" width="700" height="105" rx="6" fill="url(#hatch-green)" stroke="#2d8a4e" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="480" y="490" width="700" height="105" rx="6" fill="#d1fae5" opacity="0.4"/>
+  <text x="830" y="532" font-size="28" fill="#065f46" text-anchor="middle">运行时</text>
+  <text x="830" y="570" font-size="21" fill="#065f46" text-anchor="middle">作业调度 · DAG 执行 · AutoSearch 自动调参</text>
+
+  <!-- Tools service -->
+  <rect x="480" y="680" width="400" height="120" rx="6" fill="url(#hatch-green)" stroke="#2d8a4e" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="480" y="680" width="400" height="120" rx="6" fill="#d1fae5" opacity="0.4"/>
+  <text x="680" y="718" font-size="28" fill="#065f46" text-anchor="middle">工具服务</text>
+  <text x="680" y="752" font-size="20" fill="#065f46" text-anchor="middle">工具包 <tspan class="label-en">packs/</tspan> · 获取与登记</text>
+  <text x="680" y="782" font-size="20" fill="#065f46" text-anchor="middle">拼装命令 · 执行外部工具</text>
+
+  <!-- Store -->
+  <rect x="1000" y="680" width="400" height="120" rx="6" fill="url(#hatch-purple)" stroke="#7c3aed" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="1000" y="680" width="400" height="120" rx="6" fill="#ede9fe" opacity="0.4"/>
+  <text x="1200" y="718" font-size="28" fill="#5b21b6" text-anchor="middle">存储</text>
+  <text x="1200" y="752" font-size="20" fill="#5b21b6" text-anchor="middle"><tspan class="label-en">SQLite</tspan>：作业 · 会话检查点</text>
+  <text x="1200" y="782" font-size="20" fill="#5b21b6" text-anchor="middle">工作区文件</text>
+
+  <!-- Arrows: clients -> backend -->
+  <line x1="500" y1="192" x2="500" y2="258" stroke="#3b82d0" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <line x1="830" y1="192" x2="830" y2="258" stroke="#3b82d0" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <line x1="1160" y1="192" x2="1160" y2="258" stroke="#3b82d0" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <!-- Web -> viewer -->
+  <path d="M 1305 148 L 1450 148 L 1450 298" fill="none" stroke="#3b82d0" stroke-width="3" stroke-dasharray="14 10" marker-end="url(#arrow-blue)"/>
+  <!-- Agent -> model -->
+  <line x1="425" y1="357" x2="327" y2="357" stroke="#7c3aed" stroke-width="3" marker-end="url(#arrow-gray)"/>
+  <text x="376" y="340" font-size="18" fill="#5b21b6" text-anchor="middle">调用</text>
+  <!-- Agent, API -> runtime -->
+  <line x1="605" y1="410" x2="605" y2="483" stroke="#d4920a" stroke-width="3" marker-end="url(#arrow-orange)"/>
+  <line x1="1055" y1="410" x2="1055" y2="483" stroke="#d4920a" stroke-width="3" marker-end="url(#arrow-orange)"/>
+  <!-- Runtime -> tools -->
+  <line x1="680" y1="600" x2="680" y2="673" stroke="#2d8a4e" stroke-width="3" marker-end="url(#arrow-green)"/>
+  <!-- Runtime -> store -->
+  <path d="M 1100 600 L 1100 640 L 1200 640 L 1200 673" fill="none" stroke="#2d8a4e" stroke-width="3" marker-end="url(#arrow-green)"/>
+  <!-- Agent -> store (checkpoints) -->
+  <path d="M 425 390 L 390 390 L 390 850 L 1200 850 L 1200 807" fill="none" stroke="#777" stroke-width="3" stroke-dasharray="14 10" marker-end="url(#arrow-gray)"/>
+  <text x="800" y="878" font-size="18" fill="#555" text-anchor="middle">会话检查点</text>
+</svg>

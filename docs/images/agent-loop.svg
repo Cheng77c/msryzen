@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900">
+  <defs>
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&amp;family=ZCOOL+KuaiLe&amp;display=swap');
+      text { font-family: 'Ma Shan Zheng', 'ZCOOL KuaiLe', 'STKaiti', 'KaiTi', cursive; }
+      .label-en { font-family: 'Comic Sans MS', 'Segoe Print', 'Bradley Hand', cursive, sans-serif; }
+    </style>
+    <filter id="sketchy" x="-3%" y="-3%" width="106%" height="106%">
+      <feTurbulence type="turbulence" baseFrequency="0.03" numOctaves="4" seed="2" result="turbulence"/>
+      <feDisplacementMap in="SourceGraphic" in2="turbulence" scale="2.5" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+    <pattern id="hatch-blue" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#a0c4f0" stroke-width="1.5" opacity="0.5"/>
+    </pattern>
+    <pattern id="hatch-orange" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#f0d080" stroke-width="1.5" opacity="0.5"/>
+    </pattern>
+    <pattern id="hatch-green" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#5a9e6f" stroke-width="1.5" opacity="0.4"/>
+    </pattern>
+    <pattern id="hatch-purple" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#b4a0e8" stroke-width="1.5" opacity="0.5"/>
+    </pattern>
+    <marker id="arrow-blue" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#3b82d0"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#d4920a"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#2d8a4e"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#7c3aed"/>
+    </marker>
+    <marker id="arrow-gray" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M 2 3 L 10 6 L 2 9 Z" fill="#777"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="900" fill="#fffdf8"/>
+  <text x="40" y="52" font-size="34" fill="#333">Agent 循环（一次请求）</text>
+
+  <!-- Row 1: start, heal, compact, reason, finalize -->
+  <ellipse cx="110" cy="200" rx="65" ry="40" fill="#ffffff" stroke="#777" stroke-width="3" filter="url(#sketchy)"/>
+  <text x="110" y="210" font-size="28" fill="#444" text-anchor="middle">开始</text>
+
+  <rect x="230" y="155" width="200" height="90" rx="6" fill="url(#hatch-blue)" stroke="#3b82d0" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="230" y="155" width="200" height="90" rx="6" fill="#dbeafe" opacity="0.4"/>
+  <text x="330" y="196" font-size="27" fill="#1e40af" text-anchor="middle">修复消息</text>
+  <text x="330" y="228" font-size="16" fill="#1e40af" text-anchor="middle" class="label-en">heal_messages</text>
+
+  <rect x="520" y="155" width="200" height="90" rx="6" fill="url(#hatch-blue)" stroke="#3b82d0" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="520" y="155" width="200" height="90" rx="6" fill="#dbeafe" opacity="0.4"/>
+  <text x="620" y="196" font-size="27" fill="#1e40af" text-anchor="middle">上下文压缩</text>
+  <text x="620" y="228" font-size="16" fill="#1e40af" text-anchor="middle" class="label-en">compact</text>
+
+  <rect x="820" y="155" width="200" height="90" rx="6" fill="url(#hatch-purple)" stroke="#7c3aed" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="820" y="155" width="200" height="90" rx="6" fill="#ede9fe" opacity="0.4"/>
+  <text x="920" y="196" font-size="27" fill="#5b21b6" text-anchor="middle">模型推理</text>
+  <text x="920" y="228" font-size="16" fill="#5b21b6" text-anchor="middle" class="label-en">reason</text>
+
+  <rect x="1300" y="155" width="200" height="90" rx="6" fill="url(#hatch-green)" stroke="#2d8a4e" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="1300" y="155" width="200" height="90" rx="6" fill="#d1fae5" opacity="0.4"/>
+  <text x="1400" y="196" font-size="27" fill="#065f46" text-anchor="middle">收尾检查</text>
+  <text x="1400" y="228" font-size="16" fill="#065f46" text-anchor="middle" class="label-en">finalize</text>
+
+  <ellipse cx="1400" cy="380" rx="65" ry="40" fill="#ffffff" stroke="#777" stroke-width="3" filter="url(#sketchy)"/>
+  <text x="1400" y="390" font-size="28" fill="#444" text-anchor="middle">结束</text>
+
+  <!-- Row 2: gate, approval -->
+  <rect x="820" y="440" width="200" height="90" rx="6" fill="url(#hatch-orange)" stroke="#d4920a" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="820" y="440" width="200" height="90" rx="6" fill="#fef3c7" opacity="0.4"/>
+  <text x="920" y="481" font-size="27" fill="#92400e" text-anchor="middle">权限判定</text>
+  <text x="920" y="513" font-size="16" fill="#92400e" text-anchor="middle" class="label-en">gate</text>
+
+  <rect x="1150" y="440" width="200" height="90" rx="6" fill="url(#hatch-orange)" stroke="#d4920a" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="1150" y="440" width="200" height="90" rx="6" fill="#fef3c7" opacity="0.4"/>
+  <text x="1250" y="481" font-size="27" fill="#92400e" text-anchor="middle">等待用户批准</text>
+  <text x="1250" y="513" font-size="16" fill="#92400e" text-anchor="middle" class="label-en">await_approval</text>
+
+  <!-- Row 3: tools -->
+  <rect x="820" y="680" width="200" height="90" rx="6" fill="url(#hatch-green)" stroke="#2d8a4e" stroke-width="3" filter="url(#sketchy)"/>
+  <rect x="820" y="680" width="200" height="90" rx="6" fill="#d1fae5" opacity="0.4"/>
+  <text x="920" y="721" font-size="27" fill="#065f46" text-anchor="middle">执行工具</text>
+  <text x="920" y="753" font-size="16" fill="#065f46" text-anchor="middle" class="label-en">tools</text>
+
+  <!-- start -> heal -> compact -> reason -->
+  <line x1="180" y1="200" x2="222" y2="200" stroke="#3b82d0" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <line x1="435" y1="200" x2="512" y2="200" stroke="#3b82d0" stroke-width="3" marker-end="url(#arrow-blue)"/>
+  <line x1="725" y1="200" x2="812" y2="200" stroke="#3b82d0" stroke-width="3" marker-end="url(#arrow-blue)"/>
+
+  <!-- reason -> finalize -->
+  <line x1="1025" y1="200" x2="1292" y2="200" stroke="#7c3aed" stroke-width="3" marker-end="url(#arrow-purple)"/>
+  <text x="1160" y="180" font-size="20" fill="#5b21b6" text-anchor="middle">不再调用工具</text>
+
+  <!-- reason -> gate -->
+  <line x1="920" y1="250" x2="920" y2="432" stroke="#7c3aed" stroke-width="3" marker-end="url(#arrow-purple)"/>
+  <text x="935" y="345" font-size="20" fill="#5b21b6">发起工具调用</text>
+
+  <!-- finalize -> end -->
+  <line x1="1400" y1="250" x2="1400" y2="333" stroke="#2d8a4e" stroke-width="3" marker-end="url(#arrow-green)"/>
+  <text x="1415" y="298" font-size="20" fill="#065f46">通过</text>
+
+  <!-- finalize -> compact (loop over top) -->
+  <path d="M 1400 150 L 1400 95 L 620 95 L 620 148" fill="none" stroke="#777" stroke-width="3" stroke-dasharray="14 10" marker-end="url(#arrow-gray)"/>
+  <text x="1010" y="82" font-size="20" fill="#555" text-anchor="middle">检查未通过，继续一轮</text>
+
+  <!-- gate -> approval / approval -> gate -->
+  <line x1="1025" y1="470" x2="1142" y2="470" stroke="#d4920a" stroke-width="3" marker-end="url(#arrow-orange)"/>
+  <text x="1085" y="455" font-size="18" fill="#92400e" text-anchor="middle">需要批准</text>
+  <line x1="1145" y1="505" x2="1028" y2="505" stroke="#d4920a" stroke-width="3" stroke-dasharray="14 10" marker-end="url(#arrow-orange)"/>
+  <text x="1085" y="550" font-size="18" fill="#92400e" text-anchor="middle">重新判定</text>
+
+  <!-- gate -> tools -->
+  <line x1="920" y1="535" x2="920" y2="672" stroke="#d4920a" stroke-width="3" marker-end="url(#arrow-orange)"/>
+  <text x="935" y="610" font-size="20" fill="#92400e">放行</text>
+
+  <!-- gate -> compact -->
+  <path d="M 815 485 L 660 485 L 660 252" fill="none" stroke="#d4920a" stroke-width="3" marker-end="url(#arrow-orange)"/>
+  <text x="675" y="400" font-size="18" fill="#92400e">拒绝或直接答复</text>
+
+  <!-- approval -> tools -->
+  <path d="M 1250 535 L 1250 725 L 1028 725" fill="none" stroke="#d4920a" stroke-width="3" marker-end="url(#arrow-orange)"/>
+  <text x="1140" y="710" font-size="18" fill="#92400e" text-anchor="middle">已批准</text>
+
+  <!-- tools -> compact -->
+  <path d="M 815 725 L 580 725 L 580 252" fill="none" stroke="#2d8a4e" stroke-width="3" marker-end="url(#arrow-green)"/>
+  <text x="562" y="600" font-size="20" fill="#065f46" text-anchor="end">工具结果，继续推理</text>
+
+  <!-- tools -> finalize -->
+  <path d="M 920 775 L 920 840 L 1540 840 L 1540 200 L 1508 200" fill="none" stroke="#2d8a4e" stroke-width="3" stroke-dasharray="14 10" marker-end="url(#arrow-green)"/>
+  <text x="1230" y="872" font-size="20" fill="#065f46" text-anchor="middle">用户点击停止</text>
+</svg>
