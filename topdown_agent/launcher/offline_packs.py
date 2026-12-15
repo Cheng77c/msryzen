@@ -437,7 +437,7 @@ def _stage_and_commit_one(
             pack_key = str(meta.get("pack_key", f"{suite_id}@{version}"))
             if _existing_install_matches(dest_dir, meta):
                 return ImportedPackResult(suite_id, version, pack_rev, pack_key, dest_dir, "already_installed")
-            if meta.get("backend") in ("fetch", "build"):
+            if meta.get("backend") in ("fetch", "build", "manual"):
                 _unpack_fetch_payloads(staged_pack)
             _preflight_staged_pack(staged_pack, f"{suite_id}@{version}")
             committed: list[_Committed] = []
@@ -576,7 +576,7 @@ def _stage_verified_archive(
     dest_dir = writable_root / suite_id / version
     if _existing_install_matches(dest_dir, meta):
         return suite_id, version, dest_dir, None
-    if meta.get("backend") in ("fetch", "build"):
+    if meta.get("backend") in ("fetch", "build", "manual"):
         _unpack_fetch_payloads(staged_pack)
     _preflight_staged_pack(staged_pack, f"{suite_id}@{version}")
     return suite_id, version, dest_dir, staged_pack

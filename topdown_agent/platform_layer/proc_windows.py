@@ -45,6 +45,7 @@ class WindowsSpawnOptions:
     limit: int = 2**16
     result_path: str | os.PathLike[str] | None = None
     sandbox_status_token: str | None = None
+    command_line: str | None = None
 
 
 def launcher_command() -> list[str]:
@@ -100,6 +101,10 @@ def build_launcher_argv(
             "--env-file", env_file, "--cwd", opts.cwd, *limit_args(opts.limits)]
     if opts.result_path is not None:
         args.extend(("--result", os.fspath(opts.result_path)))
+    if opts.command_line is not None:
+        if len(argv) != 1:
+            raise ValueError("command_line takes the program alone after --")
+        args.extend(("--command-line", opts.command_line))
     return [*args, "--", *argv]
 
 

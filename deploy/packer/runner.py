@@ -10,7 +10,7 @@ from typing import Any
 from topdown_agent.common import atomic, jsonio
 from topdown_agent.service.packs import SUITE_FILENAME
 
-from .archive import check_overwrite_conflict, collect_staged_env_files, sha256_file, write_tar_zst
+from .archive import check_overwrite_conflict, collect_staged_env_files, sha256_file, write_pruned_zip, write_tar_zst
 from .backends import ContainerBuildBackend, PackerBackends, default_backends
 from .models import (
     MANIFEST_SCHEMA_VERSION,
@@ -41,6 +41,40 @@ def _stage_fetch_payload(item: PackPlanItem, backends: PackerBackends, dl_dir: P
         )
     env_dir.mkdir(parents=True, exist_ok=True)
     shutil.copy2(dl_file, env_dir / item.fetch.file)
+
+
+def _stage_manual_payload(item: PackPlanItem, archives_dir: Path | None, env_dir: Path) -> None:
+    spec = item.manual
+    label = f"{item.suite_id}@{item.version}"
+    if spec is None or spec.file is None or spec.sha256 is None:
+        raise PackerError(f"{label}: manual source declares no file and sha256, so it cannot be packed")
+    if not spec.redistributable:
+        raise PackerError(f"{label}: license is not redistributable: true, so its archive is never packed (BYOL)")
+    where = f" Obtain it from {spec.url}." if spec.url else ""
+    if archives_dir is None:
+        raise PackerError(
+            f"{label}: needs the user-supplied archive {spec.file} (sha256 {spec.sha256}).{where} "
+            f"Pass --manual-archives DIR with that file in it.",
+        )
+    src = archives_dir / spec.file
+    if src.is_symlink() or not src.is_file():
+        raise PackerError(
+            f"{label}: manual archive {spec.file} (sha256 {spec.sha256}) not found in {archives_dir}.{where} "
+            f"Place the user-supplied file there and rerun.",
+        )
+    actual_sha = sha256_file(src)
+    if actual_sha != spec.sha256:
+        raise HashMismatchError(
+            f"{label}: sha256 mismatch for manual archive {src}: expected {spec.sha256}, got {actual_sha}.{where}",
+        )
+    env_dir.mkdir(parents=True, exist_ok=True)
+    if spec.keep:
+        write_pruned_zip(src, env_dir / spec.file, spec.keep)
+    else:
+        shutil.copy2(src, env_dir / spec.file)
+    notices = item.suite_dir / "licenses" / item.platform
+    if notices.is_dir():
+        shutil.copytree(notices, env_dir / "licenses", symlinks=True)
 
 
 def _stage_pixi_payload(item: PackPlanItem, backends: PackerBackends, env_dir: Path) -> None:
@@ -81,6 +115,38 @@ def _stage_build_payload(
     builder.build(item.build, image=resolved_image, src_dir=src_dir, patches_dir=patches_dir, out_dir=env_dir)
 
 
+def _stage_payload(
+    item: PackPlanItem,
+    backends: PackerBackends,
+    work_dir: Path,
+    env_dir: Path,
+    manual_archives: Path | None,
+) -> None:
+    if item.backend == "manual":
+        _stage_manual_payload(item, manual_archives, env_dir)
+    elif item.backend == "fetch":
+        _stage_fetch_payload(item, backends, work_dir / "dl", env_dir)
+    elif item.backend == "pixi":
+        _stage_pixi_payload(item, backends, env_dir)
+    elif item.backend == "build":
+        _stage_build_payload(item, backends, work_dir, env_dir)
+    else:
+        raise PackerError(f"unsupported archivable backend: {item.backend!r}")
+
+
+def _log_build_artifacts(item: PackPlanItem, env_files: list[dict[str, Any]]) -> None:
+    for rec in env_files:
+        logger.info(
+            "build artifact %s@%s (%s) %s sha256=%s size=%d",
+            item.suite_id,
+            item.version,
+            item.platform,
+            rec["path"],
+            rec["sha256"],
+            rec["size"],
+        )
+
+
 def _build_pack_manifest_doc(
     item: PackPlanItem,
     suite_sha: str,
@@ -103,6 +169,7 @@ def _stage_one_archive(
     item: PackPlanItem,
     backends: PackerBackends,
     stage_parent: Path,
+    manual_archives: Path | None = None,
 ) -> tuple[ManifestPackage, tuple[Path, Path, str]]:
     if item.filename is None:
         raise PackerError(f"{item.suite_id}@{item.version}: missing archive filename")
@@ -111,27 +178,10 @@ def _stage_one_archive(
     pack_root = work_dir / root_rel
     env_dir = pack_root / "env"
 
-    if item.backend == "fetch":
-        _stage_fetch_payload(item, backends, work_dir / "dl", env_dir)
-    elif item.backend == "pixi":
-        _stage_pixi_payload(item, backends, env_dir)
-    elif item.backend == "build":
-        _stage_build_payload(item, backends, work_dir, env_dir)
-    else:
-        raise PackerError(f"unsupported archivable backend: {item.backend!r}")
-
+    _stage_payload(item, backends, work_dir, env_dir, manual_archives)
     env_files = collect_staged_env_files(env_dir)
     if item.backend == "build":
-        for rec in env_files:
-            logger.info(
-                "build artifact %s@%s (%s) %s sha256=%s size=%d",
-                item.suite_id,
-                item.version,
-                item.platform,
-                rec["path"],
-                rec["sha256"],
-                rec["size"],
-            )
+        _log_build_artifacts(item, env_files)
     suite_copy = pack_root / SUITE_FILENAME
     shutil.copy2(item.suite_dir / SUITE_FILENAME, suite_copy)
     suite_sha = sha256_file(suite_copy)
@@ -195,13 +245,39 @@ def _commit_staged_outputs(
         atomic.commit_atomic(staged_path, target)
 
 
+def _stage_release_files(
+    manifest: PackManifest,
+    stage_parent: Path,
+    pending: list[tuple[Path, Path, str]],
+    checksum_rows: list[tuple[str, str]],
+) -> tuple[str, str]:
+    manifest_name = f"manifest-{manifest.platform}.json"
+    staged_manifest = stage_parent / manifest_name
+    staged_manifest.write_text(jsonio.dumps(manifest.to_dict(), indent=2) + "\n", encoding="utf-8")
+    manifest_sha = sha256_file(staged_manifest)
+    pending.append((staged_manifest, Path(manifest_name), manifest_sha))
+    checksum_rows.append((manifest_name, manifest_sha))
+
+    sums_name = f"sha256SUMS-{manifest.platform}"
+    staged_sums = stage_parent / sums_name
+    staged_sums.write_text(_format_sha256sums(checksum_rows), encoding="utf-8")
+    pending.append((staged_sums, Path(sums_name), sha256_file(staged_sums)))
+    return manifest_name, sums_name
+
+
 def execute_plan(
     plan: PackPlan,
     *,
     out_dir: Path,
     backends: PackerBackends | None = None,
+    manual_archives: Path | None = None,
+    require_manual: bool = False,
 ) -> PackResult:
-    """Execute ``plan``, verify payloads, stage archives, and atomically publish to ``out_dir``."""
+    """Execute ``plan``, verify payloads, stage archives, and atomically publish to ``out_dir``.
+
+    ``manual_archives`` is a directory of user-supplied archives; a ``manual`` entry is packed from it. Without
+    the directory a ``manual`` entry stays manifest-only unless ``require_manual`` (a preinstall) forbids that.
+    """
     active_backends = backends if backends is not None else default_backends()
     dest = Path(out_dir)
     dest.mkdir(parents=True, exist_ok=True)
@@ -214,10 +290,10 @@ def execute_plan(
         archive_paths: list[Path] = []
 
         for item in plan.packages:
-            if item.backend in ("manual", "link"):
+            if item.backend == "link" or (item.backend == "manual" and manual_archives is None and not require_manual):
                 manifest_pkgs.append(_manifest_only_package(item))
                 continue
-            pkg, commit_entry = _stage_one_archive(item, active_backends, stage_parent)
+            pkg, commit_entry = _stage_one_archive(item, active_backends, stage_parent, manual_archives)
             manifest_pkgs.append(pkg)
             pending.append(commit_entry)
             if pkg.filename is None or pkg.sha256 is None:
@@ -231,18 +307,7 @@ def execute_plan(
             packages=tuple(manifest_pkgs),
             skipped=plan.skipped,
         )
-        manifest_name = f"manifest-{plan.platform}.json"
-        staged_manifest = stage_parent / manifest_name
-        staged_manifest.write_text(jsonio.dumps(manifest.to_dict(), indent=2) + "\n", encoding="utf-8")
-        manifest_sha = sha256_file(staged_manifest)
-        pending.append((staged_manifest, Path(manifest_name), manifest_sha))
-        checksum_rows.append((manifest_name, manifest_sha))
-
-        sums_name = f"sha256SUMS-{plan.platform}"
-        staged_sums = stage_parent / sums_name
-        staged_sums.write_text(_format_sha256sums(checksum_rows), encoding="utf-8")
-        pending.append((staged_sums, Path(sums_name), sha256_file(staged_sums)))
-
+        manifest_name, sums_name = _stage_release_files(manifest, stage_parent, pending, checksum_rows)
         _commit_staged_outputs(dest, pending)
 
     return PackResult(

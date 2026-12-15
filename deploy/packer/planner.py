@@ -32,6 +32,7 @@ from .models import (
     PackPlanItem,
     PixiSpec,
     SkippedSuite,
+    archive_filename,
 )
 
 _HEX64_RE = re.compile(r"^[0-9a-fA-F]{64}$")
@@ -310,6 +311,8 @@ def _build_manual_spec(suite: _LoadedSuite, entry: Mapping[str, Any], platform: 
         url=_opt_str(entry, fallback, "url"),
         terms_url=terms_url,
         instructions=_opt_str(entry, fallback, "instructions"),
+        keep=tuple(str(pattern) for pattern in entry.get("keep") or ()),
+        redistributable=bool(license_obj.get("redistributable")) if isinstance(license_obj, Mapping) else False,
     )
 
 
@@ -437,7 +440,8 @@ def _plan_one_suite(suite: _LoadedSuite, platform: str) -> PackPlanItem:
     backend = str(entry["source"])
     if backend not in BACKENDS:
         raise PackerError(f"{suite.selector} ({platform}): unsupported backend {backend!r}")
-    archive_name = f"{suite.selector}-{platform}.tar.zst" if backend in ("pixi", "fetch", "build") else None
+    archivable = backend in ("pixi", "fetch", "build", "manual")
+    archive_name = archive_filename(suite.selector, platform) if archivable else None
     return PackPlanItem(
         suite_id=suite.suite_id,
         version=suite.version,

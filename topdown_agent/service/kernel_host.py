@@ -37,12 +37,15 @@ import base64
 import json
 import logging
 import os
+import sys
 import time
 from contextlib import suppress
 from dataclasses import dataclass
 
-from topdown_agent.platform_layer import proc, process_ops
+from topdown_agent.platform_layer import IS_WINDOWS, proc, process_ops
+from topdown_agent.service import gitbash
 from topdown_agent.service.limits import (
+    ResourceLimits,
     build_prlimit_prefix,
     prlimit_available,
     resolve_limits,
@@ -111,6 +114,9 @@ _REAP_TIMEOUT_S = 10
 #: with the runner's config shape and is NOT enforced here — same as `bash`,
 #: which has no RSS watchdog either (see the report).
 KERNEL_LIMITS_DEFAULT = {"cpu_seconds": 3600, "fsize_gb": 8, "rss_percent": 50}
+
+
+_WINDOWS_KERNEL_LIMITS = {"rss_percent": KERNEL_LIMITS_DEFAULT["rss_percent"]}
 
 
 class SandboxSpawnError(RuntimeError):
@@ -229,6 +235,42 @@ def _bootstrap_code() -> str:
 def _bootstrap_command() -> str:
     # base64's alphabet has no shell metacharacter, so the double quotes hold.
     return f'exec python3 -u -c "{_bootstrap_code()}" {MAX_TRANSFER_CHARS}'
+
+
+def runtime_python() -> str:
+    """The interpreter that runs the session on Windows: the runtime's own, by absolute path.
+
+    The base interpreter, not the venv's python.exe: that one is only a forwarder
+    and would sit between the launcher's job and the interpreter that does the work.
+    """
+    return getattr(sys, "_base_executable", None) or sys.executable
+
+
+def kernel_problem() -> str | None:
+    """Why the python_kernel tool cannot run here, or None. Only Windows launches the interpreter itself."""
+    if not IS_WINDOWS:
+        return None
+    exe = runtime_python()
+    return None if os.path.isfile(exe) else f"the runtime's python.exe is missing: {exe}"
+
+
+def venv_python_dir() -> str:
+    """The directory of the interpreter the backend itself runs: the venv that holds the
+    runtime's packages (the bundle puts only python.exe there)."""
+    return os.path.dirname(sys.executable)
+
+
+def _windows_argv(workspace: str) -> tuple[list[str], dict[str, str]]:
+    """The kernel on Windows: argv and environment, no shell in between.
+
+    The base interpreter is told which venv it serves the way multiprocessing
+    does it, through ``__PYVENV_LAUNCHER__``, so the venv's packages are found.
+    """
+    base = runtime_python()
+    env = gitbash.windows_env(cwd=workspace, path_dirs=[venv_python_dir()])
+    if os.path.normcase(base) != os.path.normcase(sys.executable):
+        env["__PYVENV_LAUNCHER__"] = sys.executable
+    return [base, "-u", "-c", _bootstrap_code(), str(MAX_TRANSFER_CHARS)], env
 
 
 # ── sandbox plumbing ────────────────────────────────────────────────────────
@@ -493,7 +535,15 @@ class PythonKernel:
 
     # ── internals ───────────────────────────────────────────────────────────
 
-    async def _start(self) -> None:
+    async def _launch_args(self) -> tuple[list[str], dict[str, str], ResourceLimits | None, list[str]]:
+        """argv, environment, limits and host mount points of the kernel process on this platform."""
+        if IS_WINDOWS:
+            if (why := kernel_problem()) is not None:
+                raise SandboxSpawnError(why)
+            argv, env = _windows_argv(self.workspace)
+            # Memory only, as on POSIX: CPU seconds of the Job are summed over every
+            # thread, which would end a multi-threaded numpy session early.
+            return argv, env, resolve_limits("python_kernel", _WINDOWS_KERNEL_LIMITS, None), []
         argv, mount_points = await build_sandbox_argv(
             _bootstrap_command(), workspace=self.workspace,
             limits_key="python_kernel", limits_default=KERNEL_LIMITS_DEFAULT,
@@ -501,12 +551,19 @@ class PythonKernel:
         )
         try:
             argv, spawn_env = spawn_args(argv)
-            env = dict(os.environ) if spawn_env is None else spawn_env
-            # A SESSION: its own process group, so a timeout
+        except OSError as exc:
+            await asyncio.to_thread(release_mount_points, mount_points)
+            raise SandboxSpawnError(f"cannot start the kernel process: {exc}") from exc
+        return argv, dict(os.environ) if spawn_env is None else spawn_env, None, mount_points
+
+    async def _start(self) -> None:
+        argv, env, limits, mount_points = await self._launch_args()
+        try:
+            # A SESSION: its own process group (job on Windows), so a timeout
             # can take the tree down without touching anything else here.
             handle = await proc.spawn(
                 proc.Kind.SESSION, argv, env=env,
-                cwd=self.workspace, limits=None,
+                cwd=self.workspace, limits=limits,
                 stdin=proc.PIPE, stdout=proc.PIPE, stderr=proc.DEVNULL,
                 limit=_STREAM_LIMIT,
             )
@@ -526,6 +583,8 @@ class PythonKernel:
             # that is left and it is what the message has to carry.
             await self._kill()
             raise SandboxSpawnError(
+                f"the kernel could not start: the runtime's python.exe exited with code {handle.returncode}"
+                if IS_WINDOWS else
                 f"the kernel could not start inside the sandbox (bwrap exit code {handle.returncode})")
         self.started_at = time.monotonic()
         self.closed = False

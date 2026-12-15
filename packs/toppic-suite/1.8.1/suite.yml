@@ -23,6 +23,34 @@ platforms:
     source: manual
     file: toppic-windows-1.8.1.zip
     sha256: 5a18beed4768491c8719f0ea98778b991880c5124639ca69335bee1cd1429b3e
+    url: https://www.toppic.org/software/toppic/
+    keep:
+      - toppic-windows-1.8.1/LICENSE
+      - toppic-windows-1.8.1/topfd.exe
+      - toppic-windows-1.8.1/toppic.exe
+      - toppic-windows-1.8.1/topmg.exe
+      - toppic-windows-1.8.1/topdiff.exe
+      - toppic-windows-1.8.1/topindex.exe
+      - toppic-windows-1.8.1/libboost_chrono-mt.dll
+      - toppic-windows-1.8.1/libboost_filesystem-mt.dll
+      - toppic-windows-1.8.1/libboost_iostreams-mt.dll
+      - toppic-windows-1.8.1/libboost_nowide-mt.dll
+      - toppic-windows-1.8.1/libboost_program_options-mt.dll
+      - toppic-windows-1.8.1/libboost_serialization-mt.dll
+      - toppic-windows-1.8.1/libboost_thread-mt.dll
+      - toppic-windows-1.8.1/libbz2-1.dll
+      - toppic-windows-1.8.1/libgcc_s_seh-1.dll
+      - toppic-windows-1.8.1/libicudt75.dll
+      - toppic-windows-1.8.1/libicuuc75.dll
+      - toppic-windows-1.8.1/liblzma-5.dll
+      - toppic-windows-1.8.1/libsqlite3-0.dll
+      - toppic-windows-1.8.1/libstdc++-6.dll
+      - toppic-windows-1.8.1/libwinpthread-1.dll
+      - toppic-windows-1.8.1/libxerces-c-3-2.dll
+      - toppic-windows-1.8.1/libzstd.dll
+      - toppic-windows-1.8.1/onnxruntime.dll
+      - toppic-windows-1.8.1/zlib1.dll
+      - toppic-windows-1.8.1/resources/*
 requires_types:
 - _formats>=1
 panel: top-down

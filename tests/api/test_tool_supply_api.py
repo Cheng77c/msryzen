@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.api.test_tool_status_entries import _disagreements, _entry_answers
+from tests.api.test_tool_status_entries import RUN_ENTRIES, _disagreements, _entry_answers, _unlocated_tools
 from topdown_agent.api.deps import get_job_manager
 from topdown_agent.service import tool_settings, tool_status, tool_supply
 from topdown_agent.service.models import ToolBinaryConfig, ToolServiceConfig
@@ -243,19 +243,36 @@ def test_startup_detection_runs_off_the_startup_path(tmp_path, monkeypatch) -> N
 
 def test_every_entry_says_unverified_not_missing_while_the_scan_has_not_finished(
         api_client: TestClient, apps: Path, tmp_path: Path) -> None:
-    """No scan result yet: the tool is unknown at every entry, nothing refuses it, no template greys."""
+    """No scan result yet: every status/listing entry says `unverified`, never `missing`.
+
+    The program was never located (only its default name is known), so no run of it can start:
+    the run entries (/dag/preflight, ToolService.validate / submit) refuse it with
+    DETECTION_PENDING, quoting that same unverified reason, and a template that needs it is not
+    runnable. A template that needs nothing unavailable is untouched.
+    """
     (tmp_path / "a.mzML").write_bytes(b"<mzML></mzML>")
     tool_supply._reset_for_tests()
     tool_status.invalidate()
-    answers = _entry_answers(api_client, _slim(set(TOOL_SPECS) - {"topfd"}), tmp_path)
-    assert _disagreements(answers) == []
+    refusals: dict[str, dict[str, str]] = {}
+    answers = _entry_answers(api_client, _slim(set(TOOL_SPECS) - {"topfd"}), tmp_path, refusals)
+    assert _unlocated_tools(api_client) == {"topfd"}
+    assert _disagreements(answers, {"topfd"}) == []
     assert answers["/api/tools"]["topfd"] == "unverified"
+    assert answers["agent catalogue"]["topfd"] == "unverified"
     assert answers["/api/templates"].get("topfd", "unverified") == "unverified"
-    assert answers["/dag/preflight"]["topfd"] == "ok"                       # not refused
-    assert answers["ToolService.submit"]["topfd"] == "ok"
+    for entry in RUN_ENTRIES:
+        assert answers[entry]["topfd"] == "unverified", entry               # refused, with the unverified reason
+        assert "DETECTION_PENDING" in refusals[entry]["topfd"], entry
     listed = _by_id(api_client)
-    assert all(t["runnable"] for t in listed.values() if "runnable" in t and
-               {u["tool"] for u in t.get("unavailable_tools", ())} <= {"topfd"})
+    assert all(t["runnable"] for t in listed.values()
+               if "runnable" in t and not t.get("unavailable_tools"))
+    needing = [t for t in listed.values() if "runnable" in t and
+               "topfd" in {u["tool"] for u in t.get("unavailable_tools", ())}]
+    assert needing
+    for t in needing:
+        assert t["runnable"] is False, t["id"]
+        issue = next(u for u in t["unavailable_tools"] if u["tool"] == "topfd")
+        assert (issue["state"], issue["blocks_submit"]) == ("unverified", True), t["id"]
 
 
 def test_a_submit_and_validate_that_ignore_the_status_are_caught_by_the_comparison(

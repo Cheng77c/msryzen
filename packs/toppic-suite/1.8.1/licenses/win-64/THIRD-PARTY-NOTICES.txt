@@ -1,0 +1,151 @@
+THIRD-PARTY NOTICES - TopPIC Suite 1.8.1, Windows x64 (pruned, command-line only)
+=============================================================================
+
+This pack ships the command-line programs topfd.exe, toppic.exe, topmg.exe,
+topdiff.exe and topindex.exe from the TopPIC Suite 1.8.1 Windows distribution
+(file toppic-windows-1.8.1.zip, supplied by the user and verified by SHA-256).
+TopPIC Suite itself is Apache-2.0; its own LICENSE is kept next to the programs
+(toppic-windows-1.8.1/LICENSE). Components that remain after pruning are listed
+below. Everything not listed here was removed from the pack: the graphical
+front ends (*_gui.exe), Qt 5.15.14 (LGPL-3.0), GLib, libintl and libiconv (LGPL),
+HarfBuzz, FreeType, libpng, libcurl and the other GUI-only libraries, import
+libraries (*.dll.a, *.lib) and topdia.exe. No LGPL or GPL-without-exception
+component remains, so no source offer beyond the pointers below is required.
+
+SPDX identifiers follow https://spdx.org/licenses/. Versions come from the DLL
+version resources or the toolchain build (MSYS2 mingw-w64, mid-2024) and are
+given as found; "inferred" marks a version the binary does not state.
+
+Component (file)                         Version          SPDX license                                   Upstream source
+---------------------------------------- ---------------- ---------------------------------------------- -------------------------------------------------------
+TopPIC Suite (topfd/toppic/topmg/        1.8.1            Apache-2.0                                     https://github.com/toppic-suite/toppic-suite/tree/v1.8.1
+  topdiff/topindex .exe, resources/)
+TopMSV viewer files (resources/topmsv)   bundled in 1.8.1 Apache-2.0                                     same repository, resources/topmsv
+  and its JavaScript packages            see below        MIT, BSD-3-Clause, CC-BY-4.0, OFL-1.1          licence files inside resources/topmsv/node_modules/*
+ONNX Runtime (onnxruntime.dll)           1.14.1           MIT                                            https://github.com/microsoft/onnxruntime/releases/tag/v1.14.1
+GCC runtime (libgcc_s_seh-1.dll,         14.1.0 / 13.2.0  GPL-3.0-or-later WITH GCC-exception-3.1        https://ftp.gnu.org/gnu/gcc/gcc-14.1.0/ ; MSYS2 package
+  libstdc++-6.dll)                                                                                       mingw-w64-x86_64-gcc-libs
+winpthreads (libwinpthread-1.dll)        mingw-w64 (2024) MIT AND BSD-3-Clause (Lockless Inc. parts)                                           https://github.com/mingw-w64/mingw-w64 (mingw-w64-libraries/winpthreads)
+Boost (libboost_chrono-mt.dll,           1.85 (inferred)  BSL-1.0                                        https://www.boost.org/ ; MSYS2 package mingw-w64-x86_64-boost
+  libboost_filesystem-mt.dll,
+  libboost_iostreams-mt.dll,
+  libboost_nowide-mt.dll,
+  libboost_program_options-mt.dll,
+  libboost_serialization-mt.dll,
+  libboost_thread-mt.dll)
+Xerces-C++ (libxerces-c-3-2.dll)         3.2.5            Apache-2.0                                     https://archive.apache.org/dist/xerces/c/3/sources/xerces-c-3.2.5.tar.gz
+ICU (libicuuc75.dll, libicudt75.dll)     75.1             Unicode-3.0 AND the BSD-style Lao/Burmese      https://github.com/unicode-org/icu/releases/tag/release-75-1
+                                                          dictionary, IPADIC and other notices in        (full text: LICENSE-icu-75.1.txt)
+                                                          LICENSE-icu-75.1.txt
+SQLite (libsqlite3-0.dll)                3.46.0           blessing (public domain)                       https://www.sqlite.org/2024/sqlite-amalgamation-3460000.zip
+Zstandard (libzstd.dll)                  1.5.6            BSD-3-Clause (chosen from BSD-3-Clause OR      https://github.com/facebook/zstd/releases/tag/v1.5.6
+                                                          GPL-2.0-only)
+XZ Utils liblzma (liblzma-5.dll)         5.6.2            0BSD                                           https://github.com/tukaani-project/xz/releases/tag/v5.6.2
+zlib (zlib1.dll)                         1.3.1            Zlib                                           https://zlib.net/zlib-1.3.1.tar.gz
+bzip2 (libbz2-1.dll)                     1.0.8            bzip2-1.0.6                                    https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz
+
+MSYS2 package pages for the mingw-w64 builds: https://packages.msys2.org/
+
+NOT SHIPPED, NEEDED FROM THE SYSTEM
+-----------------------------------
+onnxruntime.dll imports the Microsoft Visual C++ runtime (msvcp140.dll,
+vcruntime140.dll, vcruntime140_1.dll). It is not part of this pack; the desktop
+package supplies it in its vcrt directory on the tool PATH, or the machine's
+Microsoft Visual C++ Redistributable does.
+
+GCC RUNTIME LIBRARY EXCEPTION
+-----------------------------
+libgcc_s_seh-1.dll and libstdc++-6.dll are licensed GPL-3.0-or-later with the GCC
+Runtime Library Exception 3.1 (https://www.gnu.org/licenses/gcc-exception-3.1.html),
+which permits distributing them with programs under other licences. Source:
+see the table.
+
+LICENSE TEXTS
+-------------
+Apache-2.0 (TopPIC Suite, TopMSV, Xerces-C++): the full text is in
+LICENSE-Apache-2.0.txt next to this file (toppic-windows-1.8.1/LICENSE inside
+the archive holds only TopPIC's copyright header and licence notice).
+Xerces-C++ NOTICE (Apache section 4(d)): NOTICE-xerces-c.txt.
+
+MIT (ONNX Runtime - Copyright (c) Microsoft Corporation; winpthreads -
+Copyright (c) 2011 mingw-w64 project; popper.js -
+Copyright (c) 2016 Federico Zivolo and contributors):
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions: The above copyright
+  notice and this permission notice shall be included in all copies or
+  substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS",
+  WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+  TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+  NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+  FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+  TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR
+  THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+BSL-1.0 (Boost): https://www.boost.org/LICENSE_1_0.txt
+  Permission is hereby granted, free of charge, to any person or organization
+  obtaining a copy of the software and accompanying documentation covered by
+  this license (the "Software") to use, reproduce, display, distribute, execute,
+  and transmit the Software, and to prepare derivative works of the Software,
+  and to permit third-parties to whom the Software is furnished to do so, all
+  subject to the following: The copyright notices in the Software and this
+  entire statement, including the above license grant, this restriction and the
+  following disclaimer, must be included in all copies of the Software, in whole
+  or in part, and all derivative works of the Software, unless such copies or
+  derivative works are solely in the form of machine-executable object code
+  generated by a source language processor. THE SOFTWARE IS PROVIDED "AS IS",
+  WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+  TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, TITLE
+  AND NON-INFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR ANYONE
+  DISTRIBUTING THE SOFTWARE BE LIABLE FOR ANY DAMAGES OR OTHER LIABILITY,
+  WHETHER IN CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+BSD-3-Clause (Zstandard - Copyright (c) Meta Platforms, Inc. and affiliates):
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+  1. Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer. 2. Redistributions in
+  binary form must reproduce the above copyright notice, this list of
+  conditions and the following disclaimer in the documentation and/or other
+  materials provided with the distribution. 3. Neither the name of the
+  copyright holder nor the names of its contributors may be used to endorse or
+  promote products derived from this software without specific prior written
+  permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND
+  CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+  PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+  EXEMPLARY, OR CONSEQUENTIAL DAMAGES ARISING IN ANY WAY OUT OF THE USE OF THIS
+  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Unicode-3.0 and the other ICU licences (Copyright (c) 1991-2024 Unicode, Inc.
+and others): LICENSE-icu-75.1.txt is the verbatim LICENSE file of ICU release-75-1.
+libicudt75.dll carries the Lao, Burmese, Khmer and CJK (IPADIC) dictionary data,
+whose copyright and disclaimer notices are reproduced there.
+
+bzip2-1.0.6 (bzip2/libbzip2 - Copyright (C) 1996-2019 Julian R Seward): the full
+text is at https://sourceware.org/git/?p=bzip2.git;a=blob;f=LICENSE ; the
+origin of the software must not be misrepresented, altered versions must be
+marked as such, and the author's name may not be used for endorsement.
+
+Zlib (zlib - Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler) and 0BSD
+(liblzma - Copyright (C) The XZ Utils authors): https://zlib.net/zlib_license.html ,
+https://spdx.org/licenses/0BSD.html
+
+SQLite: the author disclaims copyright; the code is in the public domain
+(https://www.sqlite.org/copyright.html).
+
+winpthreads: COPYING-winpthreads.txt holds the full upstream notice, including
+the BSD-3-Clause paragraph for the parts derived from Lockless Inc.
+
+ONNX Runtime: ThirdPartyNotices-onnxruntime-1.14.1.txt is the upstream
+ThirdPartyNotices.txt of tag v1.14.1 (components compiled into onnxruntime.dll).
+
+JavaScript packages in resources/topmsv/node_modules (fontawesome-free, d3,
+jquery, jquery-ui-dist, bootstrap, datatables.net, file-saver, canvas-toBlob
+and the type packages) keep their own LICENSE file in their folder; popper.js
+ships none, so it is covered by the MIT text above.

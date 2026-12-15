@@ -87,8 +87,8 @@ def _lite(t: Template, provenance: dict | None = None,
         # A user template is addressed by its scope and carries the run it was issued from.
         **({"scope": scope} if scope else {}),
         **({"provenance": provenance} if provenance else {}),
-        # Viewable, not runnable (D20): a grey template still opens. `unverified`
-        # tools are listed but do not stop it.
+        # Viewable, not runnable (D20): a grey template still opens. `runnable` is what
+        # submission will accept; an `unverified` tool only stops it when its program was never located.
         **({"unavailable_tools": unavailable, "runnable": tool_status.runnable(unavailable)}
            if unavailable is not None else {}),
         **TEMPLATE_RUNTIME_HINTS.get(t.id, {}),
@@ -173,7 +173,7 @@ async def instantiate_template(template_id: str, body: InstantiateBody) -> dict:
     t = found[0]
     unavailable = _unavailable(t, await asyncio.to_thread(_statuses))
     if unavailable is not None and not tool_status.runnable(unavailable):
-        stopped = [u for u in unavailable if u["state"] in tool_status.BLOCKING]
+        stopped = [u for u in unavailable if u["blocks_submit"]]
         raise HTTPException(
             status_code=409,
             detail=(f"template '{template_id}' cannot run here: "

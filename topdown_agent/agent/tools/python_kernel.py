@@ -29,6 +29,7 @@ from langchain_core.tools import BaseTool
 
 from topdown_agent.agent import inplace_guard
 from topdown_agent.agent import tool_result_storage as _trs
+from topdown_agent.agent.tools._availability import NEXT_UNAVAILABLE
 from topdown_agent.agent.tools._shared import (
     Field,
     StableStructuredTool,
@@ -152,6 +153,8 @@ async def _run_kernel_action(
             _NEXT_TIMEOUT,
             field="timeout_s",
         )
+    if (why := kernel_host.kernel_problem()) is not None:
+        return tool_error("PYTHON_UNAVAILABLE", f"python_kernel cannot start: {why}.", NEXT_UNAVAILABLE)
     thread_id = (config or {}).get("configurable", {}).get("thread_id")
     if not thread_id:
         return exception_to_error(WorkspaceNotSelectedError("Missing thread id"), "python_kernel")

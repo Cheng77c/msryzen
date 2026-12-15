@@ -10,6 +10,11 @@ TARGET_PLATFORMS: tuple[str, ...] = ("linux-64", "win-64")
 BACKENDS: tuple[str, ...] = ("pixi", "fetch", "build", "manual", "link")
 
 
+def archive_filename(selector: str, platform: str) -> str:
+    """Offline-pack archive name for an ``id@version`` selector."""
+    return f"{selector}-{platform}.tar.zst"
+
+
 class PackerError(RuntimeError):
     """Base error raised when pack planning or packaging fails closed."""
 
@@ -35,6 +40,8 @@ class ManualSpec:
     url: str | None = None
     terms_url: str | None = None
     instructions: str | None = None
+    keep: tuple[str, ...] = ()
+    redistributable: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize manual download requirements for plan/manifest JSON."""
@@ -45,6 +52,8 @@ class ManualSpec:
             out["terms_url"] = self.terms_url
         if self.instructions is not None:
             out["instructions"] = self.instructions
+        if self.keep:
+            out["keep"] = list(self.keep)
         return out
 
 
@@ -172,7 +181,7 @@ class PackPlanItem:
         """Serialize this planned entry for ``--plan`` JSON output."""
         if self.backend == "build":
             action = "build"
-        elif self.filename is not None:
+        elif self.filename is not None and self.backend != "manual":
             action = "package"
         else:
             action = "manifest_only"
@@ -184,7 +193,7 @@ class PackPlanItem:
             "platform": self.platform,
             "backend": self.backend,
             "action": action,
-            "filename": self.filename,
+            "filename": None if self.backend == "manual" else self.filename,
         }
         if self.pixi is not None:
             out["pixi"] = self.pixi.to_dict()

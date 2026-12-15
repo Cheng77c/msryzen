@@ -7,6 +7,7 @@
 - `*sandbox*.py` (`sandbox.py`, `toolsandbox*.py`) / `beneath_io.py` (`_beneath_win.py`, `_beneath_posix.py`, `beneath_read.py`) / `state_dir_guard.py` / `submit_guard.py` — bwrap mounts, no-follow I/O, hardened pre-sandbox regular-file reads & preflight guards
 - `staging.py` / `stepplan.py` / `jvm_heap.py` / `modification_contract.py` / `checks.py` / `input_rules.py` (`input_rules_checks.py`, `input_rules_lists.py`, `input_rules_meta.py`, `input_rules_refs.py`) / `message_templates.py` / `safe_regex.py` — input staging, step plans, JVM heap sizing, semantic preflight, declarative input rules, safe message templates, bounded regex helpers & content precheckers
 - `result_checks/` (`models.py`, `l1.py`, `l2.py`, `l4.py`, `l4_scan.py`, `l4_script.py`, `status.py`, `summary.py`) — L1/L2/L4 result check engine, bounded log/artifact scanners, sandboxed script checks, three-level verification status, and run-completion wiring
+- `gitbash.py` / `kernel_host.py` — Windows Git Bash location, command-line quoting, environment whitelist and `python3` forwarder; the persistent `python_kernel` session (Windows: runtime python.exe under winlaunch)
 - `sac.py` — Windows Smart App Control (SAC) runtime block diagnosis and fail-closed on-demand import preflight (reuses `platform_layer/sacprobe.py`)
 
 ## Rules

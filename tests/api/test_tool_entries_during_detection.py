@@ -1,7 +1,8 @@
 """WINFIX-G3C (G1-12): the five entries give one answer for a tool that is not in the package, at every phase of the detection.
 
-Phase 1 (nothing detected yet) and phase 2 (a scan that did not finish) read "unverified" at every listing and let a run
-through (DEC-028: only a confirmed absence stops one); phase 3 (a scan that finished and did not find it) reads "missing" at
+Phase 1 (nothing detected yet) and phase 2 (a scan that did not finish and goes on in the background) read "unverified" at
+every listing, never "missing". The program was never located, so no run of it can start: the run entries refuse it with
+DETECTION_PENDING, quoting that same unverified reason. Phase 3 (a scan that finished and did not find it) reads "missing" at
 every entry. The phase moves with time, so what must hold is agreement at each instant, not one answer for the whole run.
 Rule 17: the same comparison with one entry sent to `registry.default_locator` has to report disagreement.
 """
@@ -14,7 +15,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.api.test_tool_status_entries import _THERE, _entry_answers
+from tests.api.test_tool_status_entries import _THERE, RUN_ENTRIES, _entry_answers
 from topdown_agent.agent.tools import find_tools
 from topdown_agent.service import registry, tool_discovery, tool_status, tool_supply
 from topdown_agent.service.models import ToolBinaryConfig, ToolServiceConfig
@@ -43,9 +44,15 @@ def _states(out: dict[str, dict[str, str]]) -> dict[str, str | None]:
     return {e: m.get(OUTSIDE) for e, m in out.items()}
 
 
-#: what each entry says about the tool outside the package, per phase. The run entries only refuse a confirmed absence.
-CHECKING = {"/api/tools": "unverified", "/api/templates": "unverified", "/dag/preflight": "ok", "ToolService.validate": "ok",
-            "ToolService.submit": "ok", "agent catalogue": "unverified"}
+def _pending_everywhere(refusals: dict[str, dict[str, str]]) -> bool:
+    """Every run entry refused the tool outside the package with DETECTION_PENDING."""
+    return all("DETECTION_PENDING" in refusals.get(e, {}).get(OUTSIDE, "") for e in RUN_ENTRIES)
+
+
+#: what each entry says about the tool outside the package, per phase. While detection runs the run entries refuse it,
+#: quoting its unverified reason (no program was located), and every listing says unverified.
+CHECKING = {"/api/tools": "unverified", "/api/templates": "unverified", "/dag/preflight": "unverified",
+            "ToolService.validate": "unverified", "ToolService.submit": "unverified", "agent catalogue": "unverified"}
 MISSING = {e: "missing" for e in CHECKING}
 
 
@@ -59,11 +66,15 @@ def test_one_answer_while_the_detection_runs_and_after_it_lands(
     monkeypatch.setattr(tool_discovery, "discover", slow_discover)
     svc = _slim()
     # nothing detected yet
-    assert _states(_entry_answers(api_client, svc, tmp_path)) == CHECKING
+    refusals: dict[str, dict[str, str]] = {}
+    assert _states(_entry_answers(api_client, svc, tmp_path, refusals)) == CHECKING
+    assert _pending_everywhere(refusals), refusals
     # the real detection, past its budget: an incomplete scan is committed and the scan goes on in the background
     snap = tool_supply.detect(budget=0.3)
     assert snap.complete is False
-    assert _states(_entry_answers(api_client, svc, tmp_path)) == CHECKING
+    refusals = {}
+    assert _states(_entry_answers(api_client, svc, tmp_path, refusals)) == CHECKING
+    assert _pending_everywhere(refusals), refusals
     # the scan lands
     release.set()
     deadline = time.time() + 30

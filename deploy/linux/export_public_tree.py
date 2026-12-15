@@ -118,6 +118,11 @@ _PRIVATE_IP_RE = re.compile(
     r"|192\.168\.\d{1,3}\.\d{1,3})(?![0-9.])"
 )
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_PACKAGE_ARCHIVE_DOMAIN_RE = re.compile(
+    r"^v?\d+\.\d+(?:\.\d+)?(?:\.\d+)?"
+    r"(?:-[a-z0-9]+){0,4}"
+    r"\.(?:tar(?:\.(?:zst|gz|xz))?|tgz|txz|zip|whl)$"
+)
 _PROVIDERS_FILE_RE = re.compile(r"^providers.*\.ya?ml$", re.IGNORECASE)
 
 
@@ -352,6 +357,8 @@ def _is_valid_private_ip(candidate: str) -> bool:
 def _is_personal_email(address: str) -> bool:
     local, _, domain = address.lower().partition("@")
     if not local or not domain:
+        return False
+    if _PACKAGE_ARCHIVE_DOMAIN_RE.match(domain):
         return False
     tld = domain.rsplit(".", 1)[-1]
     if tld in _NON_EMAIL_TLDS:

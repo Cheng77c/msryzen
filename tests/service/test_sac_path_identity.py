@@ -89,10 +89,10 @@ def _block(monkeypatch, *, hints, broken, warning=400):
     sts = {}
     for i, n in enumerate(specs):
         if i < hints:
-            sts[n] = SimpleNamespace(note="提示" * 100, blocks_run=False, state="bundled", reason=None, reason_code=None)
+            sts[n] = SimpleNamespace(note="提示" * 100, blocks_run=False, blocks_submit=False, state="bundled", reason=None, reason_code=None)
         else:
             reason = sac.block_message(rf"C:\x\{n}.exe", (f"{n}.dll",)) if i % 2 else "缺少依赖 " * 30
-            sts[n] = SimpleNamespace(note=None, blocks_run=True, state="broken", reason=reason,
+            sts[n] = SimpleNamespace(note=None, blocks_run=True, blocks_submit=True, state="broken", reason=reason,
                                      reason_code=sac.ERROR_CODE if i % 2 else None)
     monkeypatch.setattr(tool_status, "cached_status", lambda spec, svc: sts[spec.name])
     monkeypatch.setattr(tool_status, "_settings_warning", lambda: "\n## 工具设置异常\n" + "警" * warning)

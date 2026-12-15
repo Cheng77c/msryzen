@@ -194,7 +194,9 @@ def _split_short_token(prog: str, tok: str) -> tuple[str, tuple[str, ...], bool]
 def archive_short_flags(base: str, args: list[str]) -> str:
     """Extract short flag letters from archive command args without reading attached filenames."""
     before_dd = args[:args.index("--")] if "--" in args else args
-    return "".join(_split_short_token(base, a)[0] for a in before_dd if a.startswith("-") and not a.startswith("--"))
+    # A lone `-` is the stdin/stdout operand (`tar cf - x`), not an option.
+    return "".join(_split_short_token(base, a)[0] for a in before_dd
+                   if a.startswith("-") and not a.startswith("--") and a != "-")
 
 
 def _parse_option_token(prog: str, tok: str) -> tuple[str, tuple[str, ...], bool] | None:
@@ -269,9 +271,9 @@ def _classify_target(
     *, option_val: bool = False, enforce_clean: bool = True,
 ) -> str:
     if not (enforce_clean and option_val) and "{" in val and "," in val and "}" in val:
-        from topdown_agent.agent import bash_rules
+        from topdown_agent.agent import bash_words
 
-        expanded = bash_rules._braces(val)
+        expanded = bash_words.braces(val)
         if len(expanded) >= 64 or any("{" in item and "," in item and "}" in item for item in expanded):
             return "out"
         return max(

@@ -62,10 +62,10 @@ export type TemplateLite = {
   runtime_badge?: string | null;
   estimated_runtime?: string | null;
   runtime_note?: string | null;
-  /** False when a tool the template needs is missing or switched off here.
+  /** False when submission would refuse a tool the template needs here.
    *  Absent from an older backend: then nothing is claimed. */
   runnable?: boolean;
-  /** Why, tool by tool. `unverified` is a doubt, not a block. */
+  /** Why, tool by tool. `blocks_submit` tells a block from a doubt. */
   unavailable_tools?: TemplateToolIssue[];
 };
 
@@ -73,6 +73,9 @@ export type TemplateToolIssue = {
   tool: string;
   state: "missing" | "disabled" | "unverified" | string;
   reason?: string | null;
+  /** Submission refuses this tool: blocked, or `unverified` with no program located.
+   *  Absent from an older backend, where only `unverified` was a doubt. */
+  blocks_submit?: boolean;
 };
 
 type GroupId = "builtin" | "migrated" | "user";
@@ -120,9 +123,10 @@ const migratedSuiteLabel = (templates: readonly TemplateLite[] | null): string |
 /** The tools that stop a template from loading, and those only doubted. */
 function toolIssues(t: TemplateLite): { blocking: TemplateToolIssue[]; doubted: TemplateToolIssue[] } {
   const all = t.unavailable_tools ?? [];
+  const blocks = (i: TemplateToolIssue) => i.blocks_submit ?? i.state !== "unverified";
   return {
-    blocking: t.runnable === false ? all.filter((i) => i.state !== "unverified") : [],
-    doubted: all.filter((i) => i.state === "unverified"),
+    blocking: t.runnable === false ? all.filter(blocks) : [],
+    doubted: all.filter((i) => !blocks(i)),
   };
 }
 

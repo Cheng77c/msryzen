@@ -102,6 +102,7 @@ STATE_DIR_USERS: dict[str, str] = {
     "agent/__init__.py": "checkpoints.db — removed through the LangGraph thread delete",
     "agent/checkpointer.py": "checkpoints.db — removed through the LangGraph thread delete",
     "agent/goal_store.py": "goals live in SQLite — removed by delete_rows via DB_ENTRIES",
+    "agent/tools/_winshell.py": "shims/python3 — one forwarder for the whole install, nothing per conversation",
     "agent/tools/knowledge.py": "loaded-skills/ — FileStore 'loaded_skills'",
     "workspace/review_snapshot_paths.py": "completion_reviews/ — diagnostic snapshots",
     "workspace/read_roots.py": "lists protected paths only (the demo folder browser hides them)",
@@ -110,9 +111,8 @@ STATE_DIR_USERS: dict[str, str] = {
     "cli/run.py": "the AutoSearch command line opens the state database through db.bootstrap",
     "config/settings.py": "the state directory setting itself",
     "api/demo_presets.py": "checks that the state database exists",
-    "api/demo_owner.py": ("demo_owner.sqlite3 — demo-mode thread id to visitor token map; no "
-                          "conversation content; the thread's row is removed with the conversation "
-                          "(session_delete.remove_demo_owner)"),
+    "api/demo_owner.py": ("demo_owner.sqlite3 — demo-mode thread id to visitor token map; no conversation content; "
+                          "the thread's row is removed with the conversation (session_delete.remove_demo_owner)"),
     "repos/artifacts.py": "read-only queries of the state database",
     "runtime/demo_sessions.py": "read-only queries of the state database",
     "api/diagnostics.py": "tmp/ — diagnostic zip spool removed after download",

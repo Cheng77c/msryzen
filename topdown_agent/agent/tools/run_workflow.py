@@ -36,6 +36,7 @@ from topdown_agent.agent.capabilities import with_integration_route
 from topdown_agent.agent.goal_ledger import compute_launch_refusal
 from topdown_agent.agent.tools._shared import *  # noqa: F403 - re-exported shared helpers for workflow callers
 from topdown_agent.agent.tools._shared import _emit, key_run_parameters, model_display_path, own_message
+from topdown_agent.agent.tools.run_workflow_refusal import tool_unavailable_envelope
 from topdown_agent.agent.tools.run_workflow_resume import execute_resume
 from topdown_agent.path_bounds import is_within
 from topdown_agent.runtime import background as bg
@@ -1343,8 +1344,8 @@ def build_run_workflow_tools(adapter: AgentAdapter) -> list[BaseTool]:
         except WorkspaceError as exc:
             env = json.loads(exception_to_error(exc, "run_workflow", {"tab_id": tab_id, "datasets": datasets}))
         except ValueError as exc:
-            env = error_envelope("INVALID_ARGUMENT", own_message(exc), _NEXT_FIX_INPUT,
-                                 data=getattr(exc, "refusal", None))
+            env = tool_unavailable_envelope(exc) or error_envelope(
+                "INVALID_ARGUMENT", own_message(exc), _NEXT_FIX_INPUT, data=getattr(exc, "refusal", None))
         except Exception as exc:  # noqa: BLE001 - mapped to a receipt; the raw text goes to the log
             return exception_to_error(exc, "run_workflow", {"action": action, "tab_id": tab_id, "id": id})
         return _json(with_integration_route(env))

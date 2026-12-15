@@ -157,19 +157,24 @@ def test_packs_meta_and_manifest_omit_legacy_tools_map(tmp_path: Path, monkeypat
     assert bj["components"]["packs_offline"]["preinstall_override"] == "custom-pack@2.0.0"
 
 
-def test_win64_preinstall_pack_plan_has_verified_fetch_metadata() -> None:
+def test_win64_preinstall_pack_plan_has_verified_source_metadata() -> None:
     """The Windows preinstalled pack plan resolves cleanly via deploy.packer."""
     win_packs = load_preinstall_entries("win-64", packs_dir=REPO / "packs")
-    assert win_packs == ("sage@0.14.7",)
+    assert win_packs == ("toppic-suite@1.8.1", "sage@0.14.7")
 
     plan = plan_packs("win-64", packs_dir=REPO / "packs", only=win_packs)
-    assert len(plan.packages) == 1
-    item = plan.packages[0]
-    assert item.platform == "win-64"
-    assert item.backend == "fetch"
-    assert item.fetch is not None
-    assert item.fetch.url.startswith("https://")
-    assert len(item.fetch.sha256) == 64
+    by_id = {item.suite_id: item for item in plan.packages}
+    assert set(by_id) == {"toppic-suite", "sage"}
+    sage = by_id["sage"]
+    assert sage.platform == "win-64"
+    assert sage.backend == "fetch"
+    assert sage.fetch is not None
+    assert sage.fetch.url.startswith("https://")
+    assert len(sage.fetch.sha256) == 64
+    manual = by_id["toppic-suite"].manual
+    assert by_id["toppic-suite"].backend == "manual"
+    assert manual is not None and manual.file and len(manual.sha256 or "") == 64
+    assert manual.keep, "the manual Windows pack must declare what it keeps"
 
 
 def test_preinstall_manifest_is_read_only_by_deploy_packer() -> None:
@@ -180,7 +185,18 @@ def test_preinstall_manifest_is_read_only_by_deploy_packer() -> None:
     assert duplicates == [], f"bundle_tool.py must not re-implement the preinstall.yml reader: {duplicates}"
     script = BUILD_SCRIPT.read_text(encoding="utf-8")
     assert 'bundle_tool.py" preinstall' not in script
-    assert '--packs-dir "$REPO/packs" "${sel[@]}" --execute --out "$B/packs-offline"' in script
+    assert '--packs-dir "$REPO/packs" "${sel[@]}" "${manual[@]}" --execute --out "$B/packs-offline"' in script
+    assert "local manual=(--require-manual)" in script
+    assert 'manual+=(--manual-archives "$MANUAL_ARCHIVES")' in script
+    absolutized = 'MANUAL_ARCHIVES=$(cd -- "$MANUAL_ARCHIVES" >/dev/null'
+    assert absolutized in script, "MANUAL_ARCHIVES must be made absolute before use"
+    failure = script.split("offline pack build failed")[-1].split("\n", 1)[0]
+    assert "MANUAL_ARCHIVES" not in failure, "the generic failure message must not blame MANUAL_ARCHIVES"
+    assert 'grep -Eq "manual archive|user-supplied archive"' in script
+    assert 'cd -- "$MANUAL_ARCHIVES" >/dev/null && pwd' in script
+    vm = (REPO / "deploy/windows/vm/build-at-commit.sh").read_text(encoding="utf-8")
+    build_call = 'cd "$SRC" && PYTHONHASHSEED'
+    assert vm.index('MANUAL_ARCHIVES=$(cd -- "$MANUAL_ARCHIVES" >/dev/null && pwd)') < vm.index(build_call)
     assert '--packs-dir "$REPO/packs" "${sel[@]}" --verify "$B/packs-offline"' in script
 
 

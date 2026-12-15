@@ -20,12 +20,28 @@ import fnmatch
 import os
 import re
 import threading
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
 from topdown_agent import yaml_fast
-from topdown_agent.agent import approval_tiers, bash_platform_tools, bash_wrappers, inplace_guard, subagent_allowances
+from topdown_agent.agent import (
+    approval_tiers,
+    bash_archive,
+    bash_credentials,
+    bash_platform_tools,
+    bash_words,
+    bash_wrappers,
+    inplace_guard,
+    subagent_allowances,
+)
+from topdown_agent.agent.bash_archive import (
+    ARCHIVE_CREATE_OUTSIDE,
+    ARCHIVE_CREATE_UNSURE_ZH,
+    ARCHIVE_EXTRACT_OUTSIDE,
+    ARCHIVE_INPUT_OUTSIDE,
+)
+from topdown_agent.service import gitbash
 
 Decision = Literal["allow", "ask", "deny"]
 
@@ -126,6 +142,7 @@ class SimpleCmd:
     grant: str = ""          # 「本会话允许这个前缀」写进 approved_categories 的字符串
     # 桌面档：B 模式（本线程全权）也不放行、每次都问（危险能力、cmd 风格开关）。
     always_ask: bool = False
+    card: tuple[str, ...] = ()   # (reason code, scope, state dir): an ask with its own card wording
 
     @property
     def text(self) -> str:
@@ -654,7 +671,6 @@ def _dangerous(argv: list[str]) -> str | None:
 
 def _git_bash_context() -> tuple[str | None, str | None]:
     """(Git 根目录, TEMP)：MSYS 把 `/usr/…` 与 `/tmp/…` 映射到哪里。没配就是 None。"""
-    from topdown_agent.service import gitbash
     try:
         root = gitbash.git_root()
     except gitbash.GitBashUnavailable:
@@ -664,7 +680,6 @@ def _git_bash_context() -> tuple[str | None, str | None]:
 
 def _win_operand(raw: str, workspace_root: str) -> str | None:
     """Windows：操作数按 Git Bash 的读法规范化成绝对 Windows 路径；特殊形式为 None。"""
-    from topdown_agent.service import gitbash
     if not raw or raw.startswith("~") or "$" in raw:
         return None
     root, temp = _git_bash_context()
@@ -833,7 +848,6 @@ def _inside(raw: str, workspace_root: str, base: str | None = None) -> bool:
         path = _win_operand(raw, base or workspace_root)
         if path is None:
             return False
-        from topdown_agent.service import gitbash
         root = os.path.realpath(workspace_root) if _real_windows() else workspace_root
         return gitbash.inside(path, root)
     if not raw or raw.startswith("~") or "$" in raw:
@@ -863,6 +877,10 @@ class _Cwd:
     """
     paths: frozenset
     known: bool = True
+    # For the credential check (bash_credentials): every directory the shell may really be in,
+    # outside the workspace too, and where `cd -` goes; None when a move cannot be followed.
+    real: frozenset | None = None
+    prev: frozenset | None = None
 
 
 _CWD_UNKNOWN = _Cwd(frozenset(), False)
@@ -874,11 +892,26 @@ _CWD_OPAQUE = frozenset({"eval", "source", ".", "trap", "alias", "enable"})
 _CWD_SUBSHELLS = frozenset({"subshell", "command_substitution", "process_substitution"})
 
 
+def _either(a: frozenset | None, b: frozenset | None) -> frozenset | None:
+    return None if a is None or b is None or len(a | b) > _CWD_MAX else a | b
+
+
 def _cwd_join(a: _Cwd, b: _Cwd) -> _Cwd:
-    paths = a.paths | b.paths
+    paths, real, prev = a.paths | b.paths, _either(a.real, b.real), _either(a.prev, b.prev)
     if len(paths) > _CWD_MAX:
-        return _CWD_UNKNOWN
-    return _Cwd(paths, a.known and b.known)
+        return _Cwd(frozenset(), False, real, prev)
+    return _Cwd(paths, a.known and b.known, real, prev)
+
+
+def _real_cd(s: _Cwd, target: str | None, workspace_root: str) -> dict[str, frozenset | None]:
+    """Where `cd target` really goes from *s*, inside the workspace or not (``real``: None when it
+    cannot be followed), and what `cd -` will return to (``prev``)."""
+    word = None if target in (None, "-") else _expand(target)
+    real = s.prev if target == "-" else None
+    if word is not None and (s.real is not None or not _relative(word)):
+        cands = [_cd_candidates(word, b) for b in ((workspace_root,) if not _relative(word) else s.real)]
+        real = None if None in cands else frozenset(p for c in cands for p in c)
+    return {"real": real if real is None or len(real) <= _CWD_MAX else None, "prev": s.real}
 
 
 def _plain(text: str) -> str:
@@ -939,6 +972,14 @@ def _cd(s: _Cwd, target: str, workspace_root: str) -> _Cwd:
     return _Cwd(frozenset(out), (True if absolute else s.known) and pinned)
 
 
+def _plain_cd_target(node: Any, argv: list[str]) -> str | None:
+    """bash_credentials.cd_target, for a command whose name is written as is and that sets no variable."""
+    name = next((c for c in node.children if c.type == "command_name"), None)
+    if name is None or name.text != argv[0].encode() or any(c.type == "variable_assignment" for c in node.children):
+        return None
+    return bash_credentials.cd_target(argv)
+
+
 def _track_cwd(parsed: _Parsed, command: str, workspace_root: str,
                initial_cwd: _Cwd | None = None) -> tuple[dict[int, _Cwd], dict[int, _Cwd]]:
     """每条简单命令与每个写重定向执行时可能的工作目录，按起始字节索引。
@@ -973,8 +1014,8 @@ def _track_cwd(parsed: _Parsed, command: str, workspace_root: str,
             if argv and _plain(argv[0]) in _CWD_OPAQUE:
                 literal_cd = False
 
-    def effect(node: Any) -> tuple[str, str] | None:
-        """("cd", 目标) / ("unknown", "") / None（不改变工作目录）。"""
+    def effect(node: Any) -> tuple[str, str, str | None] | None:
+        """("cd", target, target) / ("unknown", "", target as bash_credentials reads it) / None (no move)."""
         argv, unexpanded = _argv_of(node)
         if not argv:
             return None
@@ -983,11 +1024,11 @@ def _track_cwd(parsed: _Parsed, command: str, workspace_root: str,
                 and len(argv) == 2 and not unexpanded and _LITERAL.match(argv[1])
                 and not argv[1].startswith("-")
                 and not any(c.type == "variable_assignment" for c in node.children)):
-            return ("cd", argv[1])
+            return ("cd", argv[1], argv[1])
         head = argv[0]
         if ({_plain(a) for a in argv} & _CWD_NAMES or _plain(head) in _CWD_OPAQUE
                 or _UNKNOWN_PROGRAM.search(head) or "{" in head):
-            return ("unknown", "")
+            return ("unknown", "", _plain_cd_target(node, argv) if literal_cd else None)
         return None
 
     def changes(node: Any) -> bool:
@@ -1013,7 +1054,7 @@ def _track_cwd(parsed: _Parsed, command: str, workspace_root: str,
             if i + 1 < len(children) and children[i + 1].type == "&":
                 # 后台执行：它的 cd 不影响后面，但先后无法确定
                 if after != cur:
-                    cur = _Cwd(_cwd_join(cur, after).paths, False)
+                    cur = replace(_cwd_join(cur, after), known=False)
                 last = cur
             else:
                 cur, last = after, succ
@@ -1024,7 +1065,7 @@ def _track_cwd(parsed: _Parsed, command: str, workspace_root: str,
             seq(node.children, s)
             return s, s
         _succ, after = seq(node.children, s)
-        vague = _Cwd(_cwd_join(s, after).paths, False)
+        vague = replace(_cwd_join(s, after), known=False)
         seq(node.children, vague)            # 重记一遍：整段按不确定的目录判
         return vague, vague
 
@@ -1040,9 +1081,8 @@ def _track_cwd(parsed: _Parsed, command: str, workspace_root: str,
             eff = effect(node)
             if eff is None:
                 return s, s
-            if eff[0] == "unknown":
-                return _CWD_UNKNOWN, _cwd_join(s, _CWD_UNKNOWN)
-            new = _cd(s, eff[1], workspace_root)
+            new = replace(_CWD_UNKNOWN if eff[0] == "unknown" else _cd(s, eff[1], workspace_root),
+                          **_real_cd(s, eff[2], workspace_root))
             return new, _cwd_join(s, new)
         if t in ("program", "compound_statement"):
             return seq(node.children, s)
@@ -1076,184 +1116,15 @@ def _track_cwd(parsed: _Parsed, command: str, workspace_root: str,
             return (s, s) if not changes(node) else (_Cwd(s.paths, False),) * 2
         return opaque(node, s)
 
-    start = initial_cwd or _Cwd(frozenset({workspace_root if _windows() else os.path.normpath(workspace_root)}))
+    here = frozenset({workspace_root if _windows() else os.path.normpath(workspace_root)})
+    start = initial_cwd or _Cwd(here, real=here)
     walk(root, start)
     return cmds, redirs
 
 
-# ── 压缩包只读查看 ──────────────────────────────────────────────────────────
-# 查看工作区外一个压缩包里有什么（`unzip -l x.jar`）不落任何盘，按 archive 规则的
-# 「操作数越界升一档」却会被直接禁掉——模型据此认定文件不可访问而停下（案例 ②
-# MS-GF+ 集成）。这里只认**完整**的只读形状：每个选项都在白名单里，且必须带列表 /
-# 校验动作；出现任何不认识的选项（-d、-o、-x、-C、-I、--to-command…）就不算，
-# 落回 archive 规则原来的判定。
-
-_UNZIP_LIST_ACTIONS = frozenset("lvtZ")
-_UNZIP_LIST_FLAGS = frozenset("lvtZqz")
-# `unzip -Z` 之后的选项是 zipinfo 的。
-_ZIPINFO_FLAGS = frozenset("12smlvhMtTz")
-_TAR_LIST_LONG = frozenset({"--list", "--verbose", "--gzip", "--gunzip", "--bzip2",
-                            "--xz", "--file"})
-
-
-def _flag_cluster_ok(tok: str, allowed: frozenset[str]) -> bool:
-    return len(tok) > 1 and tok[0] == "-" and not tok.startswith("--") \
-        and all(ch in allowed for ch in tok[1:])
-
-
-def _unzip_listing(args: list[str], *, zipinfo: bool) -> bool:
-    opts = [a for a in args if a.startswith("-")]
-    if zipinfo:
-        return all(_flag_cluster_ok(o, _ZIPINFO_FLAGS) for o in opts) and bool(
-            [a for a in args if not a.startswith("-")])
-    if not opts:
-        return False                       # 裸 `unzip x.zip` 就是解压
-    zipinfo_mode = False
-    action = False
-    for o in opts:
-        allowed = _ZIPINFO_FLAGS | {"Z"} if zipinfo_mode else _UNZIP_LIST_FLAGS
-        if not _flag_cluster_ok(o, allowed):
-            return False
-        if "Z" in o:
-            zipinfo_mode = True
-        action = action or bool(set(o[1:]) & _UNZIP_LIST_ACTIONS)
-    return action
-
-
-def _jar_listing(args: list[str]) -> bool:
-    if not args:
-        return False
-    head = args[0]
-    mode = head[1:] if head.startswith("-") and not head.startswith("--") else head
-    if mode and set(mode) <= set("tvf") and "t" in mode:
-        # 旧式 `jar tf x.jar [成员…]`：模式串之后只能是包名与成员名。
-        return not any(a.startswith("-") for a in args[1:])
-    # 新式 `jar --list --file x.jar` / `jar -t -f x.jar`
-    listing = False
-    for a in args:
-        if a in ("--list", "-t"):
-            listing = True
-        elif a in ("--verbose", "-v", "--file", "-f") or a.startswith("--file="):
-            continue
-        elif a.startswith("-"):
-            return False
-    return listing
-
-
-def _tar_listing(args: list[str]) -> bool:
-    if not args:
-        return False
-    listing = False
-    rest = list(args)
-    head = rest[0]
-    # 旧式首参不带横线：`tar tzf x.tgz`
-    if not head.startswith("-"):
-        if not (set(head) <= set("tvfzjJ") and "t" in head):
-            return False
-        if "f" in head and not head.endswith("f"):
-            return False
-        listing = True
-        rest = rest[1:]
-    for a in rest:
-        if ":" in a:
-            return False                   # `host:file` 会被 tar 当远程归档（走 rsh）
-        if a.startswith("--"):
-            name = a.split("=", 1)[0]
-            if name not in _TAR_LIST_LONG:
-                return False
-            listing = listing or name == "--list"
-        elif a.startswith("-") and len(a) > 1:
-            letters = a[1:]
-            if not set(letters) <= set("tvfzjJ"):
-                return False
-            # `-ftz` 里 f 会吞掉后面的字母当文件名，这种形状不认。
-            if "f" in letters and not letters.endswith("f"):
-                return False
-            listing = listing or "t" in letters
-        elif ":" in a:
-            return False                   # `host:file` 会被 tar 当远程归档（走 rsh）
-    return listing
-
-
-def _7z_listing(args: list[str]) -> bool:
-    if not args or args[0] not in ("l", "t"):
-        return False
-    return all(a in ("-slt", "-ba", "-bd") for a in args[1:] if a.startswith("-"))
-
-
 def archive_listing(argv: list[str]) -> bool:
     """这条命令是否只**列出或校验**压缩包内容、不解压也不写任何文件。"""
-    if not argv:
-        return False
-    base, args = _program(argv[0]), list(argv[1:])
-    if base == "unzip":
-        return _unzip_listing(args, zipinfo=False)
-    if base == "zipinfo":
-        return _unzip_listing(args, zipinfo=True)
-    if base == "jar":
-        return _jar_listing(args)
-    if base == "tar":
-        return _tar_listing(args)
-    if base == "7z":
-        return _7z_listing(args)
-    return False
-
-
-ARCHIVE_EXTRACT_OUTSIDE = (
-    "Listing archives outside the workspace is allowed (unzip -l / jar tf); "
-    "extracting them is not — copy the archive into the workspace first."
-)
-# 创建归档（zip、tar -c …）越界：deny 回给模型，英文。archive 规则本身是 ask，越界升一档
-# 必为 deny，所以越界没有中文（审批卡）版；看不清 cd 时的询问才进审批卡，见下面的 _ZH。
-_CD_FOLLOWED = (
-    "A cd in the same command is followed only when its path is a literal starting with "
-    "./, ../ or / (after `;` or a newline the starting directory is checked as well, since "
-    "the cd may fail); otherwise use paths relative to the workspace root.")
-ARCHIVE_CREATE_OUTSIDE = "The archive output path resolves outside the workspace. " + _CD_FOLLOWED
-ARCHIVE_INPUT_OUTSIDE = ("{path} (a file this archive command reads) resolves outside the "
-                         "workspace. " + _CD_FOLLOWED)
-ARCHIVE_CREATE_UNSURE_ZH = (
-    "归档路径取决于同一条命令里无法静态确定的 cd；同一条命令里的 cd 只在字面量路径、"
-    "且以 ./、../ 或 / 开头时才被跟踪（如 cd ./analysis/pkg），可改用这种写法或相对工作区根的路径"
-)
-
-
-def _archive_outputs(argv: list[str]) -> tuple[str, ...]:
-    """Candidate archive output paths written when creating an archive."""
-    base, args = _program(argv[0]), argv[1:]
-    if base == "zip":
-        first = next((a for a in args if not a.startswith("-")), None)
-        return (first,) if first is not None else ()
-    if base == "7z":
-        return (args[1],) if len(args) > 1 and args[0] in ("a", "u") else ()
-    if base in ("tar", "jar"):
-        from topdown_agent.agent import bash_targets
-        return bash_targets.tar_archive_outputs(args)
-    return ()
-
-
-def _archive_creates(argv: list[str]) -> bool:
-    """这条归档命令是在创建（或追加）归档，而不是解压或查看。"""
-    base, args = _program(argv[0]), argv[1:]
-    from topdown_agent.agent import bash_targets
-    shorts = bash_targets.archive_short_flags(base, args)
-    if base == "zip":
-        return True
-    if base == "tar":
-        first = args[0] if args and not args[0].startswith("-") else ""
-        return bool(set(first + shorts) & set("cru")) or any(
-            a.split("=", 1)[0] in ("--create", "--append", "--update") for a in args)
-    if base == "7z":
-        return bool(args) and args[0] in ("a", "u")
-    if base == "jar":
-        mode = args[0].lstrip("-") if args else ""
-        return mode[:1] in ("c", "u") or "--create" in args or "--update" in args
-    if base == "cpio":
-        return "o" in shorts or "--create" in args
-    if base in ("gzip", "bzip2", "xz"):
-        return not (set(shorts) & set("dltL") or {"--decompress", "--uncompress", "--list",
-                                                  "--test"} & set(args))
-    return False
+    return bash_archive.listing(argv, _program)
 
 
 def network_profile() -> str:
@@ -1410,7 +1281,7 @@ def _judge(argv: list[str], unexpanded: bool, redirects: list[tuple[str, _Cwd | 
             rule.id, eval_argv, (workspace_root, cwd, _where), unsandboxed=unsandboxed(), exps=exps)
         switches, outside, unsure = subagent_allowances.partition_workspace_operands(
             where, windows=_windows(), switch_re=_CMD_SWITCH)
-        creates = rule.id == "archive" and _archive_creates(eval_argv)
+        creates = rule.id == "archive" and bash_archive.creates(eval_argv, _program)
         if switches:
             always_ask, decision, read_only = True, _stricter(decision, "ask"), False
             reason = f"{switches[0]} 在 Git Bash 里是 {switches[0][1].upper()}: 盘根目录，不是 cmd 的开关"
@@ -1419,7 +1290,7 @@ def _judge(argv: list[str], unexpanded: bool, redirects: list[tuple[str, _Cwd | 
             if decision != "deny":
                 reason = f"参数 {outside[0]} 不在 workspace 内"
             elif creates:
-                reason = (ARCHIVE_CREATE_OUTSIDE if any(o in outside for o in _archive_outputs(eval_argv))
+                reason = (ARCHIVE_CREATE_OUTSIDE if any(o in outside for o in bash_archive.outputs(eval_argv, _program))
                           else ARCHIVE_INPUT_OUTSIDE.format(path=outside[0]))
             elif rule.id == "archive":
                 reason = ARCHIVE_EXTRACT_OUTSIDE
@@ -1523,10 +1394,8 @@ _GLOB = re.compile(r"[*?\[]")
 _PURE_WILDCARD = re.compile(r"^[*?]+$")
 # 8.3 短名：前 1–6 个字符 + ~数字 + 可选扩展名（`SSH~1`、`APPDAT~1`、`PG-PAS~1`）。
 _SHORT_NAME = re.compile(r"^([^~/]{1,6})~\d+(?:\.[^./]*)?$")
-_WORD_SPLIT = re.compile(r"[\s;|&<>()`]+")
-_BRACE = re.compile(r"\{([^{}]*,[^{}]*)\}")
 # 解析时展开的变量：Git Bash 从服务给的环境里拿到这些（Linux 上只有 HOME）。
-_PATH_VARS = ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA")
+_PATH_VARS = ("HOME", *gitbash.PATH_VARS)
 _RESOLVE_WORDS = 400      # 一次最多解析这么多个词（heredoc 里的整段脚本）
 _GLOB_RESULTS = 200       # 一个通配最多展开这么多个
 
@@ -1570,7 +1439,7 @@ def _coerce_credentials(raw: Any) -> _CredSpec:
     literal = (
         re.compile(_SEG_START + "(" + "|".join(re.escape(s) for s in segments) + ")" + _SEG_END),
         re.compile(_SEG_START + "(" + re.escape(dotenv) + r"[\w.-]*)" + _SEG_END),
-        re.compile(_SEG_START + "(?:" + "|".join(re.escape(d) for d in product_dirs) + ")"
+        re.compile(_SEG_START + "(?:" + "|".join(bash_credentials.dir_pattern(d) for d in product_dirs) + ")"
                    r"/(?:[^\s:;|&<>]*/)?([^/\s:;|&<>]*(?:"
                    + "|".join(re.escape(w) for w in words) + r")[^/\s:;|&<>]*)"),
     )
@@ -1608,30 +1477,9 @@ def _lower(s: str) -> str:
     return s
 
 
-def _braces(word: str) -> list[str]:
-    """bash 的花括号展开（`.{ssh,aws}` → `.ssh` `.aws`），最多 64 个。"""
-    out, todo = [], [word]
-    while todo and len(out) + len(todo) <= 64:
-        w = todo.pop()
-        m = _BRACE.search(w)
-        if not m:
-            out.append(w)
-            continue
-        todo.extend(w[:m.start()] + alt + w[m.end():] for alt in m.group(1).split(","))
-    return out + todo
-
-
-def _words(reading: str) -> list[str]:
-    out: list[str] = []
-    for w in _WORD_SPLIT.split(reading):
-        for e in _braces(w):
-            out.extend(x for x in re.split(r"[=:,]", e) if x)
-    return out
-
-
 def _seg_hit(word_seg: str, cred_seg: str) -> bool:
     """一段词（小写）是否可能就是清单里的那一段：逐字、通配、或 8.3 短名。"""
-    if word_seg == cred_seg:
+    if word_seg == cred_seg or ("*" in cred_seg and fnmatch.fnmatchcase(word_seg, cred_seg)):
         return True
     if _GLOB.search(word_seg):
         # bash：不以 . 开头的模式不匹配以 . 开头的名字（dotglob 默认关）。
@@ -1677,12 +1525,12 @@ def _fuzzy_reference(word: str, spec: _CredSpec) -> str | None:
     return None
 
 
-def _literal_reference(text: str, spec: _CredSpec) -> str | None:
+def _literal_reference(text: str, spec: _CredSpec, state: tuple[str, ...] = ()) -> str | None:
     for pattern in spec.literal:
         m = pattern.search(text)
         if m:
             return m.group(1)
-    return None
+    return bash_credentials.state_reference(text, state)
 
 
 def _expand(word: str) -> str | None:
@@ -1706,7 +1554,6 @@ def _local_path(word: str, workspace_root: str | None) -> str | None:
         if re.match(r"^[A-Za-z]:/", s):
             return s
         if s.startswith("/"):
-            from topdown_agent.service import gitbash
             root, temp = _git_bash_context()
             return gitbash.to_windows(s, cwd=workspace_root or "", root=root, temp=temp)
         return f"{workspace_root}/{s}" if workspace_root else None
@@ -1716,7 +1563,7 @@ def _local_path(word: str, workspace_root: str | None) -> str | None:
 
 
 def _resolved_reference(words: list[str], workspace_root: str | None,
-                        spec: _CredSpec) -> str | None:
+                        spec: _CredSpec, state: tuple[str, ...] = ()) -> str | None:
     """落得到磁盘上的词取真实路径（符号链接、联接点、8.3 短名、通配展开）再比。"""
     import glob
     import itertools
@@ -1761,7 +1608,7 @@ def _resolved_reference(words: list[str], workspace_root: str | None,
                         # 存在却解析不了（Windows 普通用户令牌穿不过的联接点，WinError 448）：
                         # 证明不了它不指向凭据，按凭据处理。
                         return f"{word} (a link that cannot be resolved)"
-                    hit = _literal_reference(real, spec) or _literal_reference(real + "/", spec)
+                    hit = _literal_reference(real, spec, state) or _literal_reference(real + "/", spec, state)
                     if hit:
                         return hit
                     continue
@@ -1770,15 +1617,17 @@ def _resolved_reference(words: list[str], workspace_root: str | None,
     return None
 
 
-def credential_reference(text: str, *, workspace_root: str | None = None) -> str | None:
+def credential_reference(text: str, *, workspace_root: str | None = None, state: bool = False) -> str | None:
     """*text*（命令、代码或路径）里提到的第一个凭据位置；没有就 None。
 
     *workspace_root* 给了才解析相对路径（`cat lnk/id_rsa`，lnk 指向 ~/.ssh）。
+    *state*: the product's own state directory counts too (bash and python_kernel on the desktop).
     """
     if not isinstance(text, str) or not text:
         return None
     load_rules()
-    return _reference(text, _cred_cache, workspace_root) if _cred_cache else None
+    roots = bash_credentials.state_roots(workspace_root) if state else ()
+    return _reference(text, _cred_cache, workspace_root, roots) if _cred_cache else None
 
 
 def credential_patterns() -> tuple[str, ...]:
@@ -1787,22 +1636,22 @@ def credential_patterns() -> tuple[str, ...]:
     return tuple(pattern.pattern for pattern in _cred_cache.literal) if _cred_cache else ()
 
 
-def _reference(text: str, spec: _CredSpec, workspace_root: str | None) -> str | None:
+def _reference(text: str, spec: _CredSpec, workspace_root: str | None, state: tuple[str, ...] = ()) -> str | None:
     readings = _readings(text)
     # 整段也当一个词：文件工具的路径参数里可以有空格（`my data/x.csv`）。
     words: list[str] = [r for r in readings if "\n" not in r and len(r) < 4096]
     for reading in readings:
         low = _lower(reading)
-        hit = _literal_reference(low, spec)
+        hit = _literal_reference(low, spec, state)
         if hit:
             return hit
-        for word in _words(low):       # 花括号展开之后的词，另比通配与短名
-            hit = _literal_reference(word, spec) or (
+        for word in bash_words.words(low):       # words after brace expansion, compared for globs and short names too
+            hit = _literal_reference(word, spec, state) or (
                 _fuzzy_reference(word, spec) if _GLOB.search(word) or "~" in word else None)
             if hit:
                 return hit
-        words.extend(_words(reading))
-    return _resolved_reference(words, workspace_root, spec)
+        words.extend(bash_words.words(reading))
+    return _resolved_reference(words, workspace_root, spec, state)
 
 
 def credential_in_tokens(tokens: list[str], workspace_root: str | None) -> str | None:
@@ -1811,9 +1660,43 @@ def credential_in_tokens(tokens: list[str], workspace_root: str | None) -> str |
     return _resolved_reference(tokens, workspace_root, _cred_cache) if _cred_cache else None
 
 
-def credential_denial(found: str) -> str:
-    return (f"this call refers to {found!r}, a credential location; reading "
-            "credentials is not allowed on the desktop (not even with approval)")
+credential_denial = bash_credentials.credential_denial
+
+
+def _physical(path: str) -> str:
+    if _windows() and not _real_windows():
+        return path                   # a Windows path seen from another OS has no real path here
+    try:
+        return os.path.realpath(path)
+    except (OSError, ValueError):
+        return path
+
+
+def _credential_gate(parsed: _Parsed, cwds: dict[int, _Cwd], workspace_root: str | None) -> BashVerdict | dict:
+    """Desktop: a denial for a credential the parsed words reach, else the commands whose scope
+    may reach the state directory (bash_credentials), by position."""
+    cred = credential_in_tokens([tok for argv, _unexp, _start in parsed.argvs for tok in argv[1:]]
+                                + [tgt for tgt, _pos in parsed.redirects], workspace_root)
+    if cred is not None or not workspace_root or parsed.tree is None:
+        return BashVerdict("deny", credential_denial(cred), (), True, False, False) if cred else {}
+    win = _windows()
+    cmds = [[_program(a[0]), *a[1:]] for a in (bash_wrappers.unwrap_command(argv, windows=win)[0]
+                                               for argv, _u, _p in parsed.argvs)]
+    piped = any(bash_wrappers.uses_xargs_wrapper(argv, windows=win) and bash_credentials.opens_names(c[0])
+                for (argv, _u, _p), c in zip(parsed.argvs, cmds, strict=True))
+    words = [(cmd, pos, piped) for cmd, (_a, _u, pos) in zip(cmds, parsed.argvs, strict=True)]
+    stack = [parsed.tree]                 # every redirect, reads (`< file`) included
+    while stack:
+        node = stack.pop()
+        stack.extend(node.children)
+        target = next((c for c in node.children if c.type in _VALUE_TYPES), None)
+        if node.type == "file_redirect" and target is not None:
+            words.append((["<", _token(target)[0]], node.start_byte, False))
+    reading = bash_credentials.Reading(_expand, _local_path, _physical, lambda p: _literal_reference(
+        _lower(p), _cred_cache) if _cred_cache else None, workspace_root)
+    root = frozenset({workspace_root if win else os.path.normpath(workspace_root)})
+    denial, asks = bash_credentials.state_scopes(words, lambda pos: cwds[pos].real if pos in cwds else root, reading)
+    return BashVerdict("deny", denial, (), True, False, False) if denial else asks
 
 
 # ── 对外接口 ────────────────────────────────────────────────────────────────
@@ -1851,7 +1734,7 @@ def evaluate(command: str, *, workspace_root: str | None = None, subagent_draft_
     if not isinstance(command, str) or not command.strip():
         return BashVerdict("ask", "没有可判定的命令", (), True, False, False)
 
-    if unsandboxed() and (cred := credential_reference(command, workspace_root=workspace_root)) is not None:
+    if unsandboxed() and (cred := credential_reference(command, workspace_root=workspace_root, state=True)) is not None:
         return BashVerdict("deny", credential_denial(cred), (), True, False, False)
 
     parsed = _parse(command)
@@ -1869,18 +1752,15 @@ def evaluate(command: str, *, workspace_root: str | None = None, subagent_draft_
         unsandboxed=unsandboxed(), unparseable=UNPARSEABLE)
     if verdict is not None:
         return verdict
-    if unsandboxed():
-        cred = credential_in_tokens(
-            [tok for argv, _unexp, _start in parsed.argvs for tok in argv[1:]]
-            + [tgt for tgt, _pos in parsed.redirects], workspace_root)
-        if cred is not None:
-            return BashVerdict("deny", credential_denial(cred), (), True, False, False)
 
     # 重定向节点是命令的兄弟而不是子节点（`echo x > /etc/passwd` 的 command 只有
     # ['echo','x']），按源码位置归给它前面最近的那条命令。
     starts = [start for _argv, _unexp, start in parsed.argvs]
     cwds, redirect_cwds = (_track_cwd(parsed, command, workspace_root, _initial_cwd)
                            if workspace_root and parsed.tree is not None else ({}, {}))
+    asks = _credential_gate(parsed, {**redirect_cwds, **cwds}, workspace_root) if unsandboxed() else {}
+    if isinstance(asks, BashVerdict):
+        return asks
     meta = (parsed.redirect_meta if len(parsed.redirect_meta) == len(parsed.redirects)
             else [(False, tgt) for tgt, _pos in parsed.redirects])
     per_cmd: list[list[tuple[str, _Cwd | None]]] = [[] for _ in starts]
@@ -1903,7 +1783,8 @@ def evaluate(command: str, *, workspace_root: str | None = None, subagent_draft_
                mode=mode, depth=_depth)
         for i, (argv, unexpanded, pos) in enumerate(parsed.argvs)
     ]
-    cmds = approval_tiers.apply_env_prefixes(parsed.tree, parsed.argvs, cmds, _stricter)
+    cmds = bash_credentials.ask_for(approval_tiers.apply_env_prefixes(parsed.tree, parsed.argvs, cmds, _stricter),
+                                    starts, asks)
 
     decision: Decision = "allow"
     reason = ""

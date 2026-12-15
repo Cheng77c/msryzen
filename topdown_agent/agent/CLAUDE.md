@@ -5,6 +5,8 @@
 - `request_scope.py` / `request_state.py` / `run_wake.py` / `thread_stop.py` — request lifecycle, wake planning/delivery, stop handling
 - `permissions.py` / `approval*.py` / `bash_*.py` / `inplace_guard.py` / `sensitive_paths.py` — approval tiers & shell/path security gates
 - `tool_registry.py` / `tool_result.py` / `tools/_shared.py` — tool metadata, unified result reader, `tool_error`/`exception_to_error`
+- `tools/_availability.py` — which shell tools (Windows `bash` and `web_fetch` through it, `python_kernel`) this machine can run; decided once, filters the tool list before `task` slices it and `allowed_actions` hints; `tools/_winshell.py` — bash on Windows: Git Bash under winlaunch, reap, start errors
+- `bash_credentials.py` — the product's real state dir as a credential location: every word followed to its paths (cd forms, globs, variables); reading it is denied, a content scan above it asks with its own card; `bash_archive.py` — archive listing/creation shapes
 - `prompts.py` / `prompt_budget.py` / `compaction.py` / `anomaly.py` / `heal.py` / `retry_ledger.py` — prompt layout, compaction, anomaly & retries
 - `tools/task_integrate*.py` — `task(profile='integrate_tool')` sub-agent: loop, gates, receipt; `_actions` decides which `register_toolpack` actions run inside it and records acquire/link as proposals for the parent's approval gate
 - `goal*.py` — goal-mode state machine, ledger, replay verification, progress/budget control

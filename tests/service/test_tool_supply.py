@@ -255,9 +255,11 @@ def test_detection_returns_at_its_time_limit_says_it_was_cut_short_and_finishes_
     snap = tool_supply.detect(source=Slow(tmp_path), budget=0.2)
     assert time.monotonic() - t0 < 2.0
     assert snap.complete is False
-    # cut short is not "missing": what the scan did not get to is unknown, and nothing is refused
+    # cut short is not "missing": what the scan did not get to is unknown; with no program located
+    # (and the scan still going) a run is refused as pending, not as missing
     st = _st(_slim(set()), "topfd")
     assert st.state == "unverified" and not st.blocks_run
+    assert st.blocks_submit and st.reason_code == "DETECTION_PENDING"
     gate.set()
     for _ in range(100):
         if tool_supply.snapshot().complete:

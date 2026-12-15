@@ -35,9 +35,14 @@ def _service(gone: tuple[str, ...] = _GONE) -> ToolService:
 # ── A2: five entries, one answer ─────────────────────────────────────────────
 
 # What a run entry (preflight, validate, submit) can tell apart: it refuses, with a code and the
-# tool's own reason, or it lets the tool through. `unverified` is shown but never enforced, so a
+# tool's own reason, or it lets the tool through. `unverified` alone is shown but not enforced, so a
 # run entry sees it as a pass; the listing entries (tools, templates, catalogue) say it in full.
+# An `unverified` tool whose program was never located (only its default name is known) is the
+# exception: no run of it can start, so every run entry refuses it, quoting that same reason.
 _PASS = ("ok", "unverified")
+RUN_ENTRIES = ("/dag/preflight", "ToolService.validate", "ToolService.submit")
+#: The reason codes /api/tools gives an `unverified` tool whose program was never located.
+UNLOCATED_CODES = ("DETECTION_PENDING", "PROGRAM_NOT_LOCATED")
 
 
 def _state_from_reason(reason: str, reasons: dict[str, str]) -> str:
@@ -48,7 +53,8 @@ def _state_from_reason(reason: str, reasons: dict[str, str]) -> str:
     return f"?{reason[:60]}"
 
 
-def _preflight_states(client: TestClient, tmp_path: Path, names: list[str], reasons: dict) -> dict[str, str]:
+def _preflight_states(client: TestClient, tmp_path: Path, names: list[str], reasons: dict,
+                      messages: dict[str, str] | None = None) -> dict[str, str]:
     from tests.api.conftest import select_workspace_for_test
 
     thread_id = "tool-status-preflight"
@@ -61,16 +67,20 @@ def _preflight_states(client: TestClient, tmp_path: Path, names: list[str], reas
             "thread_id": thread_id, "steps": [{"step_id": "s", "tool": name}],
             "edges": [], "raw_paths": [str(raw)]})
         refusals = [e for e in r.json().get("errors", ()) if e["code"] == "TOOL_UNAVAILABLE"]
+        if refusals and messages is not None:
+            messages[name] = refusals[0]["message"]
         states[name] = (
             _state_from_reason(refusals[0]["message"], reasons) if refusals else "ok")
     return states
 
 
-def _entry_answers(client: TestClient, svc: ToolService, tmp_path: Path) -> dict[str, dict[str, str]]:
+def _entry_answers(client: TestClient, svc: ToolService, tmp_path: Path,
+                   refusals: dict[str, dict[str, str]] | None = None) -> dict[str, dict[str, str]]:
     """{entry: {tool: full state}} as each real entry reports it.
 
     The submission goes through `ToolService.submit` (the interface a run is accepted by), not
-    `validate`; the catalogue is every tool, not the first page of a search.
+    `validate`; the catalogue is every tool, not the first page of a search. `refusals`, when
+    given, receives {run entry: {tool: refusal message}} for the tools a run entry refused.
     """
     import asyncio
 
@@ -100,11 +110,16 @@ def _entry_answers(client: TestClient, svc: ToolService, tmp_path: Path) -> dict
     used = {s.tool for tpl in index.values() for s in tpl.steps}
     out["/api/templates"] = {t: seen[t] for t in used if t in out["/api/tools"]}
 
-    out["/dag/preflight"] = _preflight_states(client, tmp_path, list(out["/api/tools"]), reasons)
+    said: dict[str, dict[str, str]] = {} if refusals is None else refusals
+    for entry in RUN_ENTRIES:
+        said.setdefault(entry, {})
+    out["/dag/preflight"] = _preflight_states(client, tmp_path, list(out["/api/tools"]), reasons,
+                                              said["/dag/preflight"])
 
-    def refusal_state(errors) -> str:
+    def refusal_state(errors, entry: str, name: str) -> str:
         for e in errors:
             if e.code == "TOOL_UNAVAILABLE":
+                said[entry][name] = e.message
                 return _state_from_reason(e.message, reasons)
             if e.code == "TOOL_DISABLED":
                 return "disabled"
@@ -114,7 +129,7 @@ def _entry_answers(client: TestClient, svc: ToolService, tmp_path: Path) -> dict
     out["ToolService.submit"] = {}
     for name in out["/api/tools"]:
         res = asyncio.run(svc.validate(name, [str(tmp_path / "a.mzML")], {}))
-        out["ToolService.validate"][name] = refusal_state(res.errors)
+        out["ToolService.validate"][name] = refusal_state(res.errors, "ToolService.validate", name)
 
         async def submit(name=name):
             spec = InputSpec(path=str(tmp_path / "a.mzML"), input_type=InputType.PRIMARY, name="spectra")
@@ -123,7 +138,7 @@ def _entry_answers(client: TestClient, svc: ToolService, tmp_path: Path) -> dict
             try:
                 handle = await svc.submit(name, [spec], str(run_dir), {}, workspace=str(tmp_path))
             except ToolError as exc:
-                return refusal_state(getattr(exc, "errors", ()))
+                return refusal_state(getattr(exc, "errors", ()), "ToolService.submit", name)
             try:
                 await asyncio.wait_for(handle.wait(), 15)
             except Exception:  # noqa: BLE001 — accepted is all this entry is asked
@@ -147,7 +162,14 @@ def _entry_answers(client: TestClient, svc: ToolService, tmp_path: Path) -> dict
     return out
 
 
-def _disagreements(answers: dict[str, dict[str, str]]) -> list[str]:
+def _unlocated_tools(client: TestClient) -> set[str]:
+    """The tools /api/tools says are `unverified` with no program located, from its reason code."""
+    return {t["name"] for t in client.get("/api/tools").json()["tools"]
+            if t["state"] == "unverified" and t.get("reason_code") in UNLOCATED_CODES}
+
+
+def _disagreements(answers: dict[str, dict[str, str]], unlocated: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """Each entry against /api/tools; `unlocated` (see `_unlocated_tools`) are refused at the run entries."""
     base = answers["/api/tools"]
     bad = []
     for entry, got in answers.items():
@@ -158,8 +180,7 @@ def _disagreements(answers: dict[str, dict[str, str]]) -> list[str]:
             bad.append(f"{entry}: no answer for {missing_tools[:3]}")
         for tool, state in got.items():
             want = base.get(tool)
-            if entry in ("/dag/preflight", "ToolService.validate", "ToolService.submit") \
-                    and want in _PASS:
+            if entry in RUN_ENTRIES and want in _PASS and tool not in unlocated:
                 want = "ok"
             if want != state:
                 bad.append(f"{entry}: {tool} is {state}, /api/tools says {base.get(tool)}")

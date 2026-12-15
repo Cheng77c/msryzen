@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -292,3 +293,76 @@ def test_checked_in_public_tree_includes_templates_policy_json() -> None:
     selected, excluded = ept.select_paths(["templates/policy.json"], cfg)
     assert selected == ["templates/policy.json"]
     assert excluded == 0
+
+
+@pytest.mark.parametrize(
+    "archive_name",
+    [
+        "alpha-tool@1.2.0-linux-64.tar.zst",
+        "sage@0.14.7-win-64.tar.zst",
+        "demo@1.0.0.tar.gz",
+        "pkg@2.1.0-linux-x86-64.tar.xz",
+        "pkg@1.2.0-linux-64.tar.bz2",
+        "pkg@0.5.0-win-64.zip",
+        "pkg@1.0.0-linux-64.tgz",
+        "pkg@v1.0.0-win-64.zip",
+    ],
+)
+def test_scanner_ignores_versioned_package_archive_filenames(archive_name: str) -> None:
+    ept = _load_exporter()
+    payload = f'ARCHIVE = "{archive_name}"\n'.encode()
+    hits = ept.scan_blob(
+        "tests/test_pkg.py",
+        payload,
+        max_file_bytes=ept.DEFAULT_MAX_FILE_BYTES,
+        author_pattern=None,
+    )
+    assert hits == []
+
+
+@pytest.mark.parametrize(
+    "email_text",
+    [
+        "alice" + "@company-real.org",
+        "bob" + "@gmail.com",
+        "a" + "@b.com",
+        "alice" + "@163.com",
+        "alice" + "@example-corp.zip",
+        "alice" + "@163.zip",
+        "alice" + "@1-mail.company.zip",
+        "alice" + "@1.0-mail.company.zip",
+        "alpha-tool@1.2.0-linux-64.tar.zst " + "alice" + "@company-real.org",
+    ],
+)
+def test_scanner_still_catches_real_and_short_emails(email_text: str) -> None:
+    ept = _load_exporter()
+    payload = f'CONTACT = "{email_text}"\n'.encode()
+    hits = ept.scan_blob(
+        "src/contact.py",
+        payload,
+        max_file_bytes=ept.DEFAULT_MAX_FILE_BYTES,
+        author_pattern=None,
+    )
+    assert [hit.rule for hit in hits] == ["personal_email"]
+
+
+@pytest.mark.parametrize(
+    "domain_prefix",
+    [
+        "1" + "-a" * 25 + ".com",
+        "1.0" + "-a" * 25 + ".com",
+    ],
+)
+def test_scanner_email_check_is_linear_on_repeated_hyphen_labels(domain_prefix: str) -> None:
+    ept = _load_exporter()
+    payload = ("CONTACT = 'a" + "@" + domain_prefix + "'\n").encode()
+    start = time.monotonic()
+    hits = ept.scan_blob(
+        "src/contact.py",
+        payload,
+        max_file_bytes=ept.DEFAULT_MAX_FILE_BYTES,
+        author_pattern=None,
+    )
+    elapsed = time.monotonic() - start
+    assert [hit.rule for hit in hits] == ["personal_email"]
+    assert elapsed < 0.2, f"email scan took {elapsed:.3f}s (expected < 0.2s)"

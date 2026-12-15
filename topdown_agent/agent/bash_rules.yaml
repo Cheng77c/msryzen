@@ -541,9 +541,10 @@ credential_paths:
   dotenv: .env
   # 本产品，Windows：%LOCALAPPDATA%\Topdown（desktop/src/main/runtime/native.ts：
   # <代>\state\secrets\pg-password）；工作区在「文档\Topdown」，不在这里。
+  # `topdown*`：每个安装档案有自己的目录（Topdown-<档案>\state.1），不止 Topdown。
   product_dirs:
-    - appdata/local/topdown
-    - localappdata/topdown
+    - appdata/local/topdown*
+    - localappdata/topdown*
   secret_words: [token, secret, key, credential, password, models.yaml]
   # 密钥文件，按精确文件名认，不论放在哪个目录：SSH 私钥、PostgreSQL 口令文件。
   # 按扩展名认的（*.pem、*.key 等）只给文件工具、且只在项目文件夹外用

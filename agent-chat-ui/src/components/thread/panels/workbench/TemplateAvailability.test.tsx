@@ -1,6 +1,8 @@
 // 模板库: a template whose tools cannot run here is greyed out with each
 // reason written on it; one whose tools merely could not be confirmed is only
 // annotated (backend: GET /api/templates `runnable` / `unavailable_tools`).
+// An unconfirmed tool whose program was never located is refused at submission
+// (`blocks_submit`), so it greys the template like a missing one.
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +23,13 @@ const TEMPLATES = [
   {
     id: "maybe", label: "未确认", origin: "official", step_count: 2, runnable: true,
     unavailable_tools: [{ tool: "sage", state: "unverified", reason: "无法确认 sage 是否存在" }],
+  },
+  {
+    id: "unlocated", label: "未定位", origin: "official", step_count: 1, runnable: false,
+    unavailable_tools: [{
+      tool: "topfd", state: "unverified", blocks_submit: true,
+      reason: "「TopFD」未随安装包提供，本机检测未找到（原因码：PROGRAM_NOT_LOCATED）",
+    }],
   },
   { id: "old", label: "旧后端", origin: "official", step_count: 1 },
 ];
@@ -72,6 +81,19 @@ describe("TemplateGallery availability", () => {
     expect(card).toHaveTextContent("无法确认 sage 是否存在");
     fireEvent.click(card);
     expect(onLoad).toHaveBeenCalledWith("maybe");
+  });
+
+  it("lists an unconfirmed tool that submission refuses as the reason the template cannot load", async () => {
+    const onLoad = await open();
+    const card = screen.getByTestId("wb-tpl-unlocated");
+    expect(card).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByTestId("wb-tpl-why-unlocated")).toHaveTextContent("PROGRAM_NOT_LOCATED");
+    expect(screen.queryByTestId("wb-tpl-note-unlocated")).toBeNull();
+    fireEvent.click(card);
+    expect(onLoad).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(toastCalls.warning).toHaveBeenCalledWith(expect.stringContaining("PROGRAM_NOT_LOCATED")),
+    );
   });
 
   it("leaves a runnable template and a list from an older backend untouched", async () => {

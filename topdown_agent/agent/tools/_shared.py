@@ -22,6 +22,7 @@ from topdown_agent.agent.tools._schema_validation import (
     normalize_literal_case,
     strip_null_defaults,
 )
+from topdown_agent.agent.tools._availability import offered
 from topdown_agent.runtime.models import NodeLineageError
 from topdown_agent.workspace import (
     WorkspaceError,
@@ -637,7 +638,7 @@ def _make_envelope(
         "job_ref": job_ref,
         "status": status,
         "message": message,
-        "allowed_actions": allowed_actions or [],
+        "allowed_actions": offered(allowed_actions or []),
         "data": data or {},
     }
 

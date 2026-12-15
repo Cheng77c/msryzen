@@ -249,6 +249,8 @@ export const zh = {
   "approval.reason.bash_unparsed": "{detail}",
   "approval.reason.bash_command": "`{command}`：{detail}",
   "approval.reason.bash_commands": "`{command}`：{detail}（本次还有 {more} 条命令同样需要确认）",
+  "approval.reason.bash_state_scan": "`{command}`：会递归读取 {scope} 下的文件内容，范围包括本应用存放密钥的目录 {path}，需确认",
+  "approval.reason.bash_state_unsure": "`{command}`：读取位置 {scope} 要到运行时才确定，可能落在本应用存放密钥的目录 {path} 里，需确认",
   "approval.reason.unsandboxed_code": "{tool} 在本机直接执行代码（桌面档没有沙箱），批准后以当前用户的全部权限运行，每次都需确认",
   "approval.reasonGeneric.path": "此操作申请写入项目文件夹外的路径，需批准。",
   "approval.reasonGeneric.read": "此操作读取项目文件夹外的路径，需批准。",

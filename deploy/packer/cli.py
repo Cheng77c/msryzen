@@ -45,6 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Pack the platform suite subset declared in packs/_release/preinstall.yml.",
     )
+    parser.add_argument("--require-manual", action="store_true",
+                        help="Fail when a selected source: manual suite has no archive (implied by --preinstall).")
+    parser.add_argument("--manual-archives", type=Path, default=None, metavar="DIR",
+                        help="Directory of user-supplied archives for source: manual suites (sha256-verified).")
     parser.add_argument(
         "--out",
         type=Path,
@@ -106,7 +110,13 @@ def main(
         if not args.execute:
             sys.stdout.write(jsonio.dumps(plan.to_dict(), indent=2) + "\n")
             return 0
-        result = execute_plan(plan, out_dir=args.out, backends=backends)
+        result = execute_plan(
+            plan,
+            out_dir=args.out,
+            backends=backends,
+            manual_archives=args.manual_archives,
+            require_manual=args.preinstall or args.require_manual,
+        )
     except PackerError as exc:
         sys.stderr.write(f"error: {exc}\n")
         return 1

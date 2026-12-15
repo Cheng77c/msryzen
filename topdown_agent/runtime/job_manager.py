@@ -664,7 +664,6 @@ class JobManager:
         finally:
             self._starting.discard(node_id)
 
-
     async def _refuse_unready_draft(self, node: NodeFact) -> None:
         """Root inputs that are missing, empty or cut off, and a disk that cannot
         take the run, refuse a draft before anything is recorded for it.
@@ -681,10 +680,12 @@ class JobManager:
         if callable(probe):
             found = await asyncio.to_thread(
                 probe, node.tool, workspace=_workspace_of(node.output_dir or ""))
-            if found.state in ("missing", "broken"):
+            if found.blocks_submit:
                 message = f"工具「{node.tool}」在本机不可用：{found.reason_with_code()}"
-                raise InputError(message, errors=(FieldError(
-                    field="tool", code="TOOL_UNAVAILABLE", message=message),))
+                refused = InputError(message, errors=(FieldError("tool", "TOOL_UNAVAILABLE", message),))
+                # Read by run_workflow as on a plan's refusal: the code picks the envelope, the reason the next step.
+                vars(refused).update(codes=["TOOL_UNAVAILABLE"], unavailable_reasons=[found.reason_code or found.state])
+                raise refused
         try:
             inputs = await self._derive_effective_inputs(node)
         except Exception:  # noqa: BLE001

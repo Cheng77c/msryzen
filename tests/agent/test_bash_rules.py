@@ -263,6 +263,14 @@ def test_a_remote_tar_archive_is_not_a_listing(tmp_path):
 
 
 @_needs_parser
+@pytest.mark.parametrize("command", ["tar cf - src", "tar -c -f - src", "tar czf - src | wc -c"])
+def test_an_archive_written_to_stdout_is_judged_not_crashed(tmp_path, command):
+    (tmp_path / "src").mkdir()
+    v = br.evaluate(command, workspace_root=str(tmp_path))
+    assert v.decision in ("allow", "ask"), (command, v)
+
+
+@_needs_parser
 def test_the_extract_refusal_tells_the_model_what_to_do(tmp_path):
     v = br.evaluate(f"unzip -o {_JAR} -d /tmp/x", workspace_root=str(tmp_path))
     assert v.decision == "deny"

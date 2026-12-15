@@ -49,12 +49,26 @@ def test_the_states_of_a_tool() -> None:
         "sage": ToolBinaryConfig(binary="/bin/bash", launcher="", version=None)}))
     unsure = tool_status.status(TOOL_SPECS["sage"], only_a_shell)
     assert unsure.state == tool_status.UNVERIFIED and not unsure.blocks_run
+    assert not unsure.blocks_submit                     # a program is there to start: doubted, not refused
 
 
-def test_only_missing_and_disabled_stop_a_run() -> None:
-    assert tool_status.runnable([{"tool": "x", "state": "unverified", "reason": None}])
-    assert not tool_status.runnable([{"tool": "x", "state": "missing", "reason": None}])
-    assert not tool_status.runnable([{"tool": "x", "state": "disabled", "reason": None}])
+def _issues(state: str, *, located: bool = True) -> list[dict]:
+    return [tool_status.ToolStatus("x", state, False, state != tool_status.UNVERIFIED, "why",
+                                   located=located).as_issue()]
+
+
+@pytest.mark.parametrize(("state", "located", "runnable"), [
+    (tool_status.UNVERIFIED, True, True),
+    (tool_status.UNVERIFIED, False, False),
+    (tool_status.MISSING, True, False),
+    (tool_status.BROKEN, True, False),
+    (tool_status.UNCONFIRMED, True, False),
+    (tool_status.DISABLED, True, False),
+])
+def test_a_blocked_or_unlocated_tool_makes_a_graph_unrunnable(state: str, located: bool, runnable: bool) -> None:
+    """A graph is runnable unless submission would refuse one of its tools: a blocking state, or
+    an `unverified` tool whose program was never located."""
+    assert tool_status.runnable(_issues(state, located=located)) is runnable
 
 
 def test_without_a_service_there_is_no_answer_not_a_guess() -> None:

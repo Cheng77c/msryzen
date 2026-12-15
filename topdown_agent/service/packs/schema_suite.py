@@ -44,6 +44,7 @@ _PLATFORM_ENTRY = _obj({
     "source": {"enum": ["pixi", "fetch", "build", "manual", "link"]}, "ref": _STR, "url": _STR,
     "file": _STR, "sha256": _STR, "runtime": _STR, "target": _PLATFORM_ENUM, "wine": _STR,
     "src": _BUILD_SRC_FIELD, "image": _STR, "recipe": _STR, "patches": _STRS,
+    "keep": {**_STRS, "description": "Only for source: manual. Globs of archive members to keep; each must match."},
 }, required=("source",))
 
 _SUITE_PROPERTIES: dict[str, Any] = {
@@ -147,6 +148,8 @@ def _build_source_problems(data: Mapping[str, Any]) -> list[str]:
     for plat, entry in platforms.items():
         if isinstance(entry, Mapping) and entry.get("source") == "build":
             out.extend(_build_entry_problems(str(plat), entry))
+        if isinstance(entry, Mapping) and "keep" in entry and entry.get("source") != "manual":
+            out.append(f"platforms.{plat}.keep: only supported for source: manual")
     return out
 
 

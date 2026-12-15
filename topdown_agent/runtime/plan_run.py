@@ -98,6 +98,8 @@ class RunPlan:
     #: R1-PROD PD-2: a refusal about input files names them (``bad_files`` with why,
     #: ``ok_files``, ``resubmit_without_bad_files``); empty when no file is to blame
     refusal: dict[str, Any] = field(default_factory=dict)
+    #: the tools submission refuses here (``ToolStatus`` by name): their reasons pick the way out
+    blocked: dict[str, Any] = field(default_factory=dict)
     #: P2-M2: pinned upstream results whose stored identity differs from the current one,
     #: ``[{step_id, code, message, param}]`` (DEC-074, DEC-078 G2); kept in the run's
     #: ``plan_json`` as ``reuse_drift`` and shown by ``/dag-tab-status`` as ``stale_reasons``
@@ -144,6 +146,10 @@ class RunPlan:
             exc = TemplateValidationError("; ".join(
                 f"[{e['code']}] {e['message']}" for e in self.errors))
             exc.codes = self.codes()  # type: ignore[attr-defined]
+        if not hasattr(exc, "codes"):
+            exc.codes = self.codes()  # type: ignore[attr-defined]: read by run_workflow to pick the next step
+        exc.unavailable_reasons = [  # type: ignore[attr-defined]: read by run_workflow to pick the next step
+            st.reason_code or st.state for st in self.blocked.values()]
         if self.refusal:
             # Read by run_workflow for the tool result and by /dag/submit for the body.
             exc.refusal = self.refusal  # type: ignore[attr-defined]
@@ -419,7 +425,7 @@ async def plan_run(
             return plan
 
     # 4. tools that cannot run here; a pack whose evidence moved on
-    blocked = await adapter._blocked_tools(view, steps)
+    plan.blocked = blocked = await adapter._blocked_tools(view, steps)
     if submitting:
         try:
             # hashes a user pack's folder: off the event loop (blockbuster, a real backend)

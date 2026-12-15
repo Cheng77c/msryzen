@@ -487,9 +487,24 @@ rule = "internal_share_jubao"
 reason = "Historical test docstring provenance note or synthetic path string in unit test."
 
 [[allow]]
+path = "tests/packs/diaumpire/test_diaumpire_scans.py"
+rule = "internal_share_jubao"
+reason = "Optional local-lab reference check guarded by skip/exists check when absent."
+
+[[allow]]
+path = "tests/packs/opair/test_opair_wrapper.py"
+rule = "internal_share_jubao"
+reason = "Optional local-lab golden snapshot check guarded by skip/is_file check when absent."
+
+[[allow]]
 path = "tests/packs/philosopher/test_report_experiments_combined.py"
 rule = "internal_cai2019"
 reason = "Historical test comment or fixture citing a proteomics benchmark run."
+
+[[allow]]
+path = "tests/packs/ptmprophet/test_ptmprophet_multirank_fanout.py"
+rule = "internal_share_jubao"
+reason = "Optional local-lab reference check guarded by skip/exists check when absent."
 
 [[allow]]
 path = "tests/service/test_roots_config.py"

@@ -60,7 +60,7 @@ from topdown_agent.common.jsonio import StateFileCorrupt, read_json
 from topdown_agent.launcher import offline_packs
 
 from . import tool_discovery, tool_settings, toolpacks, trust
-from .pack_check import _find, effective_launcher
+from .pack_check import DETECTION_PENDING, PROGRAM_NOT_LOCATED, _find, effective_launcher
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +99,7 @@ class Supply:
     version: str | None = None
     version_source: str | None = None   # file_resource / file_name / registry / config (see _read_version)
     reason_code: str | None = None      # BLOCKED_BY_SMART_APP_CONTROL when Windows refuses the program's files
+    located: bool = True                # False: `binary` is only the unresolved default name
 
 
 # ── what the bundle carries ──────────────────────────────────────────────
@@ -1088,9 +1089,12 @@ def _resolve(
         return Supply(name, INSTALLED, str(p), cfg_launcher)
     snap = snapshot(root)
     if snap is None or not snap.complete:
-        return Supply(name, UNVERIFIED, spec.default_binary, spec.launcher,
-                      f"「{label}」未随安装包提供，对本机已装工具的检测还没有完成，暂时无法确认是否可用；"
-                      f"检测完成后会自动更新，也可以在设置里重新检测")
+        pending = snap is None or discovery_status() == "scanning"
+        why = ("对本机已装工具的检测还没有完成，暂时无法确认是否可用；请稍候，检测完成后会自动更新" if pending else
+               "本机检测未找到（检测未覆盖全部位置时可能漏找）；请在设置里指定程序路径，"
+               "或把它所在的文件夹加入扫描位置后重新检测；如未安装，请先安装")
+        return Supply(name, UNVERIFIED, spec.default_binary, spec.launcher, f"「{label}」未随安装包提供，{why}",
+                      reason_code=DETECTION_PENDING if pending else PROGRAM_NOT_LOCATED, located=False)
     return Supply(name, MISSING, spec.default_binary, spec.launcher,
                   f"「{label}」未随安装包提供，本机也没有检测到；请安装后重新检测，或在设置里指定程序路径")
 

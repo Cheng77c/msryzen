@@ -496,9 +496,9 @@ class ToolService:
         _apply_derived_params(resolved.spec, normalized_params, errors, params)
         # A program that is not there fails here, before a node or a run
         # directory exists — not when the process is started. `unverified` ("cannot
-        # tell") does not stop a run; only a confirmed absence does.
+        # tell") stops a run only when no program was located at all.
         found = await bounded_walk.to_thread(tool_status.status, resolved.spec, self)
-        if found.state in (tool_status.MISSING, tool_status.BROKEN):
+        if found.blocks_submit:
             errors.append(FieldError(
                 field="tool", code="TOOL_UNAVAILABLE",
                 message=f"工具「{resolved.spec.label or resolved.spec.name}」在本机不可用：{found.reason_with_code()}"))

@@ -128,7 +128,7 @@ def _service_validate(spec: Any, params: dict[str, Any], tmp_path: Path,
     svc = ToolService(verify_binaries=False)
     monkeypatch.setattr(svc, "_resolve_tool", lambda *_a, **_k: SimpleNamespace(
         spec=spec, binary_cfg=None, tool_info=SimpleNamespace(version="1"), binary="/bin/true", launcher=None))
-    monkeypatch.setattr(tool_status, "status", lambda *_a: SimpleNamespace(state="present"))
+    monkeypatch.setattr(tool_status, "status", lambda *_a: SimpleNamespace(state="present", blocks_submit=False))
     mzml = tmp_path / "a.mzML"
     mzml.write_text("<mzML/>", encoding="utf-8")
     return asyncio.run(svc.validate("hatch-rules-tool", [str(mzml)], params))

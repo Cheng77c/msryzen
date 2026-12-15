@@ -145,6 +145,13 @@
               "items": {
                 "type": "string"
               }
+            },
+            "keep": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Only for source: manual. Globs of archive members to keep; each must match."
             }
           },
           "additionalProperties": false,

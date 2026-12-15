@@ -23,8 +23,11 @@ States
               refuses it at preview and run, and says so here too)
   disabled    switched off in settings (viewable, not runnable)
 
-Only `missing`, `broken`, `unconfirmed` and `disabled` stop a run; `unverified` is shown,
-not enforced (it also covers "the machine scan has not finished": never a false missing).
+Only `missing`, `broken`, `unconfirmed` and `disabled` stop a run on their own; `unverified`
+is shown, not enforced (never a false missing), unless no program was located at all (only the
+default name is known, reason code DETECTION_PENDING while the scan has not produced a result,
+PROGRAM_NOT_LOCATED once it did): such a run cannot start, so submission refuses it
+(`blocks_submit`) while the state stays `unverified`.
 """
 from __future__ import annotations
 
@@ -67,14 +70,26 @@ class ToolStatus:
     reason_code: str | None = None
     #: A hint on a tool that can run (Smart App Control may affect it); not a reason.
     note: str | None = None
+    #: False when no program was found to start (only the default name is known).
+    located: bool = True
 
     @property
     def blocks_run(self) -> bool:
         return self.state in BLOCKING
 
-    def as_issue(self) -> dict[str, str | None]:
-        issue = {"tool": self.tool, "state": self.state, "reason": self.reason,
-                 "source": self.source}
+    @property
+    def blocks_submit(self) -> bool:
+        """A run cannot start: blocked, or the program is still only a default name nobody located.
+
+        `unverified` alone does not stop a run (the program may be there and merely unreadable
+        to the check), but one that was never located is certain to fail at its first step.
+        """
+        return self.blocks_run or not self.located
+
+    def as_issue(self) -> dict[str, str | bool | None]:
+        issue: dict[str, str | bool | None] = {
+            "tool": self.tool, "state": self.state, "reason": self.reason, "source": self.source,
+            "blocks_submit": self.blocks_submit}
         if self.reason_code:
             issue["reason_code"] = self.reason_code
         return issue
@@ -121,7 +136,7 @@ def _state(a: Availability) -> str:
 
 def from_availability(spec: Any, a: Availability) -> ToolStatus:
     return ToolStatus(spec.name, _state(a), a.available, a.verified,
-                      "；".join(a.reasons) or None, a.source, a.reason_code, a.note)
+                      "；".join(a.reasons) or None, a.source, a.reason_code, a.note, a.located)
 
 
 def status(spec: Any, service: Any, *, enabled: bool = True) -> ToolStatus:
@@ -145,30 +160,30 @@ def status_for_view(view: registry.RegistryView, service: Any,
 
 
 def blocking(statuses: Mapping[str, ToolStatus], tools: Any) -> dict[str, ToolStatus]:
-    """The statuses among `tools` (names) that stop a run, by tool."""
+    """The statuses among `tools` (names) that submission refuses, by tool."""
     return {t: statuses[t] for t in dict.fromkeys(tools)
-            if t in statuses and statuses[t].blocks_run}
+            if t in statuses and statuses[t].blocks_submit}
 
 
-def unavailable_among(tools: Any, statuses: Mapping[str, ToolStatus]) -> list[dict[str, str | None]]:
+def unavailable_among(tools: Any, statuses: Mapping[str, ToolStatus]) -> list[dict[str, str | bool | None]]:
     """`[{tool, state, reason}]` for each distinct tool in `tools` that is not `ok`.
 
     A tool the registry does not know at all reads as `missing`: a template
     that names it cannot run here either.
     """
-    out: list[dict[str, str | None]] = []
+    out: list[dict[str, str | bool | None]] = []
     for name in dict.fromkeys(tools):
         st = statuses.get(name)
         if st is None:
-            out.append({"tool": name, "state": MISSING, "reason": f"工具 {name} 不存在"})
+            out.append({"tool": name, "state": MISSING, "reason": f"工具 {name} 不存在", "blocks_submit": True})
         elif st.state != OK:
             out.append(st.as_issue())
     return out
 
 
-def runnable(unavailable: list[dict[str, str | None]]) -> bool:
-    """Only a missing or switched-off tool makes a graph unrunnable; `unverified` is a hint."""
-    return not any(u["state"] in BLOCKING for u in unavailable)
+def runnable(unavailable: list[dict[str, str | bool | None]]) -> bool:
+    """A graph is unrunnable when any of its tools would be refused at submission (`blocks_submit`)."""
+    return not any(u["blocks_submit"] for u in unavailable)
 
 
 # ── what the agent is told every turn ────────────────────────────────────
@@ -223,12 +238,12 @@ def build_unavailable_block(view: registry.RegistryView, service: Any) -> str:
         rows.append((n, status(spec, service, enabled=False)))
     for n, spec in sorted(view.tools.items()):
         st = cached_status(spec, service)
-        if st.blocks_run:
+        if st.blocks_submit:
             rows.append((n, st))
     hints = [f"- {n}：{(st.note or '').replace(chr(10), ' ')[:160]}"
              for n, spec in sorted(view.tools.items())
              for st in [cached_status(spec, service)]
-             if st.note and not st.blocks_run]
+             if st.note and not st.blocks_submit]
     hint_block = ("\n## 可能受影响的工具\n这些工具仍可使用，但它们目录下有文件被智能应用控制拒绝过；"
                   "运行失败时先考虑这一点。\n" + "\n".join(hints[:8])) if hints else ""
     # Over the limit the hint section shrinks to a count first; the unavailable rows and the way out stay.

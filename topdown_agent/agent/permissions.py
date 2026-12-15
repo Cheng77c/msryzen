@@ -7,7 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from topdown_agent.agent import approval_tiers, bash_rules, bash_targets, inplace_guard, sensitive_paths
+from topdown_agent.agent import (
+    approval_tiers,
+    bash_credentials,
+    bash_rules,
+    bash_targets,
+    inplace_guard,
+    sensitive_paths,
+)
 from topdown_agent.agent.mcp import policy as mcp_policy
 from topdown_agent.agent.tool_registry import OP_POLICY, TOOL_POLICY, TOOLPACK_ACTIONS_WITHOUT_APPROVAL, ToolPolicy
 from topdown_agent.repos import artifacts as artifact_repos
@@ -109,6 +116,8 @@ ASK_REASONS: dict[str, str] = {
     "bash_unparsed":     "{detail}",
     "bash_command":      "`{command}`：{detail}",
     "bash_commands":     "`{command}`：{detail}（本次还有 {more} 条命令同样需要确认）",
+    bash_credentials.SCAN_CODE: "`{command}`：" + bash_credentials.SCAN_REASON,
+    bash_credentials.UNSURE_CODE: "`{command}`：" + bash_credentials.UNSURE_REASON,
     "unsandboxed_code":  "{tool} 在本机直接执行代码（桌面档没有沙箱），批准后以当前用户的全部权限运行，每次都需确认",
 }
 
@@ -538,7 +547,7 @@ def _credential_arg(tool_name: str, args: dict, workspace_root: str | None) -> s
     并区分项目内外——项目内只拒精确的密钥文件名，见 sensitive_paths）。"""
     if tool_name == "python_kernel":
         return bash_rules.credential_reference(args.get("code") or "",
-                                               workspace_root=workspace_root)
+                                               workspace_root=workspace_root, state=True)
     return None
 
 
@@ -603,19 +612,7 @@ def _decide_bash(
             "allow", verdict.reason if verdict.decision == "allow"
             else "本次每条命令都在已批准的前缀里"))
 
-    first = pending[0]
-    detail = first.reason or first.justification
-    # 命中了哪些规则：目标模式据此把删除一类留给用户（agent/goal.py auto_approves）。
-    rules = [c.rule_id for c in pending]
-    argvs = [list(c.argv) for c in pending]
-    # 空 grant（桌面档一律如此）→ category None：批准不留会话授权。
-    if len(pending) > 1:
-        decision = _ask("bash_commands", first.grant or None, command=first.text, detail=detail,
-                        more=len(pending) - 1, rules=rules, commands=argvs)
-    else:
-        decision = _ask("bash_command", first.grant or None, command=first.text, detail=detail,
-                        rules=rules, commands=argvs)
-    return _with_bash_overwrite(ow_path, decision)
+    return _with_bash_overwrite(ow_path, approval_tiers.bash_ask(pending, _ask))
 
 
 @dataclass(frozen=True)

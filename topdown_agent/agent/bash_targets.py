@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from topdown_agent.agent import bash_rules, bash_targets_operands, bash_wrappers, inplace_guard
+from topdown_agent.agent import bash_rules, bash_targets_operands, bash_words, bash_wrappers, inplace_guard
 from topdown_agent.agent.bash_targets_operands import _SORT_FLAGS, _TRANSFER_FLAGS
 from topdown_agent.agent.bash_targets_operands import normalize_options as _normalize_options
 from topdown_agent.path_bounds import str_within
@@ -142,7 +142,7 @@ def _expand_operands(operands: list[str], cwd: bash_rules._Cwd | None, root: Pat
         return [], True
     out: list[Path] = []
     for raw in operands:
-        items = bash_rules._braces(raw) if "{" in raw and "," in raw else [raw]
+        items = bash_words.braces(raw) if "{" in raw and "," in raw else [raw]
         if len(items) >= 64:
             return [], True
         for item in items:

@@ -57,8 +57,11 @@ CASES = [
     # 只在桌面档出现（D149）；下面的用例为它设 STUDIO_SANDBOX_PROFILE=desktop。
     ("unsandboxed_code", "python_kernel", {"action": "exec", "code": "1"}, _state("interactive"),
      {"tool": "python_kernel"}),
+    # A state directory inside the workspace (STUDIO_STATE_DIR set below): reads that may reach it.
+    ("bash_state_scan", "bash", {"commands": "grep -r foo ."}, _state(), None),
+    ("bash_state_unsure", "bash", {"commands": 'cd "$X" && cat a.txt'}, _state(), None),
 ]
-_DESKTOP_ONLY = {"unsandboxed_code"}
+_DESKTOP_ONLY = {"unsandboxed_code", "bash_state_scan", "bash_state_unsure"}
 
 
 def test_every_code_is_exercised_by_a_case() -> None:
@@ -71,6 +74,7 @@ def test_each_ask_carries_its_code_and_the_reason_is_its_template(
         expected_args: dict | None) -> None:
     if code in _DESKTOP_ONLY:
         monkeypatch.setenv("STUDIO_SANDBOX_PROFILE", "desktop")
+        monkeypatch.setenv("STUDIO_STATE_DIR", str(tmp_path / ".state"))
     (tmp_path / "existing.txt").write_text("original", encoding="utf-8")
     active_job_count = MAX_ACTIVE_JOBS if code == "quota_active_jobs" else 0
     d = decide(tool, args, state, workspace_root=str(tmp_path),

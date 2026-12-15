@@ -20,6 +20,7 @@ from topdown_agent.service.sandbox import is_desktop
 
 # ── Re-export shared utilities (keep backward-compat for any direct imports) ──
 from topdown_agent.agent.tools._shared import *  # noqa: F403  reason: re-export shared tool helpers
+from topdown_agent.agent.tools._availability import unavailable_shell_tools
 
 # ── Domain builders ────────────────────────────────────────────────────────────
 from topdown_agent.agent.tools.file_ops import (  # noqa: F401
@@ -71,8 +72,15 @@ def build_agent_tools(adapter: AgentAdapter) -> list[BaseTool]:
     tools += build_file_tools(adapter)
     tools += build_library_tools(adapter)
     tools += build_artifact_tools(adapter)
-    tools += build_bash_tools(adapter)
-    tools += build_python_kernel_tools(adapter)
+    # Decided here, before `task` slices this list, so a tool that cannot run is
+    # missing from the main agent and from every sub-agent alike.
+    unavailable = unavailable_shell_tools()
+    for name, why in unavailable.items():
+        _log.warning("tool %s is not offered: %s", name, why)
+    if "bash" not in unavailable:
+        tools += build_bash_tools(adapter)
+    if "python_kernel" not in unavailable:
+        tools += build_python_kernel_tools(adapter)
     if not IS_WINDOWS and not is_desktop():
         # A PTY session has no Windows counterpart here, so the tool is not
         # offered rather than offered and refused. Nor on the Linux desktop
@@ -93,6 +101,7 @@ def build_agent_tools(adapter: AgentAdapter) -> list[BaseTool]:
     tools += build_plan_tools(adapter)
     tools += build_goal_tools(adapter)
     tools += build_mcp_tools(adapter)
+    tools = [t for t in tools if t.name not in unavailable]
     # Last, and it takes the list: the sub-agent's tool table is the read-only
     # slice of everything above, so there is one tool table in the process and
     # `task` provably cannot reach itself (M2 §4.2).

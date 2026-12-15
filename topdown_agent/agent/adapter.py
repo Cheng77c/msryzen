@@ -1083,7 +1083,7 @@ class AgentAdapter:
 
         found = await asyncio.to_thread(
             tool_status.status_for_view, view, self._svc, _step_tools(steps))
-        return {name: st for name, st in found.items() if st.blocks_run}
+        return {name: st for name, st in found.items() if st.blocks_submit}
 
     async def _mark_reuse_drift(
         self, reused: dict[str, dict], drift: list[dict], run_id: str | None,

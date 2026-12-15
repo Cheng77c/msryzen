@@ -179,11 +179,15 @@ def _catalog_items_sync(ws_root: Path, service: Any | None, task_index: Mapping[
         res = _resolved(specs, host)
         active = task_index.get(f"{sid}@{res.version}")
         state = _suite_state([statuses[n].state for n in names if n in statuses], active)
+        reason = next((statuses[n].reason_with_code() for n in names
+                       if n in statuses and statuses[n].state == state and statuses[n].reason), None)
+        if reason and len(reason) > tool_status.UNAVAILABLE_ITEM_CHARS:
+            reason = reason[:tool_status.UNAVAILABLE_ITEM_CHARS - 1] + "…"
         if flt["status"] and state != flt["status"]:
             continue
         items.append({
             "suite_id": sid, "version": res.version, "pack_key": res.pack_key, "origin": res.origin,
-            "tools": names, "state": state, "source": res.platform_entry.get("source"),
+            "tools": names, "state": state, "reason": reason, "source": res.platform_entry.get("source"),
             "license": dict(res.suite_data.get("license") or {}), "active_task": active,
         })
     return items

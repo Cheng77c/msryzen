@@ -244,6 +244,8 @@ export const en: Record<TranslationKey, string> = {
   "approval.reason.bash_unparsed": "The command could not be checked command by command, so it needs confirmation",
   "approval.reason.bash_command": "`{command}` needs confirmation",
   "approval.reason.bash_commands": "`{command}` needs confirmation ({more} more in this call also need confirmation)",
+  "approval.reason.bash_state_scan": "`{command}` reads file contents recursively under {scope}, which includes {path}, the folder where this application keeps its keys; confirm to run it",
+  "approval.reason.bash_state_unsure": "Where `{command}` reads ({scope}) is only known when it runs and may be inside {path}, the folder where this application keeps its keys; confirm to run it",
   "approval.reason.unsandboxed_code": "{tool} runs code directly on this machine (the desktop profile has no sandbox); once approved it runs with the current user's full permissions, so every call needs confirmation",
   "approval.reasonGeneric.path": "This operation requests write access to a path outside the project folder and needs approval.",
   "approval.reasonGeneric.read": "This operation reads a path outside the project folder and needs approval.",

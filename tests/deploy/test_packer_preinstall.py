@@ -57,7 +57,7 @@ def test_checked_in_preinstall_manifest_matches_p6a_p6b_contract() -> None:
     assert raw == {
         "schema_version": 1,
         "platforms": {
-            "win-64": ["sage@0.14.7"],
+            "win-64": ["toppic-suite@1.8.1", "sage@0.14.7"],
             "linux-64": ["toppic-suite@1.8.1", "sage@0.14.7"],
         },
     }
@@ -65,14 +65,17 @@ def test_checked_in_preinstall_manifest_matches_p6a_p6b_contract() -> None:
         "toppic-suite@1.8.1",
         "sage@0.14.7",
     )
-    assert packer.load_preinstall_entries("win-64", packs_dir=REPO / "packs") == ("sage@0.14.7",)
+    assert packer.load_preinstall_entries("win-64", packs_dir=REPO / "packs") == (
+        "toppic-suite@1.8.1",
+        "sage@0.14.7",
+    )
 
 
 @pytest.mark.parametrize(
     ("platform", "expected_ids"),
     [
         ("linux-64", {"toppic-suite", "sage"}),
-        ("win-64", {"sage"}),
+        ("win-64", {"toppic-suite", "sage"}),
     ],
 )
 def test_packer_cli_preinstall_plan_matches_manifest_entries(platform: str, expected_ids: set[str]) -> None:

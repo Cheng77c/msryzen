@@ -41,6 +41,12 @@ from . import claiming, toolpacks
 from .models import ValidationError
 
 
+#: Reason codes of an unverified tool whose program was never located: detection has no result yet
+#: (or is running) / detection finished without finding it.
+DETECTION_PENDING = "DETECTION_PENDING"
+PROGRAM_NOT_LOCATED = "PROGRAM_NOT_LOCATED"
+
+
 @dataclass(frozen=True, slots=True)
 class Availability:
     available: bool
@@ -63,6 +69,8 @@ class Availability:
     reason_code: str | None = None
     #: A remark on a tool that can run (a Smart App Control preflight hint): shown, never a refusal.
     note: str | None = None
+    #: False when the program was never located (only a default name is known): a run cannot start.
+    located: bool = True
 
 
 #: `default_binary` naming one of these means the argv's first element is an

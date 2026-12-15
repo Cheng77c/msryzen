@@ -33,6 +33,7 @@ from typing import Any
 from topdown_agent import platform_layer
 from topdown_agent.platform_layer import process_ops
 from topdown_agent.agent import bash_rules, bash_targets, inplace_guard
+from topdown_agent.agent.tools import _winshell
 from topdown_agent.path_bounds import is_within
 from topdown_agent.runtime import table_overwrite_notice
 from topdown_agent.service.limits import (
@@ -844,7 +845,7 @@ async def run_sandboxed(
 
 async def _prepare_exec_env(command: str, workspace: str, thread_id: str | None) -> dict[str, object] | str:
     """Resolve profile, demo plan, and sandbox mounts for a shell invocation."""
-    desktop = is_desktop()
+    desktop = is_desktop() or platform_layer.IS_WINDOWS
     from topdown_agent.service.sandbox import require_demo_execution_plan, session_package_dir
 
     try:
@@ -915,6 +916,8 @@ def _build_bwrap_plan(command: str, env: dict[str, object]) -> tuple[list[str], 
 async def _build_exec_attempt(command: str, env: dict[str, object]) -> tuple[list[str], Any, dict] | str:
     """Build (argv, mount_points, outcome) for a single execution attempt."""
     outcome: dict = {"started": True, "command": command, "thread_id": env["thread_id"]}
+    if platform_layer.IS_WINDOWS:
+        return [], [], outcome      # winlaunch builds the command line itself (`_winshell.spawn`)
     if env["desktop"]:
         return build_direct_argv(command=command, cwd=str(env["workspace"])), [], outcome
     try:
@@ -943,6 +946,8 @@ async def _run_sandboxed_exec(
     if isinstance(env, str):
         return env
     ws_eff = str(env["workspace"])
+    if platform_layer.IS_WINDOWS:
+        return await _run_windows(command, workspace=ws_eff, timeout_s=timeout_s, thread_id=thread_id)
     for delay_s in (0.005, 0.015, 0.030, None):
         built = await _build_exec_attempt(command, env)
         if isinstance(built, str):
@@ -1141,6 +1146,24 @@ async def _render(raw: bytes, reason: _Reason, code: int | None, *, workspace: s
         else f"[Command failed with exit code {code}]"
     )
     return f"{text}\n{footer}" if text else footer
+
+
+async def _run_windows(command: str, *, workspace: str, timeout_s: int, thread_id: str | None = None) -> str:
+    """One command on native Windows, output budget, spill and footer as on POSIX."""
+    started = time.time()
+    try:
+        proc = await _winshell.spawn(command, workspace, _BASH_LIMITS_DEFAULT.get("rss_percent"))
+    except (OSError, RuntimeError) as exc:
+        return _winshell.spawn_error(exc)
+    try:
+        raw, reason = await _capture(proc, timeout_s)
+        await (_reap(proc) if reason is _Reason.EOF else _terminate(proc))
+    finally:
+        if proc.returncode is None:
+            await _terminate(proc)
+    return await _render_exec_output(
+        raw, reason, proc.returncode, workspace=workspace, timeout_s=timeout_s,
+        meta={"outcome": {"command": command, "thread_id": thread_id}, "started": started})
 
 
 def _egress_note(output: str) -> str:
@@ -1361,7 +1384,7 @@ async def _make_bash_attempt(command: str, env: dict[str, object], timeout_s: in
         raise RuntimeError(built)
     argv, mp, outcome = built
     fsize, cpu_s = None, None
-    if await asyncio.to_thread(prlimit_available):
+    if not platform_layer.IS_WINDOWS and await asyncio.to_thread(prlimit_available):
         cfg = (dict(_BASH_LIMITS_DEFAULT) if dict(_BASH_LIMITS_DEFAULT) != _ORIG_BASH_LIMITS_DEFAULT
                else {k: v for k, v in _BASH_LIMITS_DEFAULT.items() if k != "cpu_seconds"})
         lim = resolve_limits("bash", cfg, None)
@@ -1392,15 +1415,25 @@ async def start_bash_job(
     env = await _prepare_exec_env(command, workspace, thread_id)
     if isinstance(env, str):
         return bg.StaticResultJob(lambda: asyncio.sleep(0, result=env))
+    ws_eff = str(env["workspace"])
+    rss = _BASH_LIMITS_DEFAULT.get("rss_percent")
+
+    async def spawn_exec(*args, **kw):
+        if platform_layer.IS_WINDOWS:
+            return await _winshell.spawn(command, ws_eff, rss)
+        return await asyncio.create_subprocess_exec(*args, **kw)
+
     try:
         return await bg.BashTakeoverJob.spawn(
-            lambda: _make_bash_attempt(command, env, timeout_s), workspace=str(env["workspace"]),
-            run_id=f"bash-{uuid.uuid4().hex[:16]}", store=resolved,
-            spawn_exec=lambda *a, **kw: asyncio.create_subprocess_exec(*a, **kw),
+            lambda: _make_bash_attempt(command, env, timeout_s), workspace=ws_eff,
+            run_id=f"bash-{uuid.uuid4().hex[:16]}", store=resolved, spawn_exec=spawn_exec,
         )
     except (OSError, RuntimeError) as exc:
-        err = (tool_error("SANDBOX_UNAVAILABLE", _SANDBOX_FAILED.format(exc.strerror or exc), _NEXT_SANDBOX)
-               if isinstance(exc, OSError) else str(exc))
+        if platform_layer.IS_WINDOWS:
+            err = _winshell.spawn_error(exc)
+        else:
+            err = (tool_error("SANDBOX_UNAVAILABLE", _SANDBOX_FAILED.format(exc.strerror or exc), _NEXT_SANDBOX)
+                   if isinstance(exc, OSError) else str(exc))
         return bg.StaticResultJob(lambda: asyncio.sleep(0, result=err))
 
 

@@ -160,10 +160,10 @@ def availability(spec: Any, locate: Locator) -> Availability:
         return check_environment(binary, launcher)
     sup = supply(spec)
     if sup.state == "unverified":              # the scan has not said: not missing, not usable yet
-        return Availability(False, (sup.reason or "",), False, None, sup.state)
+        return Availability(False, (sup.reason or "",), False, None, sup.state, sup.reason_code,
+                            located=sup.located)
     if sup.state in ("missing", "broken", "unconfirmed"):
-        return Availability(False, (sup.reason or "",), True, sup.state, sup.state,
-                            getattr(sup, "reason_code", None))
+        return Availability(False, (sup.reason or "",), True, sup.state, sup.state, sup.reason_code)
     a = check_environment(sup.binary, sup.launcher)
     return replace(a, source=sup.state if a.available or not a.verified else "missing",
                    state=None if a.available or not a.verified else "missing",

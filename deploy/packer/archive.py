@@ -1,10 +1,13 @@
 """Deterministic .tar.zst archive writing, hashing, and conflict checks."""
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import os
+import shutil
 import stat
 import tarfile
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -130,3 +133,39 @@ def check_overwrite_conflict(target_file: Path, expected_sha256: str) -> bool:
             f"existing sha256 {existing_sha} differs from {expected_sha256}",
         )
     return True
+
+
+def _copy_kept_members(zin: zipfile.ZipFile, zout: zipfile.ZipFile, keep: tuple[str, ...]) -> set[str]:
+    matched: set[str] = set()
+    for info in sorted(zin.infolist(), key=lambda i: i.filename):
+        name = info.filename
+        if info.is_dir():
+            continue
+        if name.startswith("/") or "\\" in name or ".." in name.split("/"):
+            raise PackerError(f"unsafe member path in manual archive: {name!r}")
+        hits = {pat for pat in keep if fnmatch.fnmatchcase(name, pat)}
+        if not hits:
+            continue
+        matched |= hits
+        out_info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+        out_info.external_attr = info.external_attr
+        out_info.compress_type = zipfile.ZIP_DEFLATED
+        with zin.open(info) as rfh, zout.open(out_info, "w") as wfh:
+            shutil.copyfileobj(rfh, wfh, length=_HASH_CHUNK_BYTES)
+    return matched
+
+
+def write_pruned_zip(src: Path, dest: Path, keep: tuple[str, ...]) -> None:
+    """Rewrite zip ``src`` to ``dest`` holding only members that match a ``keep`` glob.
+
+    Every pattern must match at least one member, so an upstream layout change fails the build instead of
+    silently shipping an incomplete tool. Timestamps are fixed so identical input yields identical bytes.
+    """
+    try:
+        with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zout:
+            matched = _copy_kept_members(zin, zout, keep)
+    except (OSError, zipfile.BadZipFile) as exc:
+        raise PackerError(f"cannot prune manual archive {src.name}: {exc}") from exc
+    unmatched = [pat for pat in keep if pat not in matched]
+    if unmatched:
+        raise PackerError(f"keep pattern(s) matched nothing in {src.name}: {', '.join(unmatched)}")

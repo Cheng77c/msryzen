@@ -200,6 +200,27 @@ def preset_write_decision(
     return None
 
 
+def bash_ask(pending: list[Any], ask: Callable[..., Any]) -> Any:
+    """The approval card for the commands of one bash call that still need approval.
+
+    A command with a card of its own (a read that may reach the state directory) is the one shown.
+    """
+    first = next((c for c in pending if c.card), pending[0])
+    detail = first.reason or first.justification
+    # Which rules matched: goal mode leaves deletions to the user on this (agent/goal.py auto_approves).
+    rules = [c.rule_id for c in pending]
+    argvs = [list(c.argv) for c in pending]
+    if first.card:
+        code, scope, path = first.card
+        return ask(code, None, command=first.text, scope=scope, path=path, rules=rules, commands=argvs)
+    # An empty grant (always so on the desktop) gives category None: the approval is not remembered.
+    if len(pending) > 1:
+        return ask("bash_commands", first.grant or None, command=first.text, detail=detail,
+                   more=len(pending) - 1, rules=rules, commands=argvs)
+    return ask("bash_command", first.grant or None, command=first.text, detail=detail,
+               rules=rules, commands=argvs)
+
+
 def attach_demo_plan(
     decision: Any,
     tool_name: str,

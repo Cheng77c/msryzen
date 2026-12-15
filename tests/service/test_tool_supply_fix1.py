@@ -98,6 +98,7 @@ def _detect_odd(tmp_path: Path, rel: str = "topfd/topfd.exe") -> str:
 def test_a_tool_nobody_looked_for_yet_is_unknown_not_missing():
     st = _st(_slim(), "topfd")
     assert st.state == "unverified" and not st.blocks_run, st
+    assert st.blocks_submit and st.reason_code == "DETECTION_PENDING", st     # no program located: a run cannot start
     assert "检测" in st.reason
 
 
@@ -113,6 +114,7 @@ def test_a_scan_cut_short_leaves_unfound_tools_unknown(tmp_path):
     assert snap.complete is False
     st = _st(_slim(), "topfd")
     assert st.state == "unverified" and not st.blocks_run, st
+    assert st.blocks_submit and st.reason_code == "DETECTION_PENDING", st
     # the scan goes on in the background: when it lands it is a finished scan, no redetect needed
     gate.set()
     for _ in range(100):
