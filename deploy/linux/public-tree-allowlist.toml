@@ -670,3 +670,13 @@ reason = "Public release repository URL under the publishing account; intended t
 path = "topdown_agent/launcher/manifest.py"
 rule = "personal_name"
 reason = "Public release repository URL under the publishing account; intended to be public."
+
+[[allow]]
+path = "packs/toppic-suite/1.8.1/licenses/win-64/ThirdPartyNotices-onnxruntime-1.14.1.txt"
+rule = "personal_email"
+reason = "Verbatim upstream third-party notices shipped for redistribution; addresses are original authors' attributions."
+
+[[allow]]
+path = "packs/toppic-suite/1.8.1/licenses/win-64/LICENSE-icu-75.1.txt"
+rule = "personal_email"
+reason = "Verbatim upstream ICU license shipped for redistribution; addresses are original authors' attributions."
